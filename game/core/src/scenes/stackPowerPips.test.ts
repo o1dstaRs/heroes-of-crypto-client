@@ -1,8 +1,21 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
-import { GridConstants, GridMath, GridSettings, HoCConstants, type HoCMath } from "@heroesofcrypto/common";
+import {
+    FightStateManager,
+    Grid,
+    GridConstants,
+    GridMath,
+    GridSettings,
+    GridVals,
+    HoCConstants,
+    type HoCMath,
+    TeamVals,
+} from "@heroesofcrypto/common";
+import { Container, Graphics } from "pixi.js";
 
+import { Sandbox } from "./Sandbox";
 import { stackPowerPipRects } from "./SandboxDrawer";
+import { projectedRectPoints } from "./sandbox/BattlefieldVisualGrid";
 
 const gridSettings = new GridSettings(
     GridConstants.GRID_SIZE,
@@ -33,6 +46,10 @@ const WIDE: HoCMath.XY[] = [
     { x: 4, y: 5 },
     { x: 5, y: 5 },
 ];
+const TALL: HoCMath.XY[] = [
+    { x: 4, y: 5 },
+    { x: 4, y: 6 },
+];
 const LARGE: HoCMath.XY[] = [
     { x: 4, y: 5 },
     { x: 5, y: 5 },
@@ -58,6 +75,7 @@ describe("stack power pips under ALT", () => {
     for (const [name, cells] of [
         ["1x1", SMALL],
         ["2x1", WIDE],
+        ["1x2", TALL],
         ["2x2", LARGE],
     ] as const) {
         test(`the row stays inside a ${name} footprint, centred and in order`, () => {
@@ -95,4 +113,76 @@ describe("stack power pips under ALT", () => {
     test("no cells, no row", () => {
         expect(stackPowerPipRects([], gridSettings, 3)).toEqual([]);
     });
+});
+
+test("Alt paints each live stack's full registered footprint and clears when combat inspection closes", () => {
+    const manager = FightStateManager.getInstance();
+    manager.reset();
+    const world = new Container();
+    const grid = new Grid(gridSettings, GridVals.NORMAL);
+    const enemy = [{ x: 10, y: 9 }];
+    expect(grid.occupyCells(LARGE, "ally", TeamVals.LEFT, 1, false, false)).toBe(true);
+    expect(grid.occupyCells(enemy, "enemy", TeamVals.RIGHT, 1, false, false)).toBe(true);
+    const unit = (id: string, team: typeof TeamVals.LEFT | typeof TeamVals.RIGHT, power: number) => ({
+        getId: () => id,
+        getTeam: () => team,
+        getStackPower: () => power,
+        isDead: () => false,
+    });
+    const scene = Object.assign(Object.create(Sandbox.prototype), {
+        worldRootAttachments: new Set(),
+        pixiApp: { getWorldRoot: () => world },
+        sc_sceneSettings: { getGridSettings: () => gridSettings },
+        grid,
+        unitsHolder: {
+            getAllUnits: () =>
+                new Map([
+                    ["ally", unit("ally", TeamVals.LEFT, 3)],
+                    ["enemy", unit("enemy", TeamVals.RIGHT, 4)],
+                    ["unplaced", unit("unplaced", TeamVals.LEFT, 2)],
+                ]),
+        },
+        altHeld: true,
+    });
+
+    try {
+        scene.ensureGameplayGraphics();
+        const artwork = world.getChildByLabel("Alt stack footprints") as Graphics;
+        expect(artwork.eventMode).toBe("none");
+        expect(artwork.visible).toBe(false);
+        const polygons = spyOn(artwork, "poly");
+        const bounds = footprintBounds(LARGE);
+        const fight = manager.getFightProperties();
+        fight.startFight();
+        scene.drawAltInspectOverlay();
+        expect(artwork.visible).toBe(true);
+        expect(polygons).toHaveBeenCalledTimes(12);
+        expect(polygons).toHaveBeenNthCalledWith(
+            1,
+            projectedRectPoints(bounds.left, bounds.bottom, bounds.right, bounds.top, gridSettings),
+        );
+        const colors = artwork.context.instructions.flatMap(({ action, data }) =>
+            action === "fill" && data.style.alpha === 0.18 ? [data.style.color] : [],
+        );
+        expect(colors).toEqual([0x46d160, 0xff5a3f]);
+
+        scene.drawAltInspectOverlay();
+        expect(polygons).toHaveBeenCalledTimes(12);
+        scene.altHeld = false;
+        scene.drawAltInspectOverlay();
+        expect(artwork.visible).toBe(false);
+        scene.altHeld = true;
+        scene.drawAltInspectOverlay();
+        expect(artwork.visible).toBe(true);
+        scene.sc_renderSpellBookOverlay = true;
+        scene.drawAltInspectOverlay();
+        expect(artwork.visible).toBe(false);
+        scene.sc_renderSpellBookOverlay = false;
+        fight.finishFight();
+        scene.drawAltInspectOverlay();
+        expect(artwork.visible).toBe(false);
+    } finally {
+        manager.reset();
+        world.destroy({ children: true });
+    }
 });

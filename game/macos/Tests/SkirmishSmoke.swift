@@ -69,6 +69,7 @@ struct SkirmishSmoke {
         try checkInspectionDescriptions(opening.stacks)
         try checkCounterattacks(setup, resources: resources)
         try checkRepeatedStrikes(setup, resources: resources)
+        try checkTriumphantRoar(setup, resources: resources)
         try checkGargantuanSplash(setup, resources: resources)
         try checkHydraForecast(setup, resources: resources)
         try checkBattlefieldOptics()
@@ -147,8 +148,12 @@ struct SkirmishSmoke {
         for _ in 0..<250 {
             if view.winner != nil || view.stalled { break }
             if view.opponentTurn {
-                try require(fight.playOpponent(), "opponent stalled")
-            } else if let active = view.activeStack, view.playerTurn {
+                let after = try await fight.opponentTurnView()
+                view = try after.unwrap("opponent stalled")
+                recordedFight.append(view)
+                continue
+            }
+            if let active = view.activeStack, view.playerTurn {
                 let enemies = view.stacks.filter { $0.team == .opponent }
                 let opposingCells = enemies.flatMap(\.cells)
                 if !defended {
@@ -904,6 +909,45 @@ struct SkirmishSmoke {
                     byStone.actions.allSatisfy { $0.moment.kind == .obstacle && $0.release != nil } &&
                     !afterObstacles.stones.contains(nearStone) && !afterObstacles.stones.contains(farStone),
                     "the obstacle projectiles must each fly to the stone they actually hit")
+    }
+
+    @MainActor
+    private static func checkTriumphantRoar(_ setup: SandboxSetup, resources: URL) throws {
+        let cyclops = try setup.creatures.first { $0.name == "Cyclops" }.unwrap("missing Cyclops")
+        let squire = try setup.creatures.first { $0.name == "Squire" }.unwrap("missing Squire")
+        let peasant = try setup.creatures.first { $0.name == "Peasant" }.unwrap("missing Peasant")
+        let stacks = [SandboxStack(creature: cyclops.id, team: .player, amount: cyclops.amount, x: 3, y: 8),
+                      SandboxStack(creature: squire.id, team: .player, amount: 30, x: 2, y: 5),
+                      SandboxStack(creature: peasant.id, team: .opponent, amount: 1, x: 12, y: 8),
+                      SandboxStack(creature: peasant.id, team: .opponent, amount: 1, x: 12, y: 9),
+                      SandboxStack(creature: squire.id, team: .opponent, amount: 30, x: 12, y: 4)]
+        let battle = try setup.makeBattle(map: .normal, stacks: stacks, automated: [], resources: resources)
+        try require(battle.ready(), "could not start the Triumphant Roar fixture")
+        var before = try battle.view()
+        for _ in stacks where before.activeStack?.name != cyclops.name {
+            try require(battle.perform(.endTurn), "could not reach Cyclops")
+            before = try battle.view()
+        }
+        let shooter = try before.activeStack.unwrap("missing the active Cyclops")
+        try require(shooter.name == cyclops.name && shooter.amount == 9 && shooter.attack == 20,
+                    "the native roster lost the Cyclops balance change")
+        try require(battle.choose(Cell(x: 12, y: 8)), "the Cyclops could not fire into the two stacks")
+        let after = try battle.view()
+        try require(after.stacks.allSatisfy { $0.name != "Peasant" }, "the fixture needed two enemy stacks destroyed")
+        let allies = before.stacks.filter { $0.team == .player }
+        for ally in allies {
+            let rallied = try after.stacks.first { $0.id == ally.id }.unwrap("missing the surviving ally")
+            try require(rallied.statuses.contains { $0.name == "Triumphant Roar" && $0.kind == .buff && $0.power == 2 } &&
+                        rallied.attack == ally.attack + 2, "the kill bonus did not stack on \(ally.name)")
+        }
+        try require(after.stacks.filter { $0.team == .opponent }.allSatisfy {
+            !$0.statuses.contains { $0.name == "Triumphant Roar" }
+        }, "Triumphant Roar rallied an enemy")
+        let playback = BattlePlayback(moments: after.moments, previous: before, next: after)
+        let cues = playback.combatCues.filter { $0.statusName == "Triumphant Roar" }
+        try require(Set(cues.map(\.stack.id)) == Set(allies.map(\.id)) &&
+                    cues.allSatisfy { abs($0.started.timeIntervalSince(playback.started) - playback.impactTime) < 0.001 },
+                    "an ally missed its rally animation at impact")
     }
 
     @MainActor

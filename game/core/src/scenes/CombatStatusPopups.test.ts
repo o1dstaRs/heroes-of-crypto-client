@@ -70,6 +70,43 @@ test("the explicit Craft cast cue is retained in combat", () => {
     expect(f.calls).toEqual(["preload:blacksmith_craft", "spawn:blacksmith_craft"]);
 });
 
+test("Triumphant Roar plays once on each living recipient per attack and can play again on a later kill", () => {
+    const unit = (dead = false) => ({ isDead: () => dead, flashBuffApplied: mock(() => undefined) });
+    const cyclops = unit(),
+        ally = unit(),
+        fallen = unit(true);
+    const units = new Map([
+        ["cyclops", cyclops],
+        ["ally", ally],
+        ["fallen", fallen],
+    ]);
+    const spawnCommonFlagPop = mock(() => undefined);
+    const scene = Object.assign(Object.create(Sandbox.prototype), {
+        unitsHolder: { getAllUnits: () => units },
+        combatVisuals: { spawnCommonFlagPop },
+        preparePyreDeaths: () => undefined,
+        clearSandboxPremiumGuidance: () => undefined,
+        refreshVisibleStateIfNeeded: () => undefined,
+        updateLiveFightStats: () => undefined,
+        reconcileEffectVisuals: () => undefined,
+        flushPendingReplayRecords: () => undefined,
+    });
+    const rally = (unitId: string) => ({ unitId, name: "Triumphant Roar", kind: "buff" });
+
+    scene.applyTurnEngineEvents(
+        [{ type: "effects_applied", applications: [rally("cyclops"), rally("ally"), rally("ally"), rally("fallen")] }],
+        units,
+    );
+    expect(spawnCommonFlagPop).toHaveBeenCalledTimes(2);
+    expect(spawnCommonFlagPop).toHaveBeenCalledWith(cyclops, "triumphant_roar");
+    expect(spawnCommonFlagPop).toHaveBeenCalledWith(ally, "triumphant_roar");
+    expect(fallen.flashBuffApplied).not.toHaveBeenCalled();
+
+    scene.applyTurnEngineEvents([{ type: "effects_applied", applications: [rally("ally")] }], units);
+    expect(ally.flashBuffApplied).toHaveBeenCalledTimes(2);
+    expect(spawnCommonFlagPop).toHaveBeenCalledTimes(3);
+});
+
 test.each([
     ["Empower", "buff", "empower"],
     ["Riot", "buff", "ogre_riot"],
@@ -100,6 +137,7 @@ test.each([
     "unicorn_blindness",
     "made_of_fire",
     "absolving_arrow",
+    "triumphant_roar",
     "blacksmith_armor",
     "blacksmith_weapon",
     "blacksmith_double_punch",

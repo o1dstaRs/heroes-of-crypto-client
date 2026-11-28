@@ -79,6 +79,7 @@ export const RU_NAMES: Readonly<Record<string, string>> = {
     "Basic Tome of Battle Magic": "Базовый том боевой магии",
     "Battle Roar": "Боевой рёв",
     "Bitter Experience": "Горький опыт",
+    "Triumphant Roar": "Победный рёв",
     "Blacksmith Tools": "Кузнечные инструменты",
     "Blind Fury": "Слепая ярость",
     Blindness: "Слепота",

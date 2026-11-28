@@ -8,7 +8,7 @@
  * -----------------------------------------------------------------------------
  */
 
-import { HoCConfig, type GameEvent } from "@heroesofcrypto/common";
+import { HoCConfig, HoCConstants, type GameEvent } from "@heroesofcrypto/common";
 import { ogreSpellFlagKind } from "./ogreSpellFlagEffects";
 import { satyrSpellFlagKind } from "./satyrSpellFlagEffects";
 
@@ -69,6 +69,7 @@ const EVENT_DRIVEN_EFFECT_NAMES: ReadonlySet<string> = new Set([
     "Empower",
     "Blindness",
     "Terrifying Gaze",
+    HoCConstants.TRIUMPHANT_ROAR,
 ]);
 
 /** Confirmed casts also animate refreshes. Borrowed Grace presents transferred buffs. */

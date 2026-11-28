@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
-import { AttackVals, FactionVals, HoCConfig, TeamVals, type UnitProperties } from "@heroesofcrypto/common";
+import {
+    AttackVals,
+    FactionVals,
+    HoCConfig,
+    HoCConstants,
+    TeamVals,
+    type UnitProperties,
+} from "@heroesofcrypto/common";
 import { CacheProvider } from "@emotion/react";
 import createCache from "@emotion/cache";
 import { CssVarsProvider } from "@mui/joy/styles";
@@ -84,6 +91,17 @@ test("leaves the Bitter Experience count unknown when an older ranked server omi
     const ability = impact.abilities.find((candidate) => candidate.name === "Bitter Experience")!;
     expect(ability.stacks).toBeUndefined();
     expect(ability.description).not.toContain("Current stacks:");
+});
+
+test.each([1, 3])("shows the Triumphant Roar buff's %i accumulated Attack points", (stacks) => {
+    const unit = HoCConfig.getCreatureConfig(TeamVals.LEFT, "Life", "Squire", "squire_512", 10);
+    unit.applied_buffs = [HoCConstants.TRIUMPHANT_ROAR];
+    unit.applied_buffs_laps = [HoCConstants.NUMBER_OF_LAPS_TOTAL];
+    unit.applied_buffs_descriptions = ["Earned Attack for the rest of the fight.;;"];
+    unit.applied_buffs_powers = [stacks];
+    const impact = (Object.create(PixiScene.prototype) as PixiScene).getUnitVisibleImpact(unit);
+    expect(impact.buffs[0].stacks).toBe(stacks);
+    expect(renderedUnit(unit, impact)).toContain('aria-label="Current stacks: ' + stacks + '"');
 });
 
 test.each([{ shots: 6 }, { shots: 5 }, { shots: 0 }])(

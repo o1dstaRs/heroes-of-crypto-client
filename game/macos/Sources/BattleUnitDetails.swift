@@ -82,16 +82,32 @@ struct BattleUnitDetails: View {
             tiles(height: iconSize + 8) {
                 ForEach(Array(statuses.enumerated()), id: \.offset) { _, status in
                     tile(UnitInspectionDescriptions.status(status, locale: locale), size: iconSize,
-                         symbol: status.kind == .buff ? "arrow.up" : "arrow.down", prefersSpell: status.kind != .effect)
+                         symbol: status.kind == .buff ? "arrow.up" : "arrow.down", prefersSpell: status.kind != .effect,
+                         count: status.name == "Triumphant Roar" ? Int(exactly: status.power) : nil)
                 }
             }
         }
     }
 
-    private func tile(_ detail: UnitInspectionDescription, size: CGFloat, symbol: String, prefersSpell: Bool = false) -> some View {
+    private func tile(_ detail: UnitInspectionDescription, size: CGFloat, symbol: String, prefersSpell: Bool = false,
+                      count: Int? = nil) -> some View {
         art(detail.title, size: size, symbol: symbol, prefersSpell: prefersSpell)
+            .overlay(alignment: .topTrailing) {
+                if let count, count > 0 {
+                    Text(count, format: .number)
+                        .font(.system(size: max(10, size * 0.24), weight: .black).monospacedDigit())
+                        .foregroundStyle(BattlePalette.parchment)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 2)
+                        .background(BattlePalette.backdrop, in: RoundedRectangle(cornerRadius: 5))
+                        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(BattlePalette.gold, lineWidth: 1))
+                        .padding(1)
+                        .allowsHitTesting(false)
+                }
+            }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(LocalizedStringKey(detail.title)))
+            .accessibilityValue(count.map { $0.formatted() } ?? "")
             .unitInspectionHover(detail, magnifies: true)
     }
 

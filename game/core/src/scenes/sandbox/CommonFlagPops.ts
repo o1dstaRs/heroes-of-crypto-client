@@ -47,6 +47,7 @@ export type FlagPopKind =
     | "dulling_defense"
     | "hamstring"
     | "bitter_experience"
+    | "triumphant_roar"
     | "lucky_strike"
     | "shatter_armor"
     | "leather_armor"
@@ -150,6 +151,7 @@ export const commonFlagPopArt = {
     heal: { url: images.vfx_common_heal_pop_atlas, meta: animationAtlases["Vfx Common Heal"].pop },
     absorb: { url: images.vfx_common_absorb_pop_atlas, meta: animationAtlases["Vfx Common Absorb"].pop },
     ogre_riot: { url: images.vfx_ogre_riot_pop_atlas, meta: animationAtlases["Vfx Ogre Riot"].pop },
+    triumphant_roar: { url: images.vfx_ogre_riot_pop_atlas, meta: animationAtlases["Vfx Ogre Riot"].pop },
     ogre_magic_mirror: {
         url: images.vfx_ogre_magic_mirror_pop_atlas,
         meta: animationAtlases["Vfx Ogre Magic Mirror"].pop,
@@ -161,7 +163,7 @@ const authoredDurations = new Map<FlagPopKind, number>(
         meta.frameDurationsMs!.reduce((sum, ms) => sum + ms, 0),
     ]),
 );
-const atlasLeases = new Map<FlagPopKind, number>();
+const atlasLeases = new Map<string, number>();
 const fadingFlags: ReadonlySet<FlagPopKind> = new Set([
     "hamstring",
     "stun",
@@ -173,6 +175,7 @@ const fadingFlags: ReadonlySet<FlagPopKind> = new Set([
     "lucky_strike",
 ]);
 const restartingFlags: ReadonlySet<FlagPopKind> = new Set([
+    "triumphant_roar",
     "small_specie",
     "multi_attack",
     "penetrating_bite",
@@ -191,16 +194,18 @@ export const commonFlagRestarts = (kind: FlagPopKind): boolean => restartingFlag
 
 /** Share atlas ownership with shader variants using the same painted source. */
 export function retainFlagAtlas(kind: FlagPopKind): void {
-    atlasLeases.set(kind, (atlasLeases.get(kind) ?? 0) + 1);
+    const url = commonFlagPopArt[kind].url;
+    atlasLeases.set(url, (atlasLeases.get(url) ?? 0) + 1);
 }
 export function releaseFlagAtlas(kind: FlagPopKind): void {
-    const remaining = Math.max(0, (atlasLeases.get(kind) ?? 1) - 1);
-    atlasLeases.set(kind, remaining);
+    const url = commonFlagPopArt[kind].url;
+    const remaining = Math.max(0, (atlasLeases.get(url) ?? 1) - 1);
+    atlasLeases.set(url, remaining);
     if (remaining > 0) return;
     queueMicrotask(() => {
-        if (atlasLeases.get(kind) !== 0) return;
-        atlasLeases.delete(kind);
-        void Assets.unload(commonFlagPopArt[kind].url).catch(() => undefined);
+        if (atlasLeases.get(url) !== 0) return;
+        atlasLeases.delete(url);
+        void Assets.unload(url).catch(() => undefined);
     });
 }
 

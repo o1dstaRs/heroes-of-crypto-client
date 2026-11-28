@@ -690,9 +690,18 @@ final class NativeBattle: @unchecked Sendable {
     }
 
     func opponentTurnView(forced: Bool = false) async throws -> BattleView? {
-        try await Task.detached(priority: .userInitiated) {
-            guard self.playOpponent(forced: forced) else { return nil }
-            return try self.view()
-        }.value
+        try await withCheckedThrowingContinuation { continuation in
+            let worker = Thread {
+                continuation.resume(with: Result {
+                    guard self.playOpponent(forced: forced) else { return nil }
+                    return try self.view()
+                })
+            }
+            // Zig search and projection use stack-backed workspaces larger than the Swift task pool's worker stack.
+            worker.name = "Heroes of Crypto opponent"
+            worker.stackSize = 8 * 1024 * 1024
+            worker.qualityOfService = .userInitiated
+            worker.start()
+        }
     }
 }

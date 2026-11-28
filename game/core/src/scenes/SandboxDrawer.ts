@@ -4,7 +4,6 @@ import { drawLeprechaunCloverAura, resetLeprechaunCloverAuras } from "./Leprecha
 import { drawValkyrieBloodAura, resetValkyrieBloodAuras } from "./ValkyrieBloodAura";
 import { drawSatyrSylvanAura, resetSatyrSylvanAuras } from "./SatyrSylvanAura";
 import { drawWyvernPoisonAura, resetWyvernPoisonAuras } from "./WyvernPoisonAura";
-import { GridMath, type IWeightedRoute } from "@heroesofcrypto/common";
 import { drawCrusaderSixSwordsAura, resetCrusaderSixSwordsAuras } from "./CrusaderSixSwordsAura";
 import { drawGriffinQuestionBowAura, resetGriffinQuestionBowAuras } from "./GriffinQuestionBowAura";
 import { drawPegasusWingedSwordAura, resetPegasusWingedSwordAuras } from "./PegasusWingedSwordAura";
@@ -17,7 +16,14 @@ import {
 } from "./AbominationSandAura";
 import { drawZenaChakramAura, resetZenaChakramAuras, ZENA_AURA_PALETTE } from "./ZenaChakramAura";
 import { BlurFilter, BufferImageSource, Container, Graphics, Matrix, Sprite, Texture } from "pixi.js";
-import { FightProperties, GridSettings, HoCConstants, HoCMath, TeamType } from "@heroesofcrypto/common";
+import {
+    FightProperties,
+    GridSettings,
+    HoCConstants,
+    HoCMath,
+    type IWeightedRoute,
+    TeamType,
+} from "@heroesofcrypto/common";
 
 /**
  * The aura rings a unit should DISPLAY: real auras only, each widened by the team's "+N aura range"
@@ -369,6 +375,26 @@ export interface IStackPowerPipRect {
     filled: boolean;
 }
 
+function stackFootprintBounds(cells: readonly HoCMath.XY[], gs: GridSettings) {
+    if (!cells.length) return undefined;
+    let { x: minX, y: minY } = cells[0];
+    let maxX = minX;
+    let maxY = minY;
+    for (const cell of cells) {
+        minX = Math.min(minX, cell.x);
+        maxX = Math.max(maxX, cell.x);
+        minY = Math.min(minY, cell.y);
+        maxY = Math.max(maxY, cell.y);
+    }
+    const size = gs.getCellSize();
+    return {
+        left: gs.getMinX() + minX * size,
+        bottom: gs.getMinY() + minY * size,
+        right: gs.getMinX() + (maxX + 1) * size,
+        top: gs.getMinY() + (maxY + 1) * size,
+    };
+}
+
 /**
  * Where a unit's stack-power pips sit: a centred row of MAX_UNIT_STACK_POWER, laid along the inside of its
  * footprint's lower edge, filled up to its power.
@@ -382,28 +408,18 @@ export const stackPowerPipRects = (
     gs: GridSettings,
     stackPower: number,
 ): IStackPowerPipRect[] => {
+    const bounds = stackFootprintBounds(cells, gs);
+    if (!bounds) return [];
     const size = gs.getCellSize();
-    let minX = Number.POSITIVE_INFINITY;
-    let maxX = Number.NEGATIVE_INFINITY;
-    let minY = Number.POSITIVE_INFINITY;
-    for (const cell of cells) {
-        const position = GridMath.getPositionForCell(cell, gs.getMinX(), gs.getStep(), gs.getHalfStep());
-        minX = Math.min(minX, position.x - size / 2);
-        maxX = Math.max(maxX, position.x + size / 2);
-        minY = Math.min(minY, position.y - size / 2);
-    }
-    if (!Number.isFinite(minX) || !Number.isFinite(minY)) {
-        return [];
-    }
     const total = HoCConstants.MAX_UNIT_STACK_POWER;
     const filled = Math.max(0, Math.min(total, Math.round(stackPower)));
     const gap = size * 0.05;
-    const pipWidth = Math.max(2, Math.min(size * 0.15, ((maxX - minX) * 0.82 - gap * (total - 1)) / total));
-    const pipHeight = Math.max(2, size * 0.07);
+    const pipWidth = Math.min(size * 0.15, ((bounds.right - bounds.left) * 0.82 - gap * (total - 1)) / total);
+    const pipHeight = size * 0.07;
     const rowWidth = pipWidth * total + gap * (total - 1);
-    const left = (minX + maxX) / 2 - rowWidth / 2;
+    const left = (bounds.left + bounds.right) / 2 - rowWidth / 2;
     // The battlefield root is y-up, so the row sits just INSIDE the footprint's lower edge.
-    const bottom = minY + size * 0.1;
+    const bottom = bounds.bottom + size * 0.1;
     return Array.from({ length: total }, (_unused, index) => {
         const x = left + index * (pipWidth + gap);
         return { x1: x, y1: bottom, x2: x + pipWidth, y2: bottom + pipHeight, filled: index < filled };
@@ -1249,8 +1265,12 @@ export class SandboxDrawer {
         if (!footprints?.length || !gs) return;
         const width = Math.max(1, gs.getCellSize() * 0.025);
         for (const { cells, color, stackPower } of footprints) {
-            if (!cells.length) continue;
-            drawUnitFootprint(g, cells, gs, { width, color, alpha: 0.55 }, { color, alpha: 0.18 });
+            const bounds = stackFootprintBounds(cells, gs);
+            if (!bounds) continue;
+            const { left, bottom, right, top } = bounds;
+            g.poly(projectedRectPoints(left, bottom, right, top, gs))
+                .fill({ color, alpha: 0.18 })
+                .stroke({ width, color, alpha: 0.55 });
             SandboxDrawer.drawStackPowerPips(g, cells, gs, color, stackPower);
         }
     }

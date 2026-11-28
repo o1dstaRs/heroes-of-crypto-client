@@ -60,7 +60,6 @@ import { glyphScaleX } from "../pixi/boardMirror";
 import { HOC_GAME_FONT_FAMILY } from "../fontFamilies";
 import { replayActionTextureKeys, replayStateTextureKeys, summonTextureKeys } from "../replay/replayTextureKeys";
 import { dullingDefenseRecipientIds } from "./effect_pops";
-import { teamColor } from "./teamColors";
 import {
     borrowedGraceTransfers,
     borrowedGraceBuffsByThief,
@@ -19233,6 +19232,11 @@ export class Sandbox extends PixiScene {
             this.hoverManager.hoverSelectedCellsSwitchToRed = false;
         }
     }
+    public override setupControls(): void {
+        window.addEventListener("keydown", this.handleKeyDown);
+        window.addEventListener("keyup", this.handleKeyUp);
+        window.addEventListener("blur", this.handleWindowBlur);
+    }
     public override startScene() {
         if (this.creatureAnimationLabEnabled) {
             this.sc_sceneLog.updateLog("Animation Lab keeps the sandbox in placement mode");
@@ -19243,11 +19247,6 @@ export class Sandbox extends PixiScene {
         if (!leftBottomPlacement || !rightTopPlacement) {
             return false;
         }
-
-        // Add keyboard listeners for Alt key
-        window.addEventListener("keydown", this.handleKeyDown);
-        window.addEventListener("keyup", this.handleKeyUp);
-        window.addEventListener("blur", this.handleWindowBlur);
 
         if (
             this.unitsHolder.getAllAlliesPlaced(
@@ -19350,7 +19349,7 @@ export class Sandbox extends PixiScene {
     };
     private handleKeyUp = (e: KeyboardEvent) => {
         if (e.key === "Shift") this.shiftHeld = false;
-        if (e.key === "Alt") {
+        if ((e.key === "Alt" || e.code === "AltLeft" || e.code === "AltRight") && !e.altKey) {
             this.altHeld = false;
             this.unitsOverlay.setShowAllAmounts(false);
         }
@@ -19364,10 +19363,13 @@ export class Sandbox extends PixiScene {
         if (!this.abominationDustContainer) this.abominationDustContainer = new Container();
         if (!this.abominationGustContainer) this.abominationGustContainer = new Container();
         if (!this.shotRangeCornerContainer) this.shotRangeCornerContainer = new Container();
-        // ALT's ground wash reads as floor paint like the reachable-cell fills, and sits a hair above them
-        // so a held key is never buried under the movement area it is meant to be read beside. Units start
-        // at z=50 and keep standing on top of it.
-        this.attachToWorldRoot(this.altInspectGraphics, 49.6);
+        if (!this.altInspectGraphics) {
+            this.altInspectGraphics = new Graphics({ label: "Alt stack footprints" });
+            this.altInspectGraphics.visible = false;
+            this.altInspectGraphics.eventMode = "none";
+        }
+        // Paint over movement guides and the fire pit, under the creatures and targeting previews.
+        this.attachToWorldRoot(this.altInspectGraphics, 52);
         // Reachable-cell fills belong to the floor. Tombstones start at z=50, so their overhanging tops
         // naturally cover the neighbouring-cell sheet instead of being cut by its bright frame.
         this.attachToWorldRoot(this.movementGraphics, 49.5);
@@ -20707,6 +20709,29 @@ export class Sandbox extends PixiScene {
                     this.destroyEventDeletedUnit(event.unitId, unitSnapshot);
                     shouldRefreshVisibleState = true;
                     break;
+                case "effects_applied": {
+                    const rallied = new Set(
+                        event.applications
+                            .filter(
+                                (entry) =>
+                                    entry.kind === "buff" &&
+                                    entry.name === HoCConstants.TRIUMPHANT_ROAR &&
+                                    !entry.resisted,
+                            )
+                            .map((entry) => entry.unitId),
+                    );
+                    for (const id of rallied) {
+                        const unit = this.renderableForEffectPop(id);
+                        if (!unit || unit.isDead()) continue;
+                        unit.flashBuffApplied();
+                        this.combatVisuals?.spawnCommonFlagPop(unit, "triumphant_roar");
+                    }
+                    if (this.sc_selectedUnitProperties && rallied.has(this.sc_selectedUnitProperties.id)) {
+                        this.refreshSelectedUnitCard();
+                    }
+                    shouldRefreshVisibleState ||= rallied.size > 0;
+                    break;
+                }
                 case "pyre_exploded":
                     this.playPyreDeath(event.unitId);
                     shouldRefreshVisibleState = true;
@@ -22406,7 +22431,7 @@ export class Sandbox extends PixiScene {
     private static readonly ATLAS_PREWARM_QUIET_SCANS = 180;
     private static readonly ATLAS_PREWARM_QUIET_INTERVAL_MS = 1000;
     private altInspectGraphics?: Graphics;
-    private altInspectPainted = false;
+    private altInspectLayout = "";
     protected sc_mapStateHydrated = false;
     protected capturePlacementSelection(): IPlacementSelectionCapture {
         return {
@@ -23911,39 +23936,30 @@ export class Sandbox extends PixiScene {
     }
     private drawAltInspectOverlay(): void {
         const g = this.altInspectGraphics;
-        if (!g) {
-            return;
-        }
+        if (!g) return;
         const footprints = this.altInspectFootprints();
-        if (!footprints.length) {
-            if (this.altInspectPainted) {
-                g.clear();
-                g.visible = false;
-                this.altInspectPainted = false;
-            }
-            return;
-        }
-        g.visible = true;
+        const layout = footprints.length ? JSON.stringify(footprints) : "";
+        if (layout === this.altInspectLayout) return;
+        this.altInspectLayout = layout;
         g.clear();
-        SandboxDrawer.drawAltInspect(g, footprints, this.sc_sceneSettings.getGridSettings());
-        this.altInspectPainted = true;
+        g.visible = footprints.length > 0;
+        if (g.visible) SandboxDrawer.drawAltInspect(g, footprints, this.sc_sceneSettings.getGridSettings());
     }
     private altInspectFootprints(): IAltInspectFootprint[] {
-        if (!this.altHeld || !FightStateManager.getInstance().getFightProperties().hasFightStarted()) {
-            return [];
-        }
+        if (!this.altHeld || this.sc_renderSpellBookOverlay) return [];
+        const fight = FightStateManager.getInstance().getFightProperties();
+        if (!fight.hasFightStarted() || fight.hasFightFinished()) return [];
         const inspected: IAltInspectFootprint[] = [];
         for (const unit of this.unitsHolder.getAllUnits().values()) {
             if (unit.isDead()) continue;
-            const cells = unit.getCells().filter((cell) => this.grid.getOccupantUnitId(cell) === unit.getId());
+            const cells = this.grid.getRegisteredCells(unit.getId());
             if (!cells.length) continue;
             const team = unit.getTeam();
             inspected.push({
                 cells,
                 color:
-                    team === TeamVals.NO_TEAM
-                        ? NO_TEAM_ALT_INSPECT_COLOR
-                        : (personalArmyPresetFor(team)?.color ?? teamColor(team)),
+                    personalArmyPresetFor(team)?.color ??
+                    (team === TeamVals.LEFT ? 0x46d160 : team === TeamVals.RIGHT ? 0xff5a3f : 0xd8c29c),
                 stackPower: unit.getStackPower(),
             });
         }
@@ -24028,5 +24044,3 @@ const CHAKRAM_FLIGHTLESS_HOP_MS = 150;
 const FIREFORGED_SWORD_REPEAT_DELAY_MS = 260;
 /** Pause between a contact's response (or the unanswered blow) and its Fire Shield burn. */
 const FIRE_SHIELD_REFLECTION_DELAY_MS = 280;
-
-const NO_TEAM_ALT_INSPECT_COLOR = 0xd0d0d0;

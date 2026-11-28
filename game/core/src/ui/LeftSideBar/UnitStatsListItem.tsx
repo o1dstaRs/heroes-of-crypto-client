@@ -1173,7 +1173,11 @@ const EffectTiles: React.FC<{
                                     willChange: "opacity, transform",
                                 }}
                             />
-                            <StackCountBadge stacks={effect.stacks} tileSize={effectTileSize(metrics)} />
+                            <StackCountBadge
+                                stacks={effect.stacks}
+                                minimum={effect.name === HoCConstants.TRIUMPHANT_ROAR ? 1 : undefined}
+                                tileSize={effectTileSize(metrics)}
+                            />
                         </Box>
                     </Tooltip>
                 ))}

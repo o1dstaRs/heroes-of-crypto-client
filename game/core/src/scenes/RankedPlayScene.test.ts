@@ -54,7 +54,7 @@ import {
     spellOutcomeSceneLogLines,
 } from "./RankedPlayScene";
 import { RenderableUnit } from "./RenderableUnit";
-import { shouldDisplayAppliedBuff } from "../pixi/PixiScene";
+import { PixiScene, shouldDisplayAppliedBuff } from "../pixi/PixiScene";
 
 const unitState = (overrides: Partial<AuthoritativeUnitState>): AuthoritativeUnitState => ({
     id: "unit",
@@ -95,6 +95,26 @@ const placementSnapshot = (units: AuthoritativeUnitState[]): AuthoritativeGameSn
     centerDried: false,
     units,
     upNext: [],
+});
+
+test("a ranked snapshot restores the Triumphant Roar count to the unit card", () => {
+    const unit = unitState({
+        buffs: ["Triumphant Roar"],
+        buffLaps: [15],
+        buffDescriptions: ["+3 Attack from enemy stacks destroyed.;3;"],
+    });
+    const state = authoritativeSnapshotToSandboxSceneState({
+        ...placementSnapshot([unit]),
+        phase: 2,
+        fightStarted: true,
+    });
+    expect(PixiScene.prototype.getUnitVisibleImpact(state.units[0].properties).buffs).toEqual([
+        expect.objectContaining({
+            name: "Triumphant Roar",
+            stacks: 3,
+            description: "+3 Attack from enemy stacks destroyed.",
+        }),
+    ]);
 });
 
 describe("ranked barrel placement permissions", () => {

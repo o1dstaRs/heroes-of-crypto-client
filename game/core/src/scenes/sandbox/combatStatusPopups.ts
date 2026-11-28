@@ -42,6 +42,7 @@ const STATUS_POP_KINDS: ReadonlySet<FlagPopKind> = new Set([
     "blacksmith_armor",
     "blacksmith_weapon",
     "ogre_riot",
+    "triumphant_roar",
     "ogre_magic_mirror",
     "satyr_courage",
     "satyr_helping_hand",

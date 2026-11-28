@@ -62,6 +62,7 @@ const abilityIconOverrides: Readonly<Record<string, string>> = {
     "Arrows Wingshield Blessing": "/assets/images/units/abilities/arrows_wingshield_aura_256.webp",
     "Rallying Volley Blessing": "/assets/images/units/abilities/rallying_volley_blessing_256.webp",
     "Sharpened Weapons Blessing": "/assets/images/units/abilities/sharpened_weapons_aura_256.webp",
+    "Triumphant Roar": "/assets/images/spells/riot_256.webp",
 };
 
 const abilityIcon = (name: string): string =>

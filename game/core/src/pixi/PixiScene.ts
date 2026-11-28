@@ -22,6 +22,7 @@ import {
     GridType,
     SynergyWithLevel,
     AbilityHelper,
+    HoCConstants,
     Artifact,
     GridSettings,
     type GameAction,
@@ -928,7 +929,13 @@ export abstract class PixiScene {
                     continue;
                 }
 
-                const description = fillDescProps(unitProperties.applied_buffs_descriptions[i]);
+                const rawDescription = unitProperties.applied_buffs_descriptions[i];
+                const description = fillDescProps(rawDescription);
+                // Ranked snapshots carry the count in the display row's first property.
+                const stacks =
+                    buffName === HoCConstants.TRIUMPHANT_ROAR
+                        ? unitProperties.applied_buffs_powers[i] || Number(rawDescription.split(";").at(-2))
+                        : undefined;
 
                 visibleBuffsImpact.push({
                     name: buffName,
@@ -938,6 +945,7 @@ export abstract class PixiScene {
                     stackPower: 0,
                     isStackPowered: false,
                     isAura: HoCConfig.isAuraEffectName(buffName),
+                    stacks: stacks && Number.isSafeInteger(stacks) && stacks > 0 ? stacks : undefined,
                     appliedOrder: this.statusApplicationOrder?.get(unitProperties.id, buffName, true),
                 });
             }
