@@ -24,11 +24,10 @@ struct BattleDamageForecast: View {
             let logical = BattlefieldProjection.logicalCenter(target.cells)
             let presentation = CreatureAnimation.boardPresentation(target, position: logical,
                                                                     projection: projection, facing: facing)
-            let flagHeight = BattleStackFlag.height(for: projection.spriteCellSize)
-            let flag = CreatureAnimation.flagPosition(for: target.name, presentation: presentation,
-                                                      projection: projection, facing: facing, height: flagHeight)
-            let tagRaise = target.responded ? (max(17, projection.spriteCellSize * 0.42) - flagHeight) / 2 : 0
-            let anchor = CGPoint(x: flag.x, y: flag.y - flagHeight / 2 - tagRaise)
+            let flag = CreatureAnimation.flagLayout(for: target.name, presentation: presentation,
+                                                    projection: projection, facing: facing)
+            let anchor = flag?.effectAnchor(responded: target.responded) ??
+                CGPoint(x: presentation.ground.x, y: presentation.ground.y - presentation.height)
             let arrow = divisor.map(Self.rangeArrow)
             var rows = [Row(text: damage, color: 0xff3333, icon: arrow, iconScale: 1.45, spacing: 4)]
             if let kills { rows.append(Row(text: kills, color: 0xffffff, icon: "combat_kills_skull_icon_v1", iconScale: 1.3)) }

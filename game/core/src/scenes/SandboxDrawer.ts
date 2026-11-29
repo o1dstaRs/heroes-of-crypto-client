@@ -307,6 +307,7 @@ export interface IGameplayDrawContext {
     sc_isAnimating: boolean;
     currentActiveUnit?: RenderableUnit;
     hoverManager: HoverManager;
+    hoveredUnitFootprint?: IHoveredUnitFootprint;
     sidebarUnitRanges?: {
         xy: HoCMath.XY;
         attackRange: number; // World distance radius
@@ -433,6 +434,12 @@ export interface IAltInspectFootprint {
     stackPower: number;
 }
 
+export interface IHoveredUnitFootprint {
+    cells: readonly HoCMath.XY[];
+    color: number;
+    strokeWidth: number;
+}
+
 export interface IPlacementDrawContext {
     fightProps: FightProperties;
     placementManager: PlacementManager;
@@ -453,6 +460,7 @@ export interface IPlacementDrawContext {
      * without it. Empty/omitted draws nothing.
      */
     occupiedFootprints?: readonly (readonly HoCMath.XY[])[];
+    hoveredUnitFootprint?: IHoveredUnitFootprint;
     /** Grid settings for the occupied-cell wash (the polygons are perspective-projected). */
     gridSettings?: GridSettings;
     /**
@@ -728,6 +736,8 @@ export class SandboxDrawer {
             if (route?.length) drawMovementPathPreview(g, route, currentActiveUnit, gs, fightProps.getFireWalls());
         }
 
+        SandboxDrawer.drawHoveredUnitFootprint(g, ctx.hoveredUnitFootprint, gs);
+
         // The silhouette shows the creature, while these cells show the exact board footprint it will
         // occupy after a move or a melee approach. This is especially important for 2x2 creatures.
         ctx.hoverManager.drawHoverBattlefieldFootprint(g);
@@ -773,11 +783,21 @@ export class SandboxDrawer {
             // Under the zones and under the hover preview: an occupied-ground wash must never outrank
             // the cell the player is about to click, and the hover's own footprint reads on top of it.
             SandboxDrawer.drawOccupiedFootprints(g, ctx.occupiedFootprints, ctx.gridSettings);
+            SandboxDrawer.drawHoveredUnitFootprint(g, ctx.hoveredUnitFootprint, ctx.gridSettings);
             hoverManager.drawHoverPlacementCell(g);
         } else {
             placementManager.concealPersistentZones();
             placementFrameContainer.removeChildren();
         }
+    }
+    private static drawHoveredUnitFootprint(
+        g: Graphics,
+        footprint: IHoveredUnitFootprint | undefined,
+        gs: GridSettings | undefined,
+    ): void {
+        if (!footprint || !gs) return;
+        const { cells, color, strokeWidth } = footprint;
+        drawUnitFootprint(g, cells, gs, { color, alpha: 0.82, width: strokeWidth }, { color, alpha: 0.24 });
     }
     private static drawOccupiedFootprints(
         g: Graphics,

@@ -9,6 +9,7 @@ struct BattleTurnFooter: View {
     let pausedAt: ContinuousClock.Instant?
     let width: CGFloat
     let requestTime: (() -> Void)?
+    let queueScrollEnabled: Bool
     let inspect: (Stack) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -22,7 +23,7 @@ struct BattleTurnFooter: View {
                            startPoint: .leading, endPoint: .trailing)
                 .frame(height: 1)
                 .accessibilityHidden(true)
-            BattleTurnQueue(stacks: queue, width: max(0, width - 12), inspect: inspect)
+            BattleTurnQueue(stacks: queue, width: max(0, width - 12), inspect: inspect, wheelEnabled: queueScrollEnabled)
                 .help("Hold Option (⌥) to view the full turn order")
         }
         .padding(.horizontal, 6)
@@ -194,6 +195,7 @@ private struct BattleTurnQueue: View {
     let width: CGFloat
     let inspect: (Stack) -> Void
     var expandedHeight: CGFloat? = nil
+    var wheelEnabled = true
     @State private var firstVisible: Int?
     @State private var wheelDistance: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -235,21 +237,30 @@ private struct BattleTurnQueue: View {
             }
         }
         .background {
-            if expanded, lastLeadingIndex > 0 {
-                BattleQueueWheelMonitor { delta in
-                    let step = (avatar + gap) / 2
-                    if wheelDistance.sign != delta.sign { wheelDistance = 0 }
-                    wheelDistance += delta
-                    let cards = Int(wheelDistance / step)
+            if wheelEnabled, lastLeadingIndex > 0 {
+                BattleQueueWheelMonitor { delta, precise in
+                    let cards: Int
+                    if precise {
+                        let step = min(40, (avatar + gap) / 2)
+                        if wheelDistance.sign != delta.sign { wheelDistance = 0 }
+                        wheelDistance += delta
+                        cards = Int(wheelDistance / step)
+                        wheelDistance -= CGFloat(cards) * step
+                    } else {
+                        wheelDistance = 0
+                        cards = delta > 0 ? 1 : -1
+                    }
                     guard cards != 0 else { return }
-                    wheelDistance -= CGFloat(cards) * step
                     let current = stacks.firstIndex { $0.id == firstVisible } ?? 0
                     firstVisible = stacks[min(lastLeadingIndex, max(0, current + cards))].id
                 }
             }
         }
         .padding(.leading, expanded ? 0 : 2)
-        .onChange(of: stacks.first?.id, initial: true) { firstVisible = stacks.first?.id }
+        .onChange(of: stacks.first?.id, initial: true) {
+            firstVisible = stacks.first?.id
+            wheelDistance = 0
+        }
     }
 
     @ViewBuilder private func portrait(_ stack: Stack, width: CGFloat, height: CGFloat, active: Bool, pulsing: Bool) -> some View {

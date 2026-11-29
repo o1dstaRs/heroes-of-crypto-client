@@ -4,7 +4,9 @@ import type { BrutalityPose } from "./ZenaBrutalityVfx";
 import { GORE_FRAGMENT, GORE_MIST_FRAGMENT, GORE_MIST_VERTEX, GORE_VERTEX } from "./CyclopsGoreShaders";
 
 export const CYCLOPS_GORE_PARTICLES = 64 * 80;
-export const CYCLOPS_GORE_LIFE = 2.15;
+const GORE_ANIMATION_SECONDS = 2.15;
+export const CYCLOPS_GORE_SPEED = 1.1;
+export const CYCLOPS_GORE_LIFE = GORE_ANIMATION_SECONDS / CYCLOPS_GORE_SPEED;
 export const CYCLOPS_GORE_MAX_ACTIVE = 12;
 type SharedGrid = { geometry: Geometry; users: number };
 type Burst = {
@@ -212,11 +214,12 @@ export class CyclopsGoreVfx {
         this.bursts.length = 0;
     }
     private draw(burst: Burst): void {
-        burst.particleShader.resources.goreUniforms.uniforms.uTime = burst.age;
-        burst.mistShader.resources.mistUniforms.uniforms.uTime = burst.age;
-        burst.mist.visible = burst.age < 0.85;
-        burst.particles.visible = burst.age < 1.85;
-        burst.ground.alpha = smooth(0.06, 0.23, burst.age) * (1 - smooth(1.25, CYCLOPS_GORE_LIFE, burst.age));
+        const time = burst.age * CYCLOPS_GORE_SPEED;
+        burst.particleShader.resources.goreUniforms.uniforms.uTime = time;
+        burst.mistShader.resources.mistUniforms.uniforms.uTime = time;
+        burst.mist.visible = time < 0.85;
+        burst.particles.visible = time < 1.85;
+        burst.ground.alpha = smooth(0.06, 0.23, time) * (1 - smooth(1.25, GORE_ANIMATION_SECONDS, time));
     }
     private dispose(burst: Burst): void {
         if (burst.disposed) return;

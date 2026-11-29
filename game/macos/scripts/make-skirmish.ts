@@ -10,8 +10,14 @@ import {
 } from "../../core/src/pixi/battlefieldArtwork";
 import { FINAL_STATIC_BATTLEFIELD_TEXTURES } from "../../core/src/pixi/battlefieldTextureKeys";
 import { BATTLEFIELD_HEIGHT_RATIO } from "../../core/src/pixi/boardFit";
-import { LOADING_EXIT_FADE_MS, minimumLoadingScreenDurationMs } from "../../core/src/pixi/loadingProgress";
+import {
+    LOADING_EXIT_FADE_MS,
+    LOADING_STARTUP_PROGRESS,
+    LOADING_STARTUP_RAMP_MS,
+    minimumLoadingScreenDurationMs,
+} from "../../core/src/pixi/loadingProgress";
 import { normalizeLoadingScreenFireTuning } from "../../core/src/scenes/loadingScreenFireTuning";
+import { battlefieldStackFlag } from "../../core/src/scenes/battlefieldStackFlag";
 import { DEFAULT_MOVEMENT_AREA_TUNING } from "../../core/src/scenes/movementAreaTuning";
 import { BATTLEFIELD_GRID_ROWS } from "../../core/src/scenes/sandbox/BattlefieldVisualGrid";
 import { AMBIENT_FIRE_DEFINITIONS } from "../../core/src/scenes/sandbox/ambientFireTuning";
@@ -261,6 +267,7 @@ for (const event of [
     "blacksmith_cast",
     "summon",
     "water_shield_dissolve",
+    "last_fuse_explosion",
 ]) {
     copyFileSync(join(corePublic, "audio/events", `${event}.mp3`), join(sounds, `${event}.mp3`));
 }
@@ -284,6 +291,8 @@ if (images) {
         JSON.stringify({
             minimumDurationMs: minimumLoadingScreenDurationMs("Sandbox"),
             fadeDurationMs: LOADING_EXIT_FADE_MS,
+            startupProgress: LOADING_STARTUP_PROGRESS,
+            startupRampMs: LOADING_STARTUP_RAMP_MS,
             fire: normalizeLoadingScreenFireTuning(undefined),
         }),
     );
@@ -478,8 +487,11 @@ if (images) {
     }
 }
 bundleProjectiles(output);
-bundleAnimations(
+writeFileSync(join(output, "battle-stack-flag.json"), JSON.stringify(battlefieldStackFlag));
+await bundleAnimations(
     output,
     catalogue.map(({ creatureName }) => creatureName),
+    process.argv[3],
+    process.argv[4],
 );
 bundleSidebarPortraits(output);

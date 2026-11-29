@@ -6,6 +6,7 @@ import {
     queueScrollLeftForPointer,
     queueScrollState,
     queueWheelDelta,
+    scrollQueueFromWheel,
     upNextQueueCardWidth,
     upNextQueueFit,
     upNextQueueRowWidth,
@@ -88,7 +89,7 @@ describe("the drawn scrollbar's geometry", () => {
     });
 });
 
-describe("scrolling the Alt queue", () => {
+describe("scrolling the turn order", () => {
     test("a vertical wheel moves the horizontal row, and a sideways swipe keeps its own axis", () => {
         expect(queueWheelDelta(0, 120)).toBe(120);
         expect(queueWheelDelta(0, -40)).toBe(-40);
@@ -102,6 +103,33 @@ describe("scrolling the Alt queue", () => {
         expect(queueWheelDelta(0, 3, 1)).toBe(72);
         expect(queueWheelDelta(0, -1, 2, 500)).toBe(-500);
         expect(queueWheelDelta(0, 1, 2, 0)).toBe(400);
+    });
+
+    test("an overflowing queue consumes the wheel once and keeps browser pinch zoom available", () => {
+        const row = { scrollWidth: 800, clientWidth: 400, scrollLeft: 100 } as HTMLDivElement;
+        const wheel = (ctrlKey = false) =>
+            Object.assign(new Event("wheel", { cancelable: true }), {
+                deltaMode: 1,
+                deltaX: -2,
+                deltaY: 1,
+                ctrlKey,
+            }) as WheelEvent;
+
+        const gesture = wheel();
+        scrollQueueFromWheel(row, gesture);
+        expect(row.scrollLeft).toBe(52);
+        expect(gesture.defaultPrevented).toBe(true);
+
+        const pinch = wheel(true);
+        scrollQueueFromWheel(row, pinch);
+        expect(row.scrollLeft).toBe(52);
+        expect(pinch.defaultPrevented).toBe(false);
+
+        const fittingRow = { scrollWidth: 400, clientWidth: 400, scrollLeft: 0 } as HTMLDivElement;
+        const unhandled = wheel();
+        scrollQueueFromWheel(fittingRow, unhandled);
+        expect(fittingRow.scrollLeft).toBe(0);
+        expect(unhandled.defaultPrevented).toBe(false);
     });
 
     test("dragging the thumb puts it under the pointer and stays inside the row", () => {

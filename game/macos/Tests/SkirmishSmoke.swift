@@ -86,6 +86,9 @@ struct SkirmishSmoke {
             try checkAnimationFrames(opening.stacks)
             try checkIdleRoster(setup.creatures, resources: resources)
             try checkBoardFraming(opening.stacks, artwork: artwork)
+            if let path = CommandLine.arguments.dropFirst(2).first, FileManager.default.fileExists(atPath: path) {
+                try checkCreatureBoardPlacement(URL(fileURLWithPath: path), artwork: artwork)
+            }
             try checkProjectileAssets(url.deletingLastPathComponent())
             try checkBowReleases(setup, resources: resources, artwork: artwork)
             try require(BattlefieldAtlas.frame("vfx_pegasus_feather_atlas_v7.webp", columns: 2, rows: 2, index: 3) != nil &&
@@ -209,6 +212,22 @@ struct SkirmishSmoke {
                                 playback.position(movedStack, at: 0, projection: projection) == start &&
                                 playback.position(movedStack, at: playback.duration, projection: projection) == end,
                                 "the rendered movement must pass between its actual start and end")
+                    let walk = try playback.actions.first { $0.moment.actor == active.id && $0.moveEnd > $0.start }
+                        .unwrap("the moving stack lost its flag's walk phase")
+                    let midway = (walk.start + walk.moveEnd) / 2
+                    let from = BattlefieldProjection.logicalCenter(active.cells)
+                    let along = playback.logicalPosition(movedStack, at: midway)
+                    let facing = playback.facing(for: movedStack, elapsed: midway, reducedMotion: false)
+                    let still = CreatureAnimation.boardPresentation(active, position: from, projection: projection, facing: facing)
+                    let walking = CreatureAnimation.boardPresentation(movedStack, position: along, projection: projection, facing: facing)
+                    let origin = try CreatureAnimation.flagLayout(for: active.name, presentation: still, projection: projection,
+                                                                   facing: facing).unwrap("missing the flag before the walk")
+                    let flag = try playback.stackFlag(for: movedStack, at: along, board: walking, projection: projection,
+                                                      facing: facing, elapsed: midway, reduceMotion: false)
+                        .unwrap("missing the flag during the walk")
+                    let traveled = playback.position(movedStack, at: midway, projection: projection).y - start.y
+                    try require(abs(flag.top.y - origin.top.y - traveled) < 0.001 && playback.previousActive == active.id,
+                                "the moving flag lost its route clearance or changed active stacks before arrival")
                     moved = true
                 } else {
                     try require(fight.perform(.endTurn), "End turn was rejected")
@@ -901,6 +920,7 @@ struct SkirmishSmoke {
                                                     loadouts: [.player: quiverLoadout], automated: [], boardSeed: 147)
         try require(blocked.ready(), "could not start the two-obstacle shot fixture")
         let beforeObstacles = try turn(elf.name, in: blocked)
+        try require(beforeObstacles.attackHighlightTargets.isEmpty, "a shot spent on two obstacles highlighted the enemy behind them")
         try require(beforeObstacles.obstacleTargets.contains(farStone) && blocked.choose(farStone),
                     "could not shoot at the two obstacles")
         let afterObstacles = try blocked.view()
@@ -1022,17 +1042,18 @@ struct SkirmishSmoke {
                     let wound = try playback.combatCues.first {
                         $0.stack.id == victim.id && $0.isDeepWoundsImpact
                     }.unwrap("missing the Griffin's cut")
-                    try require(wound.started == damage.started && wound.endsAt == damage.endsAt,
-                                "Griffin's cut did not share the damage clock")
+                    try require(wound.started == damage.started && wound.duration == BattleFloatingResult.style.duration &&
+                                damage.endsAt > wound.endsAt,
+                                "Griffin's cut did not land with the damage or retain its authored timing")
                     let projection = BattlefieldProjection(data: artwork, width: 800, height: 650, legacySize: 650)
                     let facing = playback.facing(for: victim, elapsed: strike.impact, reducedMotion: false)
                     let body = CreatureAnimation.boardPresentation(victim, position: wound.position, projection: projection, facing: facing)
                     let pose = playback.pose(for: victim, elapsed: strike.impact, idleTime: 0, fallen: false)
                     let frame = CreatureAnimation.frame(victim.name, pose: pose)
                     let cut = body.deepWoundsBounds(frame: frame, facing: facing, cellWidth: projection.screenCellWidth)
-                    let flag = CreatureAnimation.flagPosition(for: victim.name, presentation: body, projection: projection,
-                                                              facing: facing, height: 12)
-                    try require(cut.midY > flag.y && cut.midY < body.ground.y && cut.width == cut.height,
+                    let flag = try CreatureAnimation.flagLayout(for: victim.name, presentation: body, projection: projection,
+                                                                facing: facing).unwrap("missing Griffin's count flag")
+                    try require(cut.midY > flag.center.y && cut.midY < body.ground.y && cut.width == cut.height,
                                 "Deep Wounds was positioned off the Griffin's body")
                     try require(!playback.statusStack(for: survivor, elapsed: strike.impact - 0.001, reducedMotion: false)
                         .statuses.contains { $0.name == "Deep Wounds" } &&
@@ -1352,9 +1373,12 @@ struct SkirmishSmoke {
     private static func checkGoblinKnightIdle() async throws {
         let creature = "Goblin Knight"
         let rest = CreaturePose(action: .idle, time: 0)
+        let gesture = CreaturePose(action: .idle, time: 7)
         CreatureAnimation.prewarm(creature, action: .idle)
         let deadline = ContinuousClock.now + .seconds(5)
-        while CreatureAnimation.frame(creature, pose: rest, inBackground: true) == nil && ContinuousClock.now < deadline {
+        while ContinuousClock.now < deadline &&
+                (CreatureAnimation.frame(creature, pose: rest, inBackground: true) == nil ||
+                 CreatureAnimation.frame(creature, pose: gesture, inBackground: true) == nil) {
             try await Task.sleep(for: .milliseconds(10))
         }
         let idle = try CreatureAnimation.frame(creature, pose: rest, inBackground: true)
@@ -1363,8 +1387,9 @@ struct SkirmishSmoke {
             let pose = CreaturePose(action: .idle, time: time)
             let frame = try CreatureAnimation.frame(creature, pose: pose, inBackground: true)
                 .unwrap("missing Goblin Knight's idle cel at \(time)")
+            let matchingAspect = frame.image.width * idle.image.height == idle.image.width * frame.image.height
             try require(frame.index == index && frame.foot == idle.foot && frame.heightScale == idle.heightScale &&
-                        frame.anchorX == idle.anchorX && frame.image.width == idle.image.width,
+                        frame.anchorX == idle.anchorX && matchingAspect,
                         "Goblin Knight lost the browser's gesture timing or standing registration at \(time)")
             if index == 7 {
                 try require(framePixels(frame.image) != framePixels(idle.image), "Goblin Knight's sword gesture drew its standing pose")
@@ -1448,6 +1473,22 @@ struct SkirmishSmoke {
             }
         }
         let idle = try CreatureAnimation.frame("Wolf", pose: CreaturePose(action: .idle, time: 0)).unwrap("missing Wolf rest")
+        func wolfTorsoColor(_ frame: CreatureAnimation.Frame) throws -> [Double] {
+            let scale = CGFloat(frame.image.width) / 768
+            let torso = CGRect(x: 269 * scale, y: 334 * scale, width: 83 * scale, height: 63 * scale).integral
+            let pixels = try frame.image.cropping(to: torso).flatMap(framePixels).unwrap("missing the Wolf's torso")
+            return (0..<3).map { channel in
+                let sum = stride(from: channel, to: pixels.count, by: 4).reduce(0) { $0 + Int(pixels[$1]) }
+                return Double(sum) / Double(pixels.count / 4)
+            }
+        }
+        let restingColor = try wolfTorsoColor(idle)
+        for time in [1.25, 1.6, 2.0, 4.25] {
+            let frame = try CreatureAnimation.frame("Wolf", pose: CreaturePose(action: .idle, time: time))
+                .unwrap("missing Wolf idle cel at \(time)")
+            let color = try wolfTorsoColor(frame)
+            try require(zip(color, restingColor).allSatisfy { abs($0.0 - $0.1) < 15 }, "the Wolf's fur changed color during its idle")
+        }
         let walk = try CreatureAnimation.frame("Wolf", pose: CreaturePose(action: .walk, time: 0.12)).unwrap("missing Wolf walk")
         let attack = try CreatureAnimation.frame("Wolf", pose: CreaturePose(action: .attack, time: 0)).unwrap("missing Wolf attack")
         let footOffsets = zip([idle, walk, attack], [CGFloat(0.909), 0.957, 0.808]).map { frame, sole in
@@ -1455,6 +1496,20 @@ struct SkirmishSmoke {
         }
         try require(footOffsets.max()! - footOffsets.min()! < 0.015, "Wolf switched to a different floor anchor")
         try require(attack.heightScale > 1.30, "Wolf shrank to fit the wider attack canvas")
+        let rider = "Wolf Rider"
+        let riderIdle = try CreatureAnimation.frame(rider, pose: CreaturePose(action: .idle, time: 0))
+            .unwrap("missing Wolf Rider rest")
+        let riderRest = try framePixels(riderIdle.image).unwrap("Wolf Rider rest is transparent")
+        for pose in [CreaturePose(action: .hit, time: 0), CreaturePose(action: .death, time: 0)] +
+            [nil, "up", "down"].map({ CreaturePose(action: .meleeAttack, time: 0, verticalAttack: $0) }) {
+            let frame = try CreatureAnimation.frame(rider, pose: pose).unwrap("missing Wolf Rider \(pose.action.rawValue)")
+            let pixels = try framePixels(frame.image).unwrap("Wolf Rider \(pose.action.rawValue) is transparent")
+            let alpha = stride(from: 3, to: riderRest.count, by: 4).filter { max(riderRest[$0], pixels[$0]) >= 128 }
+            let shared = alpha.filter { min(riderRest[$0], pixels[$0]) >= 128 }.count
+            try require(!alpha.isEmpty && shared * 100 >= alpha.count * 95 &&
+                        abs(frame.foot - riderIdle.foot) < 0.001 && abs(frame.heightScale - riderIdle.heightScale) < 0.001,
+                        "Wolf Rider \(pose.action.rawValue) changed the mount, facing or grounding on its first cel")
+        }
         for (creature, expectedScale) in [("Battle Mage", CGFloat(1152.0 / 768)), ("Griffin", 1024.0 / 768)] {
             let standing = try CreatureAnimation.frame(creature, pose: CreaturePose(action: .idle, time: 0))
                 .unwrap("missing \(creature)'s standing frame")
@@ -1576,7 +1631,7 @@ struct SkirmishSmoke {
         let resting = try CreatureAnimation.frame("Leprechaun", pose: CreaturePose(action: .idle, time: 0))
             .unwrap("missing the Leprechaun’s standing pose")
         try require(abs(resting.heightScale - 1024.0 / 768) < 0.0001 && abs(resting.widthRatio - 1) < 0.0001 &&
-                    abs(resting.foot - 872.0 / 1024) < 0.0001,
+                    abs(resting.foot - (128.0 + 730.0) / 1024) < 0.0001,
                     "the padded Leprechaun idle canvas lost the browser’s scale or sole anchor")
         let corrected = try framePixels(resting.image).unwrap("missing corrected Leprechaun pixels")
         let cloth = stride(from: 0, to: raw.count, by: 4).filter { i in
@@ -1593,6 +1648,10 @@ struct SkirmishSmoke {
         let area = CGRect(x: 0, y: 6, width: 5, height: 5)
         let board = CGRect(x: 0, y: 0, width: 16, height: 16)
         let narrowed = board.insetBy(dx: 2, dy: 2)
+        let fieldBounds = BattlefieldAuraRenderer.fieldVertices(area: area, visible: area, projection: projection)
+            .reduce(CGRect.null) { bounds, vertex in
+                bounds.union(CGRect(x: CGFloat(vertex.position.x), y: CGFloat(vertex.position.y), width: 0, height: 0))
+            }.integral
         var previousFrame: Data?
         for (name, inward) in [("Dryad", false), ("Peasant", true)] {
             let first = try BattlefieldWindAura.image(area: area, board: board, projection: projection, time: 1.23,
@@ -1607,6 +1666,8 @@ struct SkirmishSmoke {
                         "\(name)'s waves stopped moving or shifted their range")
             try require(clipped.bounds.width < first.bounds.width && clipped.bounds.maxX == first.bounds.maxX,
                         "narrowing shifted the far edge of \(name)'s aura")
+            try require(inward ? first.bounds.contains(fieldBounds) && first.bounds != fieldBounds : first.bounds == fieldBounds,
+                        "\(name)'s wind aura used the wrong perimeter artwork")
             try require(frame != previousFrame, "the inward and outward wind auras look the same")
             previousFrame = frame
         }
@@ -1733,17 +1794,6 @@ struct SkirmishSmoke {
                 try require(abs(lower.height - height) < 0.0001, "the Wolf lost the browser's per-creature scale")
             }
         }
-        let champion = try CreatureAnimation.frame("Champion", pose: CreaturePose(action: .idle, time: 0))
-            .unwrap("missing Champion's standing pose")
-        let presentation = CreatureAnimation.boardPresentation("Champion", footprint: .square, position: CGPoint(x: 5, y: 8),
-                                                               projection: projection, facing: 1)
-        let flagHeight: CGFloat = 14
-        let flag = CreatureAnimation.flagPosition(for: "Champion", presentation: presentation, projection: projection,
-                                                  facing: 1, height: flagHeight)
-        let helmetY = presentation.ground.y - presentation.height * champion.heightScale * (champion.foot - 248.0 / 1024)
-        let gap = helmetY - (flag.y + flagHeight / 2)
-        try require(abs(gap - max(2, projection.spriteCellSize * 0.04)) < 0.001,
-                    "Champion's stack-count flag did not sit above the helmet")
     }
 
     @MainActor
@@ -2320,6 +2370,7 @@ struct SkirmishSmoke {
         }
         let above = try aim(x: 12.15, y: 8.85, in: view)
         let below = try aim(x: 12.15, y: 8.15, in: view)
+        try require(view.attackHighlightTargets == [above.target], "melee lost its target highlight")
         try require(above.target == below.target && above.angle.cell == Cell(x: 11, y: 9) && below.angle.cell == Cell(x: 11, y: 7),
                     "two corners on the same enemy did not choose their corresponding diagonal landings")
         try require(above.angle.hit?.target == above.target && (above.angle.hit?.max ?? 0) > 0,
@@ -2407,6 +2458,7 @@ struct SkirmishSmoke {
         let ray = try ranged.previewThrough(aim).unwrap("Through Shot did not offer an empty-tile ray")
         try require(before.canAimThrough == true && before.moves.isEmpty && ray.valid && ray.hits.map(\.target) == enemyIDs &&
                     abs(ray.end.x - 16) < 0.01, "the free ray missed a screened stack or stopped before the board edge")
+        try require(before.attackHighlightTargets == Set(enemyIDs), "Through Shot did not highlight both reachable enemies")
         try require(ranged.previewThrough(CGPoint(x: -1, y: 0)) == nil && !ranged.fireThrough(CGPoint(x: -1, y: 0)),
                     "Through Shot accepted a pointer outside the grid")
         try require(ranged.fireThrough(aim), "the previewed Through Shot was refused")
@@ -2419,6 +2471,9 @@ struct SkirmishSmoke {
         let edge = try screened.attackOptions.first { $0.target == rearID }?.angles.first
             .unwrap("Double Shot could not aim past the screen")
         try require(edge?.range?.primary == frontID && edge?.range?.clean == false, "the shot preview missed the intercepting stack")
+        try require(screened.attackHighlightTargets == [frontID], "Double Shot highlighted the screened stack as a direct target")
+        try require(screened.attackOptions.first { $0.target == frontID }?.angles.contains { ($0.range?.divisor ?? 0) > 1 } == true,
+                    "the fixture must highlight a legal reduced-damage shot")
         try require(edge.map { doubleShot.attack(rearID, from: $0) } == true, "the previewed screened shot was refused")
         let interception = try doubleShot.view().moments.first { $0.kind == .shot }.unwrap("the screened shot was not recorded")
         try require(interception.target == frontID && interception.projectileEnd?.x == CGFloat(screen.x),
@@ -2436,6 +2491,7 @@ struct SkirmishSmoke {
         let fire = try casting.spells.first { $0.name == "Fire Strike" && $0.available }.unwrap("missing an available Fire Strike")
         try require(magic.chooseSpell(fire.id), "Fire Strike could not be armed")
         let armed = try magic.view()
+        try require(armed.attackHighlightTargets.isEmpty, "attack highlights persisted during spell targeting")
         let aimed = try armed.stacks.first { $0.anchor == rear.anchor }.unwrap("missing aimed caster victim")
         let blocker = try armed.stacks.first { $0.anchor == screen.anchor }.unwrap("missing screening victim")
         let spell = try armed.spellTargets?.first { $0.target == aimed.id }.unwrap("the screened spell was not aimable")

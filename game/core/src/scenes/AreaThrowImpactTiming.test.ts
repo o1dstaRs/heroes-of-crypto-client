@@ -586,20 +586,17 @@ test.each(["targeted", "live free", "replay free"])(
     },
 );
 
-test.each(["Cyclops", "Gargantuan"])(
-    "%s keeps ordinary deaths without two directly destroyed stacks",
-    async (shooter) => {
-        const f = fixture(false, shooter);
-        const pending = f.playTargeted();
-        await flush();
-        f.advance(1.01);
-        await flush();
-        f.advance(1.01);
-        await pending;
-        expect(f.events).toContain("far:death");
-        expect(f.events.filter((entry) => entry.endsWith(":gore"))).toEqual([]);
-    },
-);
+test.each(["Cyclops", "Gargantuan"])("%s keeps its own death presentation for one destroyed stack", async (shooter) => {
+    const f = fixture(false, shooter);
+    const pending = f.playTargeted();
+    await flush();
+    f.advance(1.01);
+    await flush();
+    f.advance(1.01);
+    await pending;
+    expect(f.events).toContain("far:death");
+    expect(f.events.filter((entry) => entry.endsWith(":gore"))).toEqual(shooter === "Cyclops" ? ["far:gore"] : []);
+});
 
 test("a Cyclops counter owns only its enemy splash deaths at its boulder's contact", async () => {
     const f = fixture(false, "Cyclops");

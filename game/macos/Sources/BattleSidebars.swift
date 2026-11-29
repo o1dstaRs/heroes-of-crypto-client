@@ -54,6 +54,7 @@ struct LeftBattleSidebar: View {
                                      humanTurn: displayedTurn.playerTurn, window: window,
                                      pausedAt: playback?.pausedAt, width: layout.portraitWidth,
                                      requestTime: model.canRequestTime ? { model.requestTime(for: window?.key) } : nil,
+                                     queueScrollEnabled: !model.spellbookOpen && !model.showsFightResults,
                                      inspect: model.select)
                 }
             } else {
@@ -301,16 +302,10 @@ struct RightBattleSidebar: View {
                            action: @escaping () -> Void) -> some View {
         let unavailable = disabled || (!duringAutomation && (!battle.playerTurn || model.isAnimating))
         return Button(action: action) {
-            SidebarIcon(asset: "combat_toolbar_ember_\(icon)", symbol: symbol)
+            CombatMedallion(asset: "combat_toolbar_ember_\(icon)", symbol: symbol,
+                            side: max(1, layout.controlSize - 4), unavailable: unavailable)
                 .rotationEffect(.degrees(icon == "hourglass" ? 180 : 0))
-                .padding(2)
                 .frame(width: layout.controlSize, height: layout.controlSize)
-                .overlay {
-                    if unavailable {
-                        Circle().fill(.black.opacity(0.48))
-                            .padding(layout.controlSize * 0.13)
-                    }
-                }
                 .contentShape(Circle())
         }
         .buttonStyle(BattleButtonStyle(magnifies: true))

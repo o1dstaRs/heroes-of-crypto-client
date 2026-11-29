@@ -1,5 +1,7 @@
+import CoreGraphics
 import Foundation
 import JavaScriptCore
+import Metal
 
 extension SkirmishSmoke {
     @MainActor
@@ -15,15 +17,21 @@ extension SkirmishSmoke {
         }
         let result = try art.floatingResult.unwrap("missing the browser's combat result presentation")
         let worldScale = CGSize(width: 1, height: 1)
-        try require(result.duration == 0.65 && result.opacity(at: 0) == 0 && result.opacity(at: 0.08125) == 1 &&
-                    result.opacity(at: 0.403) == 1 && abs(result.opacity(at: 0.5265) - 0.5) < 0.0001 &&
-                    result.opacity(at: 0.65) == 0, "damage and kill counts lost the web fade")
+        try require(result.displayDuration == 1.30 && result.opacity(at: 0) == 0 && result.opacity(at: 0.08125) == 1 &&
+                    result.opacity(at: 1.0) == 1 && abs(result.opacity(at: 1.1765) - 0.5) < 0.0001 &&
+                    result.opacity(at: 1.30) == 0, "damage and kill counts lost the longer reading hold or the web fade")
         try require(result.offset(for: 0, casualties: 0, flagX: 512, boardWidth: 1024, scale: worldScale) ==
                     CGPoint(x: 0, y: -42) &&
                     result.offset(for: 1, casualties: 10, flagX: 512, boardWidth: 1024, scale: worldScale) ==
                     CGPoint(x: -160, y: -86) &&
                     result.offset(for: 1, casualties: 10, flagX: 40, boardWidth: 1024, scale: worldScale) ==
                     CGPoint(x: 160, y: -86), "damage results lost the web flag gaps or inward columns")
+        let flank = result.effectFlanks(artWidths: [100, 100], captionWidths: [145, 145], damage: -80...80,
+                                        flagX: 512, boardWidth: 1024, scale: 1, center: true)
+        let edge = result.effectFlanks(artWidths: [100], captionWidths: [145], damage: -80...80,
+                                       flagX: 930, boardWidth: 1024, scale: 1, center: false)
+        try require(flank.centers == [136, 264.5] && flank.shift == -60 && edge.centers == [-136],
+                    "on-hit effects lost the art gap, capped centering, or inward edge fallback")
         try require(art.clips["Mass Riot"]?.resource == art.clips["Riot"]?.resource &&
                     art.clips["Mass Magic Mirror"]?.resource == art.clips["Magic Mirror"]?.resource,
                     "mass casts lost the single-target art they share on web")
@@ -105,7 +113,7 @@ extension SkirmishSmoke {
         let fight = BattlePlayback(previous: targetTime, next: targetTime, priorCombatCues: [firstHit, secondHit])
         let handoff = BattlePlayback(previous: targetTime, next: targetTime, priorCombatCues: [fight.combatCues[1]])
         try require(fight.combatCues.map(\.resultLane) == [0, 1] && handoff.combatCues.first?.resultLane == 1 &&
-                    abs(fight.combatCues[0].endsAt.timeIntervalSince(hitTime) - result.duration) < 0.0001,
+                    abs(fight.combatCues[0].endsAt.timeIntervalSince(hitTime) - result.displayDuration) < 0.0001,
                     "a later hit skipped a column or moved during turn handoff")
         let target = Cell(x: 13, y: 7)
         var shot = targetTime
@@ -131,6 +139,7 @@ extension SkirmishSmoke {
             shot = result
         }
         try require(sawSpit, "the Beholder fixture never applied an authored debuff")
+        try checkRangedDeathEffects(setup, resources: resources)
 
         let (fireMage, caster) = try encounter("Battle Mage", enemy: "Hydra")
         let fire = try caster.spells.first { $0.name == "Fire Strike" && $0.available }.unwrap("missing Fire Strike")
@@ -162,5 +171,90 @@ extension SkirmishSmoke {
               String(stars(320, 50, stack)) !== String(stars(480, 50, stack)) && stars(500, 50, []).length === 0;
             """)?.toBool()
         try require(starResult == true, "the shared Stun orbit did not animate or clear")
+    }
+
+    @MainActor
+    private static func checkRangedDeathEffects(_ setup: SandboxSetup, resources: URL) throws {
+        let cyclops = try setup.creatures.first { $0.name == "Cyclops" }.unwrap("missing Cyclops")
+        let arbalester = try setup.creatures.first { $0.name == "Arbalester" }.unwrap("missing Arbalester")
+        let peasant = try setup.creatures.first { $0.name == "Peasant" }.unwrap("missing Peasant")
+        let squire = try setup.creatures.first { $0.name == "Squire" }.unwrap("missing Squire")
+        let target = Cell(x: 12, y: 8)
+        let neighbor = Cell(x: 12, y: 9)
+        let configurator = try SandboxLoadoutEngine(resources: resources)
+        let fuse = try configurator.options.artifacts.first { $0.name == "Last Fuse" }.unwrap("missing Last Fuse")
+
+        for shooter in [cyclops, arbalester] {
+            let hasFuse = shooter.name == arbalester.name
+            var stacks = [
+                SandboxStack(creature: shooter.id, team: .player, amount: shooter.amount, x: 3, y: 8),
+                SandboxStack(creature: peasant.id, team: .opponent, amount: 1, x: target.x, y: target.y),
+                SandboxStack(creature: squire.id, team: .opponent, amount: 225, x: 13, y: 10),
+            ]
+            if hasFuse { stacks.append(SandboxStack(creature: peasant.id, team: .opponent, amount: 1, x: neighbor.x, y: neighbor.y)) }
+            let (battle, _) = try configurator.prepare(map: .normal, stacks: stacks, catalogue: setup.creatures,
+                                                        loadouts: hasFuse ? [.player: SandboxLoadout(tier2: fuse.id)] : [:],
+                                                        automated: [])
+            try require(battle.ready(), "could not start the ranged finishing hit")
+            var before = try battle.view()
+            for _ in stacks where before.activeStack?.name != shooter.name {
+                try require(battle.perform(.endTurn), "could not reach \(shooter.name)'s turn")
+                before = try battle.view()
+            }
+            let victim = try before.stacks.first { $0.anchor == target }.unwrap("missing shot target")
+            try require(battle.choose(target), "could not hit the single-stack victim")
+            let after = try battle.view()
+            let playback = BattlePlayback(moments: after.moments, previous: before, next: after)
+            try require(after.stacks.allSatisfy { $0.id != victim.id }, "the ranged finisher must destroy its primary target")
+            if hasFuse {
+                let child = try before.stacks.first { $0.anchor == neighbor }.unwrap("missing Last Fuse chain target")
+                let blasts = after.moments.flatMap(\.playbackMoments).flatMap { $0.lastFuseExplosions ?? [] }
+                try require(blasts.map(\.source) == [victim.id, child.id] && blasts[0].hits.contains { $0.target == child.id && $0.lethal },
+                            "the native trace lost the root blast or its chain")
+                let times = playback.lastFuseTimes
+                try require(times.count == 2 && abs(times[0] - playback.impactTime) < 0.001 &&
+                            abs(times[1] - times[0] - 0.18) < 0.001, "the chain's explosion audio did not follow contact")
+                let damage = playback.combatCues.filter { cue in
+                    if case let .health(delta, _) = cue.kind { return delta < 0 }
+                    return false
+                }
+                try require(damage.count == 3 && damage.allSatisfy(\.silentHurt),
+                            "a killing hit or blast added an ordinary unit hurt cue")
+            } else {
+                let death = try playback.cyclopsDeaths.first.unwrap("missing Cyclops fragmentation")
+                try require(death.stack.id == victim.id &&
+                            abs(death.started.timeIntervalSince(playback.started) - playback.impactTime) < 0.0001 &&
+                            abs(death.endsAt.timeIntervalSince(death.started) - 2.15 * 4 / 1.1) < 0.0001,
+                            "a single Cyclops kill missed the faster fragmentation at contact")
+                let handoff = BattlePlayback(previous: after, next: after, priorCyclopsDeaths: playback.cyclopsDeaths)
+                try require(death.endsAt > playback.started.addingTimeInterval(playback.duration) &&
+                            handoff.cyclopsDeaths.first?.started == death.started &&
+                            BattlePlayback(priorCyclopsDeaths: handoff.cyclopsDeaths).cyclopsDeaths.isEmpty,
+                            "the Cyclops burst blocked the next turn, restarted at handoff, or survived a reset")
+                try require(playback.lastFuseTimes.isEmpty && playback.combatCues.contains {
+                    $0.stack.id == victim.id && !$0.silentHurt
+                }, "an ordinary kill lost its hurt sound")
+            }
+        }
+
+        guard MTLCreateSystemDefaultDevice() != nil else { return }
+        let source = try CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 0,
+                                   space: CGColorSpaceCreateDeviceRGB(),
+                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue).unwrap("could not create the test cutout")
+        source.setFillColor(CGColor(red: 0.2, green: 0.7, blue: 0.4, alpha: 1))
+        source.fill(CGRect(x: 12, y: 4, width: 31, height: 57))
+        let figure = try source.makeImage().unwrap("missing test cutout")
+        let pose = BattleCyclopsDeath.Pose(ground: CGPoint(x: 169, y: 168), size: CGSize(width: 64, height: 64),
+                                          facing: 1, foot: 0.97, stretch: 0.7, cell: 38,
+                                          direction: CGPoint(x: 1, y: 0), seed: 101)
+        let viewport = CGRect(x: 0, y: 0, width: 336, height: 240)
+        let initial = try BattleCyclopsDeath.frame(figure, key: "cyclops-test-cutout", pose: pose, elapsed: 0,
+                                                   scale: 1, viewport: viewport).unwrap("could not render native Cyclops fragments")
+        let burst = try BattleCyclopsDeath.frame(figure, key: "cyclops-test-cutout", pose: pose, elapsed: 1.08,
+                                                 scale: 1, viewport: viewport).unwrap("could not render their motion")
+        let pixels = try (initial.image.dataProvider?.data).unwrap("missing the intact fragment pixels") as Data
+        let fragmented = try (burst.image.dataProvider?.data).unwrap("missing the fragmented pixels") as Data
+        try require(stride(from: 3, to: pixels.count, by: 4).contains { pixels[$0] > 200 } && pixels != fragmented,
+                    "the Metal effect did not preserve and fragment the cutout")
     }
 }

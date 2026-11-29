@@ -10,11 +10,11 @@ enum BattlefieldWindAura {
                       opacity: Double, scale: CGFloat, inward: Bool) -> (image: CGImage, bounds: CGRect)? {
         let visible = area.intersection(board)
         guard let renderer, !visible.isEmpty, opacity > 0 else { return nil }
-        let layout = Layout(area: area, visible: visible, artwork: projection.artworkRect, scale: max(1, scale))
+        let layout = Layout(area: area, visible: visible, artwork: projection.artworkRect, scale: max(1, scale), inward: inward)
         guard let mesh = mesh(for: layout, projection: projection, renderer: renderer) else { return nil }
         let uniforms = SIMD4(Float(time), Float(2 * (visible.width + visible.height)),
                              Float(area.width / area.height), Float(min(1, opacity)))
-        let layers = [0..<mesh.fieldCount, mesh.fieldCount..<mesh.geometry.count]
+        let layers = inward ? [0..<mesh.fieldCount, mesh.fieldCount..<mesh.geometry.count] : [0..<mesh.fieldCount]
         guard let image = renderer.image(mesh.geometry, layers: layers, uniforms: uniforms,
                                          direction: inward ? 1 : 0) else { return nil }
         return (image, mesh.geometry.bounds)
@@ -25,6 +25,7 @@ enum BattlefieldWindAura {
         let visible: CGRect
         let artwork: CGRect
         let scale: CGFloat
+        let inward: Bool
     }
 
     private struct Mesh {
@@ -42,17 +43,27 @@ enum BattlefieldWindAura {
 
         let area = layout.area
         let visible = layout.visible
+        var vertices = BattlefieldAuraRenderer.fieldVertices(area: area, visible: visible, projection: projection)
+        let fieldCount = vertices.count
+        if layout.inward { vertices += rimVertices(visible, projection: projection) }
+
+        guard let geometry = renderer.mesh(vertices, scale: layout.scale) else { return nil }
+        let mesh = Mesh(layout: layout, geometry: geometry, fieldCount: fieldCount)
+        if meshes.count >= 8 { meshes.removeFirst() }
+        meshes.append(mesh)
+        return mesh
+    }
+
+    private static func rimVertices(_ visible: CGRect, projection: BattlefieldProjection) -> [BattlefieldAuraRenderer.Vertex] {
         func vertex(_ x: CGFloat, _ y: CGFloat, _ u: CGFloat, _ v: CGFloat) -> BattlefieldAuraRenderer.Vertex {
             let point = projection.point(x: x, y: y)
             return .init(position: SIMD2(Float(point.x), Float(point.y)), uv: SIMD2(Float(u), Float(v)))
         }
 
-        var vertices = BattlefieldAuraRenderer.fieldVertices(area: area, visible: visible, projection: projection)
-        let fieldCount = vertices.count
-
         // The border's UV measures distance around the clipped range, in board cells.
         let corners = [CGPoint(x: visible.minX, y: visible.minY), CGPoint(x: visible.maxX, y: visible.minY),
                        CGPoint(x: visible.maxX, y: visible.maxY), CGPoint(x: visible.minX, y: visible.maxY)]
+        var vertices: [BattlefieldAuraRenderer.Vertex] = []
         var arc: CGFloat = 0
         for edge in corners.indices {
             let p = corners[edge]
@@ -75,10 +86,6 @@ enum BattlefieldWindAura {
             arc += length
         }
 
-        guard let geometry = renderer.mesh(vertices, scale: layout.scale) else { return nil }
-        let mesh = Mesh(layout: layout, geometry: geometry, fieldCount: fieldCount)
-        if meshes.count >= 8 { meshes.removeFirst() }
-        meshes.append(mesh)
-        return mesh
+        return vertices
     }
 }

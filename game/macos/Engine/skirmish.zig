@@ -25,12 +25,14 @@ const max_moments = 8;
 const MomentKind = enum { place, move, melee, shot, obstacle, spell, wait, defend, end_turn };
 const Counterattack = struct { actor: u8, target: u8, spent: bool, splash: ?tactics.Splash = null };
 const HealthChange = struct { target: u8, delta: f64, casualties: f64 };
+const FuseExplosion = struct { source: u8, hits: []const strikes.FuseHit };
 const StatusApplication = struct { target: u8, kind: StatusKind, name: []const u8, borrowedFrom: ?u8 = null, laps: ?f64 = null };
 const max_status_applications = st.MAX_UNITS * (st.MAX_SPELLS + st.MAX_DEBUFFS + st.MAX_EFFECTS);
 const Presentation = struct {
     flights: chakram.Flights = .{},
     gazes: []const gaze.Impact = &.{},
     strikes: ?[]const strikes.Strike = null,
+    fuses: []const strikes.CapturedFuse = &.{},
 };
 const Moment = struct {
     kind: MomentKind,
@@ -68,6 +70,9 @@ const Moment = struct {
     miss_count: usize = 0,
     ray_contacts: [st.MAX_UNITS]strikes.RayContact = undefined,
     ray_contact_count: usize = 0,
+    ranged_kills: [st.MAX_UNITS]strikes.RangedKill = undefined,
+    ranged_kill_count: usize = 0,
+    last_fuse_explosions: []const FuseExplosion = &.{},
     piercing: ?bool = null,
     obstacle_ranged: ?bool = null,
 };
@@ -179,6 +184,7 @@ const Battle = struct {
         moment.chakram_flights = flights;
         moment.gaze_len = presentation.gazes.len;
         @memcpy(moment.gaze_impacts[0..moment.gaze_len], presentation.gazes);
+        moment.last_fuse_explosions = self.copyFuseExplosions(presentation.fuses);
         if (moment.kind == .shot and flights.count != 0) {
             const first = &flights.items[0];
             if (first.actor == moment.actor) moment.target = first.contacts[0].target;
@@ -255,9 +261,21 @@ const Battle = struct {
             @memcpy(phase.gaze_impacts[0..gazes.len], gazes);
             recordHealthChanges(phase, prior, end);
             recordStatusApplications(phase, prior, end);
+            if (next == null) phase.last_fuse_explosions = moment.last_fuse_explosions;
             prior = end;
         }
         return phases;
+    }
+
+    fn copyFuseExplosions(self: *Battle, fuses: []const strikes.CapturedFuse) []const FuseExplosion {
+        if (fuses.len == 0) return &.{};
+        const allocator = self.strike_storage.allocator();
+        const explosions = allocator.alloc(FuseExplosion, fuses.len) catch return &.{};
+        for (fuses, explosions) |fuse, *explosion| {
+            const hits = allocator.dupe(strikes.FuseHit, fuse.hits.items) catch return &.{};
+            explosion.* = .{ .source = fuse.source, .hits = hits };
+        }
+        return explosions;
     }
 
     fn tallyDamage(self: *Battle, moment: *const Moment, before: *const HealthSnapshot) void {
@@ -347,6 +365,7 @@ const Battle = struct {
             .flights = capture.drain(),
             .gazes = gaze_capture.drain(),
             .strikes = strike_capture.slice(),
+            .fuses = strike_capture.fuses.items,
         });
         self.prepared_spell = null;
         self.recordEvents(events.slice());
@@ -393,6 +412,8 @@ fn applyStrike(phase: *Moment, moment: *const Moment, strike: strikes.Strike, bo
     @memcpy(phase.misses[0..phase.miss_count], strike.misses[0..phase.miss_count]);
     phase.ray_contact_count = strike.ray_contact_count;
     @memcpy(phase.ray_contacts[0..phase.ray_contact_count], strike.ray_contacts[0..phase.ray_contact_count]);
+    phase.ranged_kill_count = strike.ranged_kill_count;
+    @memcpy(phase.ranged_kills[0..phase.ranged_kill_count], strike.ranged_kills[0..phase.ranged_kill_count]);
 }
 
 fn recordedReply(kind: MomentKind, actor: u8, reply: strikes.Reply, board: ?*const st.State) Counterattack {
@@ -678,6 +699,8 @@ const MomentView = struct {
     strikes: []const MomentView,
     misses: []const strikes.Miss,
     rayContacts: []const strikes.RayContact,
+    rangedKills: []const strikes.RangedKill,
+    lastFuseExplosions: []const FuseExplosion,
     piercing: ?bool,
     obstacleRanged: ?bool,
 
@@ -707,6 +730,8 @@ const MomentView = struct {
             .strikes = staged,
             .misses = moment.misses[0..moment.miss_count],
             .rayContacts = moment.ray_contacts[0..moment.ray_contact_count],
+            .rangedKills = moment.ranged_kills[0..moment.ranged_kill_count],
+            .lastFuseExplosions = moment.last_fuse_explosions,
             .piercing = moment.piercing,
             .obstacleRanged = moment.obstacle_ranged,
         };
@@ -753,6 +778,8 @@ export fn hoc_macos_view(battle: *Battle, output: ?[*]u8, capacity: usize) usize
     var attack_views: [st.MAX_UNITS]AttackView = undefined;
     var attack_angles: [st.MAX_UNITS][tactics.max_attack_angles]tactics.AttackAngle = undefined;
     var n_attacks: usize = 0;
+    var ranged_targets: [st.MAX_UNITS]u16 = undefined;
+    var n_ranged_targets: usize = 0;
     var moves: [st.GRID * st.GRID]st.Cell = undefined;
     var n_moves: usize = 0;
     var area_aims: [st.GRID * st.GRID]tactics.AreaAim = undefined;
@@ -783,6 +810,7 @@ export fn hoc_macos_view(battle: *Battle, output: ?[*]u8, capacity: usize) usize
     var fire_wall_footprints: [st.GRID * st.GRID]tactics.FireWallAim = undefined;
     const player = battle.player();
     const can_aim_through = player != null and battle.prepared_spell == null and projectile.canAimThrough(&state, player.?);
+    const through_targets = if (can_aim_through) projectile.throughTargets(&state, player.?) else 0;
     var ctx: ai.Ctx = undefined;
     if (player) |slot| {
         ai.initCtxInto(&ctx, &state, slot);
@@ -941,6 +969,17 @@ export fn hoc_macos_view(battle: *Battle, output: ?[*]u8, capacity: usize) usize
         count += 1;
         if (player != null and battle.prepared_spell == null and unit.team != ctx.unit().team) {
             const angles = tactics.attackAngles(&ctx, slot, moves[0..n_moves], &attack_angles[n_attacks], forecasts.allocator());
+            if (engine.unitBit(slot) & through_targets != 0) {
+                ranged_targets[n_ranged_targets] = unit.uid;
+                n_ranged_targets += 1;
+            } else for (angles) |angle| {
+                if (angle.range) |range| {
+                    if (!range.reaches_target) continue;
+                    ranged_targets[n_ranged_targets] = unit.uid;
+                    n_ranged_targets += 1;
+                    break;
+                }
+            }
             if (angles.len == 0) continue;
             attacks[n_attacks] = unit.uid;
             attack_views[n_attacks] = .{
@@ -1042,6 +1081,7 @@ export fn hoc_macos_view(battle: *Battle, output: ?[*]u8, capacity: usize) usize
         .stacks = stacks[0..count],
         .attacks = attacks[0..n_attacks],
         .attackOptions = attack_views[0..n_attacks],
+        .rangedTargets = ranged_targets[0..n_ranged_targets],
         .canAimThrough = can_aim_through,
         .areaAims = area_aims[0..n_area_aims],
         .moves = moves[0..n_moves],
@@ -1256,6 +1296,7 @@ const OpponentTurn = struct {
             .flights = turn.chakram_capture.drain(),
             .gazes = turn.gaze_capture.drain(),
             .strikes = turn.strike_capture.slice(),
+            .fuses = turn.strike_capture.fuses.items,
         };
         const after = HealthSnapshot.capture(state);
         if (accepted and kind != .decide) turn.battle.journal.push(action, seed, state, events);

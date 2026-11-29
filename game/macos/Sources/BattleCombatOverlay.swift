@@ -1,17 +1,28 @@
-import CoreText
 import SwiftUI
 
 @MainActor
 struct BattleCombatOverlay {
+    @MainActor
+    final class Layout {
+        fileprivate var flanks = [UUID: CGPoint]()
+        fileprivate var numberShifts = [UUID: CGFloat]()
+
+        fileprivate func retain(_ ids: Set<UUID>) {
+            flanks = flanks.filter { ids.contains($0.key) }
+            numberShifts = numberShifts.filter { ids.contains($0.key) }
+        }
+    }
+
     let playback: BattlePlayback
     let projection: BattlefieldProjection
     let battle: BattleView
     let reduceMotion: Bool
     let locale: Locale
+    let layout: Layout
 
     private static let resultStyle = BattleFloatingResult.style
-    private static let damageFont = ResultFont(size: resultStyle.damage.fontSize, shadowDistance: resultStyle.damage.shadow.distance)
-    private static let killFont = ResultFont(size: resultStyle.kills.fontSize)
+    private static let damageFont = BattleGlyphFont(size: resultStyle.damage.fontSize, shadowDistance: resultStyle.damage.shadow.distance)
+    private static let killFont = BattleGlyphFont(size: resultStyle.kills.fontSize)
 
     private var resultScale: CGSize {
         let x = projection.worldPointScale
@@ -19,28 +30,27 @@ struct BattleCombatOverlay {
     }
 
     func draw(at now: Date, size: CGSize, in canvas: GraphicsContext) {
+        let visible = playback.combatCues.filter { now >= $0.started && now < $0.endsAt }
+        layout.retain(Set(visible.map(\.id)))
+        var numbers = [Int: [BattleCombatCue]]()
         var statusRows = [Int: [BattleCombatCue]]()
+        var petrifications = [(BattleCombatCue, BattleStatusEffects.Clip)]()
         let cell = projection.spriteCellSize
-        for cue in playback.combatCues where now >= cue.started && now < cue.endsAt {
+        for cue in visible {
             switch cue.kind {
-            case let .health(delta, casualties):
-                var context = canvas
-                let origin = resultOrigin(for: cue, casualties: casualties, boardWidth: size.width)
-                let scale = resultScale
-                context.translateBy(x: origin.x, y: origin.y)
-                context.scaleBy(x: scale.width, y: scale.height)
-                if !reduceMotion { context.opacity *= Self.resultStyle.opacity(at: now.timeIntervalSince(cue.started)) }
-                drawHealth(delta, casualties: casualties, tone: cue.damageTone, in: context)
+            case .health:
+                numbers[cue.stack.id, default: []].append(cue)
             case .status:
                 if cue.isDeepWoundsImpact { continue }
                 if let clip = cue.statusClip, clip.style == .petrifying {
-                    drawPetrification(cue, clip: clip, at: now, in: canvas)
+                    petrifications.append((cue, clip))
                 } else {
                     statusRows[cue.stack.id, default: []].append(cue)
                 }
             }
         }
         let elapsed = max(0, now.timeIntervalSince(playback.started))
+        var statusDraws = [(GraphicsContext) -> Void]()
         for id in statusRows.keys.sorted() {
             guard let row = statusRows[id], let first = row.first else { continue }
             let live = battle.stacks.first { $0.id == id }
@@ -50,25 +60,82 @@ struct BattleCombatOverlay {
                 live.map { BattlefieldProjection.logicalCenter($0.cells) } ?? captured?.position ?? first.position
             let facing = playback.facing(for: stack, elapsed: elapsed, reducedMotion: reduceMotion)
             let figure = CreatureAnimation.boardPresentation(stack, position: position, projection: projection, facing: facing)
-            let height = max(9, cell * 0.20)
-            let flag = CreatureAnimation.flagPosition(for: stack.name, presentation: figure,
-                                                       projection: projection, facing: facing, height: height)
-            drawStatusRow(row, flag: flag, edge: flag.y - height / 2, cell: cell, viewport: size, now: now, in: canvas)
+            let flag = playback.stackFlag(for: stack, at: position, board: figure, projection: projection,
+                                          facing: facing, elapsed: elapsed, reduceMotion: reduceMotion)
+            let edge = flag?.top ?? CGPoint(x: figure.ground.x, y: figure.ground.y - figure.height)
+            let tiles = statusTiles(row, cell: cell, now: now)
+            placeEffects(tiles, beside: numbers[id] ?? [], flag: edge, boardWidth: size.width, now: now)
+            statusDraws.append { context in
+                drawStatusRow(tiles, flag: edge, viewport: size, in: context)
+            }
+        }
+        for cue in visible {
+            guard case let .health(delta, casualties) = cue.kind else { continue }
+            var context = canvas
+            let origin = resultOrigin(for: cue, casualties: casualties, boardWidth: size.width)
+            context.translateBy(x: origin.x + (layout.numberShifts[cue.id] ?? 0), y: origin.y)
+            context.scaleBy(x: resultScale.width, y: resultScale.height)
+            if !reduceMotion { context.opacity *= Self.resultStyle.opacity(at: now.timeIntervalSince(cue.started)) }
+            drawHealth(delta, casualties: casualties, tone: cue.damageTone, in: context)
+        }
+        for (cue, clip) in petrifications { drawPetrification(cue, clip: clip, at: now, in: canvas) }
+        for draw in statusDraws { draw(canvas) }
+    }
+
+    private func placeEffects(_ tiles: [StatusTile], beside numbers: [BattleCombatCue], flag: CGPoint,
+                              boardWidth: CGFloat, now: Date) {
+        let pending = tiles.filter { layout.flanks[$0.cue.id] == nil }
+        guard !pending.isEmpty, !numbers.isEmpty else { return }
+        let scale = resultScale
+        var left = CGFloat.infinity
+        var right = -CGFloat.infinity
+        var centerY: CGFloat = 0
+        let resultWidth = Self.resultStyle.columnWidth * scale.width
+        for cue in numbers {
+            guard case let .health(_, casualties) = cue.kind else { continue }
+            let anchor = resultAnchor(for: cue)
+            let offset = Self.resultStyle.offset(for: cue.resultLane ?? 0, casualties: casualties, flagX: anchor.x,
+                                                 boardWidth: boardWidth, scale: scale)
+            let x = offset.x + (layout.numberShifts[cue.id] ?? 0)
+            left = min(left, x - resultWidth / 2)
+            right = max(right, x + resultWidth / 2)
+            let bottom = casualties > 0 ? Self.resultStyle.kills.bottom : Self.resultStyle.damage.bottom
+            centerY += anchor.y - flag.y + offset.y + (bottom - Self.resultStyle.damage.bottom) * scale.height / 2
+        }
+        for tile in tiles {
+            guard let placed = layout.flanks[tile.cue.id] else { continue }
+            left = min(left, placed.x - tile.layoutWidth / 2)
+            right = max(right, placed.x + tile.layoutWidth / 2)
+        }
+        let canCenter = pending.count == tiles.count &&
+            numbers.allSatisfy { layout.numberShifts[$0.id] == nil && now.timeIntervalSince($0.started) <= 0.25 }
+        let placed = Self.resultStyle.effectFlanks(
+            artWidths: pending.map { $0.size.width > 0 ? $0.size.width : $0.layoutWidth },
+            captionWidths: pending.map(\.layoutWidth), damage: left...right, flagX: flag.x, boardWidth: boardWidth,
+            scale: scale.width, center: canCenter
+        )
+        for (tile, x) in zip(pending, placed.centers) {
+            layout.flanks[tile.cue.id] = CGPoint(x: x + placed.shift, y: centerY / CGFloat(numbers.count))
+        }
+        if canCenter {
+            for cue in numbers { layout.numberShifts[cue.id] = placed.shift }
         }
     }
 
-    private func resultOrigin(for cue: BattleCombatCue, casualties: Int, boardWidth: CGFloat) -> CGPoint {
+    private func resultAnchor(for cue: BattleCombatCue) -> CGPoint {
         let homeFacing: CGFloat = cue.stack.team == .player ? 1 : -1
         let facing = reduceMotion ? homeFacing : cue.resultFacing ?? homeFacing
         let figure = CreatureAnimation.boardPresentation(cue.stack, position: cue.position, projection: projection, facing: facing)
-        let cell = projection.spriteCellSize
-        let height = BattleStackFlag.height(for: cell)
-        let flag = CreatureAnimation.flagPosition(for: cue.stack.name, presentation: figure,
-                                                  projection: projection, facing: facing, height: height)
-        let tagRaise = cue.resultResponded ? (max(17, cell * 0.42) - height) / 2 : 0
+        let flag = CreatureAnimation.flagLayout(for: cue.stack.name, presentation: figure, projection: projection, facing: facing)
+        return flag?.effectAnchor(responded: cue.resultResponded) ??
+            CGPoint(x: figure.ground.x, y: figure.ground.y - figure.height)
+    }
+
+    private func resultOrigin(for cue: BattleCombatCue, casualties: Int, boardWidth: CGFloat) -> CGPoint {
+        let flag = resultAnchor(for: cue)
         let offset = Self.resultStyle.offset(for: cue.resultLane ?? 0, casualties: casualties,
                                              flagX: flag.x, boardWidth: boardWidth, scale: resultScale)
-        return CGPoint(x: flag.x + offset.x, y: flag.y - height / 2 - tagRaise + offset.y)
+        return CGPoint(x: flag.x + offset.x, y: flag.y + offset.y)
     }
 
     private func drawPetrification(_ cue: BattleCombatCue, clip: BattleStatusEffects.Clip,
@@ -81,8 +148,9 @@ struct BattleCombatOverlay {
         let facing = playback.facing(for: cue.stack, elapsed: elapsed, reducedMotion: reduceMotion)
         let logical = reduceMotion ? cue.position : playback.logicalPosition(cue.stack, at: elapsed)
         let figure = CreatureAnimation.boardPresentation(cue.stack, position: logical, projection: projection, facing: facing)
-        let flag = CreatureAnimation.flagPosition(for: cue.stack.name, presentation: figure, projection: projection, facing: facing,
-                                                  height: BattleStackFlag.height(for: projection.spriteCellSize))
+        let flag = playback.stackFlag(for: cue.stack, at: logical, board: figure, projection: projection,
+                                      facing: facing, elapsed: elapsed, reduceMotion: reduceMotion)?.center ??
+            CGPoint(x: figure.ground.x, y: figure.ground.y - figure.height)
         let side = projection.screenCellWidth * 1.45
         let rect = CGRect(x: flag.x - side / 2, y: flag.y - side * 0.86 - projection.screenCellHeight * 0.07,
                           width: side, height: side)
@@ -121,62 +189,6 @@ struct BattleCombatOverlay {
         Self.killFont.draw(String(casualties), strokeWidth: kills.strokeWidth, fill: .white, outline: .black, in: count)
     }
 
-    @MainActor
-    private struct ResultFont {
-        let font: CTFont
-        let baseline: CGFloat
-        let shadowDistance: CGFloat
-        let boldWidth: CGFloat
-        private let paths = NSCache<NSString, CGPath>()
-
-        init(size: CGFloat, shadowDistance: CGFloat = 0) {
-            font = BattleResources.forecastFont(size)
-            self.shadowDistance = shadowDistance
-            // Pixi centres its text texture using this reference line's ink ascent and descent.
-            let sample = CTLineGetBoundsWithOptions(Self.line("|ÉqÅM", font: font), .useGlyphPathBounds)
-            baseline = (sample.maxY + sample.minY - shadowDistance) / 2
-            // The bundled face has one weight. Canvas synthesizes bold by expanding its outline by 1/64 em.
-            boldWidth = size / 32
-            paths.countLimit = 256
-        }
-
-        func draw(_ text: String, strokeWidth: CGFloat, fill: Color, outline: Color, in context: GraphicsContext) {
-            let key = text as NSString
-            let path: Path
-            if let cached = paths.object(forKey: key) {
-                path = Path(cached)
-            } else {
-                let outline = CGMutablePath()
-                let line = Self.line(text, font: font)
-                let width = CTLineGetTypographicBounds(line, nil, nil, nil) + shadowDistance
-                for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
-                    for index in 0..<CTRunGetGlyphCount(run) {
-                        var glyph: CGGlyph = 0
-                        var position = CGPoint.zero
-                        CTRunGetGlyphs(run, CFRange(location: index, length: 1), &glyph)
-                        CTRunGetPositions(run, CFRange(location: index, length: 1), &position)
-                        let transform = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: position.x - width / 2,
-                                                          ty: baseline - position.y)
-                        if let shape = CTFontCreatePathForGlyph(font, glyph, nil) { outline.addPath(shape, transform: transform) }
-                    }
-                }
-                paths.setObject(outline, forKey: key)
-                path = Path(outline)
-            }
-            context.drawLayer { layer in
-                layer.stroke(path, with: .color(outline), lineWidth: strokeWidth + boldWidth)
-                layer.fill(path, with: .color(fill))
-                layer.stroke(path, with: .color(fill), lineWidth: boldWidth)
-            }
-        }
-
-        private static func line(_ text: String, font: CTFont) -> CTLine {
-            CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [
-                NSAttributedString.Key(kCTFontAttributeName as String): font,
-            ]))
-        }
-    }
-
     private struct StatusTile {
         let cue: BattleCombatCue
         let name: String
@@ -197,10 +209,9 @@ struct BattleCombatOverlay {
         }
     }
 
-    private func drawStatusRow(_ row: [BattleCombatCue], flag: CGPoint, edge: CGFloat, cell: CGFloat, viewport: CGSize,
-                               now: Date, in canvas: GraphicsContext) {
+    private func statusTiles(_ row: [BattleCombatCue], cell: CGFloat, now: Date) -> [StatusTile] {
         let art = BattleStatusEffects.bundled
-        let tiles: [StatusTile] = row.compactMap { cue in
+        return row.compactMap { cue in
             guard case let .status(name, kind) = cue.kind else { return nil }
             let clip = cue.statusClip
             let icon = clip == nil && (cue.borrowedIcon || kind == .buff || name == "Dismorale") ? art?.icons[name] : nil
@@ -223,35 +234,32 @@ struct BattleCombatOverlay {
             return StatusTile(cue: cue, name: name, clip: clip, icon: icon, size: CGSize(width: width, height: height),
                               cell: cell, progress: now.timeIntervalSince(cue.started) / cue.duration)
         }
-        let gap = cell * 0.025
-        let totalWidth = tiles.reduce(0) { $0 + $1.layoutWidth } + max(0, CGFloat(tiles.count - 1)) * gap
+    }
+
+    private func drawStatusRow(_ tiles: [StatusTile], flag: CGPoint, viewport: CGSize, in canvas: GraphicsContext) {
+        for tile in tiles {
+            guard let point = layout.flanks[tile.cue.id] else { continue }
+            let x = flag.x + point.x
+            let y = flag.y + point.y
+            let bottom = y + (tile.size.height > 0 ? tile.captionHeight + tile.size.height / 2 : tile.captionHeight / 2)
+            drawStatusTile(tile, center: x, bottom: bottom, in: canvas)
+        }
+        let centered = tiles.filter { layout.flanks[$0.cue.id] == nil }
+        let gap = Self.resultStyle.flagGap * resultScale.width
+        let totalWidth = centered.reduce(0) { $0 + $1.layoutWidth } + max(0, CGFloat(centered.count - 1)) * gap
         let rowWidth = min(totalWidth, viewport.width - 8)
         guard rowWidth > 0 else { return }
-        // Keep colocated damage legible for the full cue, including after its numbers fade.
-        let resultWidth = Self.resultStyle.columnWidth * resultScale.width
-        let results: [CGFloat] = playback.combatCues.compactMap { cue in
-            guard cue.stack.id == row.first?.stack.id, case let .health(_, casualties) = cue.kind,
-                  row.contains(where: { $0.started < cue.endsAt && $0.endsAt > cue.started }) else { return nil }
-            return resultOrigin(for: cue, casualties: casualties, boardWidth: viewport.width).x
-        }
-        let rightStart = max(flag.x - rowWidth / 2, (results.max() ?? flag.x) + resultWidth / 2 + gap)
-        let leftEnd = min(flag.x + rowWidth / 2, (results.min() ?? flag.x) - resultWidth / 2 - gap)
-        let overlapsDamage = !results.isEmpty && (rightStart + rowWidth <= viewport.width - 4 || leftEnd - rowWidth >= 4)
-        let proposedStart = if !overlapsDamage { flag.x - rowWidth / 2 }
-            else if rightStart + rowWidth <= viewport.width - 4 { rightStart }
-            else { leftEnd - rowWidth }
-        let rowStart = min(max(4, proposedStart), viewport.width - rowWidth - 4)
+        let rowStart = min(max(4, flag.x - rowWidth / 2), viewport.width - rowWidth - 4)
         let scale = min(1, rowWidth / totalWidth)
-        let rowHeight = tiles.map { $0.size.height + $0.captionHeight }.max() ?? cell
-        let rowBottom = max(4 + rowHeight * scale, edge - gap - (!results.isEmpty && !overlapsDamage ? cell * 0.92 : 0))
+        let rowHeight = centered.map { $0.size.height + $0.captionHeight }.max() ?? 0
+        let rowBottom = max(4 + rowHeight * scale, flag.y - gap)
         var rowContext = canvas
         rowContext.translateBy(x: rowStart, y: rowBottom)
         rowContext.scaleBy(x: scale, y: scale)
         var left: CGFloat = 0
-        for tile in tiles {
+        for tile in centered {
             let center = left + tile.layoutWidth / 2
-            let bottom = overlapsDamage ? -max(0, rowHeight / 2 - (tile.size.height / 2 + tile.captionHeight)) : 0
-            drawStatusTile(tile, center: center, bottom: bottom, in: rowContext)
+            drawStatusTile(tile, center: center, bottom: 0, in: rowContext)
             left += tile.layoutWidth + gap
         }
     }

@@ -105,7 +105,7 @@ struct SandboxOptionMonitor: NSViewRepresentable {
 }
 
 struct BattleQueueWheelMonitor: NSViewRepresentable {
-    let scroll: (CGFloat) -> Void
+    let scroll: (CGFloat, Bool) -> Void
 
     func makeNSView(context: Context) -> EventView { EventView() }
 
@@ -114,7 +114,7 @@ struct BattleQueueWheelMonitor: NSViewRepresentable {
     static func dismantleNSView(_ view: EventView, coordinator: ()) { view.stopMonitoring() }
 
     final class EventView: NSView {
-        var scroll: ((CGFloat) -> Void)?
+        var scroll: ((CGFloat, Bool) -> Void)?
         private var monitor: Any?
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -124,10 +124,16 @@ struct BattleQueueWheelMonitor: NSViewRepresentable {
             stopMonitoring()
             guard window != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
-                guard let self, event.window === window, event.modifierFlags.contains(.option),
-                      bounds.contains(convert(event.locationInWindow, from: nil)),
-                      abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX) else { return event }
-                scroll?(-event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 24))
+                guard let self, let window, window.isKeyWindow, let scroll else { return event }
+                let eventWindow = event.window
+                guard eventWindow == nil || eventWindow === window else { return event }
+                let location = eventWindow == nil ? window.convertPoint(fromScreen: event.locationInWindow) : event.locationInWindow
+                guard bounds.contains(convert(location, from: nil)) else { return event }
+                let x = event.scrollingDeltaX
+                let y = event.scrollingDeltaY
+                let delta = abs(x) > abs(y) ? x : y
+                guard delta.isFinite, delta != 0 else { return event }
+                scroll(-delta, event.hasPreciseScrollingDeltas)
                 return nil
             }
         }

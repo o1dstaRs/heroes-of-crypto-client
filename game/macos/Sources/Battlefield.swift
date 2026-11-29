@@ -369,9 +369,10 @@ struct Battlefield: View {
                         context.stroke(Path(zone.outline), with: .color(BattlePalette.gold.opacity(0.55)), lineWidth: 1.2)
                     }
                 }
+                let attackTargets = animating ? [] : battle.attackHighlightTargets
                 for stack in battle.stacks {
                     let active = !animating && (stack.id == battle.active || (placement == nil && stack.id == battle.deploying))
-                    let attack = !animating && battle.mode != .ranged && battle.attacks.contains(stack.id)
+                    let attack = attackTargets.contains(stack.id)
                     let pointedAt = !animating && battle.preparedSpell == nil && hovered.map(stack.cells.contains) == true
                     let inspecting = inspection?.id == stack.id
                     guard active || attack || pointedAt || inspecting else { continue }

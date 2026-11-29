@@ -28,14 +28,14 @@ final class BattlefieldAuraRenderer {
         let layers: [Layer]
     }
 
-    private static let gpu: (device: MTLDevice, queue: MTLCommandQueue)? = {
+    static let gpu: (device: MTLDevice, queue: MTLCommandQueue)? = {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { return nil }
         return (device, queue)
     }()
 
     private static let windLibrary = gpu.flatMap { loadLibrary("wind-aura", on: $0.device) }
 
-    private static func loadLibrary(_ resource: String, on device: MTLDevice) -> MTLLibrary? {
+    static func loadLibrary(_ resource: String, on device: MTLDevice) -> MTLLibrary? {
         guard let url = Bundle.main.url(forResource: resource, withExtension: "metal"),
               let source = try? String(contentsOf: url, encoding: .utf8) else { return nil }
         do {
@@ -49,21 +49,13 @@ final class BattlefieldAuraRenderer {
     private let device: MTLDevice
     private let queue: MTLCommandQueue
     private let materials: [MTLRenderPipelineState]
-    private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
-
     init?(_ fragments: [String], resource: String = "wind-aura", vertexName: String = "windVertex") {
         guard let (device, queue) = Self.gpu,
               let library = resource == "wind-aura" ? Self.windLibrary : Self.loadLibrary(resource, on: device),
               let vertex = library.makeFunction(name: vertexName) else { return nil }
         let descriptor = MTLRenderPipelineDescriptor()
         descriptor.vertexFunction = vertex
-        let color = descriptor.colorAttachments[0]!
-        color.pixelFormat = .rgba8Unorm
-        color.isBlendingEnabled = true
-        color.sourceRGBBlendFactor = .one
-        color.destinationRGBBlendFactor = .oneMinusSourceAlpha
-        color.sourceAlphaBlendFactor = .one
-        color.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+        Self.premultipliedBlend(descriptor.colorAttachments[0]!)
         var materials: [MTLRenderPipelineState] = []
         for fragment in fragments {
             descriptor.fragmentFunction = library.makeFunction(name: fragment)
@@ -73,6 +65,15 @@ final class BattlefieldAuraRenderer {
         self.device = device
         self.queue = queue
         self.materials = materials
+    }
+
+    static func premultipliedBlend(_ color: MTLRenderPipelineColorAttachmentDescriptor) {
+        color.pixelFormat = .rgba8Unorm
+        color.isBlendingEnabled = true
+        color.sourceRGBBlendFactor = .one
+        color.destinationRGBBlendFactor = .oneMinusSourceAlpha
+        color.sourceAlphaBlendFactor = .one
+        color.destinationAlphaBlendFactor = .oneMinusSourceAlpha
     }
 
     static func fieldVertices(area: CGRect, visible: CGRect, projection: BattlefieldProjection) -> [Vertex] {
@@ -162,7 +163,7 @@ final class BattlefieldAuraRenderer {
         guard command.status == .completed else { return nil }
         var frames: [CGImage] = []
         for target in targets {
-            guard let frame = read(target.mesh) else { return nil }
+            guard let frame = Self.read(target.mesh.output) else { return nil }
             frames.append(frame)
         }
         return frames
@@ -190,17 +191,18 @@ final class BattlefieldAuraRenderer {
         return true
     }
 
-    private func read(_ mesh: Mesh) -> CGImage? {
-        let width = mesh.output.width
-        let height = mesh.output.height
+    static func read(_ texture: MTLTexture) -> CGImage? {
+        let width = texture.width
+        let height = texture.height
         let rowBytes = width * 4
         var pixels = Data(count: rowBytes * height)
         pixels.withUnsafeMutableBytes { (bytes: UnsafeMutableRawBufferPointer) in
-            mesh.output.getBytes(bytes.baseAddress!, bytesPerRow: rowBytes,
-                                 from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+            texture.getBytes(bytes.baseAddress!, bytesPerRow: rowBytes,
+                             from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
         }
         let alpha = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue)
-        guard let provider = CGDataProvider(data: pixels as CFData) else { return nil }
+        guard let provider = CGDataProvider(data: pixels as CFData),
+              let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
         return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
                        bytesPerRow: rowBytes, space: colorSpace, bitmapInfo: [.byteOrder32Big, alpha],
                        provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)

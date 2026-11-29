@@ -74,6 +74,9 @@ pub const Aim = struct {
 pub const Reply = struct { actor: u8, target: u8, spent: bool };
 pub const Miss = struct { actor: u8, target: u8 };
 pub const RayContact = struct { target: u8, progress: f64 };
+pub const RangedKill = struct { actor: u8, target: u8 };
+pub const FuseHit = struct { target: u8, damage: f64, casualties: f64, lethal: bool };
+pub const CapturedFuse = struct { source: u8, hits: std.ArrayList(FuseHit) = .empty };
 
 pub const Strike = struct {
     kind: Kind,
@@ -83,6 +86,8 @@ pub const Strike = struct {
     miss_count: usize = 0,
     ray_contacts: [st.MAX_UNITS]RayContact = undefined,
     ray_contact_count: usize = 0,
+    ranged_kills: [st.MAX_UNITS]RangedKill = undefined,
+    ranged_kill_count: usize = 0,
     reply: ?Reply = null,
     flight_start: usize,
     gaze_start: usize,
@@ -98,6 +103,7 @@ pub const Capture = struct {
     strikes: [max_strikes]Strike = undefined,
     count: usize = 0,
     incomplete: bool = false,
+    fuses: std.ArrayList(CapturedFuse) = .empty,
 
     pub fn init(state: *const st.State, allocator: std.mem.Allocator) Capture {
         return .{ .state = state, .boundaries = std.heap.ArenaAllocator.init(allocator) };
@@ -106,6 +112,7 @@ pub const Capture = struct {
     pub fn clear(self: *Capture) void {
         self.count = 0;
         self.incomplete = false;
+        self.fuses = .empty;
         _ = self.boundaries.reset(.retain_capacity);
     }
 
@@ -186,4 +193,31 @@ pub fn rayContact(state: *const st.State, target: u8, progress: f64) void {
     if (strike.ray_contact_count == strike.ray_contacts.len) return;
     strike.ray_contacts[strike.ray_contact_count] = .{ .target = state.units[target].uid, .progress = progress };
     strike.ray_contact_count += 1;
+}
+
+pub fn rangedKill(state: *const st.State, actor: u8, target: u8, damage: f64) void {
+    if (damage <= 0) return;
+    const victim = &state.units[target];
+    const source = &state.units[actor];
+    if (!victim.isDead() or victim.team == source.team) return;
+    const capture = captureFor(state) orelse return;
+    if (capture.count == 0) return;
+    const strike = &capture.strikes[capture.count - 1];
+    if (strike.kind != .shot or strike.ranged_kill_count == strike.ranged_kills.len) return;
+    strike.ranged_kills[strike.ranged_kill_count] = .{ .actor = source.uid, .target = victim.uid };
+    strike.ranged_kill_count += 1;
+}
+
+pub fn beginFuse(state: *const st.State, source: u8) ?*CapturedFuse {
+    const capture = current orelse return null;
+    if (capture.state != state) return null;
+    capture.fuses.append(capture.boundaries.allocator(), .{ .source = source }) catch return null;
+    return &capture.fuses.items[capture.fuses.items.len - 1];
+}
+
+pub fn fuseHit(state: *const st.State, explosion: ?*CapturedFuse, target: u8, damage: f64, casualties: f64, lethal: bool) void {
+    const fuse = explosion orelse return;
+    const capture = current orelse return;
+    if (capture.state != state) return;
+    fuse.hits.append(capture.boundaries.allocator(), .{ .target = target, .damage = damage, .casualties = casualties, .lethal = lethal }) catch return;
 }

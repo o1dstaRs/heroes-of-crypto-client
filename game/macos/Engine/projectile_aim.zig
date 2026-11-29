@@ -8,6 +8,7 @@ const js = @import("common/jsnum.zig");
 const rec = @import("common/recording.zig");
 const spells = @import("common/spells.zig");
 const st = @import("common/state.zig");
+const strikes = @import("common/strike_trace.zig");
 const terrain = @import("common/terrain.zig");
 const util = @import("common/v08/util.zig");
 
@@ -39,6 +40,7 @@ pub const Range = struct {
     divisor: f64,
     clean: bool,
     stops_at_obstacle: bool,
+    reaches_target: bool,
 };
 
 pub const ShotHit = struct {
@@ -445,13 +447,23 @@ pub fn rangeEdge(state: *const State, slot: u8, target: u8, cell: Cell, side: u8
     else
         groups.n > 0 and groups.first(0) == target;
     if (!clean and !double and !stops_at_obstacle) return null;
+    var reaches_target = groups.obstacle == null and groups.n > 0 and
+        std.mem.indexOfScalar(u8, groups.group(0), target) != null;
     if (stops_at_obstacle) {
         if (combat.forcedTarget(state, from) != null) return null;
     } else if (canClearScreen) {
         // Double Shot can remove a tombstone before evaluating the next volley.
         var scratch = state.*;
         var events: engine.Events = .{};
+        var capture = strikes.Capture.init(&scratch, std.heap.page_allocator);
+        defer capture.boundaries.deinit();
+        const previous = strikes.current;
+        strikes.current = &capture;
+        defer strikes.current = previous;
         if (!engine.apply(&scratch, shotAction(slot, target, cell, side), &events)) return null;
+        for (capture.slice() orelse &.{}) |strike| {
+            if (strike.kind == .shot and strike.target == to.uid) reaches_target = true;
+        }
     } else if (groups.n == 0 or !legalPrimary(state, slot, &groups)) return null;
 
     var divisor = util.rangeDivisorAt(from, aim[0], aim[1], from.pos_x, from.pos_y);
@@ -479,6 +491,7 @@ pub fn rangeEdge(state: *const State, slot: u8, target: u8, cell: Cell, side: u8
         .divisor = divisor,
         .clean = clean,
         .stops_at_obstacle = stops_at_obstacle,
+        .reaches_target = reaches_target,
     };
 }
 
@@ -490,6 +503,38 @@ pub fn canAimThrough(state: *const State, slot: u8) bool {
     const from = &state.units[slot];
     return from.attack_type_selected == st.AttackType.RANGE and from.has(.through_shot) and
         !from.moved_this_turn and engine.canLandRangeAttack(state, from);
+}
+
+fn throughTargetsOnRay(state: *const State, slot: u8, end: [2]f64) st.UnitSet {
+    const from = &state.units[slot];
+    var groups: combat.Groups = undefined;
+    combat.evaluateGroups(&groups, state, slot, from.pos_x, from.pos_y, end[0], end[1], true, false);
+    if (!legalPrimary(state, slot, &groups)) return 0;
+    var result: st.UnitSet = 0;
+    for (0..groups.n) |index| result |= engine.unitBit(groups.first(index));
+    return result;
+}
+
+pub fn throughTargets(state: *const State, slot: u8) st.UnitSet {
+    const from = &state.units[slot];
+    var candidates: st.UnitSet = 0;
+    var found: st.UnitSet = 0;
+    for (state.holderOrder()) |target| {
+        const to = &state.units[target];
+        if (to.team == from.team or to.isDead() or (state.disguise and to.isHidden())) continue;
+        candidates |= engine.unitBit(target);
+        found |= throughTargetsOnRay(state, slot, .{ to.pos_x, to.pos_y });
+    }
+    // Free aim projects to the board edge and the engine rounds that endpoint to a world pixel.
+    // Scan the remaining rays so a partly screened footprint still counts if a shot grazes it.
+    var offset: f64 = 0;
+    while (candidates & ~found != 0 and offset <= engine.MAX_X - engine.MIN_X) : (offset += 1) {
+        found |= throughTargetsOnRay(state, slot, .{ engine.MIN_X + offset, engine.MIN_Y });
+        found |= throughTargetsOnRay(state, slot, .{ engine.MIN_X + offset, engine.MAX_Y });
+        found |= throughTargetsOnRay(state, slot, .{ engine.MIN_X, engine.MIN_Y + offset });
+        found |= throughTargetsOnRay(state, slot, .{ engine.MAX_X, engine.MIN_Y + offset });
+    }
+    return found & candidates;
 }
 
 pub const Through = struct {

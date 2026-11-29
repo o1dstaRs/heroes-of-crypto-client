@@ -18,7 +18,7 @@ import {
     type IQueueScrollState,
     queueScrollLeftForPointer,
     queueScrollState,
-    queueWheelDelta,
+    scrollQueueFromWheel,
     upNextQueueCardWidth,
     upNextQueueFit,
 } from "./upNextQueueLayout";
@@ -261,14 +261,7 @@ export const UpNextOverlay: React.FC<{ exitStanding?: IExitStanding }> = ({ exit
                 event.clientX <= bounds.right &&
                 event.clientY >= bounds.top &&
                 event.clientY <= bounds.bottom;
-            if (!overPanel) return;
-            const maxScroll = row.scrollWidth - row.clientWidth;
-            if (maxScroll <= 1) return;
-            const delta = queueWheelDelta(event.deltaX, event.deltaY, event.deltaMode, row.clientWidth);
-            if (delta === 0) return;
-            row.scrollLeft += delta;
-            event.preventDefault();
-            event.stopPropagation();
+            if (overPanel) scrollQueueFromWheel(row, event);
         };
         window.addEventListener("wheel", onWheel, { capture: true, passive: false });
         window.addEventListener("resize", handleQueueScroll);
@@ -350,6 +343,8 @@ export const UpNextOverlay: React.FC<{ exitStanding?: IExitStanding }> = ({ exit
                     maxWidth: needsScroll ? "100%" : "none",
                     overflowX: needsScroll ? "auto" : "visible",
                     overflowY: needsScroll ? "hidden" : "visible",
+                    overscrollBehaviorX: "contain",
+                    touchAction: "pan-x pinch-zoom",
                     flexShrink: 0,
                     // The queue draws its OWN bar (QueueScrollBar, below) and hides the native one. A
                     // styled ::-webkit-scrollbar is an OVERLAY on macOS: it claims no layout space and

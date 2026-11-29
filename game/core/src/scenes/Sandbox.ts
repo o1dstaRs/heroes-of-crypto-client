@@ -44,7 +44,7 @@ import {
 } from "./sandbox/combatStatusPresentation";
 import type { BrutalityTarget } from "./sandbox/ZenaBrutalityVfx";
 import { chakramContactPath } from "./sandbox/chakramContactPath";
-import { cyclopsMultiKillTargets } from "./sandbox/cyclopsMultiKill";
+import { cyclopsRangedKillTargets } from "./sandbox/cyclopsRangedKills";
 import {
     playCombatSound,
     preloadCombatSounds,
@@ -108,6 +108,7 @@ import {
     visibleAuraRanges,
     type IAltInspectFootprint,
     type IFootprintExtent,
+    type IHoveredUnitFootprint,
     type ShotRangeCornerSpritePool,
     type ShotRangeOverlay,
 } from "./SandboxDrawer";
@@ -1062,6 +1063,7 @@ export class Sandbox extends PixiScene {
     private creatureAnimationLabParalysisUnits?: Set<string>;
     private creatureAnimationLabReservedCells?: HoCMath.XY[];
     private pointerVisualWorld: HoCMath.XY = { x: 0, y: 0 };
+    private unitHoverPosition?: HoCMath.XY;
     private isActiveUnitMoving = false;
     private gridMatrix: number[][];
     private gridMatrixNoUnits: number[][];
@@ -1351,6 +1353,7 @@ export class Sandbox extends PixiScene {
 
         this.combatVisuals = new CombatVisuals({
             isCombatImpactPending: () => this.sc_moveBlocked || this.isStrikeInFlight(),
+            hasLastFuseDeath: (unitId) => this.hasPyreDeath(unitId),
             getGridSettings: () => this.sc_sceneSettings.getGridSettings(),
             attachToWorldRoot: (o, z) => this.attachToWorldRoot(o, z ?? 0),
             // The board camera is deliberately flatter on Y than X (see boardFit). Effect ARTWORK has to
@@ -1991,6 +1994,7 @@ export class Sandbox extends PixiScene {
         this.aimIntentSink = sink;
     }
     public override clearLocalAimTarget(): void {
+        this.unitHoverPosition = undefined;
         this.localAim = undefined;
         this.hoverTargetingCursor = undefined;
         this.syncLocalAim();
@@ -2684,6 +2688,7 @@ export class Sandbox extends PixiScene {
         });
     }
     public override CameraChanged(): void {
+        this.unitHoverPosition = undefined;
         this.attachPlacementLayers(90);
         this.attachToWorldRoot(this.movementGraphics, 49.5);
         this.attachToWorldRoot(this.lavaMovementGraphics, LAVA_MOVEMENT_OVERLAY_Z_INDEX);
@@ -2733,8 +2738,13 @@ export class Sandbox extends PixiScene {
         }
         return undefined;
     }
-    private getLogicalBattlefieldPoint(worldPos: HoCMath.XY): HoCMath.XY {
-        return unprojectBattlefieldPoint(worldPos, this.sc_sceneSettings.getGridSettings()) ?? worldPos;
+    private getLogicalBattlefieldPoint(worldPos: HoCMath.XY): HoCMath.XY;
+    private getLogicalBattlefieldPoint(worldPos: HoCMath.XY, boardOnly: true): HoCMath.XY | undefined;
+    private getLogicalBattlefieldPoint(worldPos: HoCMath.XY, boardOnly = false): HoCMath.XY | undefined {
+        return (
+            unprojectBattlefieldPoint(worldPos, this.sc_sceneSettings.getGridSettings()) ??
+            (boardOnly ? undefined : worldPos)
+        );
     }
     public override containsBattlefieldPoint(point: HoCMath.XY): boolean {
         const settings = this.sc_sceneSettings.getGridSettings();
@@ -5297,7 +5307,16 @@ export class Sandbox extends PixiScene {
     }
     protected playUnitCombatSound(unit: Pick<Unit, "getName" | "getId">, role: CombatSoundRole, melee = false): void {
         if (typeof window === "undefined" || typeof AudioContext === "undefined") return;
-        playCombatSound(unit.getName(), role, unit.getId(), melee, () => !this.isSceneDestroyed());
+        const unitId = unit.getId();
+        if (
+            role === "hurt" &&
+            this.hasPyreDeath(unitId) &&
+            unit instanceof RenderableUnit &&
+            unit.getDisplayedAmount() === 0
+        ) {
+            return;
+        }
+        playCombatSound(unit.getName(), role, unitId, melee, () => !this.isSceneDestroyed());
     }
     protected playSceneGameSound(name: GameSoundName, alive?: () => boolean, identity?: string): void {
         if (typeof window === "undefined" || typeof AudioContext === "undefined") return;
@@ -5596,7 +5615,7 @@ export class Sandbox extends PixiScene {
                 const flights = event.damage?.chakramFlights?.filter((flight) => flight.attackerId === source.getId());
                 cyclopsKills.set(
                     source.getId(),
-                    cyclopsMultiKillTargets(
+                    cyclopsRangedKillTargets(
                         source,
                         areaThrowWaves.get(source.getId()) ??
                             (flights?.length
@@ -13483,7 +13502,7 @@ export class Sandbox extends PixiScene {
             }
             const waves = splitAreaThrowWaves(areaEvent?.damage.splash);
             const presentDeepWounds = this.prepareDeepWoundsImpacts(areaEvent?.damage.deepWounds, events);
-            const cyclopsKills = cyclopsMultiKillTargets(unit, waves, remainingAmounts, deadIds, unitSnapshot);
+            const cyclopsKills = cyclopsRangedKillTargets(unit, waves, remainingAmounts, deadIds, unitSnapshot);
             const throwCount =
                 areaEvent?.damage.rangedVolleyCount ??
                 (areaEvent?.animations.length || Math.max(waves.length, isDoubleShot ? 2 : 1));
@@ -18744,7 +18763,8 @@ export class Sandbox extends PixiScene {
     }
     public override MouseMove(p: HoCMath.XY, leftDrag: boolean): void {
         this.pointerVisualWorld = p;
-        p = this.getLogicalBattlefieldPoint(p);
+        this.unitHoverPosition = this.getLogicalBattlefieldPoint(p, true);
+        p = this.unitHoverPosition ?? p;
         if (this.pendingBarrelPlacement) {
             this.sc_mouseWorld = p;
             if (this.barrelDragPointerOrigin && !this.barrelDragPointerMoved) {
@@ -19758,7 +19778,47 @@ export class Sandbox extends PixiScene {
             this.spellBookOverlay.render(this.currentActiveUnit);
         }
     }
+    private hoveredUnitFootprint(fightProps: FightProperties): IHoveredUnitFootprint | undefined {
+        const point = this.unitHoverPosition;
+        if (
+            !point ||
+            isTouchGameActive() ||
+            fightProps.hasFightFinished() ||
+            this.isAnimating() ||
+            this.isActiveUnitMoving ||
+            this.replayPlaybackActive ||
+            this.sc_renderSpellBookOverlay ||
+            this.currentActiveSpell ||
+            this.pendingBarrelPlacement ||
+            this.splitDragActive ||
+            this.draggingUnitId ||
+            (this.selectionFromOverlay && this.hasActiveSelection) ||
+            (this.altHeld && fightProps.hasFightStarted())
+        ) {
+            return undefined;
+        }
+
+        const unit = this.getGridUnitAtPosition(point);
+        if (!unit || unit.isDead()) return undefined;
+        const viewer = this.getViewerTeam();
+        if (viewer !== undefined && unit.getTeam() !== viewer && unit.hasBuffActive("Hidden")) return undefined;
+
+        const cells = this.grid.getRegisteredCells(unit.getId());
+        if (!cells.length) return undefined;
+        const color =
+            unit === this.currentShiftedUnit
+                ? 0xdcb158
+                : !this.isEnemyActiveTurn() && this.hoverManager.hasTargetHighlight(unit)
+                  ? 0xff5a3f
+                  : unit === this.currentActiveUnit
+                    ? 0xffffff
+                    : 0xdcb158;
+        const zoom = Math.abs(this.pixiApp.getCamera().scale.x) || 1;
+        return { cells, color, strokeWidth: 1.4 / zoom };
+    }
     private drawGameplayVisuals(g: Graphics): void {
+        const fightProps = FightStateManager.getInstance().getFightProperties();
+        const hoveredUnitFootprint = fightProps.hasFightStarted() ? this.hoveredUnitFootprint(fightProps) : undefined;
         this.auraFloorGraphics?.clear();
         resetWhiteTigerPawAuras(this.arachnaWebAuraContainer);
         resetArachnaQueenWebAuras(this.arachnaWebAuraContainer);
@@ -19777,7 +19837,7 @@ export class Sandbox extends PixiScene {
         resetAbominationSandAuras(this.abominationGustContainer);
         // Lava destinations live on their own layer and are rebuilt with the rest of the dynamic overlay.
         this.lavaMovementGraphics?.clear();
-        if (!this.hasGameplayVisuals()) {
+        if (!hoveredUnitFootprint && !this.hasGameplayVisuals()) {
             if (this.movementGraphicsHasGeometry) {
                 this.movementGraphics?.clear();
                 this.movementGraphicsHasGeometry = false;
@@ -19875,7 +19935,6 @@ export class Sandbox extends PixiScene {
             }
         }
 
-        const fightProps = FightStateManager.getInstance().getFightProperties();
         const currentActiveShotRange = this.sc_currentActiveShotRange
             ? {
                   ...this.sc_currentActiveShotRange,
@@ -19902,6 +19961,7 @@ export class Sandbox extends PixiScene {
             sc_isAnimating: this.sc_isAnimating,
             currentActiveUnit: this.currentActiveUnit,
             hoverManager: this.hoverManager,
+            hoveredUnitFootprint,
             sidebarUnitRanges,
             hoveredAuraRanges: this.sc_hoveredAuraRanges,
             lingeringTracks: this.moveAnimManager.getLingeringTracks(),
@@ -20627,6 +20687,7 @@ export class Sandbox extends PixiScene {
                 "#4a1208",
                 unit,
                 4560,
+                false,
             );
             if (unit) {
                 const react = (): void => this.reactToSecondaryDamage(unit, hit.amount, origin);
@@ -21642,19 +21703,22 @@ export class Sandbox extends PixiScene {
         }
     }
     private drawPlacements(): void {
+        const fightProps = FightStateManager.getInstance().getFightProperties();
+        const restrictToTeam = this.getPlacementDrawTeam();
         SandboxDrawer.drawPlacements({
-            fightProps: FightStateManager.getInstance().getFightProperties(),
+            fightProps,
             placementManager: this.placementManager,
             hoverManager: this.hoverManager,
             placementGraphics: this.placementGraphics,
             placementFrameContainer: this.placementFrameContainer,
             placementWashContainer: this.placementWashContainer,
-            restrictToTeam: this.getPlacementDrawTeam(),
+            restrictToTeam,
             showTeamPlacementZones:
                 Sandbox.DRAW_TEAM_PLACEMENT_ZONES &&
                 !isBattlefieldShadowEditorActive() &&
                 !this.dungeonVisuals.isTestBackground(),
-            occupiedFootprints: this.occupiedBoardFootprints(),
+            occupiedFootprints: restrictToTeam === undefined ? undefined : this.occupiedBoardFootprints(),
+            hoveredUnitFootprint: this.hoveredUnitFootprint(fightProps),
             gridSettings: this.sc_sceneSettings.getGridSettings(),
         });
         this.drawPlacementSplitOverlay();
@@ -23769,6 +23833,7 @@ export class Sandbox extends PixiScene {
         );
     }
     private handleWindowBlur = () => {
+        this.unitHoverPosition = undefined;
         this.shiftHeld = false;
         this.altHeld = false;
         this.unitsOverlay.setShowAllAmounts(false);

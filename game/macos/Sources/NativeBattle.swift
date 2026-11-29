@@ -421,6 +421,23 @@ struct Moment: Decodable, Equatable {
         let progress: Double
     }
 
+    struct RangedKill: Decodable, Equatable {
+        let actor: Int
+        let target: Int
+    }
+
+    struct LastFuseExplosion: Decodable, Equatable {
+        struct Hit: Decodable, Equatable {
+            let target: Int
+            let damage: Double
+            let casualties: Int
+            let lethal: Bool
+        }
+
+        let source: Int
+        let hits: [Hit]
+    }
+
     let kind: MomentKind
     let actor: Int
     let target: Int?
@@ -445,6 +462,8 @@ struct Moment: Decodable, Equatable {
     var strikes: [Moment]? = nil
     var misses: [Miss]? = nil
     var rayContacts: [RayContact]? = nil
+    var rangedKills: [RangedKill]? = nil
+    var lastFuseExplosions: [LastFuseExplosion]? = nil
     var piercing: Bool? = nil
     var obstacleRanged: Bool? = nil
 
@@ -480,6 +499,7 @@ struct BattleView: Decodable, Equatable {
     let stacks: [Stack]
     let attacks: [Int]
     let attackOptions: [BattleAttackOptions]
+    var rangedTargets: [Int]? = nil
     var canAimThrough: Bool? = nil
     let areaAims: [BattleAreaAim]
     let moves: [Cell]
@@ -515,6 +535,10 @@ struct BattleView: Decodable, Equatable {
                                  standing: started ? nil : stack?.anchor)
     }
     var playerTurn: Bool { started && !stalled && winner == nil && active != nil && !automatedTurn }
+    var attackHighlightTargets: Set<Int> {
+        guard playerTurn, preparedSpell == nil else { return [] }
+        return Set(mode == .ranged ? rangedTargets ?? [] : attacks)
+    }
     func actionHint(at cell: Cell, target: Stack?, canAttackHere: Bool, locale: Locale = Locale(identifier: "en")) -> String? {
         guard playerTurn, preparedSpell == nil, let actor = activeStack, !canAttackHere else { return nil }
         let enemy = target.flatMap { $0.team == actor.team ? nil : $0 }

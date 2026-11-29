@@ -10,10 +10,11 @@ pub fn build(b: *std.Build) void {
     const sources = b.addWriteFiles();
     _ = sources.addCopyDirectory(b.path("../heroes-of-crypto-common/zig/src"), "common", .{
         .include_extensions = &.{ ".zig", ".json" },
-        .exclude_extensions = &.{ "combat.zig", "abilities.zig" },
+        .exclude_extensions = &.{ "combat.zig", "abilities.zig", "artifacts.zig" },
     });
     _ = sources.add("common/combat.zig", nativeCombat(b));
     _ = sources.add("common/abilities.zig", nativeAbilities(b));
+    _ = sources.add("common/artifacts.zig", nativeArtifacts(b));
     _ = sources.addCopyFile(b.path("Engine/chakram_trace.zig"), "common/chakram_trace.zig");
     _ = sources.addCopyFile(b.path("Engine/petrification_trace.zig"), "common/petrification_trace.zig");
     _ = sources.addCopyFile(b.path("Engine/strike_trace.zig"), "common/strike_trace.zig");
@@ -64,6 +65,23 @@ fn nativeAbilities(b: *std.Build) []const u8 {
     }});
 }
 
+fn nativeArtifacts(b: *std.Build) []const u8 {
+    return instrumentedSource(b, "artifacts.zig", &.{
+        .{ .seam = "pub fn explode(s: *st.State, anchor:", .replacement = "pub fn explode(s: *st.State, corpse_id: u8, anchor:" },
+        .{ .seam = "explode(s, anchor, fw, fh, team, fuse, &next);", .replacement = "explode(s, v.uid, anchor, fw, fh, team, fuse, &next);" },
+        after("    const damage = blastDamage(fuse);\n    if (damage <= 0) return;",
+            \\    const trace = @import("strike_trace.zig");
+            \\    const explosion = trace.beginFuse(s, corpse_id);
+        ),
+        before("        const dealt = engine.applyDamageElement(s, i, damage, 0, false, st.Element.UNSET);",
+            \\        const amount_before = e.amount_alive;
+        ),
+        after("        const dealt = engine.applyDamageElement(s, i, damage, 0, false, st.Element.UNSET);\n        if (dealt <= 0) continue;",
+            \\        trace.fuseHit(s, explosion, e.uid, dealt, amount_before - e.amount_alive, e.isDead());
+        ),
+    });
+}
+
 fn nativeCombat(b: *std.Build) []const u8 {
     const code = instrumentedSource(b, "combat.zig", &([_]Hook{
         .{
@@ -105,6 +123,14 @@ fn nativeCombat(b: *std.Build) []const u8 {
         .{
             .seam = "inline fn fireImmune(",
             .replacement = "pub inline fn fireImmune(",
+        },
+        .{
+            .seam = "artifacts.explode(s, anchor, fw, fh, team, fuse, &chain);\n        if (attribution)",
+            .replacement = "artifacts.explode(s, u.uid, anchor, fw, fh, team, fuse, &chain);\n        if (attribution)",
+        },
+        .{
+            .seam = "artifacts.explode(s, anchor, fw, fh, team, fuse, &chain);\n        if (killer.infest",
+            .replacement = "artifacts.explode(s, u.uid, anchor, fw, fh, team, fuse, &chain);\n        if (killer.infest",
         },
     } ++ strike_hooks));
     // Keep previews on the same bounce selection, terrain checks and falloff as an accepted shot.
@@ -194,6 +220,21 @@ const strike_hooks = [_]Hook{
     ),
     after("        out.response_thrown = true;",
         \\        mac_strikes.reply(s, target_ui, r, response_missed and aoeAbility(tgt) == null);
+    ),
+    after("            const counter_dealt = hit(s, target_ui, r, dmg, r == ai);",
+        \\            mac_strikes.rangedKill(s, target_ui, r, counter_dealt);
+    ),
+    after("            const shot_dealt = hit(s, ai, target_ui, damage_from_attack, false); // attack_handler.ts:1886",
+        \\            mac_strikes.rangedKill(s, ai, target_ui, shot_dealt);
+    ),
+    after("    const second_dealt = hit(s, ai, to_ui, dmg, false);",
+        \\    mac_strikes.rangedKill(s, ai, to_ui, second_dealt);
+    ),
+    after("            const dealt = hit(s, ai, c, dmg, false); // through_shot_ability.ts:210",
+        \\            mac_strikes.rangedKill(s, ai, c, dealt);
+    ),
+    after("        const dealt = hit(s, thrower_i, v, damage, false); // aoe_range_ability.ts:230",
+        \\        mac_strikes.rangedKill(s, thrower_i, v, dealt);
     ),
     .{
         .seam = "second = doubleShot(s, ai, target_ui, g.group(group), divisor, is_aoe, died, &decrease, swordList(s, att, &second_hits));",

@@ -16,7 +16,19 @@ struct CreaturePose {
     var verticalAttack: String? = nil
 }
 
-struct CreatureBoardFraming: Decodable {
+private struct CreatureBoardFraming: Decodable {
+    struct FlagHead: Decodable {
+        let xCells, riseCells: CGFloat
+    }
+
+    struct StandingShadow: Decodable {
+        let frame: CreatureClip.Source
+        let widthCells: CGFloat
+        let heightCells: CGFloat
+        let anchorX: CGFloat
+        let foot: CGFloat
+    }
+
     let heightCells: CGFloat
     let widthScale: CGFloat
     let scaleX: CGFloat
@@ -27,6 +39,13 @@ struct CreatureBoardFraming: Decodable {
     let tallOffsetYCells: CGFloat
     let flagOffsetXCells: CGFloat?
     let flagOffsetYCells: CGFloat?
+    var groundDeltaYCells: CGFloat? = nil
+    var standingFootprintWidth: Int32? = nil
+    var standingFootprintHeight: Int32? = nil
+    var flagHead: FlagHead? = nil
+    var idleShadowFootDelta: CGFloat? = nil
+    var shadow: BattleCreatureShadow? = nil
+    var idleShadow: StandingShadow? = nil
 
     static let fallback = Self(heightCells: 1.5, widthScale: 1, scaleX: 1, scaleY: 1, squareScale: 1,
                                offsetXCells: 0, offsetYCells: 0, tallOffsetYCells: 0,
@@ -37,10 +56,17 @@ struct CreatureBoardPresentation {
     let ground: CGPoint
     let height: CGFloat
     let widthScale: CGFloat
+    let rowProgress: CGFloat
+    let perspective: CGFloat
 
     func canvasSize(aspect: CGFloat, heightScale: CGFloat, widthRatio: CGFloat) -> CGSize {
         let canvasHeight = height * heightScale
         return CGSize(width: canvasHeight * aspect * widthScale * widthRatio, height: canvasHeight)
+    }
+
+    func canvasSize(for frame: CreatureAnimation.Frame) -> CGSize {
+        canvasSize(aspect: CGFloat(frame.image.width) / CGFloat(frame.image.height),
+                   heightScale: frame.heightScale, widthRatio: frame.widthRatio)
     }
 
     func deepWoundsBounds(frame: CreatureAnimation.Frame?, facing: CGFloat, cellWidth: CGFloat) -> CGRect {
@@ -214,6 +240,14 @@ enum CreatureAnimation {
         let anchorX: CGFloat
         let trim: CGRect?
     }
+
+    struct ShadowFrame {
+        let image: CGImage
+        let canvas: CGSize
+        let anchor: CGPoint
+        let trim: CGRect?
+    }
+
     struct Timing {
         let duration: TimeInterval
         let impact: TimeInterval?
@@ -266,30 +300,75 @@ enum CreatureAnimation {
         let square = footprint == .square ? profile.squareScale : 1
         let tall = height > 1
         let footLine = tall ? framing?.tallFootLine ?? 0.7 : framing?.standardFootLine ?? 0.25
-        let groundY = position.y - footLine + (tall ? profile.tallOffsetYCells : 0)
+        let defaultFootLine = profile.standingFootprintHeight == height ? profile.groundDeltaYCells : nil
+        let groundY = position.y + (defaultFootLine ?? (-footLine + (tall ? profile.tallOffsetYCells : 0)))
         var ground = projection.point(x: position.x, y: groundY)
         ground.x += profile.offsetXCells * projection.screenCellWidth * facing * perspective
         ground.y += profile.offsetYCells * projection.screenCellHeight * perspective
         let bodyHeight = projection.spriteCellSize * profile.heightCells * profile.scaleY * square * perspective
-        if creature == "Scavenger" { ground.y -= bodyHeight * 0.05 }
+        if creature == "Scavenger" && profile.groundDeltaYCells == nil { ground.y -= bodyHeight * 0.05 }
         return CreatureBoardPresentation(ground: ground, height: bodyHeight,
-                                         widthScale: profile.widthScale * profile.scaleX / profile.scaleY)
+                                         widthScale: profile.widthScale * profile.scaleX / profile.scaleY,
+                                         rowProgress: progress, perspective: perspective)
     }
 
-    static func flagPosition(for creature: String, presentation: CreatureBoardPresentation,
-                             projection: BattlefieldProjection, facing: CGFloat, height: CGFloat) -> CGPoint {
+    static func boardShadow(_ creature: String) -> BattleCreatureShadow? { framing?.creatures[creature]?.shadow }
+
+    static var boardCreatureNames: Set<String> { Set(framing?.creatures.keys.map { $0 } ?? []) }
+
+    static func shadowFrame(_ creature: String, body: Frame?, standing: CGImage? = nil,
+                            board: CreatureBoardPresentation, inBackground: Bool = false) -> ShadowFrame? {
+        let profile = framing?.creatures[creature]
+        let idle = body == nil || body?.action == .idle
+        if idle, let profile, let shadow = profile.idleShadow {
+            let source = shadow.frame
+            let limit = inBackground && creature != "Arbalester" ? source.boardPixelLimit : nil
+            if let image = BattlefieldAtlas.frame(source.resource, columns: source.columns, rows: source.rows,
+                                                  index: source.index, maxDimension: limit, inBackground: inBackground) {
+                let square = profile.standingFootprintWidth == 2 && profile.standingFootprintHeight == 2 ? profile.squareScale : 1
+                let cell = board.height / (profile.heightCells * profile.scaleY * square)
+                return ShadowFrame(image: image, canvas: CGSize(width: shadow.widthCells * cell, height: shadow.heightCells * cell),
+                                   anchor: CGPoint(x: shadow.anchorX, y: shadow.foot), trim: source.trim?.rect)
+            }
+            if !inBackground { return nil }
+        }
+        if let body {
+            // The Wolf's idle shader moves its body while keeping the first painted pose on the ground.
+            let source = idle && creature == "Wolf"
+                ? frame(creature, pose: CreaturePose(action: .idle, time: 0), inBackground: inBackground) ?? body : body
+            let correction = idle ? profile?.idleShadowFootDelta ?? 0 : 0
+            return ShadowFrame(image: source.image, canvas: board.canvasSize(for: body),
+                               anchor: CGPoint(x: body.anchorX, y: body.foot + correction), trim: source.trim)
+        }
+        guard let standing else { return nil }
+        return ShadowFrame(image: standing,
+                           canvas: board.canvasSize(aspect: CGFloat(standing.width) / CGFloat(standing.height),
+                                                    heightScale: 1, widthRatio: 1),
+                           anchor: CGPoint(x: 0.5, y: 0.93), trim: nil)
+    }
+
+    static func flagLayout(for creature: String, presentation: CreatureBoardPresentation,
+                           projection: BattlefieldProjection, facing: CGFloat,
+                           walkingFrame: Frame? = nil) -> BattleStackFlagLayout? {
+        guard let style = BattleStackFlagStyle.bundled else { return nil }
         let profile = framing?.creatures[creature] ?? .fallback
-        let idle = clips[creature]?[CreatureAction.idle.rawValue]
-        let foot = SpriteRegistration.geometry(creature, action: .idle, index: 0, foot: idle?.footAnchor ?? 0.9)
-        let first = idle?.registration?.first
-        // The Champion's standing atlas reserves space above the helmet for the plume animation.
-        let championHelmet = idle?.frameSources?.first?.resource == "champion_lab_idle_atlas.webp"
-        let headInset: CGFloat = championHelmet ? 248.0 / 1024 : 0
-        let head = presentation.height * foot.height * (first?.y ?? 1) * ((first?.foot ?? foot.foot) - headInset)
+        let square = profile.standingFootprintWidth == 2 && profile.standingFootprintHeight == 2 ? profile.squareScale : 1
+        let cell = presentation.height / (profile.heightCells * profile.scaleY * square)
+        let headX = walkingFrame.map { (0.5 - $0.anchorX) * presentation.canvasSize(for: $0).width } ??
+            (profile.flagHead?.xCells ?? 0) * cell
+        let rise = profile.flagHead.map { $0.riseCells * cell } ?? presentation.height * 0.93
         let offsetX = (profile.flagOffsetXCells ?? 0) * projection.screenCellWidth * facing
-        let offsetY = (championHelmet ? 0 : (profile.flagOffsetYCells ?? 0)) * projection.screenCellHeight
-        return CGPoint(x: presentation.ground.x + offsetX,
-                       y: presentation.ground.y - head - max(2, projection.spriteCellSize * 0.04) - height / 2 + offsetY)
+        let offsetY = (profile.flagOffsetYCells ?? 0) * projection.screenCellHeight
+        let aboveHead = CGPoint(x: presentation.ground.x + headX * facing + offsetX,
+                                y: presentation.ground.y - rise - style.clearance + offsetY)
+        var flag = BattleStackFlagLayout(style: style, projection: projection, top: aboveHead)
+        // The top of the sprite is separated from the lower edge of the ribbon by the authored clearance.
+        flag.top.y -= flag.height
+        return flag
+    }
+
+    static func cyclopsDeathFoot(for creature: String) -> CGFloat {
+        clips[creature]?[CreatureAction.idle.rawValue]?.footAnchor ?? 0.97
     }
 
     private static func clipKey(for creature: String, action: CreatureAction, direction: String?) -> String? {
@@ -364,6 +443,9 @@ enum CreatureAnimation {
             }
         } else if let resource = clip.pages?.first?.resource ?? clip.resource {
             BattlefieldAtlas.prefetch(resource, maxDimension: creature == "Arbalester" ? nil : 2048, combat: combat)
+        }
+        if action == .idle, let mask = framing?.creatures[creature]?.idleShadow?.frame {
+            BattlefieldAtlas.prefetch(mask.resource, maxDimension: creature == "Arbalester" ? nil : mask.boardPixelLimit)
         }
     }
 

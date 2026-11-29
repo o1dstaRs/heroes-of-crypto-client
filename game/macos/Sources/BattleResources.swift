@@ -27,6 +27,12 @@ enum BattleResources {
 
     private static let images = NSCache<NSString, NSImage>()
     private static let bitmaps = NSCache<NSString, CGImage>()
+    private static let scaledIcons: NSCache<NSString, CGImage> = {
+        let cache = NSCache<NSString, CGImage>()
+        // Live window resizing can request many sizes of each combat icon.
+        cache.totalCostLimit = 8 * 1024 * 1024
+        return cache
+    }()
     private static let inspectorPortraits: NSCache<NSString, CGImage> = {
         let cache = NSCache<NSString, CGImage>()
         cache.totalCostLimit = 64 * 1024 * 1024
@@ -74,8 +80,8 @@ enum BattleResources {
     }
 
     static func scaledIcon(_ name: String, pixelSide: Int) -> CGImage? {
-        let key = "scaled-icon-\(name)-\(pixelSide)" as NSString
-        if let cached = bitmaps.object(forKey: key) { return cached }
+        let key = "\(name)-\(pixelSide)" as NSString
+        if let cached = scaledIcons.object(forKey: key) { return cached }
         guard let artwork = cgImage(name),
               let space = CGColorSpace(name: CGColorSpace.sRGB),
               let canvas = CGContext(data: nil, width: pixelSide, height: pixelSide, bitsPerComponent: 8, bytesPerRow: 0,
@@ -83,7 +89,7 @@ enum BattleResources {
         canvas.interpolationQuality = .high
         canvas.draw(artwork, in: CGRect(x: 0, y: 0, width: pixelSide, height: pixelSide))
         guard let icon = canvas.makeImage() else { return nil }
-        bitmaps.setObject(icon, forKey: key)
+        scaledIcons.setObject(icon, forKey: key, cost: icon.bytesPerRow * icon.height)
         return icon
     }
 

@@ -23,6 +23,7 @@ struct BattlefieldSprites<Ground: View>: View {
     @State private var lastFrames = FrameHistory()
     @State private var spellRenderer = BattleSpellRenderer()
     @State private var smokeClouds = BattleSmokeClouds()
+    @State private var combatOverlayLayout = BattleCombatOverlay.Layout()
 
     @MainActor
     private final class ShieldBodies {
@@ -43,6 +44,7 @@ struct BattlefieldSprites<Ground: View>: View {
 
         var frames: [Int: (creature: String, frame: CreatureAnimation.Frame)] = [:]
         var idleStarts: [Int: (creature: String, started: Date, phase: TimeInterval)] = [:]
+        var flagClocks: [Int: BattleStackFlagLayout.Clock] = [:]
         var covenantStarts: [Int: Date] = [:]
         let abominationAura = BattlefieldAbominationAura()
         private var griffinAuras: [AuraKey: (started: Date, seen: Date)] = [:]
@@ -104,11 +106,13 @@ struct BattlefieldSprites<Ground: View>: View {
     @State private var expiredCombatCuesThrough = Date.distantPast
 
     var body: some View {
-        let interval = 1.0 / (animating ? 60 : 30)
+        let fragmentExpiry = playback.cyclopsDeaths.map(\.endsAt).max() ?? .distantPast
+        let hasFragments = !reduceMotion && fragmentExpiry > Date()
+        let interval = 1.0 / (animating || hasFragments || battle.active != nil ? 60 : 30)
         let hasTerrainEffects = battle.fireCells?.isEmpty == false || !playback.fireTransitions.isEmpty ||
             battle.smokeTiles?.isEmpty == false || smokeClouds.isVisible
-        let cueExpiry = playback.combatCues.map(\.endsAt).max() ?? .distantPast
-        let quietBoard = battle.stacks.isEmpty && playback.fallen.isEmpty && !hasTerrainEffects
+        let cueExpiry = max(playback.combatCues.map(\.endsAt).max() ?? .distantPast, hasFragments ? fragmentExpiry : .distantPast)
+        let quietBoard = battle.stacks.isEmpty && playback.fallen.isEmpty && !hasTerrainEffects && !hasFragments
         let paused = !appearsActive || (reduceMotion || quietBoard) && cueExpiry <= expiredCombatCuesThrough
         return TimelineView(.animation(minimumInterval: interval, paused: paused)) { timeline in
             // A completed asynchronous atlas load must also repaint a paused view.
@@ -133,7 +137,7 @@ struct BattlefieldSprites<Ground: View>: View {
                 if !playback.combatCues.isEmpty {
                     Canvas { context, size in
                         BattleCombatOverlay(playback: playback, projection: projection, battle: battle,
-                                            reduceMotion: reduceMotion, locale: locale)
+                                            reduceMotion: reduceMotion, locale: locale, layout: combatOverlayLayout)
                             .draw(at: timeline.date, size: size, in: context)
                     }
                 }
@@ -148,11 +152,17 @@ struct BattlefieldSprites<Ground: View>: View {
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .task { if !reduceMotion { spellRenderer.prewarm() } }
+        .task {
+            if !reduceMotion {
+                spellRenderer.prewarm()
+                BattleCyclopsDeath.prewarm()
+            }
+        }
         .onChange(of: battle.stacks.map(\.id)) {
             let retained = Set(battle.stacks.map(\.id) + playback.fallen.map(\.id))
             lastFrames.frames = lastFrames.frames.filter { retained.contains($0.key) }
             lastFrames.idleStarts = lastFrames.idleStarts.filter { retained.contains($0.key) }
+            lastFrames.flagClocks = lastFrames.flagClocks.filter { retained.contains($0.key) }
             lastFrames.covenantStarts = lastFrames.covenantStarts.filter { retained.contains($0.key) }
         }
     }
@@ -206,10 +216,15 @@ struct BattlefieldSprites<Ground: View>: View {
         }
         var stunFlags: [Int: CGPoint] = [:]
         var highlights: [TargetHighlight] = []
+        let fragments = reduceMotion ? [] : playback.cyclopsDeaths.compactMap { death in
+            cyclopsDeath(death, at: now).map { (id: death.stack.id, draw: $0) }
+        }
+        let fragmented = Set(fragments.map { $0.id })
         let figures = (battle.stacks + (reduceMotion ? [] : playback.fallen)).compactMap { stack -> Item? in
             let fallen = playback.fallen.contains { $0.id == stack.id }
             if fallen {
-                guard let reaction = playback.reactions[stack.id]?.last, elapsed < reaction.end else { return nil }
+                guard !fragmented.contains(stack.id), let reaction = playback.reactions[stack.id]?.last,
+                      elapsed < reaction.end else { return nil }
             }
             let center = BattlefieldProjection.logicalCenter(stack.cells)
             let origin = dragged == stack.id ? dragPoint ?? center :
@@ -277,6 +292,7 @@ struct BattlefieldSprites<Ground: View>: View {
         for item in (stones + figures + dissolves + flames + foregroundAuras).sorted(by: { $0.depth < $1.depth }) {
             item.draw(context)
         }
+        for fragment in fragments { fragment.draw(context) }
         if let effects {
             spellRenderer.drawLights(effects.lights, in: context)
             for layer in effects.layers where !layer.wall && layer.depth >= 5000 { spellRenderer.draw(layer, in: context) }
@@ -408,12 +424,18 @@ struct BattlefieldSprites<Ground: View>: View {
         var context = canvas
         if !reduceMotion { context.opacity *= playback.spawnOpacity(for: stack, elapsed: elapsed) }
 
-        let shadow = CGRect(x: ground.x - size * 0.24, y: ground.y - size * 0.044,
-                            width: size * 0.48, height: size * 0.17)
-        context.fill(Path(ellipseIn: shadow), with: .radialGradient(Gradient(colors: [.black.opacity(0.72), .clear]),
-                         center: CGPoint(x: shadow.midX, y: shadow.midY), startRadius: 0, endRadius: shadow.width / 2))
+        let hidden = stack.statuses.contains { $0.kind == .buff && $0.name == "Hidden" }
+        let standing = sprite == nil ? BattleResources.cgImage(BattleResources.creature(stack.name)) : nil
+        if let profile = CreatureAnimation.boardShadow(stack.name),
+           let source = CreatureAnimation.shadowFrame(stack.name, body: sprite, standing: standing,
+                                                      board: presentation, inBackground: true) {
+            let layout = profile.layout(board: presentation, canvas: source.canvas, anchor: source.anchor, facing: facing,
+                                        footprint: stack.footprint, projection: projection, flies: stack.flies, hidden: hidden)
+            let alpha = BattleCreatureShadow.deathOpacity(creature: stack.name, pose: pose, frame: sprite)
+            BattleCreatureShadow.draw(layout, source: source.image, trim: source.trim, alpha: alpha, in: context)
+        }
         var figure = context
-        if stack.statuses.contains(where: { $0.kind == .buff && $0.name == "Hidden" }) { figure.opacity *= 0.4 }
+        if hidden { figure.opacity *= 0.4 }
         if shielded {
             BattleWaterShield.draw(stack, at: position, presentation: presentation, facing: facing,
                                   projection: projection, time: flagTime, front: false, in: figure)
@@ -431,7 +453,7 @@ struct BattlefieldSprites<Ground: View>: View {
                                                          battleMageStanding: BattleResources.cgImage("battle_mage"))
             highlight = drawSprite(sprite, art: art, presentation: presentation, facing: facing, tint: aimTint,
                                    statusTint: statusTint, captureBody: captureBody, in: body)
-        } else if let portrait = BattleResources.cgImage(BattleResources.creature(stack.name)) {
+        } else if let portrait = standing {
             let width = size * CGFloat(portrait.width) / CGFloat(portrait.height) * presentation.widthScale
             highlight = drawImage(portrait, at: ground, width: width, height: size, anchorX: 0.5, foot: 0.93,
                                   facing: facing, tint: aimTint, statusTint: statusTint, captureBody: captureBody, in: body)
@@ -450,11 +472,11 @@ struct BattlefieldSprites<Ground: View>: View {
             drawDeepWounds(wound, in: rect, at: now, context: body)
         }
         let impactTime = playback.impactTime(for: stack)
-        if aimTint == nil && (!fallen || elapsed < impactTime) {
-            let amount = playback.amount(for: stack, elapsed: elapsed, reducedMotion: reduceMotion)
-            let height = BattleStackFlag.height(for: projection.spriteCellSize)
-            let center = CreatureAnimation.flagPosition(for: stack.name, presentation: presentation,
-                                                        projection: projection, facing: facing, height: height)
+        let amount = playback.amount(for: stack, elapsed: elapsed, reducedMotion: reduceMotion)
+        if aimTint == nil && amount > 0 && (!fallen || elapsed < impactTime),
+           let flag = playback.stackFlag(for: stack, at: position, board: presentation, projection: projection,
+                                         facing: facing, elapsed: elapsed, reduceMotion: reduceMotion, walkingFrame: sprite) {
+            let center = flag.center
             let breakAge = playback.covenantBreaks[stack.id].map { now.timeIntervalSince($0) }
             let wearsCovenant = stack.hasEmberCovenant || (breakAge ?? 1) < 0.85 && !reduceMotion
             if wearsCovenant {
@@ -466,10 +488,15 @@ struct BattlefieldSprites<Ground: View>: View {
             } else {
                 lastFrames.covenantStarts[stack.id] = nil
             }
-            BattleStackFlag.draw(amount: amount, team: stack.team, id: stack.id, active: !animating && stack.id == battle.active,
-                                 status: status, time: flagTime, animateCloth: !reduceMotion, cellSize: projection.spriteCellSize,
-                                 pixelWidth: 1 / displayScale,
-                                 at: center, in: context)
+            let active = stack.id == (animating ? playback.previousActive : battle.active)
+            let cyclops = stack.name == "Cyclops"
+            lastFrames.flagClocks[stack.id, default: .init()].sample(at: flagTime, layout: flag, amount: amount,
+                                                                   active: active, cyclops: cyclops)
+            let clothTime = lastFrames.flagClocks[stack.id]?.time ?? flagTime
+            BattleStackFlag.draw(amount: amount, team: stack.team, phase: BattleStackFlagLayout.phase(for: String(stack.id)),
+                                 active: active, pointerVisible: active && !animating, status: status, cyclops: cyclops,
+                                 time: flagTime, clothTime: clothTime, animated: !reduceMotion,
+                                 pixelWidth: 1 / displayScale, layout: flag, in: context)
             return center
         }
         return nil
@@ -487,13 +514,31 @@ struct BattlefieldSprites<Ground: View>: View {
         layer.draw(Image(decorative: art, scale: 1).interpolation(.high), in: rect)
     }
 
+    private func cyclopsDeath(_ death: BattlePlayback.CyclopsDeath, at now: Date) -> ((GraphicsContext) -> Void)? {
+        guard now >= death.started, now < death.endsAt, BattleCyclopsDeath.isAvailable else { return nil }
+        let key = BattleResources.creature(death.stack.name)
+        guard let art = BattleResources.cgImage(key), projection.screenCellWidth > 0 else { return nil }
+        let board = CreatureAnimation.boardPresentation(death.stack, position: death.position, projection: projection, facing: death.facing)
+        let from = projection.point(x: death.origin.x, y: death.origin.y)
+        let to = projection.point(x: death.position.x, y: death.position.y)
+        let canvas = board.canvasSize(aspect: CGFloat(art.width) / CGFloat(art.height), heightScale: 1, widthRatio: 1)
+        let pose = BattleCyclopsDeath.Pose(
+            ground: board.ground, size: canvas, facing: death.facing, foot: CreatureAnimation.cyclopsDeathFoot(for: death.stack.name),
+            stretch: projection.screenCellHeight / projection.screenCellWidth, cell: projection.screenCellWidth,
+            direction: CGPoint(x: to.x - from.x, y: to.y - from.y), seed: death.stack.id * 257 + 1
+        )
+        return { context in
+            BattleCyclopsDeath.draw(art, key: key, pose: pose, elapsed: now.timeIntervalSince(death.started),
+                                   scale: displayScale, viewport: CGRect(origin: .zero, size: viewport), in: context)
+        }
+    }
+
     @discardableResult
     private func drawSprite(_ sprite: CreatureAnimation.Frame, art: CGImage, presentation: CreatureBoardPresentation,
                             facing: CGFloat, tint: UInt32? = nil, statusTint: UInt32? = nil,
                             captureBody: ((BattlefieldOptics.BodyMask) -> Void)? = nil,
                             in context: GraphicsContext) -> TargetHighlight? {
-        let size = presentation.canvasSize(aspect: CGFloat(sprite.image.width) / CGFloat(sprite.image.height),
-                                           heightScale: sprite.heightScale, widthRatio: sprite.widthRatio)
+        let size = presentation.canvasSize(for: sprite)
         return drawImage(art, at: presentation.ground, width: size.width, height: size.height, anchorX: sprite.anchorX,
                          foot: sprite.foot, facing: facing, trim: sprite.trim, tint: tint, statusTint: statusTint,
                          captureBody: captureBody, in: context)

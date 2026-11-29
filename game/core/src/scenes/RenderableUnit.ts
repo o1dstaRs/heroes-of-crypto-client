@@ -308,6 +308,7 @@ import {
     teamColor as resolveTeamColor,
 } from "./teamColors";
 import { HOC_NUMERIC_FONT_FAMILY } from "../fontFamilies";
+import { battlefieldStackFlag, stackFlagClearance, stackFlagPhase } from "./battlefieldStackFlag";
 import { projectBattlefieldPoint, projectedRectPoints } from "./sandbox/BattlefieldVisualGrid";
 import {
     BATTLEFIELD_CREATURE_CONTOUR_FURNACE_OPACITY,
@@ -2432,12 +2433,11 @@ function getAnimationStateConfig(
 // lifetime of the tab. WeakMap ephemeron semantics also allow the value's frame sources to disappear
 // once Pixi releases the parent texture after a scene teardown.
 const atlasFramesCache = new WeakMap<Texture, Map<string, Texture[]>>();
-const ACTIVE_TURN_GOLD_COLOR = 0xffc83d;
 const ACTIVE_TURN_FIRE_FRAME_SIZE = 192;
 const ACTIVE_TURN_FIRE_COLS = 8;
 const ACTIVE_TURN_FIRE_FRAME_COUNT = 64;
 const ACTIVE_TURN_FIRE_FRAME_MS = 1000 / 18;
-const BADGE_FLAG_WAVE_FRAME_MS = 1000 / 20;
+const BADGE_FLAG_WAVE_FRAME_MS = battlefieldStackFlag.wave.frameMs;
 // OPTIONAL lookup on purpose: the effect below is disabled and its 500 KB atlas lives in the
 // review-source Google Drive staging area (over the 120 KB static-image ceiling), so the generated image
 // manifest does not carry the key. A typed property access here made the whole client build demand
@@ -2892,21 +2892,21 @@ interface BadgeFlagGeometry {
  * same look as a sprite sheet would put a visible hitch wherever the loop rejoined.
  */
 /** Points sampled along the banner to draw the wave. Enough to read as cloth, cheap enough for every unit. */
-const FLAG_WAVE_SEGMENTS = 12;
+const FLAG_WAVE_SEGMENTS = battlefieldStackFlag.wave.segments;
 /** Peak sway at the free edge, as a fraction of the banner's height. */
-const FLAG_WAVE_AMPLITUDE = 0.14;
+const FLAG_WAVE_AMPLITUDE = battlefieldStackFlag.wave.amplitude;
 /** How many wave crests fit across the banner. Just over one reads as cloth rather than a wobbling plank. */
-const FLAG_WAVE_CYCLES = 1.15;
+const FLAG_WAVE_CYCLES = battlefieldStackFlag.wave.cycles;
 /** Radians per second the wave travels — a lazy flag in still dungeon air, not a gale. */
-export const FLAG_WAVE_SPEED = 2.6;
+export const FLAG_WAVE_SPEED = battlefieldStackFlag.wave.speed;
 /** Heroes-IV-style count ribbon stays horizontal above the creature. */
 const BATTLEFIELD_FLAG_ROTATION = 0;
 /** Active-turn arrow enlarged by another 50%, independent of its animated breath. */
-export const ACTIVE_TURN_POINTER_SIZE_SCALE = 1.06 * 1.3 * 1.5;
+export const ACTIVE_TURN_POINTER_SIZE_SCALE = battlefieldStackFlag.pointer.sizeScale;
 /** A warm, slightly orange gold that stays legible against both army colours. */
-const ACTIVE_FLAG_GLOW_COLOR = 0xffd05a;
+const ACTIVE_FLAG_GLOW_COLOR = battlefieldStackFlag.pointer.glowColor;
 /** Twice the previous cadence: one complete grow/shrink breath every 1.4 seconds. */
-const ACTIVE_FLAG_GLOW_SPEED = (Math.PI * 2) / 1.4;
+const ACTIVE_FLAG_GLOW_SPEED = (Math.PI * 2) / battlefieldStackFlag.pointer.period;
 let sharedActiveTurnGlowBlurFilter: BlurFilter | null | undefined;
 
 /** One lazily compiled glow filter is enough because exactly one battlefield unit owns the active turn. */
@@ -2933,16 +2933,19 @@ const activeFlagPulse = (timeSeconds: number): number => {
     return cosineBreath * cosineBreath * (3 - 2 * cosineBreath);
 };
 /** Public for regression tests: pointer size and glow share the same restrained 100–108% pulse. */
-export const activeFlagScaleForTime = (timeSeconds: number): number => 1 + activeFlagPulse(timeSeconds) * 0.08;
+export const activeFlagScaleForTime = (timeSeconds: number): number =>
+    1 + activeFlagPulse(timeSeconds) * battlefieldStackFlag.pointer.pulse;
 /** The halo never vanishes completely, so the pointer remains identifiable at the dim pulse phase. */
-export const activeFlagGlowAlphaForTime = (timeSeconds: number): number => 0.32 + activeFlagPulse(timeSeconds) * 0.58;
+export const activeFlagGlowAlphaForTime = (timeSeconds: number): number =>
+    battlefieldStackFlag.pointer.glowMin + activeFlagPulse(timeSeconds) * battlefieldStackFlag.pointer.glowPulse;
 /**
  * Preserve the established two-pixel/13%-of-flag clearance, then add a visible six percent of one board
  * cell (the previous three percent plus the requested extra lift). The flag width is authored as 42% of a
  * cell, so this remains resolution-independent.
  */
 export const activeTurnPointerGap = (flagHeight: number, flagWidth: number): number =>
-    Math.max(2, flagHeight * 0.13) + flagWidth * (0.06 / 0.42);
+    Math.max(battlefieldStackFlag.pointer.minGap, flagHeight * battlefieldStackFlag.pointer.gapHeight) +
+    flagWidth * (battlefieldStackFlag.pointer.liftCells / battlefieldStackFlag.size.width);
 
 /**
  * Stable screen-space top of the amount flag for pointer UI.
@@ -2961,7 +2964,7 @@ export const stableDamagePredictionBadgeScreenTop = (
  * The top edge sways slightly less than the bottom, so the cloth's height breathes instead of the whole
  * banner sliding up and down as a rigid block.
  */
-const FLAG_WAVE_TOP_FACTOR = 0.82;
+const FLAG_WAVE_TOP_FACTOR = battlefieldStackFlag.wave.topFactor;
 
 /**
  * Vertical offset of the cloth at `u` (0 at the pole, 1 at the free edge) for time `t`.
@@ -3153,9 +3156,9 @@ const NO_TEAM_ROSTER_COLOR = 0xd0d0d0;
  * the opaque blades are narrower than the cloth and disappear completely behind it, so enlarge the
  * source canvas until the actual tips and hilts clearly protrude on the battlefield.
  */
-const RESPOND_EMBLEM_CANVAS_SCALE = 2.25;
+const RESPOND_EMBLEM_CANVAS_SCALE = battlefieldStackFlag.statuses.respondSide;
 /** Selected mockup variant: compress only the crossed-swords emblem vertically by 20%. */
-const RESPOND_EMBLEM_HEIGHT_SCALE = 0.8;
+const RESPOND_EMBLEM_HEIGHT_SCALE = battlefieldStackFlag.statuses.respondHeight;
 /** Longest a melee swing may continue once its own attacker is already dead, before the death clip. */
 const LETHAL_MELEE_FOLLOW_THROUGH_MS = 150;
 
@@ -4303,6 +4306,7 @@ export class RenderableUnit extends Unit {
                 : battlefieldShadowSourceForUnit(props.name, shadowReferenceTexture, currentTexture);
         if (!this.silhouetteShadow) {
             this.silhouetteShadow = new Sprite(shadowSourceTexture);
+            this.silhouetteShadow.label = "creature-cast-shadow";
             this.silhouetteShadow.anchor.set(shadowReferenceAnchorX, shadowReferenceAnchorY);
             this.silhouetteShadow.tint = 0x000000;
             this.silhouetteShadow.blendMode = "multiply";
@@ -4360,6 +4364,7 @@ export class RenderableUnit extends Unit {
             this.silhouetteShadowSegments = battlefieldShadowSegmentTextures(shadowSourceTexture).map(
                 (texture, index) => {
                     const segment = new Sprite(texture);
+                    segment.label = "creature-cast-shadow-band";
                     // Anchors outside 0..1 place all four cropped sprites around the same original centre.
                     segment.anchor.set(
                         BATTLEFIELD_SHADOW_SEGMENT_COUNT * shadowReferenceAnchorX - index,
@@ -4494,6 +4499,7 @@ export class RenderableUnit extends Unit {
 
         if (!this.shadow) {
             this.shadow = new Graphics();
+            this.shadow.label = "creature-contact-shadow";
             if (!worldRoot.sortableChildren) worldRoot.sortableChildren = true;
             this.shadow.zIndex = 4000 - pos.y - 0.5; // Slightly below sprite
             worldRoot.addChild(this.shadow);
@@ -9794,7 +9800,7 @@ export class RenderableUnit extends Unit {
             if (spriteBounds.width > 0 && spriteBounds.height > 0) {
                 const parentScale = inheritedAbsoluteScale(worldRoot, this.inheritedScaleScratch);
                 this.inheritedScaleScratch = parentScale;
-                const margin = Math.max(2, Math.floor(this.badgeDrawState!.iconSide * 0.04));
+                const margin = stackFlagClearance(this.badgeDrawState!.iconSide);
                 const anchor = worldRoot.toLocal({
                     x: spriteBounds.x + spriteBounds.width * 0.5,
                     y: stableDamagePredictionBadgeScreenTop(
@@ -12376,15 +12382,7 @@ export class RenderableUnit extends Unit {
         if (this.rosterCard) this.rosterCard.visible = false;
     }
     private badgeFlagPhase(): number {
-        if (this.badgeFlagPhaseValue === undefined) {
-            const id = this.getId();
-            let hash = 0;
-            for (let i = 0; i < id.length; i++) {
-                hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
-            }
-            this.badgeFlagPhaseValue = ((hash % 1000) / 1000) * Math.PI * 2;
-        }
-        return this.badgeFlagPhaseValue;
+        return (this.badgeFlagPhaseValue ??= stackFlagPhase(this.getId()));
     }
     private drawBadgeFlag(
         flag: Graphics,
@@ -12405,14 +12403,15 @@ export class RenderableUnit extends Unit {
         this.badgeFlagTopY = topY;
         this.badgeFlagBottomY = bottomY;
         this.badgeFlagXs = xs;
+        const cyclopsLabWave = this.creatureAnimationLabPreviewEnabled && this.getName() === "Cyclops";
         for (let i = 0; i <= FLAG_WAVE_SEGMENTS; i++) {
             const u = i / FLAG_WAVE_SEGMENTS;
             // Cyclops keeps the count cloth moving during his active turn in the animation lab.
-            const cyclopsLabWave = this.creatureAnimationLabPreviewEnabled && this.getName() === "Cyclops";
             const offset =
                 this.isActiveTurn && !cyclopsLabWave
                     ? 0
-                    : flagWaveOffset(u, t, phase, g.flagHeight) * (cyclopsLabWave ? 1.45 : 1);
+                    : flagWaveOffset(u, t, phase, g.flagHeight) *
+                      (cyclopsLabWave ? battlefieldStackFlag.wave.cyclopsScale : 1);
             xs[i] = g.bannerLeft + span * u;
             topY[i] = g.bannerTop + offset * FLAG_WAVE_TOP_FACTOR;
             bottomY[i] = g.bannerBottom + offset;
@@ -12442,24 +12441,25 @@ export class RenderableUnit extends Unit {
         // Ten-percent shade under the digits increases local contrast without looking like a separate badge
         // or changing the team's red/green identity. The inset is larger than the cloth-wave amplitude, so
         // this rigid readability panel always remains inside the moving silhouette.
-        const numberPanelLeft = g.bannerLeft + 2;
-        const numberPanelRight = g.bannerRight - g.notchDepth - 1;
+        const cloth = battlefieldStackFlag.cloth;
+        const numberPanelLeft = g.bannerLeft + cloth.panelLeft;
+        const numberPanelRight = g.bannerRight - g.notchDepth - cloth.panelRight;
         flag.roundRect(
             numberPanelLeft,
-            g.bannerTop + 2,
+            g.bannerTop + cloth.panelY,
             numberPanelRight - numberPanelLeft,
-            g.bannerBottom - g.bannerTop - 4,
-            1,
-        ).fill({ color: 0x000000, alpha: 0.1 });
+            g.bannerBottom - g.bannerTop - cloth.panelY * 2,
+            cloth.panelRadius,
+        ).fill({ color: 0x000000, alpha: cloth.panelAlpha });
 
         // Highlight along the top hem — it follows the wave, which is most of what sells the cloth as
         // curved rather than as a rectangle sliding up and down.
-        const hemInset = Math.max(1, g.flagHeight * 0.05);
+        const hemInset = Math.max(cloth.minHemInset, g.flagHeight * cloth.hemInset);
         flag.moveTo(xs[0] + hemInset, topY[0] + hemInset);
         for (let i = 1; i <= last; i++) {
             flag.lineTo(xs[i] - (i === last ? hemInset : 0), topY[i] + hemInset);
         }
-        flag.stroke({ width: 0.75, color: 0xffffff, alpha: 0.32, cap: "round" });
+        flag.stroke({ width: cloth.hemWidth, color: 0xffffff, alpha: cloth.hemAlpha, cap: "round" });
 
         // Trace the animated silhouette once more and draw the gold edge last. `pixelLine` keeps the contour
         // at one physical screen pixel instead of letting the board/camera scale squeeze the 0.75-local-pixel
@@ -12492,10 +12492,13 @@ export class RenderableUnit extends Unit {
             return;
         }
 
-        const arrowHeight = Math.max(8, geometry.flagHeight * 0.82) * ACTIVE_TURN_POINTER_SIZE_SCALE;
-        const arrowHalfWidth = Math.max(4, geometry.headerWidth * 0.16) * ACTIVE_TURN_POINTER_SIZE_SCALE;
-        const shaftHalfWidth = arrowHalfWidth * 0.42;
-        const headHeight = arrowHeight * 0.47;
+        const style = battlefieldStackFlag.pointer;
+        const arrowHeight =
+            Math.max(style.minHeight, geometry.flagHeight * style.height) * ACTIVE_TURN_POINTER_SIZE_SCALE;
+        const arrowHalfWidth =
+            Math.max(style.minHalfWidth, geometry.headerWidth * style.halfWidth) * ACTIVE_TURN_POINTER_SIZE_SCALE;
+        const shaftHalfWidth = arrowHalfWidth * style.shaft;
+        const headHeight = arrowHeight * style.head;
         const flagGap = activeTurnPointerGap(geometry.flagHeight, geometry.headerWidth);
         const timeSeconds = nowMs / 1000;
         const activeGlow = activeFlagGlowAlphaForTime(timeSeconds);
@@ -12521,11 +12524,11 @@ export class RenderableUnit extends Unit {
 
             pointer.clear();
             traceActiveTurnPointer(pointer, shaftHalfWidth, arrowHalfWidth, arrowHeight, headHeight);
-            pointer.fill({ color: ACTIVE_TURN_GOLD_COLOR, alpha: 1 });
+            pointer.fill({ color: style.fill, alpha: 1 });
             traceActiveTurnPointer(pointer, shaftHalfWidth, arrowHalfWidth, arrowHeight, headHeight);
             pointer.stroke({
                 width: 1,
-                color: 0x100d08,
+                color: style.border,
                 alpha: 1,
                 join: "miter",
                 pixelLine: true,
@@ -12581,14 +12584,18 @@ export class RenderableUnit extends Unit {
         }
         if (!this.badgeContainer) {
             this.badgeContainer = new Container();
+            this.badgeContainer.label = "stack-count-flag";
             // Keep the response emblem behind the flag through deterministic child order. Enabling local
             // z-index sorting here can either raise it over the cloth or drop it out of the rendered batch.
             this.badgeContainer.sortableChildren = false;
             this.badgeHeader = new Graphics();
             this.badgeFlagGlow = new Graphics();
+            this.badgeFlagGlow.label = "stack-count-pointer-glow";
             this.badgeFlagGlow.blendMode = "add";
             this.badgeFlag = new Graphics();
+            this.badgeFlag.label = "stack-count-cloth";
             this.activeTurnPointer = new Graphics();
+            this.activeTurnPointer.label = "stack-count-pointer";
             this.badgeText = new Text({
                 text: "0",
                 style: new TextStyle({
@@ -12659,7 +12666,11 @@ export class RenderableUnit extends Unit {
                   (personalArmyPresetFor(props.team)?.color ?? resolveTeamColor(props.team));
         // The board camera is deliberately flatter on Y than X. Compensate the ribbon's height so it keeps
         // the intended horizontal Heroes-IV proportions on screen.
-        const parentScaleRatio = Math.max(0.75, Math.min(2.5, parentScale.x / Math.max(0.01, parentScale.y)));
+        const sizing = battlefieldStackFlag.size;
+        const parentScaleRatio = Math.max(
+            sizing.minAspect,
+            Math.min(sizing.maxAspect, parentScale.x / Math.max(0.01, parentScale.y)),
+        );
         const previousDrawState = this.badgeDrawState;
         const needsRedraw =
             !previousDrawState ||
@@ -12675,23 +12686,28 @@ export class RenderableUnit extends Unit {
             const baseCellSide = gs.getCellSize();
             // Variant 5: one tiny horizontal count ribbon, including a shallow cut-out at its right edge.
             // There is intentionally no second cloth piece and no stack-power geometry.
-            const headerWidth = Math.max(29, Math.floor(baseCellSide * 0.42));
-            const headerHeight = Math.max(13, Math.floor(baseCellSide * 0.2)) * parentScaleRatio;
-            const notchDepth = Math.max(3, Math.floor(headerWidth * 0.14));
+            const headerWidth = Math.max(sizing.minWidth, Math.floor(baseCellSide * sizing.width));
+            const headerHeight =
+                Math.max(sizing.minHeight, Math.floor(baseCellSide * sizing.height)) * parentScaleRatio;
+            const notchDepth = Math.max(sizing.minNotch, Math.floor(headerWidth * sizing.notch));
+            const numbers = battlefieldStackFlag.text;
             const preferredFontSize = Math.max(
-                11,
-                Math.floor(baseCellSide * 0.2),
-                Math.ceil(9 / Math.max(0.01, parentScale.x)),
+                numbers.minPreferred,
+                Math.floor(baseCellSide * sizing.height),
+                Math.ceil(numbers.minScreen / Math.max(0.01, parentScale.x)),
             );
-            const usableTextWidth = (headerWidth - notchDepth) * 0.84;
-            const estimatedTextWidth = Math.max(1, label.length * preferredFontSize * 0.62);
+            const usableTextWidth = (headerWidth - notchDepth) * numbers.usableWidth;
+            const estimatedTextWidth = Math.max(1, label.length * preferredFontSize * numbers.estimatedGlyphWidth);
             const fittedFontSize = Math.max(
-                8,
+                numbers.minFitted,
                 Math.floor(preferredFontSize * Math.min(1, usableTextWidth / estimatedTextWidth)),
             );
             // Three-digit amounts are the common battlefield case and should fill the compact inner frame.
             // Keep shorter/longer labels on the established scale so only 100-999 receives this enlargement.
-            const fs = fittedFontSize * (label.length === 3 ? 1.45 : 1.15) * 1.06;
+            const fs =
+                fittedFontSize *
+                (label.length === 3 ? numbers.threeDigitScale : numbers.normalScale) *
+                numbers.sizeScale;
 
             text.style = new TextStyle({
                 fill: 0xffffff,
@@ -12700,15 +12716,15 @@ export class RenderableUnit extends Unit {
                 fontFamily: BOARD_FONT_FAMILY,
                 dropShadow: {
                     color: "#000000",
-                    blur: 1,
-                    angle: Math.PI / 4,
-                    distance: 1,
+                    blur: numbers.shadowBlur,
+                    angle: numbers.shadowAngle,
+                    distance: numbers.shadowDistance,
                 },
             });
             text.text = label;
             // Shift the digits away from the right-hand notch so the visible cloth, not the bounding box,
             // determines their optical centre.
-            text.position.set(-notchDepth * 0.18, 0);
+            text.position.set(-notchDepth * numbers.notchOffset, 0);
             this.badgeDrawState = {
                 iconSide,
                 label,
@@ -12726,7 +12742,7 @@ export class RenderableUnit extends Unit {
                     notchDepth,
                     flagHeight: headerHeight,
                     borderWidth: 0.75,
-                    borderColor: 0xb08a45,
+                    borderColor: battlefieldStackFlag.cloth.border,
                     borderAlpha: 1,
                     headerWidth,
                     headerHeight,
@@ -12748,7 +12764,7 @@ export class RenderableUnit extends Unit {
         this.drawActiveTurnPointer(activeTurnPointer, flagGlow, geometry, needsRedraw, now);
         // Other active-turn flags stay static; Cyclops's lab flag keeps its cloth wave.
         const renderedBadgeScale = this.badgeEmphasisScale;
-        const margin = Math.max(2, Math.floor(iconSide * 0.04));
+        const margin = stackFlagClearance(iconSide);
         let x: number;
         let y: number;
         if (this.oneShotAnim && this.oneShotBadgePosition) {

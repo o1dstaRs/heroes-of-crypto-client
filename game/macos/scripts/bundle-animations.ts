@@ -1,7 +1,26 @@
-import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+    closeSync,
+    copyFileSync,
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    openSync,
+    readFileSync,
+    readSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import sharp from "sharp";
 
-import { boardAnimationReferences } from "../../core/scripts/board-animation-reference";
+import {
+    boardAnimationReferences,
+    type BoardAtlasFrame,
+    type BoardProceduralIdle,
+} from "../../core/scripts/board-animation-reference";
 import {
     animationAtlases as approvedAtlases,
     type IAtlasAnimationMeta,
@@ -9,6 +28,7 @@ import {
 import { resolveAnimationsOutputLocation } from "../../core/src/assetLocations";
 import { animationAtlases as generatedAtlases } from "../../core/src/generated/animation_atlases";
 import { approvedAnimationAssetKeysForUnit } from "../../core/src/pixi/creatureAnimationSettings";
+import q93Atlases from "../../core/src/pixi/q93Atlases.json";
 import { ANGEL_LAB_FLIGHT_ANCHOR_X, ANGEL_LAB_FLIGHT_CANVAS_SCALE } from "../../core/src/scenes/AngelLabFlight";
 import { BEHEMOTH_LAB_WALK_SCALE_X, BEHEMOTH_LAB_WALK_SCALE_Y } from "../../core/src/scenes/BehemothLabWalkCalibration";
 import {
@@ -72,6 +92,8 @@ import {
     THUNDERBIRD_LAB_FLIGHT_CANVAS_SCALE,
 } from "../../core/src/scenes/ThunderbirdLabFlight";
 import { TROLL_LAB_WALK_SCALE_X, TROLL_LAB_WALK_SCALE_Y } from "../../core/src/scenes/TrollLabWalkVisuals";
+import { WOLF_REACTION_METAL_HIGHLIGHT_SLOPES, WOLF_REACTION_PALETTE } from "../../core/src/scenes/WolfReactionPalette";
+import { WOLF_REACTION_FRAGMENT, wolfReactionPoseIndex } from "../../core/src/scenes/WolfReactionVisuals";
 import {
     ZENA_IDLE_SHARPEN_DURATIONS_MS,
     ZENA_IDLE_SHARPEN_INTERVAL_MS,
@@ -83,6 +105,7 @@ import {
     BATTLEFIELD_CREATURE_FRAMING,
     DEFAULT_BATTLEFIELD_CREATURE_FRAMING,
 } from "../../core/src/ui/battlefieldCreatureFraming";
+import { resolveBattlefieldShadowTuningForBuild } from "../../core/src/ui/battlefieldShadowTuning";
 import { idleTimeline } from "./idle-timeline";
 
 const atlasIndex: Record<string, Record<string, IAtlasAnimationMeta>> = generatedAtlases;
@@ -129,6 +152,8 @@ type ClipRegistration = { x: number; y: number; anchorX?: number; foot?: number 
 function hasRegistration({ x, y, foot, anchorX }: ClipRegistration): boolean {
     return x !== 1 || y !== 1 || foot !== undefined || anchorX !== undefined;
 }
+
+const leprechaunIdleInset = { x: 0.125, y: 0.125, width: 0.75, height: 0.75 };
 
 function bowRelease(creature: string, action: string, meta?: IAtlasAnimationMeta) {
     if ((creature !== "Dryad" && creature !== "Elf") || !action.startsWith("attack") || !meta) return undefined;
@@ -241,18 +266,167 @@ function webpDimensions(file: string): { width: number; height: number } {
     }
 }
 
-export function bundleAnimations(output: string, creatures: readonly string[]): void {
+async function bakeShaderAtlas(
+    source: string,
+    target: string,
+    renderer: string,
+    fragmentSource: string,
+    uniforms: BoardProceduralIdle["uniforms"],
+    tile = 256,
+    samplers?: BoardProceduralIdle["samplers"],
+) {
+    const columns = 8;
+    const frameCount = uniforms.length;
+    const rows = Math.ceil(frameCount / columns);
+    const scratch = mkdtempSync(join(tmpdir(), "hoc-macos-shader-"));
+    try {
+        const shader = join(scratch, "body.frag");
+        const frames = join(scratch, "frames.json");
+        const png = join(scratch, "poses.png");
+        // Pixi moves the output declaration into its WebGL compatibility preamble.
+        const fragment = fragmentSource.slice(fragmentSource.indexOf("in vec2 vBodyCoord;"));
+        const output = fragment.includes("out vec4 finalColor;") ? "" : "out vec4 finalColor;\n";
+        const uv = fragment.includes("vTextureCoord") ? "in vec2 vTextureCoord;\n" : "";
+        const samplerFiles = Object.fromEntries(
+            Object.entries(samplers ?? {}).map(([key, { width, height, pixels }]) => {
+                const path = join(scratch, `${key}.rgba`);
+                writeFileSync(path, pixels);
+                return [key, { path, width, height }];
+            }),
+        );
+        writeFileSync(shader, "#version 150\n" + output + uv + fragment);
+        writeFileSync(frames, JSON.stringify({ frames: uniforms, tile, samplers: samplerFiles }));
+        const result = Bun.spawnSync([renderer, shader, source, png, String(columns), String(rows), frames], {
+            stderr: "pipe",
+        });
+        if (result.exitCode !== 0) throw new Error("Could not render " + target + "\n" + result.stderr.toString());
+        await sharp(png).webp({ quality: 92 }).toFile(target);
+    } finally {
+        rmSync(scratch, { recursive: true });
+    }
+    return { columns, rows, frameCount };
+}
+
+function atlasFrameMatrix(frame: BoardAtlasFrame) {
+    const { columns, rows, index } = frame;
+    return [1 / columns, 0, 0, 0, 1 / rows, 0, (index % columns) / columns, Math.floor(index / columns) / rows, 1];
+}
+
+async function bakeWolfIdle(
+    idle: BoardProceduralIdle,
+    neutral: BoardAtlasFrame,
+    source: string,
+    atlases: string,
+    renderer: string,
+) {
+    const frameSources: BoardAtlasFrame[] = [];
+    const uInputMatrix = atlasFrameMatrix(neutral);
+    const pageSize = 64;
+    for (let start = 0; start < idle.uniforms.length; start += pageSize) {
+        const resource = `wolf_web_idle_${start / pageSize}_atlas.webp`;
+        const frames = idle.uniforms.slice(start, start + pageSize).map((uniforms) => ({ ...uniforms, uInputMatrix }));
+        const { columns, rows, frameCount } = await bakeShaderAtlas(
+            source,
+            join(atlases, resource),
+            renderer,
+            idle.fragment,
+            frames,
+            384,
+            idle.samplers,
+        );
+        for (let index = 0; index < frameCount; index++) frameSources.push({ resource, columns, rows, index });
+    }
+    return frameSources;
+}
+
+async function bakeWolfReaction(
+    action: string,
+    frames: BoardAtlasFrame[],
+    source: string,
+    atlases: string,
+    renderer: string,
+) {
+    const painted = frames.flatMap((frame, index) => {
+        const pose = wolfReactionPoseIndex(action, index);
+        if (pose < 0) return [];
+        const uniforms: Record<string, number | number[]> = {
+            uInputMatrix: atlasFrameMatrix(frame),
+            uMetalHighlightSlope: WOLF_REACTION_METAL_HIGHLIGHT_SLOPES[pose],
+        };
+        WOLF_REACTION_PALETTE[pose].forEach((patch, i) => {
+            uniforms[`uRegion${i}`] = patch.slice(0, 4);
+            uniforms[`uGain${i}`] = patch.slice(4);
+        });
+        return [{ index, uniforms }];
+    });
+    const resource = `wolf_web_${action}_atlas.webp`;
+    const { columns, rows } = await bakeShaderAtlas(
+        source,
+        join(atlases, resource),
+        renderer,
+        WOLF_REACTION_FRAGMENT,
+        painted.map(({ uniforms }) => uniforms),
+        384,
+    );
+    const corrected = frames.slice();
+    painted.forEach(({ index }, cel) => {
+        corrected[index] = { resource, columns, rows, index: cel };
+    });
+    return corrected;
+}
+
+export async function bundleAnimations(
+    output: string,
+    creatures: readonly string[],
+    placementAudit?: string,
+    shaderRenderer?: string,
+): Promise<void> {
     if (!process.env.HOC_ANIMATIONS_LOC && !process.env.HOC_IMAGES_LOC) return;
     const location = resolveAnimationsOutputLocation(process.env);
     const images = process.env.HOC_IMAGES_LOC;
     const atlases = join(output, "Atlases");
     mkdirSync(atlases, { recursive: true });
     const files = new Map<string, { path: string; width: number; height: number }>();
+    if (creatures.includes("Wolf Rider")) {
+        // Older sheets share these filenames and dimensions but depict a different mount and facing.
+        for (const action of ["hit", "death", "attack", "attack_up", "attack_down"] as const) {
+            const key = `wolf_rider_${action}_atlas_quarter` as const;
+            const pin = q93Atlases.atlases[key];
+            const name = `${key}.webp`;
+            const target = join(atlases, name);
+            const candidates = [
+                join(location, pin.releasePath.replace(/^animations\/output\//, "")),
+                fileURLToPath(new URL(`../../core/images/${name}`, import.meta.url)),
+                target,
+                images && join(images, name),
+                join(location, pin.sourcePath.replace(/^animations\/output\//, "")),
+            ];
+            let source: string | undefined;
+            for (const candidate of candidates) {
+                if (!candidate || !existsSync(candidate)) continue;
+                let checksum: string;
+                try {
+                    checksum = createHash("sha256").update(readFileSync(candidate)).digest("hex");
+                } catch (error) {
+                    if ((error as NodeJS.ErrnoException).code === "EDEADLK") continue;
+                    throw error;
+                }
+                if (checksum === pin.sha256) {
+                    source = candidate;
+                    break;
+                }
+                if (checksum === pin.sourceSha256) source ??= candidate;
+            }
+            if (!source) throw new Error(`Missing approved web atlas for Wolf Rider ${action}: ${name}`);
+            if (source !== target) copyFileSync(source, target);
+            files.set(name, { path: target, width: pin.width, height: pin.height });
+        }
+    }
     function locateAtlas(directory: string, name: string) {
         const cached = files.get(name);
         if (cached) return cached;
         const expected = registeredAtlasSize(name);
-        const candidates = [images && join(images, name), join(directory, name)];
+        const candidates = [join(atlases, name), images && join(images, name), join(directory, name)];
         for (const path of candidates) {
             if (!path || !existsSync(path)) continue;
             try {
@@ -271,21 +445,61 @@ export function bundleAnimations(output: string, creatures: readonly string[]): 
     }
     function copyFrom(directory: string, name: string): boolean {
         const target = join(atlases, name);
-        if (existsSync(target)) return true;
+        if (existsSync(target)) {
+            if (!files.has(name)) files.set(name, { path: target, ...webpDimensions(target) });
+            return true;
+        }
         const source = locateAtlas(directory, name);
         if (!source) return false;
         copyFileSync(source.path, target);
         return true;
     }
-    const references = boardAnimationReferences(creatures, actions, (key) => {
-        const stem = key.replace(/_atlas(?:_half|_quarter)?$/, "");
-        return locateAtlas(join(location, stem, "atlas"), `${key}.webp`);
-    });
+    const references = boardAnimationReferences(
+        creatures,
+        actions,
+        (key) => {
+            const stem = key.replace(/_atlas(?:_half|_quarter)?$/, "");
+            const name = `${key}.webp`;
+            const installed = fileURLToPath(new URL(name, new URL("../../core/images/", import.meta.url)));
+            let bundled = locateAtlas(join(location, stem, "atlas"), name);
+            if (!bundled && existsSync(installed)) {
+                const live = { path: installed, ...webpDimensions(installed) };
+                files.set(name, live);
+                bundled = live;
+            }
+            // Wheels are always cut as an 8×8 page of 768px cels. The installed
+            // copy can be half-size without changing that authored grid.
+            if (key === "tsar_cannon_bronze_v14_walk_atlas") return { width: 6144, height: 6144 };
+            return registeredAtlasSize(name) ?? bundled;
+        },
+        Boolean(placementAudit),
+        Boolean(shaderRenderer),
+    );
     const clips: Record<string, Record<string, object>> = {};
     const framing = Object.fromEntries(
         creatures.map((name) => {
             const profile = refreshedBoardVisualProfileForUnit(name);
             const editor = BATTLEFIELD_CREATURE_FRAMING[name] ?? DEFAULT_BATTLEFIELD_CREATURE_FRAMING;
+            const idle = references.get(name)?.idle;
+            const standing = idle?.standingPlacement;
+            const shadow = resolveBattlefieldShadowTuningForBuild(name, true);
+            if (standing) shadow.contactShadowVisible = standing.contactVisible;
+            const mask = standing?.idleShadow;
+            // A procedural standing effect animates the figure while its cast shadow uses a still cel.
+            const idleShadow =
+                mask &&
+                (idle?.frames.length === 1 ||
+                    idle?.proceduralIdle?.atlasFrame ||
+                    (mask.frame.columns === 1 && mask.frame.rows === 1))
+                    ? mask
+                    : undefined;
+            if (idleShadow) {
+                const resource = idleShadow.frame.resource;
+                const stem = resource.replace(/_atlas(?:_half|_quarter)?\.webp$/, "");
+                if (!copyFrom(join(location, stem, "atlas"), resource)) {
+                    throw new Error("Missing the web standing shadow mask for " + name);
+                }
+            }
             return [
                 name,
                 {
@@ -293,12 +507,45 @@ export function bundleAnimations(output: string, creatures: readonly string[]): 
                     heightCells: name === "Scavenger" ? SCAVENGER_BOARD_MODEL_HEIGHT_CELLS : profile.heightCells,
                     widthScale: profile.widthScale,
                     squareScale: battlefieldCreatureScaleMultiplier(name, 2, 2),
-                    offsetXCells: editor.offsetXCells + profile.offsetXCells,
+                    offsetXCells: standing?.offsetXCells ?? editor.offsetXCells + profile.offsetXCells,
+                    offsetYCells: standing?.offsetYCells ?? editor.offsetYCells,
                     tallOffsetYCells: profile.offsetYCells ?? 0,
+                    groundDeltaYCells: standing?.groundDeltaYCells,
+                    standingFootprintWidth: standing?.width,
+                    standingFootprintHeight: standing?.height,
+                    flagHead: standing?.flagHead,
+                    idleShadowFootDelta:
+                        standing && idle?.idleFraming ? standing.shadowFoot - idle.idleFraming.foot : 0,
+                    shadow,
+                    idleShadow,
                 },
             ];
         }),
     );
+    if (placementAudit) {
+        writeFileSync(
+            placementAudit,
+            JSON.stringify(
+                Object.fromEntries(
+                    creatures.map((name) => {
+                        const idle = references.get(name)?.idle;
+                        if (!idle?.placementCases?.length || !idle.standingPlacement) {
+                            throw new Error("Missing the web placement reference for " + name);
+                        }
+                        return [
+                            name,
+                            {
+                                cases: idle.placementCases,
+                                flagAnimation: idle.flagAnimation,
+                                standing: idle.standingPlacement,
+                                canvasInset: name === "Leprechaun" ? leprechaunIdleInset : undefined,
+                            },
+                        ];
+                    }),
+                ),
+            ),
+        );
+    }
     writeFileSync(
         join(output, "creature-framing.json"),
         JSON.stringify({
@@ -335,9 +582,26 @@ export function bundleAnimations(output: string, creatures: readonly string[]): 
         }),
     );
     for (const creature of creatures) {
-        const idlePauseMs = atlasIndex[`${creature} Lab`]?.idle?.cycleEndPauseMs;
+        const idlePause = atlasIndex[`${creature} Lab`]?.idle?.cycleEndPauseMs;
+        const idlePauseMs = typeof idlePause === "number" ? idlePause : undefined;
         const animations: Record<string, object> = {};
         const reference = references.get(creature);
+        const neutral = reference?.idle?.standingPlacement;
+        const neutralCanvas = reference?.idle?.idleFraming;
+        const neutralRegistration = (
+            aspect: number,
+            inset?: typeof leprechaunIdleInset,
+        ): ClipRegistration | undefined => {
+            if (!neutral || !neutralCanvas || creature === "Arbalester" || creature === "Wolf") return undefined;
+            const profile = framing[creature];
+            const height = profile.heightCells * (neutralCanvas.square ? profile.squareScale : 1);
+            return {
+                x: neutral.widthCells / ((inset?.width ?? 1) * aspect * height * profile.scaleX * profile.widthScale),
+                y: neutral.heightCells / ((inset?.height ?? 1) * height * profile.scaleY),
+                anchorX: (inset?.x ?? 0) + neutralCanvas.anchorX * (inset?.width ?? 1),
+                foot: (inset?.y ?? 0) + neutralCanvas.foot * (inset?.height ?? 1),
+            };
+        };
         const webSheets = approvedAnimationAssetKeysForUnit(creature).flatMap((imageKey) => {
             const stem = imageKey.replace(/_atlas(?:_half|_quarter)?$/, "");
             const entry = atlasMetadata.get(stem);
@@ -345,6 +609,45 @@ export function bundleAnimations(output: string, creatures: readonly string[]): 
         });
         for (const action of actions) {
             const board = reference?.[action];
+            if (action === "idle" && board?.proceduralIdle && shaderRenderer) {
+                const idle = board.proceduralIdle;
+                const source = files.get(idle.source);
+                if (!source) throw new Error("Missing the Web idle artwork for " + creature);
+                const frameDuration = idle.durationMs / 1000 / idle.uniforms.length;
+                if (idle.atlasFrame) {
+                    const frameSources = await bakeWolfIdle(
+                        idle,
+                        idle.atlasFrame,
+                        source.path,
+                        atlases,
+                        shaderRenderer,
+                    );
+                    animations.idle = {
+                        frameSources,
+                        frameCount: frameSources.length,
+                        frameDuration,
+                        footAnchor: board.footAnchorY,
+                    };
+                    continue;
+                }
+                const resource = fileStem(creature, "web_idle_atlas.webp");
+                const clip = await bakeShaderAtlas(
+                    source.path,
+                    join(atlases, resource),
+                    shaderRenderer,
+                    idle.fragment,
+                    idle.uniforms,
+                );
+                animations.idle = {
+                    resource,
+                    ...clip,
+                    frameDuration,
+                    footAnchor: board.footAnchorY,
+                    browserIdleFraming: true,
+                    registration: Array.from({ length: clip.frameCount }, () => neutralRegistration(1)),
+                };
+                continue;
+            }
             if (creature === "Goblin Knight" && action === "idle") {
                 // Pixi selects the sword gesture in a shader, outside the board's body clip.
                 const directory = join(location, "goblin_knight_etch", "atlas");
@@ -356,7 +659,7 @@ export function bundleAnimations(output: string, creatures: readonly string[]): 
                     throw new Error(`Missing the Goblin Knight idle gesture (${resource}).`);
                 }
                 const gesture = GOBLIN_ETCH_BLADE_POSES.map((_, index) => ({ resource, columns, rows, index }));
-                const frameSources = [gesture[0], ...gesture];
+                const frameSources = [neutral?.frame ?? gesture[0], ...gesture];
                 animations.idle = {
                     frameSources,
                     frameCount: frameSources.length,
@@ -368,6 +671,8 @@ export function bundleAnimations(output: string, creatures: readonly string[]): 
                     ],
                     sequence: [...frameSources.map((_, index) => index), 0],
                     footAnchor: 732 / 768,
+                    browserIdleFraming: true,
+                    registration: frameSources.map(() => neutralRegistration(1)),
                 };
                 continue;
             }
@@ -412,10 +717,7 @@ export function bundleAnimations(output: string, creatures: readonly string[]): 
                     canvasRegistration && {
                         ...canvasRegistration,
                         anchorX: idleFraming.anchorX,
-                        foot:
-                            creature === "Efreet"
-                                ? efreetFoot(idleFraming.foot, idleFraming.frameHeight)
-                                : idleFraming.foot,
+                        foot: idleFraming.foot,
                     };
                 const sourceMeta = board.frames
                     .map(
@@ -443,8 +745,18 @@ export function bundleAnimations(output: string, creatures: readonly string[]): 
                     !authoredRegistration.some(hasRegistration)
                         ? board.frames.map(() => canvasRegistration)
                         : authoredRegistration;
+                const frameSources =
+                    creature === "Wolf" && shaderRenderer && (action === "hit" || action === "death")
+                        ? await bakeWolfReaction(
+                              action,
+                              board.frames,
+                              files.get(board.frames[0].resource)!.path,
+                              atlases,
+                              shaderRenderer,
+                          )
+                        : board.frames;
                 animations[action] = {
-                    frameSources: board.frames,
+                    frameSources,
                     frameCount: board.frames.length,
                     frameDuration: timeline.durations[0] / 1000,
                     ...timeline,
@@ -462,7 +774,11 @@ export function bundleAnimations(output: string, creatures: readonly string[]): 
             let webState = resolveAnimationAtlasState(creature, action);
             if (creature === "Efreet" && action === "walk") webState = "idle";
             const preferred = webSheets.find(({ state }) => state === webState);
-            const fallback = fileStem(animationFamily(creature, webState), webState);
+            const family =
+                creature === "Tsar Cannon" && action === "idle"
+                    ? "Tsar Cannon Lab"
+                    : animationFamily(creature, webState);
+            const fallback = fileStem(family, webState);
             const base = atlasMetadata.get(fallback);
             const usePagedArbalester = creature === "Arbalester" && action === "idle" && base?.meta.pages;
             const candidate = usePagedArbalester ? undefined : preferred;
@@ -497,10 +813,17 @@ export function bundleAnimations(output: string, creatures: readonly string[]): 
                 stem === "leprechaun_lab_idle"
                     ? meta.frameHeight / approvedAtlases.Leprechaun.idle.frameHeight
                     : undefined;
-            const registration = Array.from({ length: meta.frameCount }, (_, frame) =>
-                paddedIdleScale === undefined
-                    ? actionRegistration(creature, action, frame, footAnchor, frameHeight)
-                    : { x: paddedIdleScale, y: paddedIdleScale },
+            const imageSize = resource ? files.get(resource) : undefined;
+            const aspect = imageSize
+                ? (imageSize.width * meta.layout.rows) / (imageSize.height * meta.layout.cols)
+                : meta.frameWidth / meta.frameHeight;
+            const idleRegistration =
+                action === "idle"
+                    ? neutralRegistration(aspect, paddedIdleScale === undefined ? undefined : leprechaunIdleInset)
+                    : undefined;
+            const registration = Array.from(
+                { length: meta.frameCount },
+                (_, frame) => idleRegistration ?? actionRegistration(creature, action, frame, footAnchor, frameHeight),
             );
             const durations =
                 creature === "Wolf" && action === "idle"
@@ -522,6 +845,7 @@ export function bundleAnimations(output: string, creatures: readonly string[]): 
                 ...timeline,
                 idleWind,
                 footAnchor,
+                browserIdleFraming: idleRegistration ? true : undefined,
                 impactFrame: typeof meta.impactFrameIndex === "number" ? meta.impactFrameIndex : undefined,
                 releaseFrame: typeof meta.releaseFrameIndex === "number" ? meta.releaseFrameIndex : undefined,
                 bowRelease: bowRelease(creature, action, meta),

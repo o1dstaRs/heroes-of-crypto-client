@@ -1828,6 +1828,9 @@ export class HoverManager {
     private targetHighlightUnits = new Map<Sprite, Unit>();
     private silhouettePool: Sprite[] = [];
     private highlightedUnits: Unit[] = [];
+    public hasTargetHighlight(unit: Unit): boolean {
+        return this.highlightedUnits.includes(unit);
+    }
     public addTargetHighlight(targetUnit: Unit, tint: number = 0xff3030): void {
         this.hoverAttackTargetUnit = targetUnit; // Keep referring to last added (primary usually added first, but overwritten here is fine for now as long as we track all in highlightedUnits)
         this.highlightedUnits.push(targetUnit);

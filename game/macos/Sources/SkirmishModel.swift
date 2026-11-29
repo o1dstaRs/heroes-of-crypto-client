@@ -783,6 +783,7 @@ final class SkirmishModel {
                                   idleResumes: playback.idleResumes, priorResponseFeedback: playback.responseFeedback,
                                   priorFireTransitions: playback.fireTransitions, priorCombatCues: playback.combatCues,
                                   priorCovenantBreaks: playback.covenantBreaks, priorCovenantAbsorbs: playback.covenantAbsorbs,
+                                  priorCyclopsDeaths: playback.cyclopsDeaths,
                                   replay: isReplaying)
         for cue in playback.combatCues where cue.endsAt > playback.started {
             if let clip = cue.statusClip {
@@ -838,6 +839,9 @@ final class SkirmishModel {
         }
         for shield in playback.waterShieldBreaks {
             cues.append((shield.started.timeIntervalSince(playback.started), .effect("water_shield_dissolve")))
+        }
+        for time in playback.lastFuseTimes {
+            cues.append((time, .effect("last_fuse_explosion")))
         }
         animationTask?.cancel()
         sound.stopMovement()

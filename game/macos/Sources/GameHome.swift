@@ -27,7 +27,6 @@ struct GameHome: View {
     let closeSignIn: () -> Void
 
     @Environment(\.appearsActive) private var active
-    @State private var cursor = SandboxCursorController()
 
     var body: some View {
         GeometryReader { viewport in
@@ -51,8 +50,6 @@ struct GameHome: View {
             .background { backdrop(viewport.size) }
             .overlay(alignment: .bottom) { footer }
         }
-        .background { SandboxCursorHost(controller: cursor).accessibilityHidden(true) }
-        .environment(\.sandboxCursor, cursor)
         .foregroundStyle(BattlePalette.parchment)
         .onChange(of: active, initial: true) { _, isActive in music.setActive(isActive) }
         .onDisappear { music.setActive(false) }

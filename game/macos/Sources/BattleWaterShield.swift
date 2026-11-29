@@ -65,13 +65,12 @@ enum BattleWaterShield {
     static func geometry(_ stack: Stack, position: CGPoint, presentation: CreatureBoardPresentation,
                          facing: CGFloat, projection: BattlefieldProjection) -> CGRect {
         let cell = projection.spriteCellSize
-        let flagHeight = max(9, cell * 0.20)
-        let flag = CreatureAnimation.flagPosition(for: stack.name, presentation: presentation,
-                                                   projection: projection, facing: facing, height: flagHeight)
+        let flag = CreatureAnimation.flagLayout(for: stack.name, presentation: presentation,
+                                                projection: projection, facing: facing)
         let left = projection.point(x: position.x - 0.5, y: position.y).x
         let right = projection.point(x: position.x + 0.5, y: position.y).x
         let width = min(max(1, right - left) * 0.95, presentation.height * 0.84)
-        let top = flag.y + flagHeight / 2
+        let top = flag?.bottom ?? presentation.ground.y - presentation.height
         return CGRect(x: presentation.ground.x - width / 2, y: top, width: width,
                       height: max(1, presentation.ground.y - top + cell * 0.045))
     }

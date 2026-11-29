@@ -35,6 +35,7 @@ import {
     type Point,
     type PublicInput,
 } from "../../../../heroes-of-crypto-common/src/ai/placement/layout";
+import { protectSatyrHelpingHandPlacement } from "../../../../heroes-of-crypto-common/src/ai/placement/satyr_helping_hand";
 import { chooseA19TerrainPlacement } from "../../../../heroes-of-crypto-common/src/ai/placement/terrain_reflection";
 import {
     a19CloseScreenEnabled,
@@ -257,6 +258,7 @@ export function recommendPremiumDraftFormation(
                 { ...envelope, gridSettings: settings, publicMapSeed },
                 final,
             ).positions;
+        final = protectSatyrHelpingHandPlacement(own, envelope, final);
         const positions = bodies.map((body) => final.get(body.id)!);
         return positions.every(Boolean) && valid({ ...input, bodies }, positions)
             ? { bodies, positions, splitStacks }

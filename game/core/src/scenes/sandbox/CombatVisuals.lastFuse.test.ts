@@ -195,6 +195,7 @@ test("Last Fuse renders only actual blast hits and keeps their damage above the 
         "#4a1208",
         undefined,
         4560,
+        false,
     );
 });
 

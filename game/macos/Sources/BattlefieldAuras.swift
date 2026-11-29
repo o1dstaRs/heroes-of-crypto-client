@@ -112,8 +112,10 @@ private struct FloorField {
     func wind(inward: Bool, in context: GraphicsContext) {
         let tint = BattlePalette.color(inward ? 0x68517f : 0x4aa592)
         let glint = BattlePalette.color(inward ? 0xb49acd : 0xe9d488)
-        wash(tint, opacity: inward ? 0.075 : 0.04, in: context)
-        ribbon(tint, light: glint, in: context)
+        if inward {
+            wash(tint, opacity: 0.075, in: context)
+            ribbon(tint, light: glint, in: context)
+        }
         for index in 0..<3 {
             let phase = wrap(time / 3.2 + CGFloat(index) / 3)
             let radius = 0.15 + (inward ? 1 - phase : phase) * 1.19

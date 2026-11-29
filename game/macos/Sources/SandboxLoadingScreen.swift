@@ -43,6 +43,8 @@ struct SandboxLoadingScreen: View {
 
         let minimumDurationMs: Double
         let fadeDurationMs: Double
+        let startupProgress: Double?
+        let startupRampMs: Double?
         let fire: Fire
     }
 
@@ -70,6 +72,7 @@ struct SandboxLoadingScreen: View {
         let base: CGImage?
         let overlay: CGImage?
         let barHalf: CGImage?
+        let unlitBarHalf: CGImage?
         let medallion: CGImage?
 
         fileprivate init() {
@@ -80,6 +83,13 @@ struct SandboxLoadingScreen: View {
             base = bitmap("loading_screen_forging_base")
             overlay = bitmap("loading_screen_forging_exact_overlay")
             barHalf = overlay?.cropping(to: Layout.plateHalf)
+            unlitBarHalf = barHalf.flatMap { source in
+                guard let gray = CGContext(data: nil, width: source.width, height: source.height, bitsPerComponent: 8,
+                                           bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+                                           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+                gray.draw(source, in: CGRect(x: 0, y: 0, width: source.width, height: source.height))
+                return gray.makeImage()
+            }
             medallion = bitmap("loading_screen_dragon_medallion")
         }
     }
@@ -106,14 +116,21 @@ struct SandboxLoadingScreen: View {
         max(startedAt.addingTimeInterval(minimumDuration * (1 - finishingFraction)), readyAt)
     }
 
+    static func progress(at date: Date, startedAt: Date, readyAt: Date?) -> Double {
+        let elapsed = max(0, date.timeIntervalSince(startedAt))
+        let ramp = max(0.001, (style?.startupRampMs ?? 250) / 1000)
+        let opening = 1 - pow(1 - min(1, elapsed / ramp), 3)
+        let waitingLimit = 1 - finishingFraction
+        let linear = min(waitingLimit, elapsed / minimumDuration)
+        let paced = linear + (style?.startupProgress ?? 0.08) * opening * (waitingLimit - linear)
+        let finishing = readyAt.map { max(0, date.timeIntervalSince(finishStart(startedAt: startedAt, readyAt: $0))) } ?? 0
+        return paced + min(finishingFraction, finishing / minimumDuration)
+    }
+
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30)) { frame in
+        TimelineView(.animation(minimumInterval: 1 / 60)) { frame in
             let elapsed = max(0, frame.date.timeIntervalSince(startedAt))
-            let finishElapsed = battlefieldReadyAt.map {
-                max(0, frame.date.timeIntervalSince(Self.finishStart(startedAt: startedAt, readyAt: $0)))
-            } ?? 0
-            let progress = min(1 - Self.finishingFraction, elapsed / Self.minimumDuration) +
-                min(Self.finishingFraction, finishElapsed / Self.minimumDuration)
+            let progress = Self.progress(at: frame.date, startedAt: startedAt, readyAt: battlefieldReadyAt)
             Canvas(opaque: true) { context, size in
                 paint(in: context, size: size, progress: progress, flameTime: reduceMotion ? 0 : elapsed)
             }
@@ -192,10 +209,11 @@ struct SandboxLoadingScreen: View {
     }
 
     private func drawPlate(in context: GraphicsContext, from start: CGFloat, to end: CGFloat, desaturated: Bool) {
-        guard end > start, let half = artwork?.barHalf else { return }
+        let grayscale = desaturated ? artwork?.unlitBarHalf : nil
+        guard end > start, let half = grayscale ?? artwork?.barHalf else { return }
         var plate = context
         plate.clip(to: Path(CGRect(x: start, y: Layout.plate.minY, width: end - start, height: Layout.plate.height)))
-        if desaturated { plate.addFilter(.saturation(0)) }
+        if desaturated && grayscale == nil { plate.addFilter(.saturation(0)) }
         let image = Image(decorative: half, scale: 1)
         plate.draw(image, in: Layout.plateHalf)
         plate.translateBy(x: Layout.art.width, y: 0)

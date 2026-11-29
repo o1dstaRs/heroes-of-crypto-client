@@ -8,9 +8,16 @@ import {
     Unit,
     UnitVals,
 } from "@heroesofcrypto/common";
-import { BufferImageSource, Container, Texture } from "pixi.js";
+import { BufferImageSource, Container, Graphics, Sprite, Text, Texture } from "pixi.js";
 import creatures from "../../heroes-of-crypto-common/src/configuration/creatures.json";
+import { BATTLEFIELD_HEIGHT_RATIO } from "../src/pixi/boardFit";
 import { RenderableUnit, type BattlefieldUnitPreview } from "../src/scenes/RenderableUnit";
+import { unprojectBattlefieldPoint } from "../src/scenes/sandbox/BattlefieldVisualGrid";
+import { MANTICORE_IDLE_PERIOD_MS } from "../src/scenes/ManticoreLabIdleMotion";
+import { WHITE_TIGER_TAIL_SPEED } from "../src/scenes/WhiteTigerIdleTail";
+import { stackFlagClearance } from "../src/scenes/battlefieldStackFlag";
+import { resolveStoredBattlefieldCreatureFraming } from "../src/ui/battlefieldCreatureFraming";
+import { resolveBattlefieldShadowTuningForBuild } from "../src/ui/battlefieldShadowTuning";
 
 type AtlasPlayback = NonNullable<ReturnType<RenderableUnit["getAnimationAtlasPlayback"]>>;
 
@@ -24,6 +31,73 @@ export interface BoardAtlasFrame {
 
 type BoardCanvasScale = { xCells: number; yCells: number; square: boolean };
 
+export interface BoardStandingPlacement {
+    /** Ground adjustment in logical cells, before the painted board projection. */
+    groundDeltaYCells: number;
+    width: number;
+    height: number;
+    flies: boolean;
+    /** Figure placement relative to the projected ground, in camera cells. */
+    offsetXCells: number;
+    offsetYCells: number;
+    shadowFoot: number;
+    widthCells: number;
+    heightCells: number;
+    frame: BoardAtlasFrame;
+    idleShadow: {
+        frame: BoardAtlasFrame;
+        widthCells: number;
+        heightCells: number;
+        anchorX: number;
+        foot: number;
+    };
+    contactVisible: boolean;
+    flagHead: { xCells: number; riseCells: number };
+}
+
+interface BoardFlagReference {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    fontSize: number;
+    textX: number;
+    outline: number[][];
+    pointer: { position: number; scale: number; opacity: number; outline: number[][] } | null;
+}
+
+export interface BoardPlacementCase {
+    column: number;
+    row: number;
+    facing: number;
+    camera: { width: number; height: number; legacySize: number };
+    body: { x: number; y: number; width: number; height: number; anchorX: number; foot: number };
+    casts: { x: number; y: number; corners: readonly { x: number; y: number }[]; alpha: number }[];
+    contact: { x: number; y: number; width: number; height: number; alpha: number } | null;
+    flag: BoardFlagReference;
+}
+
+export interface BoardProceduralIdle {
+    source: string;
+    fragment: string;
+    durationMs: number;
+    uniforms: Record<string, number | number[]>[];
+    atlasFrame?: BoardAtlasFrame;
+    samplers?: Record<string, { width: number; height: number; pixels: Uint8Array }>;
+}
+
+// These Web idles deform the canonical standing artwork. The legacy native loops
+// use different paintings, so matching their canvas dimensions leaves visibly different silhouettes.
+const proceduralIdleDurations = new Map<string, number>([
+    ["Arachna Queen", 3200],
+    ["Arachna Spider", 3200],
+    ["Crusader", 4800],
+    ["Hyena", 6000 / 1.3],
+    ["Manticore", MANTICORE_IDLE_PERIOD_MS],
+    ["Valkyrie", 4800],
+    ["Wyvern", (4000 * Math.PI) / WHITE_TIGER_TAIL_SPEED],
+]);
+
 interface BoardAtlasClip {
     frames: BoardAtlasFrame[];
     holdsMs: readonly number[];
@@ -35,6 +109,18 @@ interface BoardAtlasClip {
         frameHeight: number;
     };
     actionScale?: BoardCanvasScale;
+    standingPlacement?: BoardStandingPlacement;
+    placementCases?: BoardPlacementCase[];
+    flagAnimation?: {
+        id: string;
+        samples: {
+            now: number;
+            active: boolean;
+            amount: number;
+            flag: BoardFlagReference;
+        }[];
+    };
+    proceduralIdle?: BoardProceduralIdle;
 }
 
 const grid = new GridSettings(
@@ -57,6 +143,8 @@ export function boardAnimationReferences(
     names: readonly string[],
     actions: readonly string[],
     dimensions: (key: string) => { width: number; height: number } | undefined,
+    auditPlacement = false,
+    captureProceduralIdles = false,
 ): Map<string, Record<string, BoardAtlasClip>> {
     const host = globalThis as { document?: unknown };
     const previousDocument = host.document;
@@ -128,15 +216,87 @@ export function boardAnimationReferences(
                 yCells: (Math.abs(pose.scaleY) * pose.texture.height) / grid.getCellSize(),
                 square: unit.getFootprintWidth() === 2 && unit.getFootprintHeight() === 2,
             });
+            const size = grid.getCellSize();
+            const footprintHeight = unit.getFootprintHeight();
+            const position = (column: number, row: number) => {
+                unit.setPosition(grid.getMinX() + column * size, grid.getMinY() + row * size);
+            };
+            const castShadows = () =>
+                root.children.filter(
+                    (node): node is Sprite =>
+                        node instanceof Sprite &&
+                        node.visible &&
+                        (node.label === "creature-cast-shadow" || node.label === "creature-cast-shadow-band"),
+                );
+            const countFlag = (): BoardFlagReference => {
+                const badge = root.children.find((node) => node.label === "stack-count-flag");
+                const frame = unit.getBlessingHaloFrame();
+                const cloth = badge?.children.find((node) => node.label === "stack-count-cloth");
+                const pointer = badge?.children.find((node) => node.label === "stack-count-pointer");
+                const glow = badge?.children.find((node) => node.label === "stack-count-pointer-glow");
+                const text = badge?.children.find((node): node is Text => node instanceof Text);
+                const outline = (art: unknown): number[][] => {
+                    const fill =
+                        art instanceof Graphics
+                            ? art.context.instructions.find((instruction) => instruction.action === "fill")
+                            : undefined;
+                    if (!fill || !("path" in fill.data)) return [];
+                    return fill.data.path.instructions.flatMap(({ action, data }) =>
+                        action === "moveTo" || action === "lineTo" ? [[Number(data[0]), Number(data[1])]] : [],
+                    );
+                };
+                if (!frame || !text || !(cloth instanceof Graphics)) {
+                    throw new Error("Could not locate the Web stack-count flag for " + name);
+                }
+                return {
+                    ...root.toGlobal(frame),
+                    width: frame.width * Math.abs(root.scale.x),
+                    height: frame.height * Math.abs(root.scale.y),
+                    fontSize: text.style.fontSize,
+                    textX: text.x,
+                    outline: outline(cloth),
+                    pointer:
+                        pointer?.visible && glow
+                            ? {
+                                  position: pointer.y,
+                                  scale: pointer.scale.x,
+                                  opacity: glow.alpha,
+                                  outline: outline(pointer),
+                              }
+                            : null,
+                };
+            };
             try {
-                unit.setPosition(0, 1024);
+                unit.setBattlefieldVisualProjection(true);
+                position(8, 1 + footprintHeight / 2);
+                root.scale.set(1, -1);
+                // Pixi normally caches the camera matrix during a render. Badge placement reads that cache.
+                root.worldTransform.copyFrom(root.getGlobalTransform());
                 unit.ensureVisual(root, grid, 0);
                 const idle = unit.getAnimationAtlasPlayback("idle");
                 const resting = unit.getBattlefieldPreviewAt(unit.getPosition(), grid);
-                if (idle && resting) {
+                if (resting) {
+                    const ground = unit.getProjectileGroundPoint(grid);
+                    const logicalGround = unprojectBattlefieldPoint(ground, grid);
+                    if (!logicalGround) throw new Error("Could not locate the rendered feet of " + name);
+                    const shadow = root.children.find(
+                        (node): node is Sprite => node instanceof Sprite && node.label === "creature-cast-shadow",
+                    );
+                    if (!shadow) throw new Error("Could not locate the rendered shadow of " + name);
+                    const tuning = resolveBattlefieldShadowTuningForBuild(name, true).bottom;
+                    const shadowOriginY = shadow.y - size * tuning.offsetYCells;
+                    const badge = unit.getBlessingHaloFrame();
+                    if (!badge) throw new Error("Could not locate the Web flag head anchor for " + name);
+                    const flagFraming = resolveStoredBattlefieldCreatureFraming(name);
+                    const flagHead = {
+                        xCells: (badge.x - resting.x) / size - (flagFraming.flagOffsetXCells ?? 0),
+                        riseCells:
+                            (badge.y - shadowOriginY - stackFlagClearance(size) - badge.height / 2) / size +
+                            (flagFraming.flagOffsetYCells ?? 0),
+                    };
                     // Cannon paints its resting pose through the material renderer, outside the usual clip.
                     const clip =
-                        name === "Tsar Cannon"
+                        name === "Tsar Cannon" || !idle
                             ? { frames: [captureFrame(resting.texture)], holdsMs: [1000], footAnchorY: resting.anchorY }
                             : capture(idle);
                     clips.idle = {
@@ -144,10 +304,201 @@ export function boardAnimationReferences(
                         idleFraming: {
                             ...canvasScale(resting),
                             anchorX: resting.anchorX,
-                            foot: resting.anchorY,
+                            // The body and shadow share a board origin. Preserve any vertical
+                            // body-only lift (Efreet) in the registered body anchor.
+                            foot:
+                                resting.anchorY +
+                                (resting.y - shadowOriginY) / (Math.abs(resting.scaleY) * resting.texture.height),
                             frameHeight: resting.texture.height,
                         },
+                        standingPlacement: {
+                            groundDeltaYCells: (logicalGround.y - unit.getPosition().y) / size,
+                            width: unit.getFootprintWidth(),
+                            height: footprintHeight,
+                            flies: unit.canFly(),
+                            offsetXCells: (resting.x - ground.x) / size,
+                            offsetYCells: (ground.y - shadowOriginY) / size,
+                            shadowFoot: shadow.anchor.y,
+                            widthCells: (Math.abs(resting.scaleX) * resting.texture.width) / size,
+                            heightCells: (Math.abs(resting.scaleY) * resting.texture.height) / size,
+                            frame: captureFrame(resting.texture),
+                            idleShadow: {
+                                frame: captureFrame(shadow.texture),
+                                widthCells:
+                                    (Math.abs(shadow.scale.x) * shadow.texture.width) / (size * tuning.widthScale),
+                                heightCells:
+                                    (Math.abs(shadow.scale.y) * shadow.texture.height) / (size * tuning.lengthScale),
+                                anchorX: shadow.anchor.x,
+                                foot: shadow.anchor.y,
+                            },
+                            contactVisible: root.children.some(
+                                (node) => node.visible && node.label === "creature-contact-shadow",
+                            ),
+                            flagHead,
+                        },
                     };
+                    const wolfIdle = name === "Wolf";
+                    const durationMs = captureProceduralIdles
+                        ? wolfIdle
+                            ? clip.holdsMs.reduce((total, hold) => total + hold, 0)
+                            : proceduralIdleDurations.get(name)
+                        : undefined;
+                    if (durationMs) {
+                        const body = root.children.find(
+                            (node): node is Sprite =>
+                                node instanceof Sprite &&
+                                node.texture === resting.texture &&
+                                !node.label.startsWith("creature-"),
+                        );
+                        const filter = body?.filters?.find((filter) =>
+                            filter.glProgram?.fragment?.includes("in vec2 vBodyCoord;"),
+                        );
+                        const fragment = filter?.glProgram?.fragment;
+                        if (!filter || !fragment) throw new Error("Could not locate the Web idle shader for " + name);
+                        const group = Object.getOwnPropertyNames(filter.resources)
+                            .map((key) => filter.resources[key])
+                            .find((group) => group?.uniforms)?.uniforms as Record<string, unknown> | undefined;
+                        if (!group) throw new Error("Could not locate the Web idle uniforms for " + name);
+                        const frameCount = Math.round((durationMs / 1000) * (wolfIdle ? 24 : 12));
+                        const uniforms = Array.from({ length: frameCount }, (_, frame) => {
+                            unit.ensureVisual(root, grid, (durationMs * frame) / frameCount);
+                            return Object.fromEntries(
+                                Object.entries(group).flatMap(([key, value]): [string, number | number[]][] =>
+                                    typeof value === "number"
+                                        ? [[key, value]]
+                                        : value instanceof Float32Array
+                                          ? [[key, Array.from(value)]]
+                                          : [],
+                                ),
+                            );
+                        });
+                        clips.idle.proceduralIdle = {
+                            source: clips.idle.standingPlacement!.frame.resource,
+                            fragment,
+                            durationMs,
+                            uniforms,
+                        };
+                        if (wolfIdle) {
+                            const capture = clips.idle.proceduralIdle;
+                            capture.atlasFrame = clips.idle.standingPlacement!.frame;
+                            capture.samplers = Object.fromEntries(
+                                ["uPalette", "uLowerBodyGeometry", "uBodyTones"].map((key) => {
+                                    const source = filter.resources[key];
+                                    if (
+                                        !(source instanceof BufferImageSource) ||
+                                        !(source.resource instanceof Uint8Array)
+                                    ) {
+                                        throw new Error("Could not locate the Wolf idle texture " + key);
+                                    }
+                                    return [
+                                        key,
+                                        { width: source.width, height: source.height, pixels: source.resource },
+                                    ];
+                                }),
+                            );
+                        }
+                        unit.ensureVisual(root, grid, 0);
+                    }
+                    if (auditPlacement) {
+                        const cases: BoardPlacementCase[] = [];
+                        const center = grid.getGridSize() / 2;
+                        for (const camera of [
+                            { width: 932, height: 900, legacySize: 900 },
+                            { width: 590, height: 900, legacySize: 1000 },
+                            { width: 1410, height: 1070, legacySize: 1070 },
+                        ]) {
+                            root.position.set(camera.width / 2, camera.height);
+                            root.scale.set(
+                                camera.width / (grid.getGridSize() * size),
+                                (-camera.legacySize * BATTLEFIELD_HEIGHT_RATIO) / (grid.getGridSize() * size),
+                            );
+                            root.worldTransform.copyFrom(root.getGlobalTransform());
+                            for (const row of [1 + footprintHeight / 2, 8, 15 - footprintHeight / 2]) {
+                                for (const facing of [1, -1]) {
+                                    const column = center + facing * 3;
+                                    position(column, row);
+                                    unit.setBoardFacing(facing);
+                                    unit.ensureVisual(root, grid, 0);
+                                    const body = unit.getBattlefieldPreviewAt(unit.getPosition(), grid)!;
+                                    const art = root.toGlobal({ x: body.x, y: body.y });
+                                    const contact = root.children.find(
+                                        (node): node is Graphics =>
+                                            node instanceof Graphics &&
+                                            node.label === "creature-contact-shadow" &&
+                                            node.visible,
+                                    );
+                                    const contactOrigin = contact?.getGlobalPosition();
+                                    const contactSize = contact?.getLocalBounds();
+                                    cases.push({
+                                        column,
+                                        row,
+                                        facing,
+                                        camera,
+                                        body: {
+                                            ...art,
+                                            width: Math.abs(body.scaleX * root.scale.x) * body.texture.width,
+                                            height: Math.abs(body.scaleY * root.scale.y) * body.texture.height,
+                                            anchorX: body.anchorX,
+                                            foot: body.anchorY,
+                                        },
+                                        casts: castShadows().map((node) => ({
+                                            ...node.getGlobalPosition(),
+                                            alpha: node.alpha,
+                                            corners: [
+                                                [0, 0],
+                                                [1, 0],
+                                                [1, 1],
+                                                [0, 1],
+                                            ].map(([x, y]) =>
+                                                node.toGlobal({
+                                                    x: (x - node.anchor.x) * node.texture.width,
+                                                    y: (y - node.anchor.y) * node.texture.height,
+                                                }),
+                                            ),
+                                        })),
+                                        contact:
+                                            contact && contactOrigin && contactSize
+                                                ? {
+                                                      ...contactOrigin,
+                                                      width: contactSize.width * Math.abs(root.scale.x),
+                                                      height: contactSize.height * Math.abs(root.scale.y),
+                                                      alpha: contact.alpha,
+                                                  }
+                                                : null,
+                                        flag: countFlag(),
+                                    });
+                                }
+                            }
+                        }
+                        clips.idle.placementCases = cases;
+                        const samples = [
+                            { now: 0, active: false, amount: 1 },
+                            { now: 26, active: false, amount: 1 },
+                            { now: 58, active: false, amount: 1 },
+                            { now: 96, active: false, amount: 12 },
+                            { now: 151, active: false, amount: 103 },
+                            { now: 207, active: false, amount: 1234 },
+                            { now: 286, active: true, amount: 103 },
+                            { now: 330, active: true, amount: 103 },
+                            { now: 466, active: true, amount: 103 },
+                            { now: 700, active: true, amount: 103 },
+                            { now: 1_400, active: false, amount: 103 },
+                        ].map((sample) => {
+                            unit.setActiveTurn(sample.active);
+                            unit.setBadgeEmphasis(1, sample.amount);
+                            unit.ensureVisual(root, grid, sample.now);
+                            return { ...sample, flag: countFlag() };
+                        });
+                        clips.idle.flagAnimation = { id: unit.getId(), samples };
+                        unit.setActiveTurn(false);
+                        unit.clearBadgeEmphasis();
+                        root.position.set(0);
+                        root.scale.set(1, -1);
+                        root.worldTransform.copyFrom(root.getGlobalTransform());
+                        unit.setBoardFacing(1);
+                        position(8, 1 + footprintHeight / 2);
+                        unit.ensureVisual(root, grid, 0);
+                    }
                 }
 
                 unit.startBoardWalkAnimation(1);

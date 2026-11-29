@@ -25,6 +25,7 @@ struct HeroesOfCrypto: App {
     @State private var beforePremium = Screen.home
     @State private var premiumSignIn = false
     @State private var sandboxArtwork: SandboxLoadingScreen.Artwork?
+    @State private var cursor = SandboxCursorController()
     private let statisticsAPI = RankedStatisticsAPI()
     private let coopAPI = NativeCoopAPI()
 
@@ -122,13 +123,7 @@ struct HeroesOfCrypto: App {
 
     @ViewBuilder
     private var content: some View {
-        if screen == .skirmish {
-            SkirmishWindow(model: model, loadingArtwork: sandboxArtwork,
-                           staggerDuplicateIdle: onlinePreferences.get(.staggerIdle) == "1",
-                           account: account, suggestedMoves: onlinePreferences.get(.premiumEnabled) == "true" &&
-                               onlinePreferences.get(.suggestedMoves) == "true", openRanked: showRanked,
-                           inviteFriend: showSandboxInvite, closeSandbox: showHome)
-        } else if screen == .sandboxInvite, account.verifiedSession != nil, let battle = model.battle, !battle.started {
+        if screen == .sandboxInvite, account.verifiedSession != nil, let battle = model.battle, !battle.started {
             SandboxCoopFriends(battle: battle, account: account, api: coopAPI) { handoff in
                 guard screen == .sandboxInvite else { return }
                 showOnline(.cooperative(handoff))
@@ -142,12 +137,24 @@ struct HeroesOfCrypto: App {
         } else if screen == .premium && !premiumSignIn {
             InAppPremium(session: premium, account: account, handle: handlePremium)
         } else {
-            let signInTitle = if screen == .premium { "Premium" }
-                else if screen == .sandboxInvite { "Co-op Sandbox" }
-                else { screen.destination?.title }
-            GameHome(account: account, music: startupMusic, signInTitle: signInTitle,
-                     openArena: showRanked, openLobby: showLobby, openSkirmish: { screen = .skirmish },
-                     openStatistics: showStatistics, openPremium: showPremium, closeSignIn: goBack)
+            ZStack {
+                if screen == .skirmish {
+                    SkirmishWindow(model: model, loadingArtwork: sandboxArtwork,
+                                   staggerDuplicateIdle: onlinePreferences.get(.staggerIdle) == "1",
+                                   account: account, suggestedMoves: onlinePreferences.get(.premiumEnabled) == "true" &&
+                                       onlinePreferences.get(.suggestedMoves) == "true", openRanked: showRanked,
+                                   inviteFriend: showSandboxInvite, closeSandbox: showHome)
+                } else {
+                    let signInTitle = if screen == .premium { "Premium" }
+                        else if screen == .sandboxInvite { "Co-op Sandbox" }
+                        else { screen.destination?.title }
+                    GameHome(account: account, music: startupMusic, signInTitle: signInTitle,
+                             openArena: showRanked, openLobby: showLobby, openSkirmish: { screen = .skirmish },
+                             openStatistics: showStatistics, openPremium: showPremium, closeSignIn: goBack)
+                }
+            }
+            .background { SandboxCursorHost(controller: cursor).accessibilityHidden(true) }
+            .environment(\.sandboxCursor, cursor)
         }
     }
 
@@ -243,7 +250,6 @@ private struct SkirmishWindow: View {
     let closeSandbox: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.locale) private var locale
-    @State private var cursor = SandboxCursorController()
     @State private var showsLoading: Bool
     @State private var loadingStartedAt = Date()
     @State private var battlefieldReadyAt: Date?
@@ -295,9 +301,7 @@ private struct SkirmishWindow: View {
             }
         }
         .background(BattlePalette.backdrop)
-        .background { SandboxCursorHost(controller: cursor).accessibilityHidden(true) }
         .background { SandboxOptionMonitor(isHeld: $optionHeld).accessibilityHidden(true) }
-        .environment(\.sandboxCursor, cursor)
         .task { await prepareBattlefield() }
         .task(id: suggestedMoves) { if suggestedMoves { await account.restore() } }
         .task(id: suggestionAccount?.token) { await loadSuggestionAccess() }

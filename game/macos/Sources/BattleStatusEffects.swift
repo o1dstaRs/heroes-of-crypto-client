@@ -40,9 +40,10 @@ struct BattleFloatingResult: Decodable {
         kills: Kills(bottom: 80, fontSize: 40, strokeWidth: 4, iconSize: 40, halfSpacing: 25, y: 55)
     )
 
+    var displayDuration: TimeInterval { max(duration, BattleStatusEffects.overheadDuration) }
+
     func opacity(at elapsed: TimeInterval) -> Double {
-        let progress = elapsed / duration
-        return max(0, min(1, progress / fadeIn, (1 - progress) / (1 - fadeOutFrom)))
+        max(0, min(1, elapsed / (duration * fadeIn), (displayDuration - elapsed) / (duration * (1 - fadeOutFrom))))
     }
 
     func offset(for lane: Int, casualties: Int, flagX: CGFloat, boardWidth: CGFloat, scale: CGSize) -> CGPoint {
@@ -55,6 +56,33 @@ struct BattleFloatingResult: Decodable {
         let bottom = casualties > 0 ? kills.bottom : damage.bottom
         let y = (bottom + flagGap + CGFloat(lane / available.count) * rowStep) * scale.height
         return CGPoint(x: x, y: -y)
+    }
+
+    func effectFlanks(artWidths: [CGFloat], captionWidths: [CGFloat], damage: ClosedRange<CGFloat>,
+                      flagX: CGFloat, boardWidth: CGFloat, scale: CGFloat, center: Bool) -> (centers: [CGFloat], shift: CGFloat) {
+        let gap = flagGap * scale
+        var left = damage.lowerBound - gap
+        var right = damage.upperBound + gap
+        var span = damage
+        let centers = zip(artWidths, captionWidths).map { art, caption -> CGFloat in
+            let half = art / 2
+            let tileCenter: CGFloat
+            if flagX + right + art <= boardWidth {
+                tileCenter = right + half
+                right = tileCenter + caption / 2 + gap
+            } else {
+                tileCenter = left - half
+                left = tileCenter - caption / 2 - gap
+            }
+            span = min(span.lowerBound, tileCenter - half)...max(span.upperBound, tileCenter + half)
+            return tileCenter
+        }
+        let maximumShift: CGFloat = 60 * scale
+        let shift = max(-maximumShift, min(maximumShift, -(span.lowerBound + span.upperBound) / 2))
+        let minimum = -flagX - span.lowerBound
+        let maximum = boardWidth - flagX - span.upperBound
+        let bounded = minimum <= maximum ? max(minimum, min(maximum, shift)) : shift
+        return (centers, center ? bounded : 0)
     }
 }
 

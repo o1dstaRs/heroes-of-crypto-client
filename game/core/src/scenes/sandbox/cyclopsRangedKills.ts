@@ -8,7 +8,7 @@ interface Casualty {
 }
 
 /** Whole enemy stacks destroyed directly by one ranged action, across all of its throws. */
-export function cyclopsMultiKillTargets(
+export function cyclopsRangedKillTargets(
     attacker: Pick<Unit, "getName" | "getTeam">,
     waves: readonly (readonly Casualty[])[],
     amountsBefore: ReadonlyMap<string, number>,
@@ -31,5 +31,5 @@ export function cyclopsMultiKillTargets(
             }
         }
     }
-    return killed.size > 1 ? killed : new Set();
+    return killed;
 }

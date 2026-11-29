@@ -91,6 +91,7 @@ export interface ICombatVisualsContext {
     /** Archived renderer comparisons only; live scenes use authored effects with this omitted. */
     legacyEffectsEnabled?: boolean;
     isCombatImpactPending?(): boolean;
+    hasLastFuseDeath?(unitId: string): boolean;
     getGridSettings(): GridSettings;
     attachToWorldRoot(obj: Container, zIndex?: number): void;
     /**
@@ -280,6 +281,7 @@ interface IUnitAblaze {
 /** A damage number waiting for the moment it belongs to (a burn the walk animation has not reached yet). */
 interface IDelayedFloatingDamage {
     audioUnit?: Pick<Unit, "getName" | "getId">;
+    hurtSound: boolean;
     presentCasualties?: () => void;
     pos: HoCMath.XY;
     amount: number;
@@ -4271,7 +4273,16 @@ export class CombatVisuals {
             else audioUnit.presentCombatBuffsAtImpact();
             audioUnit.presentDamageCasualties(unitsDied ?? 0);
         }
-        if (hurtSound && amount > 0 && audioUnit) {
+        if (
+            hurtSound &&
+            amount > 0 &&
+            audioUnit &&
+            !(
+                (unitsDied ?? 0) > 0 &&
+                this.context.hasLastFuseDeath?.(audioUnit.getId()) &&
+                effectUnit?.getDisplayedAmount() === 0
+            )
+        ) {
             const epoch = this.audioEpoch;
             playCombatSound(audioUnit.getName(), "hurt", audioUnit.getId(), false, () => epoch === this.audioEpoch);
         }
@@ -4646,6 +4657,7 @@ export class CombatVisuals {
         stroke: string,
         audioUnit?: Pick<Unit, "getName" | "getId">,
         zIndex?: number,
+        hurtSound = true,
     ): void {
         this.delayedFloatingDamage.push({
             pos: { x: pos.x, y: pos.y },
@@ -4656,6 +4668,7 @@ export class CombatVisuals {
             stroke,
             audioUnit,
             zIndex,
+            hurtSound,
             presentCasualties:
                 audioUnit instanceof RenderableUnit ? audioUnit.captureDamageCasualties(unitsDied) : undefined,
         });
@@ -4679,6 +4692,8 @@ export class CombatVisuals {
                 pending.audioUnit,
                 pending.zIndex,
                 pending.presentCasualties,
+                undefined,
+                pending.hurtSound,
             );
         }
     }

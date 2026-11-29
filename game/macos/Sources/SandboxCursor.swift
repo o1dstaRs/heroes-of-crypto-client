@@ -88,80 +88,86 @@ struct SandboxCursorHost: NSViewRepresentable {
     final class Surface: NSView {
         weak var controller: SandboxCursorController?
         private var tracking: NSTrackingArea?
+        private weak var cursorWindow: NSWindow?
+        private var restoresCursorRects = false
         private var installed: NSCursor?
-        private var refreshPending = false
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            if window !== newWindow {
+                releaseCursor()
+                NotificationCenter.default.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: window)
+                NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: window)
+            }
+            super.viewWillMove(toWindow: newWindow)
+        }
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            guard let window else { return }
             let center = NotificationCenter.default
-            center.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: nil)
-            if let window {
-                center.addObserver(self, selector: #selector(windowBecameKey(_:)),
-                                   name: NSWindow.didBecomeKeyNotification, object: window)
-                cursorModeChanged()
-            }
+            center.addObserver(self, selector: #selector(windowBecameKey(_:)),
+                               name: NSWindow.didBecomeKeyNotification, object: window)
+            center.addObserver(self, selector: #selector(windowResignedKey(_:)),
+                               name: NSWindow.didResignKeyNotification, object: window)
+            cursorModeChanged()
         }
 
         @objc private func windowBecameKey(_ notification: Notification) {
             cursorModeChanged()
         }
 
+        @objc private func windowResignedKey(_ notification: Notification) {
+            releaseCursor()
+        }
+
         override func updateTrackingAreas() {
             super.updateTrackingAreas()
             if tracking == nil {
-                let area = NSTrackingArea(rect: .zero, options: [.cursorUpdate, .mouseMoved, .activeInKeyWindow, .inVisibleRect],
-                                          owner: self, userInfo: nil)
+                let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow,
+                                                                  .inVisibleRect, .enabledDuringMouseDrag], owner: self, userInfo: nil)
                 addTrackingArea(area)
                 tracking = area
             }
+            cursorModeChanged()
         }
 
-        override func resetCursorRects() {
-            super.resetCursorRects()
-            // AppKit also restores a cursor from these rectangles during layout and hover updates.
-            if let controller, !visibleRect.isEmpty {
-                addCursorRect(visibleRect, cursor: SandboxCursorArtwork.cursor(for: controller.mode))
-            }
-            refreshAfterCursorRects()
+        override func mouseEntered(with event: NSEvent) {
+            refreshCursor(at: event.locationInWindow)
         }
 
-        override func cursorUpdate(with event: NSEvent) {
-            if !refreshCursor(at: event.locationInWindow, force: true) { super.cursorUpdate(with: event) }
+        override func mouseExited(with event: NSEvent) {
+            cursorModeChanged()
         }
 
         override func mouseMoved(with event: NSEvent) {
-            _ = refreshCursor(at: event.locationInWindow)
+            refreshCursor(at: event.locationInWindow)
         }
 
         func cursorModeChanged() {
             guard let window else { return }
-            window.invalidateCursorRects(for: self)
-            _ = refreshCursor(at: window.mouseLocationOutsideOfEventStream, force: true)
-            refreshAfterCursorRects()
+            refreshCursor(at: window.mouseLocationOutsideOfEventStream)
         }
 
-        private func refreshAfterCursorRects() {
-            guard !refreshPending else { return }
-            refreshPending = true
-            // Reapply the requested cursor after AppKit completes a cursor-rectangle reset.
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                refreshPending = false
-                guard let window else { return }
-                _ = refreshCursor(at: window.mouseLocationOutsideOfEventStream, force: true)
+        private func refreshCursor(at point: NSPoint) {
+            guard let controller, controller.surface === self, let window, window.isKeyWindow,
+                  window.attachedSheet == nil, window.contentLayoutRect.contains(point),
+                  visibleRect.contains(convert(point, from: nil)) else {
+                releaseCursor()
+                return
             }
-        }
-
-        private func refreshCursor(at point: NSPoint, force: Bool = false) -> Bool {
-            guard let controller, let window, window.isKeyWindow,
-                  visibleRect.contains(convert(point, from: nil)) else { return false }
+            if cursorWindow !== window {
+                // A custom cursor and the hosting view's default rectangles would otherwise keep
+                // replacing one another as SwiftUI redraws the battlefield under a stationary pointer.
+                restoresCursorRects = window.areCursorRectsEnabled
+                if restoresCursorRects { window.disableCursorRects() }
+                cursorWindow = window
+            }
             let cursor = isOverEditableText(at: point, in: window) ? NSCursor.iBeam
                 : SandboxCursorArtwork.cursor(for: controller.mode)
-            if force || NSCursor.current !== cursor { cursor.set() }
+            if NSCursor.current !== cursor { cursor.set() }
             installed = cursor
-            return true
         }
 
         private func isOverEditableText(at point: NSPoint, in window: NSWindow) -> Bool {
@@ -176,7 +182,11 @@ struct SandboxCursorHost: NSViewRepresentable {
         }
 
         func releaseCursor() {
-            if let installed, window?.isKeyWindow == true, NSCursor.current === installed {
+            guard let window = cursorWindow else { return }
+            cursorWindow = nil
+            if restoresCursorRects { window.enableCursorRects() }
+            restoresCursorRects = false
+            if let installed, window.isKeyWindow, NSCursor.current === installed {
                 NSCursor.arrow.set()
             }
             installed = nil
