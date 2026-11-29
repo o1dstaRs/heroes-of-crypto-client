@@ -45,10 +45,7 @@ enum BattleResources {
         return (try? JSONDecoder().decode([String: Portrait].self, from: data)) ?? [:]
     }()
 
-    static let projection: BattlefieldArtwork? = {
-        guard let url = Bundle.main.url(forResource: "battlefield", withExtension: "json") else { return nil }
-        return try? BattlefieldArtwork.load(url)
-    }()
+    static let projection = BattlefieldArtwork.bundled
 
     struct SynergyArt: Decodable {
         let icon: String
@@ -77,6 +74,46 @@ enum BattleResources {
         guard let bitmap = image(name)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
         bitmaps.setObject(bitmap, forKey: key)
         return bitmap
+    }
+
+    static func prepareSandboxArtwork(for catalogue: [SandboxCreature]) async {
+        var names: Set<String> = [
+            "board-0", "ready-plate", "army_icon", "board_icon", "flag_green_icon", "flag_red_icon", "tr_up",
+            "ui_container_frame_1_9slice", "ui_container_frame_2_9slice",
+            "ui_ai_toggle_orb_green_on", "ui_ai_toggle_orb_red_on",
+            "ui_control_fullscreen_forged_bronze_v1",
+            "ui_control_music_on_forged_bronze_v1", "ui_control_music_muted_forged_bronze_v1",
+        ]
+        for side in ["left", "right"] {
+            for piece in ["center_v11", "inner_v11", "outer_rail_v12", "outer_top_v12", "outer_bottom_v12"] {
+                names.insert("\(side)-\(piece)")
+            }
+        }
+        for entry in catalogue where entry.level == 1 {
+            names.insert("\(creature(entry.name))_portrait")
+            if let background = portraits[entry.name]?.background { names.insert(background) }
+        }
+        let pending = names.sorted().compactMap { name -> (String, URL)? in
+            guard bitmaps.object(forKey: name as NSString) == nil,
+                  let url = Bundle.main.url(forResource: name, withExtension: "webp") else { return nil }
+            return (name, url)
+        }
+        guard !pending.isEmpty else { return }
+        let decode = Task.detached(priority: .userInitiated) {
+            pending.compactMap { name, url -> (String, CGImage)? in
+                // CA can decode an ImageIO-backed NSImage during the first render. Materialize the
+                // pixels on this worker before SwiftUI attaches the board and its roster.
+                guard !Task.isCancelled, let bitmap = BattlefieldAtlas.decode(url, maxDimension: nil) else { return nil }
+                return (name, bitmap)
+            }
+        }
+        let ready = await withTaskCancellationHandler { await decode.value } onCancel: { decode.cancel() }
+        guard !Task.isCancelled else { return }
+        for (name, bitmap) in ready {
+            let key = name as NSString
+            bitmaps.setObject(bitmap, forKey: key)
+            images.setObject(NSImage(cgImage: bitmap, size: .zero), forKey: key)
+        }
     }
 
     static func scaledIcon(_ name: String, pixelSide: Int) -> CGImage? {

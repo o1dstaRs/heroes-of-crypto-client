@@ -102,6 +102,11 @@ struct BattleStatusEffects: Decodable {
         var authoredDuration: Double { durations.reduce(0, +) }
         var pixelLimit: Int { max(1024, max(cols, rows) * 256) }
 
+        @MainActor
+        func prewarm() {
+            BattlefieldAtlas.prefetchStatus(resource, maxDimension: pixelLimit)
+        }
+
         func sample(at progress: Double, appearanceSpeed: Double, reducedMotion: Bool) -> (frame: Int, opacity: Double)? {
             guard (0..<1).contains(progress) else { return nil }
             let total = authoredDuration
@@ -159,8 +164,17 @@ struct BattleStatusEffects: Decodable {
         try JSONDecoder().decode(Self.self, from: Data(contentsOf: url))
     }
 
+    @MainActor
+    static func prewarmTurn(_ stack: Stack) {
+        guard let art = bundled else { return }
+        for spell in stack.book where spell.charges > 0 { art.clips[spell.name]?.prewarm() }
+        if stack.abilities.contains("Spit Ball") {
+            for clip in art.clips.values where clip.style == .beholder { clip.prewarm() }
+        }
+    }
+
     static func isPassive(_ name: String) -> Bool {
-        name == "Ember Covenant Blessing" || name.hasSuffix(" Aura") || name.hasSuffix(" Augment") ||
+        name.hasSuffix(" Blessing") || name.hasSuffix(" Aura") || name.hasSuffix(" Augment") ||
             bundled?.passive.contains(name) == true
     }
 

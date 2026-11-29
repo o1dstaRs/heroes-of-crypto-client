@@ -676,6 +676,13 @@ struct StackPortraitButton: View {
 
     var body: some View {
         let shape = Rectangle()
+        let cloth = BattleStackFlagStyle.bundled?.cloth
+        let shade: UInt32? = switch stack.team {
+        case .player: cloth?.green.badge
+        case .opponent: cloth?.red.badge
+        case .draw: nil
+        }
+        let badge = shade.map(BattlePalette.color) ?? BattlePalette.cloth(stack.team)
         Button(action: action) {
             CreaturePortrait(name: stack.name, team: stack.team)
                 .frame(width: width, height: height)
@@ -684,14 +691,14 @@ struct StackPortraitButton: View {
                         .font(.system(size: min(11, width * 0.19), weight: .semibold).monospacedDigit())
                         .foregroundStyle(BattlePalette.parchment)
                         .padding(.horizontal, 3).padding(.vertical, 1)
-                        .background(BattlePalette.cloth(stack.team))
+                        .background(badge)
                 }
                 .overlay(alignment: .bottom) {
                     if stack.stackPower > 0 {
                         HStack(spacing: 2) {
                             ForEach(0..<5) { index in
                                 RoundedRectangle(cornerRadius: 1)
-                                    .fill(Double(index) < stack.stackPower ? BattlePalette.cloth(stack.team) : .black.opacity(0.62))
+                                    .fill(Double(index) < stack.stackPower ? badge : .black.opacity(0.62))
                                     .overlay { RoundedRectangle(cornerRadius: 1).strokeBorder(.black.opacity(0.8)) }
                             }
                         }

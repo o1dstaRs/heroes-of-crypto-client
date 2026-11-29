@@ -69,8 +69,7 @@ struct SandboxLoadingScreen: View {
     }()
 
     struct Artwork: Sendable {
-        let base: CGImage?
-        let overlay: CGImage?
+        let background: CGImage?
         let barHalf: CGImage?
         let unlitBarHalf: CGImage?
         let medallion: CGImage?
@@ -78,10 +77,11 @@ struct SandboxLoadingScreen: View {
         fileprivate init() {
             func bitmap(_ name: String) -> CGImage? {
                 guard let url = Bundle.main.url(forResource: name, withExtension: "webp") else { return nil }
-                return BattleResources.decodeBitmap(at: url)
+                return BattlefieldAtlas.decode(url, maxDimension: nil)
             }
-            base = bitmap("loading_screen_forging_base")
-            overlay = bitmap("loading_screen_forging_exact_overlay")
+            let base = bitmap("loading_screen_forging_base")
+            let overlay = bitmap("loading_screen_forging_exact_overlay")
+            background = Self.composeBackground(base: base, overlay: overlay)
             barHalf = overlay?.cropping(to: Layout.plateHalf)
             unlitBarHalf = barHalf.flatMap { source in
                 guard let gray = CGContext(data: nil, width: source.width, height: source.height, bitsPerComponent: 8,
@@ -91,6 +91,23 @@ struct SandboxLoadingScreen: View {
                 return gray.makeImage()
             }
             medallion = bitmap("loading_screen_dragon_medallion")
+        }
+
+        private static func composeBackground(base: CGImage?, overlay: CGImage?) -> CGImage? {
+            guard let overlay else { return base }
+            let art = Layout.art
+            guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+                  let canvas = CGContext(data: nil, width: Int(art.width), height: Int(art.height), bitsPerComponent: 8,
+                                          bytesPerRow: 0, space: space,
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return base }
+            if let base { canvas.draw(base, in: art) }
+            for cutout in [Layout.bakedPlate, Layout.bakedCaption] {
+                canvas.addRect(art)
+                canvas.addRect(CGRect(x: cutout.minX, y: art.height - cutout.maxY, width: cutout.width, height: cutout.height))
+                canvas.clip(using: .evenOdd)
+            }
+            canvas.draw(overlay, in: art)
+            return canvas.makeImage()
         }
     }
 
@@ -131,11 +148,22 @@ struct SandboxLoadingScreen: View {
         TimelineView(.animation(minimumInterval: 1 / 60)) { frame in
             let elapsed = max(0, frame.date.timeIntervalSince(startedAt))
             let progress = Self.progress(at: frame.date, startedAt: startedAt, readyAt: battlefieldReadyAt)
-            Canvas(opaque: true) { context, size in
+            Canvas { context, size in
                 paint(in: context, size: size, progress: progress, flameTime: reduceMotion ? 0 : elapsed)
             }
             .accessibilityLabel("Forging the battlefield")
             .accessibilityValue("\(Int((progress * 100).rounded())) percent")
+        }
+        .background {
+            GeometryReader { geometry in
+                BattlePalette.color(0x050505)
+                if let background = artwork?.background {
+                    Image(decorative: background, scale: 1)
+                        .resizable().scaledToFill()
+                        .frame(width: geometry.size.width, height: geometry.size.height)
+                        .clipped()
+                }
+            }
         }
         .overlay(alignment: .topTrailing) {
             BattleCloseButton(label: "Back to Home", action: close).padding(16)
@@ -150,16 +178,9 @@ struct SandboxLoadingScreen: View {
         let art = Layout.art
         let track = Layout.track
         let scale = max(size.width / art.width, size.height / art.height)
-        context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(BattlePalette.color(0x050505)))
         var canvas = context
         canvas.translateBy(x: (size.width - art.width * scale) / 2, y: (size.height - art.height * scale) / 2)
         canvas.scaleBy(x: scale, y: scale)
-        draw(artwork?.base, in: canvas, rect: art)
-
-        var overlay = canvas
-        overlay.clip(to: Path(Layout.bakedPlate), options: .inverse)
-        overlay.clip(to: Path(Layout.bakedCaption), options: .inverse)
-        draw(artwork?.overlay, in: overlay, rect: art)
 
         let fire = Self.style?.fire
         let travel = min(1, progress / 0.99)

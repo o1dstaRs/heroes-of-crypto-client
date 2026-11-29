@@ -1,5 +1,6 @@
 import { Filter, GlProgram, Matrix, type Sprite } from "pixi.js";
-import { waterSurfaceFunctions } from "./WaterShieldShader";
+import { waterRefractionFunctions, waterSurfaceFunctions } from "./WaterShieldShader";
+import { WATER_SHIELD_LAYOUT } from "./waterShieldTiming";
 
 const vertex = /* glsl */ `#version 300 es
 in vec2 aPosition;
@@ -26,6 +27,7 @@ uniform vec4 uAtlasClamp;
 uniform mat3 uLocalToFilter,uAtlasMatrix,uSpriteMatrix;
 uniform float uTime,uRadiusX,uAlpha,uStrength,uBodyStrength,uBurst;
 ${waterSurfaceFunctions}
+${waterRefractionFunctions}
 float creatureAlpha(vec2 local){
     vec2 uv=(uAtlasMatrix*vec3(local,1.)).xy;
     vec2 inside=step(uAtlasClamp.xy,uv)*step(uv,uAtlasClamp.zw);
@@ -37,10 +39,8 @@ void main(){
     float surface=length(p)-waves.x;
     float aa=max(fwidth(surface),.002);
     float mask=(1.-smoothstep(1.-aa,1.+aa,surface))*waterRemaining(p,uBurst)*uAlpha;
-    float z=sqrt(max(0.,1.-min(surface*surface,1.)));
-    // Refraction vanishes at the boundary, so pixels outside the bubble never swim.
-    float gate=1.-smoothstep(.80,1.,surface);
-    vec2 localOffset=vec2(uRadiusX,.495)*(-p*.10+waves.yz*.32)*z*gate;
+    vec2 bend=waterDisplacement(p,surface,waves.yz);
+    vec2 localOffset=vec2(uRadiusX,${WATER_SHIELD_LAYOUT.radiusY})*bend;
     vec2 offset=(uLocalToFilter*vec3(localOffset,0.)).xy;
     // Bound displacement in logical screen pixels, independent of atlas size/facing/DPR.
     float pixels=length(offset/uInputSize.zw);
@@ -52,9 +52,7 @@ void main(){
         creatureAlpha(vLocal+sampledLocalOffset*.5),creatureAlpha(vLocal+sampledLocalOffset)));
     offset*=mix(1.,uBodyStrength,smoothstep(.015,.55,bodyMask));
     // Reject a displaced point outside the optical shell instead of pulling in foreground pixels.
-    vec2 displacedPoint=waterPoint(vLocal+localOffset,uRadiusX);
-    float displacedSurface=length(displacedPoint)-waterWaves(displacedPoint,uTime).x;
-    offset*=1.-smoothstep(.97,1.,displacedSurface);
+    offset*=waterDisplacedMask(p+bend,uTime);
     vec4 film=texture(uTexture,vTextureCoord);
     // Leave the backdrop unchanged outside the film and refraction, including the filter padding.
     if(mask==0. && film.a==0.)discard;

@@ -31,6 +31,18 @@ export interface BoardAtlasFrame {
 
 type BoardCanvasScale = { xCells: number; yCells: number; square: boolean };
 
+interface BoardWalkFrame extends BoardCanvasScale {
+    anchorX: number;
+    foot: number;
+}
+
+interface BoardWalkReference {
+    framing: (BoardWalkFrame | null)[];
+    introHoldsMs: number[];
+    landing: { index: number; holdMs: number }[];
+    travel: { index: number; timeMs: number; distance: number }[];
+}
+
 export interface BoardStandingPlacement {
     /** Ground adjustment in logical cells, before the painted board projection. */
     groundDeltaYCells: number;
@@ -103,6 +115,7 @@ interface BoardAtlasClip {
     holdsMs: readonly number[];
     footAnchorY: number;
     walk?: AtlasPlayback["walk"];
+    walkReference?: BoardWalkReference;
     idleFraming?: BoardCanvasScale & {
         anchorX: number;
         foot: number;
@@ -137,6 +150,68 @@ const factions = new Map(
         typeof entries === "object" ? Object.keys(entries).map((name) => [name, faction] as const) : [],
     ),
 );
+
+/** Sample the production walk clock and sprite at the same 60 Hz steps the live scene uses. */
+function captureWalkReference(
+    unit: RenderableUnit,
+    root: Container,
+    playback: AtlasPlayback,
+    standing: BoardStandingPlacement,
+): BoardWalkReference {
+    const framing = Array<BoardWalkFrame | null>(playback.frames.length).fill(null);
+    const introHoldsMs = Array<number>(playback.walk?.first ?? 0).fill(0);
+    const landing: BoardWalkReference["landing"] = [];
+    const travel: BoardWalkReference["travel"] = [];
+    const ground = unit.getProjectileGroundPoint(grid);
+    const cell = grid.getCellSize();
+    const normalX = ground.x + standing.offsetXCells * cell;
+    const normalY = ground.y - standing.offsetYCells * cell;
+    const square = standing.width === 2 && standing.height === 2;
+    const tickMs = 1000 / 60;
+    const step = 1 / 240;
+    const speed = standing.flies ? 4.8 : 4;
+    const ticks = Math.round((8 / speed) * 60);
+    const sample = (now: number): number => {
+        unit.ensureVisual(root, grid, now);
+        const pose = unit.getBattlefieldPreviewAt(unit.getPosition(), grid);
+        const index = pose ? playback.frames.indexOf(pose.texture) : -1;
+        if (pose && index >= 0) {
+            const scaleX = Math.abs(pose.scaleX),
+                scaleY = Math.abs(pose.scaleY);
+            const width = pose.texture.width * scaleX,
+                height = pose.texture.height * scaleY;
+            framing[index] = {
+                xCells: (pose.texture.height * scaleX) / cell,
+                yCells: height / cell,
+                square,
+                anchorX: pose.anchorX - (pose.x - normalX) / width,
+                foot: pose.anchorY + (pose.y - normalY) / height,
+            };
+        }
+        return index;
+    };
+    // The move manager supplies distance before the visual update advances any timed take-off frame.
+    for (let tick = 0; tick < ticks; tick += 1) {
+        const distance = (tick * speed) / 60;
+        unit.setBoardWalkDistanceCells(distance);
+        if (tick > 0) unit.stepSpawnAnimation(step);
+        const index = sample(tick * tickMs);
+        if (index < 0) throw new Error(`Missing walking cel ${tick} for ${unit.getName()}.`);
+        travel.push({ index, timeMs: tick * tickMs, distance });
+        if (index < introHoldsMs.length) introHoldsMs[index] += tickMs;
+    }
+    unit.setBoardWalkDistanceCells(8);
+    unit.finishBoardWalkAnimationAfterFullCycle();
+    for (let tick = 0; unit.getAnimationAtlasPlayback("walk") && tick < 240; tick += 1) {
+        const index = sample((ticks + tick) * tickMs);
+        if (index < 0) break;
+        const current = landing.at(-1);
+        if (current?.index === index) current.holdMs += tickMs;
+        else landing.push({ index, holdMs: tickMs });
+        unit.stepSpawnAnimation(step);
+    }
+    return { framing, introHoldsMs, landing, travel };
+}
 
 /** Resolve the browser's real sprite selection and timing without creating a renderer or uploading textures. */
 export function boardAnimationReferences(
@@ -501,9 +576,15 @@ export function boardAnimationReferences(
                     }
                 }
 
-                unit.startBoardWalkAnimation(1);
+                unit.startBoardWalkAnimation(1, faction === "Chaos" ? 8 : undefined);
                 const walk = unit.getAnimationAtlasPlayback("walk");
-                if (walk) clips.walk = capture(walk);
+                if (walk) {
+                    clips.walk = capture(walk);
+                    const standing = clips.idle?.standingPlacement;
+                    if (standing && faction === "Chaos") {
+                        clips.walk.walkReference = captureWalkReference(unit, root, walk, standing);
+                    }
+                }
                 unit.stopBoardWalkAnimation();
 
                 for (const action of actions) {

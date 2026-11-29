@@ -1,11 +1,33 @@
+// Sampled once from the original WebGL water hash. Trigonometric precision varies by GPU,
+// so baking its values keeps the same drop trajectories in both shader backends.
+const waterDropSeeds = [
+    0.24609375, 0.60546875, 0.638671875, 0.234375, 0.75439453125, 0.6484375, 0.9248046875, 0.23046875, 0.458984375,
+    0.28125, 0.859375, 0.84375, 0.8359375, 0.052734375, 0.8671875, 0.6396484375, 0.0859375, 0.8751220703125, 0.58984375,
+    0.82421875, 0.87109375, 0.87890625, 0.21875, 0.318359375, 0.244140625, 0.37109375, 0.412109375, 0.8203125,
+    0.4453125, 0.36328125, 0.7646484375, 0.15625, 0.384765625, 0.72265625, 0.484375, 0.484375, 0.203125, 0.7265625,
+    0.4921875, 0.1142578125, 0.703125, 0.43115234375, 0.30078125, 0.1796875, 0.19140625, 0.240234375, 0.564453125,
+    0.4140625, 0.626953125, 0.125, 0.3408203125, 0.2734375, 0.0128173828125, 0.37109375, 0.2451171875, 0.5859375,
+    0.0859375, 0.31640625, 0.9765625, 0.578125, 0.8984375, 0.935546875, 0.4140625, 0.4326171875, 0.3984375,
+    0.3603515625, 0.453125, 0.12109375, 0.8203125, 0.71484375, 0.080078125, 0.359375, 0.599609375, 0.09765625,
+    0.64697265625, 0.56640625, 0.0625, 0.75, 0.115234375, 0.33984375, 0.884765625, 0.830078125, 0.9921875, 0.998046875,
+    0.78515625, 0.8232421875, 0.11328125, 0.191162109375, 0.06640625, 0.7763671875, 0.45703125, 0.9140625, 0.140625,
+    0.328125, 0.87890625, 0.05859375, 0.6572265625, 0.81640625, 0.362548828125, 0.16796875,
+]
+    .map((seed) => seed.toFixed(9))
+    .join(", ");
+
 /** Bounded analytic liquid trajectories: drag in the air, gravity, exact plane contact and secondary splash. */
-export const waterShieldSprayFunctions = /* glsl */ `
-float waterHash(float n){return fract(sin(n*127.1+311.7)*43758.5453);}
+export const waterShieldSprayFunctions = (backend: "webgl" | "metal"): string => /* glsl */ `
+${
+    backend === "metal"
+        ? `constant float waterSeeds[100] = {${waterDropSeeds}};`
+        : `const float waterSeeds[100] = float[100](${waterDropSeeds});`
+}
 vec4 waterSpray(vec2 p,float age,float ground,float front){
     float body=0.,light=0.,wet=0.;
     for(int i=0;i<48;i++){
         float seed=float(i);
-        float h=waterHash(seed),h2=waterHash(seed+52.);
+        float h=waterSeeds[i],h2=waterSeeds[i+52];
         float a=seed*2.399963+h*.6;
         vec2 radial=vec2(cos(a),sin(a));
         float major=1.-step(12.,seed);

@@ -7,6 +7,11 @@ import { RU_NAMES } from "../../core/src/i18n/ruGameNames";
 const native: Record<string, string> = {
     "Local Sandbox": "Локальная песочница",
     "Find an opponent and climb the ladder": "Найдите соперника и поднимитесь в рейтинге",
+    "Ranked AI Test": "Тест арены с ИИ",
+    "Choose a doctrine and practice against AI": "Выберите доктрину и сыграйте против ИИ",
+    "Opening Ranked AI Test…": "Открываем тест арены с ИИ…",
+    "Reload Ranked AI Test": "Перезагрузить тест арены с ИИ",
+    "Couldn’t connect to the local AI test account.": "Не удалось подключить локальную тестовую учётную запись.",
     "Create or join a custom game": "Создайте свою игру или присоединитесь к другой",
     "Explore battle stats, build armies, and ask Premium AI":
         "Изучайте статистику, собирайте армии и спрашивайте ИИ Premium",

@@ -23,6 +23,7 @@ import { BATTLEFIELD_GRID_ROWS } from "../../core/src/scenes/sandbox/Battlefield
 import { AMBIENT_FIRE_DEFINITIONS } from "../../core/src/scenes/sandbox/ambientFireTuning";
 import { SPELL_BOOK_FURNITURE, spellIconTextureKey } from "../../core/src/scenes/spellIcons";
 import { ARMY_COLOR_PRESETS } from "../../core/src/settings/playerArmyColor";
+import { FIGHT_RESULTS_TIMING } from "../../core/src/settings/fightResultsTiming";
 import { SYNERGY_KEY_TO_IMAGE } from "../../core/src/ui/LeftSideBar/SynergiesConstants";
 import { RU_TRANSLATIONS } from "../../core/src/i18n/ru";
 import { synergyEffectAtLevel } from "../../core/src/ui/LeftSideBar/synergyLadder";
@@ -68,6 +69,7 @@ import { exportBattleState } from "../../heroes-of-crypto-common/zig/parity/stat
 
 import { bundleAnimations } from "./bundle-animations";
 import { bundleInspection, inspectionSpellNames } from "./bundle-inspection";
+import { bundlePlacementFrames } from "./bundle-placement-frames";
 import { bundleProjectiles } from "./bundle-projectiles";
 import { bundleSidebarPortraits } from "./bundle-sidebar-portraits";
 
@@ -88,6 +90,7 @@ const fixtureRoster = [
 ];
 
 const settings = simulationGridSettings();
+bundlePlacementFrames(output, settings);
 const { abilityFactory, effectFactory } = createCombatFactories();
 const hudAbilities = new Set<string>();
 const hudSpells = new Set([
@@ -356,7 +359,12 @@ if (images) {
                         {
                             icon: resourceName(link).replace(/\.webp$/, ""),
                             description: synergyEffectAtLevel(faction, variant, Number(level)),
-                            descriptionRu: synergyEffectAtLevel(faction, variant, Number(level), (text) => RU_TRANSLATIONS[text] ?? text),
+                            descriptionRu: synergyEffectAtLevel(
+                                faction,
+                                variant,
+                                Number(level),
+                                (text) => RU_TRANSLATIONS[text] ?? text,
+                            ),
                         },
                     ];
                 }),
@@ -488,6 +496,7 @@ if (images) {
 }
 bundleProjectiles(output);
 writeFileSync(join(output, "battle-stack-flag.json"), JSON.stringify(battlefieldStackFlag));
+writeFileSync(join(output, "fight-results-timing.json"), JSON.stringify(FIGHT_RESULTS_TIMING));
 await bundleAnimations(
     output,
     catalogue.map(({ creatureName }) => creatureName),

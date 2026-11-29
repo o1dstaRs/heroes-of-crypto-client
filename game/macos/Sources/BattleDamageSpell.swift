@@ -47,6 +47,8 @@ struct BattleDamageSpellRules: Decodable {
     let lightningLead: Double
     let lightningLife: Double
     let fireWallAfterburn: Double
+    let iceFracture: Double
+    let iceShatter: Double
 
     static let bundled: Self? = {
         guard let url = Bundle.main.url(forResource: "damage-spells", withExtension: "json"),

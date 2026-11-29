@@ -23,6 +23,9 @@ const render = (element: React.ReactElement, key: string) =>
 
 test("an empty draft has no build row", () => {
     expect(render(<DraftBuildStrip plan={projectPremiumDraft(draft())} />, "strip-empty")).toBe("");
+    expect(
+        render(<DraftBuildStrip plan={projectPremiumDraft(draft({ picked: [CreatureVals.ORC] }))} />, "strip-one"),
+    ).toBe("");
 });
 
 test("the build row shows picked artifacts, Premium's planned upgrades and the synergies the picks reach", () => {
@@ -42,13 +45,13 @@ test("the build row shows picked artifacts, Premium's planned upgrades and the s
     expect(html).toContain("Planned: Placement 2, deeper deployment zone");
     expect(html).toContain("Planned: Movement 2");
     expect(html).toContain('aria-label="Premium&#x27;s upgrade plan"');
-    // Peasant and Healer are Life: level 1. Orc alone is a Chaos step toward level 1.
+    // The Life pair unlocks a synergy. The lone Orc leaves Chaos below the first level.
     expect(html).toMatch(
         /title="Life [^"]*: level 1,[^"]*" aria-label="[^"]*" role="img" data-build-chip="synergy-Life"/,
     );
     expect(html).toContain("<span>L1</span>");
-    expect(html).toMatch(/data-build-chip="synergy-Chaos" data-projected="true"/);
-    expect(html).toContain("<span>1/2</span>");
+    expect(html).not.toContain('data-build-chip="synergy-Chaos"');
+    expect(html).not.toContain("<span>1/2</span>");
 });
 
 test("Premium's Tier-2 pick is shown as projected until a Tier-2 artifact is picked", () => {

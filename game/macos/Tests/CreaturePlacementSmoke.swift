@@ -97,10 +97,20 @@ private struct WebCreaturePlacement: Decodable {
         let flies: Bool
     }
 
+    struct Walk: Decodable {
+        struct Frame: Decodable { let xCells, yCells, anchorX, foot: CGFloat }
+        struct Sample: Decodable { let index: Int; let timeMs, distance: Double }
+        struct Landing: Decodable { let index: Int; let holdMs: Double }
+        let framing: [Frame?]
+        let travel: [Sample]
+        let landing: [Landing]
+    }
+
     let standing: Standing
     let cases: [Sample]
     let canvasInset: CanvasInset?
     let flagAnimation: FlagAnimation
+    let walk: Walk?
 
     struct CanvasInset: Decodable {
         let x: CGFloat
@@ -137,6 +147,7 @@ func checkCreatureBoardPlacement(_ reference: URL, artwork: BattlefieldArtwork) 
             continue
         }
         let footprint = Footprint(width: web.standing.width, height: web.standing.height)
+        if let walk = web.walk { try checkWalk(name, walk: walk, footprint: footprint, artwork: artwork) }
         var bodyError: CGFloat = 0
         var castError: CGFloat = 0
         var contactError: CGFloat = 0
@@ -221,6 +232,43 @@ func checkCreatureBoardPlacement(_ reference: URL, artwork: BattlefieldArtwork) 
     }
     guard failures.isEmpty else {
         throw EngineError(message: "\(failures.count) creatures differ from the web: \(failures.joined(separator: "; "))")
+    }
+}
+
+@MainActor
+private func checkWalk(_ creature: String, walk: WebCreaturePlacement.Walk, footprint: Footprint,
+                       artwork: BattlefieldArtwork) throws {
+    let projection = BattlefieldProjection(data: artwork, width: 16, height: 16, legacySize: 16)
+    let position = CGPoint(x: 8, y: 1 + CGFloat(footprint.height) / 2)
+    let body = CreatureAnimation.boardPresentation(creature, footprint: footprint, position: position,
+                                                    projection: projection, facing: 1)
+    var checked = Set<Int>()
+    func check(_ index: Int, pose: CreaturePose) throws {
+        guard let frame = CreatureAnimation.frame(creature, pose: pose), frame.index == index else {
+            throw EngineError(message: "\(creature) walk did not reach web cel \(index) at \(pose.time) s.")
+        }
+        guard checked.insert(index).inserted, let reference = walk.framing[index] else { return }
+        let size = body.canvasSize(for: frame)
+        let aspect = CGFloat(frame.image.width) / CGFloat(frame.image.height) * (frame.trim.map { $0.height / $0.width } ?? 1)
+        let error = max(abs(size.width / aspect - reference.xCells), abs(size.height - reference.yCells),
+                        abs(frame.anchorX - reference.anchorX), abs(frame.foot - reference.foot))
+        guard error < 0.0001 else {
+            throw EngineError(message: "\(creature) walk cel \(index) differs in size or anchoring from the web.")
+        }
+    }
+    for sample in walk.travel {
+        try check(sample.index, pose: CreaturePose(action: .walk, time: sample.timeMs / 1000,
+                                                    walkDistance: sample.distance, walkLength: 8))
+    }
+    var time: TimeInterval = 0
+    for sample in walk.landing {
+        let hold = sample.holdMs / 1000
+        try check(sample.index, pose: CreaturePose(action: .walk, time: time + hold / 2, landing: true))
+        time += hold
+    }
+    guard abs(time - CreatureAnimation.landingDuration(for: creature)) < 0.0001,
+          checked.count == walk.framing.compactMap({ $0 }).count else {
+        throw EngineError(message: "\(creature) did not cover every web movement cel and landing hold.")
     }
 }
 

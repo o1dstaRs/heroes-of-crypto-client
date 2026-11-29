@@ -438,6 +438,19 @@ struct Moment: Decodable, Equatable {
         let hits: [Hit]
     }
 
+    struct Gravechain: Decodable, Equatable {
+        struct Link: Decodable, Equatable {
+            let target: Int
+            let parent: Int?
+            let depth: Int
+            let position: BattleAimPoint
+            let applied: Bool
+        }
+
+        let source: Int
+        let links: [Link]
+    }
+
     let kind: MomentKind
     let actor: Int
     let target: Int?
@@ -464,6 +477,7 @@ struct Moment: Decodable, Equatable {
     var rayContacts: [RayContact]? = nil
     var rangedKills: [RangedKill]? = nil
     var lastFuseExplosions: [LastFuseExplosion]? = nil
+    var gravechains: [Gravechain]? = nil
     var piercing: Bool? = nil
     var obstacleRanged: Bool? = nil
 
@@ -512,9 +526,11 @@ struct BattleView: Decodable, Equatable {
     let preparedSpell: Int32?
     let spellCells: [Cell]
     var spellTargets: [BattleSpellTarget]? = nil
+    var vineAimTargets: [Int]? = nil
     var meteorAims: [BattleMeteorAim]? = nil
     var fireTiles: [BattleTerrainTile]? = nil
     var smokeTiles: [BattleTerrainTile]? = nil
+    var vineTiles: [BattleTerrainTile]? = nil
     var fireCells: [Cell]? { fireTiles?.map(\.cell) }
     var fireWallAims: [BattleFireWallAim]? = nil
     let queue: [Int]
@@ -692,6 +708,9 @@ final class NativeBattle: @unchecked Sendable {
     func select(_ stack: Int) -> Bool {
         guard let id = UInt8(exactly: stack) else { return false }
         return lock.withLock { hoc_macos_select_stack(handle, id) }
+    }
+    func clearDeploymentSelection() -> Bool {
+        lock.withLock { hoc_macos_clear_deployment_selection(handle) }
     }
     func ready() -> Bool { lock.withLock { hoc_macos_ready(handle) } }
     func perform(_ command: TurnCommand) -> Bool { lock.withLock { hoc_macos_turn_command(handle, command.raw) } }

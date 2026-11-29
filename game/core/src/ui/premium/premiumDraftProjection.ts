@@ -9,7 +9,7 @@ import {
     RectanglePlacement,
     SynergyKeysToPower,
     ToFactionName,
-    type TacticalSplitRole,
+    type PremiumSplitRole,
     creatureInfo,
     synergyVariantsForSeed,
 } from "@heroesofcrypto/common";
@@ -29,7 +29,7 @@ export type DraftProjectedStack = Body & {
     position: Point;
     role: string;
     /** Set on a stack Premium's arrangement splits off its creature's main stack to use a spare slot. */
-    split?: TacticalSplitRole;
+    split?: PremiumSplitRole;
 };
 export interface DraftPlanStep {
     title: string;
@@ -49,12 +49,13 @@ const distinctUnits = (ids: readonly number[]) =>
         const info = Number.isSafeInteger(id) && id > 0 ? creatureInfo(id) : undefined;
         return info ? [info] : [];
     });
-const splitRoles: Record<TacticalSplitRole, string> = {
+const splitRoles: Record<PremiumSplitRole, string> = {
     aura: "Split aura carrier",
     support: "Split spell support",
     shield: "Split shield",
     cover: "Split ranged cover",
     bait: "Split decoy",
+    rune: "Rune caster",
 };
 const synergyLabels: Record<string, readonly string[]> = {
     Life: ["Supply", "Morale & luck"],
@@ -268,13 +269,20 @@ export function projectPremiumDraft(draft: PremiumDraftState, plannedUpgrades: r
             unitIds: supports.map((u) => u.creature),
         });
     const splitOff = ownStacks.filter((unit) => unit.split);
-    if (splitOff.length)
+    if (splitOff.length) {
+        const runeSplits = splitOff.filter((unit) => unit.split === "rune").length;
         steps.push({
             title: "Split stacks",
-            text: `Arrange army splits ${splitOff.map((u) => `${u.amount} ${u.name}`).join(", ")} into spare slots as separate stacks.`,
+            text:
+                runeSplits === splitOff.length
+                    ? `Create ${runeSplits} one-model Blacksmith ${runeSplits === 1 ? "stack" : "stacks"} for Armor Rune and Weapon Rune.`
+                    : `Arrange army splits ${splitOff.map((u) => `${u.amount} ${u.name}`).join(", ")} into spare slots as separate stacks.${
+                          runeSplits ? " Use the Blacksmith splits for Armor Rune and Weapon Rune." : ""
+                      }`,
             unitIds: [...new Set(splitOff.map((u) => u.creature))],
             stackIds: splitOff.map((u) => u.id),
         });
+    }
     if (threats.length)
         steps.push({
             title: "Revealed threats",

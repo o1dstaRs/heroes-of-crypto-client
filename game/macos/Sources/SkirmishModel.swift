@@ -93,6 +93,9 @@ final class SkirmishModel {
                 try Task.checkCancellation()
                 if loadoutEngine == nil { install(configuration) }
             }
+            guard battle == nil else { return }
+            await BattleResources.prepareSandboxArtwork(for: catalogue)
+            try Task.checkCancellation()
             if battle == nil { restart() }
         } catch {
             if !Task.isCancelled && battle == nil { problem = error.localizedDescription }
@@ -125,9 +128,7 @@ final class SkirmishModel {
         loadoutOptions = configuration.loadouts.options
         catalogue = configuration.setup.creatures
         for level in 1...3 {
-            if let clip = BattleStatusEffects.bundled?.clips["Deep Wounds \(level)"] {
-                BattlefieldAtlas.prefetch(clip.resource, maxDimension: clip.pixelLimit, combat: true)
-            }
+            BattleStatusEffects.bundled?.clips["Deep Wounds \(level)"]?.prewarm()
         }
     }
 
@@ -627,9 +628,11 @@ final class SkirmishModel {
 
     func cancelSelection() {
         hoveredRosterCreature = nil
-        if placingBarrel != nil { cancelBarrelPlacement() }
-        else if pendingCreature != nil { pendingCreature = nil }
-        else { cancelSpell() }
+        inspected = nil
+        cancelBarrelPlacement()
+        pendingCreature = nil
+        cancelSpell()
+        if let engine, battle?.deploying != nil { update(engine.clearDeploymentSelection()) }
     }
 
     func toggleEffects() {
@@ -673,7 +676,10 @@ final class SkirmishModel {
         if let next, let previous, previous.revision != next.revision {
             report(next, previous: previous)
             if previous.active != next.active { inspected = nil }
-            if let active = next.activeStack { CreatureAnimation.prewarmCombatTurn(active) }
+            if let active = next.activeStack {
+                CreatureAnimation.prewarmCombatTurn(active)
+                BattleStatusEffects.prewarmTurn(active)
+            }
         }
         if let next, next.started, recordedFight.last?.revision != next.revision {
             recordedFight.append(next)
@@ -784,13 +790,18 @@ final class SkirmishModel {
                                   priorFireTransitions: playback.fireTransitions, priorCombatCues: playback.combatCues,
                                   priorCovenantBreaks: playback.covenantBreaks, priorCovenantAbsorbs: playback.covenantAbsorbs,
                                   priorCyclopsDeaths: playback.cyclopsDeaths,
+                                  priorIceDeaths: playback.iceDeaths,
+                                  priorWaterShieldBreaks: playback.waterShieldBreaks,
+                                  priorGravechains: playback.gravechains,
+                                  priorLandings: playback.landings,
                                   replay: isReplaying)
         for cue in playback.combatCues where cue.endsAt > playback.started {
-            if let clip = cue.statusClip {
-                BattlefieldAtlas.prefetch(clip.resource, maxDimension: clip.pixelLimit, combat: true)
-            }
+            cue.statusClip?.prewarm()
         }
-        let animated = playback.duration > 0 && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let combatDuration = playback.duration
+        let fightFinished = next.winner != nil || next.stalled
+        let duration = fightFinished ? playback.fightResultsDelay : combatDuration
+        let animated = duration > 0 && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if animated, previous.started, previous.activeStack != nil {
             sidebarPlayback = SidebarPlayback(battle: previous, window: turnWindow, pausedAt: .now)
         } else {
@@ -803,9 +814,9 @@ final class SkirmishModel {
             action.projectile?.prewarm()
             if let pose = action.pose { CreatureAnimation.prewarm(actor.name, action: pose, direction: action.direction) }
             let soundKey = actor.name.lowercased().replacingOccurrences(of: " ", with: "-")
-            if action.moveEnd > action.start {
-                cues.append((action.start, .moving("\(soundKey)_move", until: action.moveEnd)))
-                cues.append((action.moveEnd, .arrival))
+            if action.arrival > action.start {
+                cues.append((action.start, .moving("\(soundKey)_move", until: action.arrival)))
+                cues.append((action.arrival, .arrival))
             }
             switch moment.kind {
             case .place:
@@ -837,7 +848,7 @@ final class SkirmishModel {
             let key = cue.stack.name.lowercased().replacingOccurrences(of: " ", with: "-")
             cues.append((cue.started.timeIntervalSince(playback.started), .effect("\(key)_hurt")))
         }
-        for shield in playback.waterShieldBreaks {
+        for shield in playback.waterShieldBreaks where shield.started >= playback.started {
             cues.append((shield.started.timeIntervalSince(playback.started), .effect("water_shield_dissolve")))
         }
         for time in playback.lastFuseTimes {
@@ -850,10 +861,10 @@ final class SkirmishModel {
         if animated {
             let clock = ContinuousClock()
             let start = clock.now - .seconds(max(0, Date().timeIntervalSince(playback.started)))
-            let duration = playback.duration
+            let combatEnd = min(combatDuration, duration)
             animationTask = Task { [weak self] in
                 do {
-                    for (time, cue) in cues.sorted(by: { $0.0 < $1.0 }) {
+                    for (time, cue) in cues.sorted(by: { $0.0 < $1.0 }) where !fightFinished || time <= duration {
                         try await clock.sleep(until: start + .seconds(time))
                         guard let self, !Task.isCancelled else { return }
                         switch cue {
@@ -865,9 +876,11 @@ final class SkirmishModel {
                             sound.stopMovement()
                         }
                     }
-                    try await clock.sleep(until: start + .seconds(duration))
+                    try await clock.sleep(until: start + .seconds(combatEnd))
                     guard !Task.isCancelled else { return }
                     self?.sidebarPlayback = nil
+                    if combatEnd < duration { try await clock.sleep(until: start + .seconds(duration)) }
+                    guard !Task.isCancelled else { return }
                     self?.isAnimating = false
                 } catch {}
             }

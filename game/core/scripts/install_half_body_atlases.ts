@@ -24,12 +24,19 @@ export function installHalfBodyAtlases(
     imagesDir: string,
     animationsOutputDir: string,
     include: (key: string) => boolean = () => true,
+    { reuseVerifiedInstalled = false } = {},
 ): { installed: number; missing: string[] } {
     const sha256 = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
     let installed = 0;
     const missing: string[] = [];
     for (const [key, entry] of Object.entries(releaseAtlasCopies)) {
         if (!include(key)) continue;
+        const target = path.join(imagesDir, `${key}.webp`);
+        const matchesInstalled = () => existsSync(target) && sha256(target) === entry.sha256;
+        if (reuseVerifiedInstalled && matchesInstalled()) {
+            installed++;
+            continue;
+        }
         const source = path.join(animationsOutputDir, entry.releasePath.replace(/^animations\/output\//, ""));
         if (!existsSync(source)) {
             missing.push(key);
@@ -38,12 +45,7 @@ export function installHalfBodyAtlases(
         if (sha256(source) !== entry.sha256) {
             throw new Error(`Refusing to ship ${entry.releasePath}: it does not match its pinned release copy.`);
         }
-        const target = path.join(imagesDir, `${key}.webp`);
-        if (existsSync(target) && sha256(target) === entry.sha256) {
-            installed++;
-            continue;
-        }
-        copyFileSync(source, target, constants.COPYFILE_FICLONE);
+        if (reuseVerifiedInstalled || !matchesInstalled()) copyFileSync(source, target, constants.COPYFILE_FICLONE);
         installed++;
     }
     return { installed, missing };

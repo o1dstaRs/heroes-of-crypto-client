@@ -7,8 +7,10 @@ extension SkirmishSmoke {
     @MainActor
     static func checkStatusEffects(_ setup: SandboxSetup, resources: URL) throws {
         let art = try BattleStatusEffects.load(resources.appendingPathComponent("status-effects.json"))
+        let teamBlessings = ["Arrows Wingshield Blessing", "Angelic Host Blessing", "Warding Mane Blessing",
+                             "Arcane Ward Blessing", "Rallying Volley Blessing", "Ember Covenant Blessing"]
         try require(art.duration == 1.30 && art.appearanceSpeed == 1.25 && !art.passive.contains("Stun") &&
-                    art.passive.contains("Pegasus Light"), "status timing or passive filtering drifted from web")
+                    art.passive.isSuperset(of: teamBlessings + ["Pegasus Light"]), "status timing or passive filtering drifted from web")
         for level in 1...3 {
             let cut = try art.clips["Deep Wounds \(level)"].unwrap("missing the Deep Wounds atlas")
             try require(cut.style == .cut && cut.restarts == true && cut.fades != true &&
@@ -75,7 +77,19 @@ extension SkirmishSmoke {
             return (battle, view)
         }
 
+        let (_, wingshield) = try encounter("Angel")
+        let angel = try wingshield.activeStack.unwrap("missing the Angel's turn")
+        let ally = try wingshield.stacks.first { $0.name == "Squire" && $0.team == angel.team }.unwrap("missing the Angel's ally")
+        try require(ally.statuses.contains { $0.name == "Arrows Wingshield Blessing" }, "the army blessing was absent from the stack")
+        let refresh = Moment(kind: .endTurn, actor: angel.id, target: nil, aim: nil, aimSide: nil, spell: nil,
+                             route: [], hurt: nil, healthChanges: nil,
+                             statusApplications: teamBlessings.map { .init(target: ally.id, kind: .buff, name: $0) })
+        let refreshed = BattlePlayback(moments: [refresh], previous: wingshield, next: wingshield, replay: true)
+        try require(refreshed.combatCues.isEmpty && refreshed.statusTints(at: refreshed.started).isEmpty,
+                    "a recorded team blessing refresh popped or tinted the recipient")
+
         for (caster, name, cell, expectedKind) in [
+            ("Healer", "Blessing", Cell(x: 3, y: 9), StackStatus.Kind.buff),
             ("Healer", "Spiritual Armor", Cell(x: 3, y: 9), StackStatus.Kind.buff),
             ("Wandering Mage", "Fireforged Sword", Cell(x: 3, y: 9), .buff),
             ("Wandering Mage", "Misfortune", Cell(x: 13, y: 7), .debuff),
@@ -129,10 +143,20 @@ extension SkirmishSmoke {
             let debuffs = playback.combatCues.filter { $0.statusClip?.style == .beholder }
             if !debuffs.isEmpty {
                 let victim = try result.stacks.first { $0.anchor == target }.unwrap("the Spit Ball fixture's target died")
+                let attack = try playback.actions.first { $0.moment.kind == .shot }.unwrap("missing the Beholder shot")
+                let release = try attack.release.unwrap("missing the Beholder release")
+                let damage = try playback.combatCues.first {
+                    guard $0.stack.id == victim.id, case .health = $0.kind else { return false }
+                    return true
+                }.unwrap("missing Beholder damage")
                 let contact = playback.started.addingTimeInterval(playback.impactTime(for: victim))
-                try require(debuffs.allSatisfy { $0.stack.id == victim.id && $0.started == contact } &&
+                // The web eye covers this straight lane in about 0.52 seconds at 60 Hz.
+                try require((0.50...0.54).contains(attack.impact - release), "the eye used the longer logical grid distance")
+                try require(damage.started == contact &&
+                            playback.reactions[victim.id]?.first?.start == attack.impact &&
+                            debuffs.allSatisfy { $0.stack.id == victim.id && $0.started == contact } &&
                             Set(debuffs.compactMap(\.statusName)).count == debuffs.count,
-                            "Spit Ball split or duplicated its recipient's impact row")
+                            "Spit Ball split or delayed its recipient's impact row")
                 sawSpit = true
                 break
             }
@@ -165,12 +189,69 @@ extension SkirmishSmoke {
         let js = try JSContext().unwrap("the status renderer had no JavaScript context")
         js.evaluateScript(try String(contentsOf: resources.appendingPathComponent("damage-spells.js"), encoding: .utf8))
         let starResult = js.evaluateScript("""
-            const stars = hocSpellEffects.drawStunStars;
-            const stack = [{id: 1, x: 81, y: 109}];
-            stars(0, 50, stack).length === 0 && stars(180, 50, stack).length > 0 &&
-              String(stars(320, 50, stack)) !== String(stars(480, 50, stack)) && stars(500, 50, []).length === 0;
+            (() => {
+                const {sampleStunFeedback: sample, endStunFrame: finish} = hocSpellEffects;
+                const flag = {id: 1, name: 'Squire', x: 81, y: 109, width: 26, height: 12, perspective: 0.85};
+                const near = (a, b) => Math.abs(a - b) < 0.0001;
+                const enter = sample(0, 60, flag);
+                if (enter.commands.length || enter.bodyX !== 0 || !finish()) return false;
+                const half = sample(70, 60, flag);
+                if (!half.commands.length || !near(half.bodyX, 0.34708894) || !finish()) return false;
+                const full = sample(140, 60, flag);
+                const opposite = sample(1040, 60, flag);
+                if (!near(full.bodyX, 0.88680633) || !near(opposite.bodyX, -full.bodyX) ||
+                    String(full.commands) === String(opposite.commands)) return false;
+
+                const moved = sample(140, 60, {...flag, x: flag.x + 30, y: flag.y - 20});
+                if (!near(moved.commands[9] - full.commands[9], 30) ||
+                    !near(moved.commands[10] - full.commands[10], -20)) return false;
+                const taller = sample(140, 60, {...flag, height: flag.height + 13});
+                const wider = sample(140, 60, {...flag, width: flag.width + 20});
+                if (near(taller.commands[10], full.commands[10]) || near(wider.commands[9], full.commands[9])) return false;
+
+                if (!finish() || finish()) return false;
+                const reapplied = sample(1500, 60, flag);
+                return reapplied.commands.length === 0 && reapplied.bodyX === 0 && !finish(true);
+            })();
             """)?.toBool()
-        try require(starResult == true, "the shared Stun orbit did not animate or clear")
+        try require(starResult == true, "Stun did not share the web's sway, reveal, flag geometry and cleanup")
+        try checkStunContact(setup, resources: resources)
+    }
+
+    @MainActor
+    private static func checkStunContact(_ setup: SandboxSetup, resources: URL) throws {
+        let orc = try setup.creatures.first { $0.name == "Orc" }.unwrap("missing Orc")
+        let peasant = try setup.creatures.first { $0.name == "Peasant" }.unwrap("missing Peasant")
+        let squire = try setup.creatures.first { $0.name == "Squire" }.unwrap("missing Squire")
+        let target = Cell(x: 12, y: 8)
+        let army = [SandboxStack(creature: orc.id, team: .player, amount: orc.amount, x: 3, y: 8),
+                    SandboxStack(creature: peasant.id, team: .opponent, amount: 300, x: target.x, y: target.y),
+                    SandboxStack(creature: squire.id, team: .opponent, amount: squire.amount, x: 14, y: 11)]
+        let configurator = try SandboxLoadoutEngine(resources: resources)
+        for seed in UInt32(142)...156 {
+            let (battle, _) = try configurator.prepare(map: .normal, stacks: army, catalogue: setup.creatures,
+                                                       loadouts: [:], automated: [], boardSeed: seed)
+            try require(battle.ready(), "could not start the ranged Stun fixture")
+            var before = try battle.view()
+            for _ in army where before.activeStack?.name != "Orc" {
+                try require(battle.perform(.endTurn), "could not reach the Orc's shot")
+                before = try battle.view()
+            }
+            try require(before.activeStack?.name == "Orc" && battle.choose(target), "the Orc could not shoot the Stun target")
+            let after = try battle.view()
+            guard let victim = after.stacks.first(where: { $0.anchor == target && $0.statuses.contains { $0.name == "Stun" } })
+            else { continue }
+            let playback = BattlePlayback(moments: after.moments, previous: before, next: after)
+            let impact = playback.impactTime(for: victim)
+            func stunned(at elapsed: TimeInterval) -> Bool {
+                playback.flagStatus(for: victim, elapsed: elapsed, now: playback.started.addingTimeInterval(elapsed),
+                                    reducedMotion: false).stunned
+            }
+            try require(impact > 0.02 && !stunned(at: impact - 0.01) && stunned(at: impact + 0.01) && stunned(at: impact + 2),
+                        "the Stun status appeared before arrow contact or disappeared with the impact animation")
+            return
+        }
+        throw EngineError(message: "the ranged Stun fixture never landed a persistent Stun")
     }
 
     @MainActor
@@ -234,6 +315,31 @@ extension SkirmishSmoke {
                 try require(playback.lastFuseTimes.isEmpty && playback.combatCues.contains {
                     $0.stack.id == victim.id && !$0.silentHurt
                 }, "an ordinary kill lost its hurt sound")
+
+                let freeze = Moment.StatusApplication(target: victim.id, kind: .effect, name: "Freeze")
+                let actor = try before.activeStack.unwrap("missing fixture's attacker")
+                let application = Moment(kind: .melee, actor: actor.id,
+                                         target: victim.id, aim: nil, aimSide: nil, spell: nil,
+                                         route: [], hurt: nil, healthChanges: nil, statusApplications: [freeze])
+                let frozenKill = BattlePlayback(moments: [application] + after.moments, previous: before, next: after)
+                let ice = try frozenKill.iceDeaths.first.unwrap("the follow-up kill did not shatter the frozen victim")
+                let freezeAt = try (frozenKill.actions.first?.impact).unwrap("missing the freeze impact")
+                let killAt = ice.started.timeIntervalSince(frozenKill.started)
+                let shatterEnd = ice.endsAt.timeIntervalSince(frozenKill.started)
+                let resultDelay = BattleResultsTiming.bundled.revealDelay(afterAnimation: max(frozenKill.duration, shatterEnd))
+                try require(abs(resultDelay - frozenKill.fightResultsDelay) < 0.0001 &&
+                            frozenKill.fightResultsDelay > shatterEnd,
+                            "results covered the last ice fragments or skipped the beat after the final hit")
+                try require(ice.stack.id == victim.id && frozenKill.cyclopsDeaths.isEmpty &&
+                            frozenKill.iceDeaths.count == 1 && freezeAt < killAt &&
+                            !frozenKill.isFrozen(victim, elapsed: freezeAt - 0.001, reducedMotion: false) &&
+                            frozenKill.isFrozen(victim, elapsed: (freezeAt + killAt) / 2, reducedMotion: false) &&
+                            frozenKill.reactions[victim.id]?.last?.end == frozenKill.impactTime(for: victim),
+                            "freeze preceded contact, the normal death competed with the ice, or the corpse outlived the fracture")
+                let later = BattlePlayback(previous: after, next: after, priorIceDeaths: frozenKill.iceDeaths)
+                try require(later.iceDeaths.first?.started == ice.started &&
+                            BattlePlayback(priorIceDeaths: later.iceDeaths).iceDeaths.isEmpty,
+                            "ice fragments restarted at handoff or survived a battle reset")
             }
         }
 
@@ -244,6 +350,25 @@ extension SkirmishSmoke {
         source.setFillColor(CGColor(red: 0.2, green: 0.7, blue: 0.4, alpha: 1))
         source.fill(CGRect(x: 12, y: 4, width: 31, height: 57))
         let figure = try source.makeImage().unwrap("missing test cutout")
+        let statue = try BattleIceMaterial.image(figure, trim: nil, fractured: false).unwrap("missing the frozen statue material")
+        let cracked = try BattleIceMaterial.image(figure, trim: nil, fractured: true).unwrap("missing the fractured statue material")
+        let solidPixels = try (statue.dataProvider?.data).unwrap("missing statue pixels") as Data
+        let crackPixels = try (cracked.dataProvider?.data).unwrap("missing fractured pixels") as Data
+        let alpha = stride(from: 3, to: solidPixels.count, by: 4)
+        try require(alpha.filter { solidPixels[$0] == 255 }.count == 31 * 57 &&
+                    alpha.allSatisfy { solidPixels[$0] == crackPixels[$0] } &&
+                    alpha.filter { solidPixels[$0] > 0 }.allSatisfy {
+                        solidPixels[$0 - 1] >= solidPixels[$0 - 2] && solidPixels[$0 - 2] >= solidPixels[$0 - 3]
+                    } && solidPixels != crackPixels,
+                    "the crystal material retained creature colors, lost silhouette opacity, or did not fracture")
+        let script = try Bundle.main.url(forResource: "damage-spells", withExtension: "js").unwrap("missing shared ice shards")
+        let js = try JSContext().unwrap("could not load the ice shard motion")
+        js.evaluateScript(try String(contentsOf: script, encoding: .utf8))
+        let counts = js.evaluateScript("""
+            [0, 0.34, 1.02].map(age => hocSpellEffects.sampleIceShatter(40, age, 100, 120).length)
+            """)?.toArray() as? [Int]
+        try require(counts?.count == 3 && counts?[0] == 0 && (counts?[1] ?? 0) > 500 && counts?[2] == 0,
+                    "the shared ice fragments did not appear and expire in the native display list")
         let pose = BattleCyclopsDeath.Pose(ground: CGPoint(x: 169, y: 168), size: CGSize(width: 64, height: 64),
                                           facing: 1, foot: 0.97, stretch: 0.7, cell: 38,
                                           direction: CGPoint(x: 1, y: 0), seed: 101)

@@ -1,6 +1,6 @@
 import {
     AbilityFactory,
-    applyTacticalSplitPlacement,
+    applyPremiumSplitPlacement,
     createAIStrategy,
     creatureInfo,
     DEFAULT_AI_VERSION,
@@ -14,16 +14,15 @@ import {
     HoCLib,
     PathHelper,
     PlacementPositionType,
-    planA19SupportSplits,
+    planA19PremiumSplits,
     RectanglePlacement,
-    tacticalSplitUnitFromUnit,
     TeamVals,
     ToFactionName,
     Unit,
     UnitsHolder,
     UnitVals,
     type Augment,
-    type ITacticalSplitStack,
+    type IPremiumSplitStack,
     type SpecificSynergy,
     type TeamType,
 } from "@heroesofcrypto/common";
@@ -37,25 +36,20 @@ import {
 } from "../../../../heroes-of-crypto-common/src/ai/placement/layout";
 import { protectSatyrHelpingHandPlacement } from "../../../../heroes-of-crypto-common/src/ai/placement/satyr_helping_hand";
 import { chooseA19TerrainPlacement } from "../../../../heroes-of-crypto-common/src/ai/placement/terrain_reflection";
-import {
-    a19CloseScreenEnabled,
-    a19ShieldScreenEnabled,
-    a19SplitScreenEnabled,
-} from "../../../../heroes-of-crypto-common/src/ai/split_screen";
 
 export interface PremiumDraftFormation {
     /** Every input body in input order (amounts reduced by any split), followed by the split-off stacks. */
     bodies: Body[];
     positions: Point[];
     /** The split-off stacks in planner order, as the server records them for split placement. */
-    splitStacks: ITacticalSplitStack[];
+    splitStacks: IPremiumSplitStack[];
 }
 
 /**
  * Run the shipped placement strategy on detached, public-only draft units. Nothing is applied to the match.
  * With `withSplits`, spare Placement/Nature stack slots are first spent on the tactical splits Premium's
- * "Arrange army" makes on the server (`premiumApply` → `planAiTacticalSplits`): `planA19SupportSplits` over
- * this army only, capped by `getNumberOfUnitsAvailableForPlacement`, then `applyTacticalSplitPlacement`.
+ * "Arrange army" makes on the server: `planA19PremiumSplits` over
+ * this army only, capped by `getNumberOfUnitsAvailableForPlacement`, then `applyPremiumSplitPlacement`.
  */
 export function recommendPremiumDraftFormation(
     input: PublicInput,
@@ -139,22 +133,12 @@ export function recommendPremiumDraftFormation(
         let bodies = input.bodies.map((body) => ({ ...body }));
         let starts = [...baseline];
         let { grid, holder, own } = army(bodies, starts);
-        const splitStacks: ITacticalSplitStack[] = [];
+        const splitStacks: IPremiumSplitStack[] = [];
         if (withSplits) {
             // The planner the server picks for a Premium (human, non-persistent) seat on the default v0.8 AI,
             // over this army's own detached stacks and the same stack capacity rule.
-            const splitUnits = own.map(tacticalSplitUnitFromUnit);
             const maximumStacks = fight.getNumberOfUnitsAvailableForPlacement(team);
-            // a19-split-screen-v1 (profile v35): one-model screen splits, as the server's split plan. a19-close-screen-v1
-            // (profile v39): an army without a shooter that faces a revealed shooter screens with its fastest cheap body.
-            const plans = a19SplitScreenEnabled(team)
-                ? planA19SupportSplits(splitUnits, maximumStacks, {
-                      screen: true,
-                      shieldScreen: a19ShieldScreenEnabled(team),
-                      closeScreen: a19CloseScreenEnabled(team),
-                      opponentCreatureIds: input.enemyIds,
-                  })
-                : planA19SupportSplits(splitUnits, maximumStacks);
+            const plans = planA19PremiumSplits(own, maximumStacks, team, input.enemyIds);
             const children: Body[] = [];
             const childStarts: Point[] = [];
             for (const plan of plans) {
@@ -223,7 +207,7 @@ export function recommendPremiumDraftFormation(
         // Server order (strategyPlaceTeam): strategy layout, then the split-stack overlay, then the learned
         // final placement and terrain reflection below.
         const split = splitStacks.length
-            ? applyTacticalSplitPlacement(
+            ? applyPremiumSplitPlacement(
                   rotated,
                   bodies.map((body) => ({
                       id: body.id,

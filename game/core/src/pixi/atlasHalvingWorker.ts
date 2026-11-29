@@ -1,6 +1,5 @@
 /**
- * Decodes a scene atlas and resamples it off the main thread: to half size, or (for an atlas the release
- * ships halved but whose code slices fixed full-size pixels) back up to its authored size.
+ * Decodes a scene atlas off the main thread. Resample when its runtime size differs from the shipped file.
  *
  * Chrome resamples an ImageBitmap (`createImageBitmap(bitmap, { resizeWidth })`) synchronously on the
  * calling thread, and applies the resize options of a Blob decode there as well: on the main thread
@@ -12,7 +11,7 @@ interface HalvingRequest {
     id: number;
     blob: Blob;
     options: ImageBitmapOptions;
-    /** 0.5 halves a full-size atlas; 2 restores an atlas the release ships halved for transport. */
+    /** 1 preserves the shipped size; 0.5 halves it; 2 restores the authored size. */
     factor?: number;
 }
 
@@ -29,6 +28,11 @@ scope.onmessage = (event) => {
         let full: ImageBitmap | undefined;
         try {
             full = await createImageBitmap(blob, options);
+            if (factor === 1) {
+                scope.postMessage({ id, bitmap: full }, [full]);
+                full = undefined;
+                return;
+            }
             const scaled = await createImageBitmap(full, {
                 resizeWidth: Math.max(1, Math.round(full.width * factor)),
                 resizeHeight: Math.max(1, Math.round(full.height * factor)),

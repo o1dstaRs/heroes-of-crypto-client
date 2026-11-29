@@ -61,6 +61,7 @@ import { DraftBanPlacementPreview, type DraftBanPlacement } from "./DraftBanPlac
 import { draftAttackIconKind } from "./attackTypeIcon";
 import { creatureFootprint, creatureFootprintLabel } from "./creatureFootprint";
 import {
+    HOVER_DWELL_DELAY_MS,
     HOVER_SWITCH_DELAY_MS,
     inspectClearDelayMs,
     isClimbingToHeader,
@@ -297,6 +298,7 @@ export const CreatureDetailPanel: React.FC<{ creatureId: number }> = ({ creature
                     <CreaturePortraitImage
                         creatureId={creatureId}
                         alt={t(c.name)}
+                        layoutArtAtSize
                         sx={{
                             width: "100%",
                             height: "100%",
@@ -1112,10 +1114,9 @@ const CreaturePortrait: React.FC<{
                     "0%, 100%": { boxShadow: `0 0 0 0 ${mine.ring(0.55)}, 0 0 10px ${mine.ring(0.35)}` },
                     "50%": { boxShadow: `0 0 0 6px ${mine.ring(0)}, 0 0 22px ${mine.ring(0.75)}` },
                 },
-                transition: "transform 120ms ease, box-shadow 120ms ease",
-                "&:hover": selectable
-                    ? { transform: "translateY(-3px)", boxShadow: `0 0 14px ${mine.accent(0.6)}` }
-                    : undefined,
+                // Keep the hover hit box and portrait layers stationary, including along the edge of the card.
+                transition: "box-shadow 120ms ease",
+                "&:hover": selectable ? { boxShadow: `0 0 14px ${mine.accent(0.6)}` } : undefined,
             }}
         >
             <PremiumMark kind="creature" value={creatureId} />
@@ -1123,6 +1124,7 @@ const CreaturePortrait: React.FC<{
                 <CreaturePortraitImage
                     creatureId={creatureId}
                     alt={creatureName(creatureId)}
+                    layoutArtAtSize
                     sx={{
                         width: "100%",
                         height: "100%",
@@ -1859,6 +1861,7 @@ const BundlePanel: React.FC<{
         </Box>
     </PhasePanel>
 );
+const MemoizedBundlePanel = React.memo(BundlePanel);
 
 // The frame every phase's choices sit in: same width, padding and border, so switching phases only swaps
 // the contents and nothing on screen jumps.
@@ -1894,7 +1897,7 @@ const FACTION_COLOR: Record<string, string> = {
     Might: "#9fb6d4",
 };
 
-const PickPanel: React.FC<{
+const PickPanel = React.memo<{
     level: number;
     banned: number[];
     picked: number[];
@@ -1904,7 +1907,7 @@ const PickPanel: React.FC<{
     onSelect: (creatureId: number) => void;
     onInspect?: (creatureId: number) => void;
     onInspectEnd?: () => void;
-}> = ({ level, banned, picked, opponentTaken, disabled, pendingId, onSelect, onInspect, onInspectEnd }) => {
+}>(({ level, banned, picked, opponentTaken, disabled, pendingId, onSelect, onInspect, onInspectEnd }) => {
     const orderEditor = usePickPreviewOrder();
     const preview = isCreatureOrderPreview();
     const reordering = preview && orderEditor.editing;
@@ -2023,7 +2026,7 @@ const PickPanel: React.FC<{
             </Box>
         </PhasePanel>
     );
-};
+});
 
 export const ArtifactPanel: React.FC<{
     disabled: boolean;
@@ -2582,6 +2585,7 @@ export const MyDraftBar: React.FC<{
                                         <CreaturePortraitImage
                                             creatureId={id}
                                             alt={creatureName(id)}
+                                            layoutArtAtSize
                                             sx={{ width: "100%", height: "100%" }}
                                         />
                                     </Box>
@@ -2743,6 +2747,7 @@ export const OpponentDraftBar: React.FC<{
                                         <CreaturePortraitImage
                                             creatureId={id}
                                             alt={creatureName(id)}
+                                            layoutArtAtSize
                                             sx={{ width: "100%", height: "100%" }}
                                         />
                                     </Box>
@@ -2906,7 +2911,11 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
     // across every hover instead of re-rendering the whole board on each one.
     const shown = React.useRef<{ creatureId: number; artifact: boolean }>({ creatureId: 0, artifact: false });
     // A card the cursor crossed mid-climb, waiting to see whether the cursor actually stops on it.
-    const deferredInspect = React.useRef<{ timer: ReturnType<typeof setTimeout>; show: () => void } | null>(null);
+    const deferredInspect = React.useRef<{
+        timer: ReturnType<typeof setTimeout>;
+        show: () => void;
+        climbing: boolean;
+    } | null>(null);
     const cancelInspectEnd = React.useCallback(() => {
         if (inspectTimer.current) {
             clearTimeout(inspectTimer.current);
@@ -2921,7 +2930,7 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
     }, []);
     const settleDeferredInspect = React.useCallback(() => {
         const pending = deferredInspect.current;
-        if (!pending) {
+        if (!pending?.climbing) {
             return;
         }
         clearTimeout(pending.timer);
@@ -2947,21 +2956,20 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
         (sameTarget: boolean, show: () => void) => {
             cancelInspectEnd();
             cancelDeferredInspect();
-            if (
-                !shouldDeferInspectSwitch({
-                    climbing: climbing.current,
-                    hasReadout: !!(shown.current.creatureId || shown.current.artifact),
-                    sameTarget,
-                })
-            ) {
-                show();
-                return;
-            }
-            const timer = setTimeout(() => {
-                deferredInspect.current = null;
-                show();
-            }, HOVER_SWITCH_DELAY_MS);
-            deferredInspect.current = { timer, show };
+            if (sameTarget) return;
+            const climb = shouldDeferInspectSwitch({
+                climbing: climbing.current,
+                hasReadout: !!(shown.current.creatureId || shown.current.artifact),
+                sameTarget,
+            });
+            const timer = setTimeout(
+                () => {
+                    deferredInspect.current = null;
+                    show();
+                },
+                climb ? HOVER_SWITCH_DELAY_MS : HOVER_DWELL_DELAY_MS,
+            );
+            deferredInspect.current = { timer, show, climbing: climb };
         },
         [cancelDeferredInspect, cancelInspectEnd],
     );
@@ -3228,7 +3236,7 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
     } else if (pickPhase === PickPhaseVals.INITIAL_PICK) {
         // Starting-bundle phase: choose one bundle {L1 + L2 + Tier-1 artifact}.
         panel = (
-            <BundlePanel
+            <MemoizedBundlePanel
                 bundles={initialBundles}
                 disabled={disabled || bundleSelectionLocked}
                 locked={bundleSelectionLocked}
@@ -3241,7 +3249,7 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
                             ? pendingBundle
                             : selectedValue
                 }
-                onSelect={(i) => setPendingBundle(i)}
+                onSelect={setPendingBundle}
                 onInspect={beginInspect}
                 onArtifactInspect={beginArtifactInspect}
                 onInspectEnd={endInspect}
@@ -3267,7 +3275,7 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
                     opponentTaken={opponentTaken}
                     disabled={disabled || creatureSelectionLocked}
                     pendingId={pendingPick}
-                    onSelect={(id) => setPendingPick(id)}
+                    onSelect={setPendingPick}
                     onInspect={beginInspect}
                     onInspectEnd={endInspect}
                 />

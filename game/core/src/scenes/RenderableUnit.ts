@@ -54,7 +54,7 @@ import { syncArachnaSpiderLabPalette } from "./ArachnaSpiderLabPalette";
 import { SPIDER_ATTACK_DURATIONS_MS, SPIDER_LAB_GROUND_OFFSET_CELLS } from "./ArachnaSpiderLabMotion";
 import { syncArachnaQueenLabIdle } from "./ArachnaQueenLabIdle";
 import { isQueenBite } from "./ArachnaQueenLabBile";
-import { duplicateIdleOrdinal, duplicateIdleOffsetMs } from "../settings/idleTiming";
+import { duplicateIdleOrdinal, duplicateIdleOffsetMs, refreshedIdlePhaseRatio } from "../settings/idleTiming";
 import { BOAR_LAB_WALK_SCALE_X, BOAR_LAB_WALK_SCALE_Y, syncBoarLabWalkPalette } from "./BoarLabWalkVisuals";
 import {
     GRIFFIN_LAB_WALK_SCALE,
@@ -104,6 +104,7 @@ import { syncUnicornLabIdle } from "./UnicornLabIdleVisuals";
 import { syncHydraIdleTail } from "./HydraIdleTailVisuals";
 import { syncHydraCrestFire } from "./HydraCrestFireVisuals";
 import { WaterShieldVisual } from "./WaterShieldVisual";
+import { WATER_SHIELD_RING_BREAK_MS } from "./waterShieldTiming";
 import { playGameSound } from "../ui/audio/gameSounds";
 import { championIdleFrame } from "./ChampionLabIdleMotion";
 import { syncChampionPlume } from "./ChampionLabPlume";
@@ -332,6 +333,7 @@ import {
     resolveBattlefieldShadowTuning,
     type BattlefieldShadowTuning,
 } from "../ui/battlefieldShadowTuning";
+import { syncIceStatue } from "./IceStatueFilter";
 import { StunStars, stunBodySway } from "./StunStars";
 import { stunBadgeLayout } from "../ui/stunBadgeTuning";
 import {
@@ -1952,17 +1954,6 @@ export function refreshedBoardVisualProfileForUnit(unitName: string): RefreshedB
     return REFRESHED_BOARD_VISUAL_PROFILES[unitName] ?? DEFAULT_REFRESHED_BOARD_VISUAL_PROFILE;
 }
 
-/** Stable per-stack phase: recreated ranked units keep their own breathing rhythm without marching in sync. */
-export function refreshedIdlePhaseRatio(unitId: string, unitName: string): number {
-    const value = `${unitName}:${unitId}`;
-    let hash = 2166136261;
-    for (let index = 0; index < value.length; index += 1) {
-        hash ^= value.charCodeAt(index);
-        hash = Math.imul(hash, 16777619);
-    }
-    return (hash >>> 0) / 0x100000000;
-}
-
 const LEGACY_TALL_MODEL_FOOT_ANCHORS: Readonly<Record<string, Readonly<Record<string, number>>>> = {
     [ORC_UNIT_NAME]: {
         idle: 185 / 192,
@@ -3073,23 +3064,6 @@ const DODGE_GHOST_LIFE_MS = 300;
 const DODGE_GHOST_ALPHA = 0.35;
 const DODGE_GHOST_TINT = 0xaaffcc; // faint green wash so the trail reads "bullet time", not "unit copy"
 const DODGE_BLUR_STRENGTH = 2.5;
-// Uneven, stable frost deposits around a normalized unit silhouette. Keeping this layout fixed prevents
-// the frozen shell from crawling or pulsing while still avoiding a mechanical, evenly-spaced border.
-const FREEZE_FROST_PATCHES = [
-    [-0.84, -0.95, 0.15],
-    [-0.38, -0.99, 0.11],
-    [0.12, -0.96, 0.17],
-    [0.7, -0.92, 0.13],
-    [0.96, -0.63, 0.14],
-    [0.99, -0.08, 0.17],
-    [0.93, 0.52, 0.12],
-    [0.66, 0.94, 0.17],
-    [0.08, 0.99, 0.12],
-    [-0.46, 0.95, 0.16],
-    [-0.95, 0.6, 0.13],
-    [-0.99, 0.08, 0.18],
-    [-0.94, -0.52, 0.12],
-] as const;
 function dodgeEaseOutCubic(t: number): number {
     const u = 1 - t;
     return 1 - u * u * u;
@@ -3295,9 +3269,15 @@ export class RenderableUnit extends Unit {
     private waterShieldAuraDrawState?: ContinuousEffectDrawState;
     private whirlpoolAura?: Graphics;
     private whirlpoolAuraDrawState?: ContinuousEffectDrawState;
-    private freezeCrust?: Graphics;
-    private freezeCrustDrawState?: ContinuousEffectDrawState;
-    private freezeLight?: Graphics;
+    private frozenPose?: {
+        texture: Texture;
+        anchorX: number;
+        anchorY: number;
+        scaleX: number;
+        scaleY: number;
+        rotation: number;
+        releaseTexture?: () => void;
+    };
     private waterShieldWasActive = false;
     private waterShieldBreakStartMs?: number;
     private waterShieldBreakGfx?: Graphics;
@@ -3400,9 +3380,7 @@ export class RenderableUnit extends Unit {
         ru.waterShieldAuraDrawState = undefined;
         ru.whirlpoolAura = undefined;
         ru.whirlpoolAuraDrawState = undefined;
-        ru.freezeCrust = undefined;
-        ru.freezeCrustDrawState = undefined;
-        ru.freezeLight = undefined;
+        ru.frozenPose = undefined;
         ru.waterShieldBreakGfx = undefined;
         ru.waterShieldBreakStartMs = undefined;
         ru.waterShieldWasActive = false;
@@ -3703,8 +3681,15 @@ export class RenderableUnit extends Unit {
         if (hasAuthoredIdle && !this.selectionAnimFrames?.length) {
             this.startSelectionAnimationInternal();
         }
+        const frozen =
+            this.getDisplayedAmount() > 0 ? this.hasPresentedStatus("Freeze") : this.frozenPose !== undefined;
+        if (!frozen && this.frozenPose) {
+            this.takeFrozenTextureLease()?.();
+            this.frozenPose = undefined;
+        }
         // Select the current idle/special texture before measuring it and applying its authored anchor.
         this.stepSelectionAnimation(now);
+        if (this.frozenPose) this.sprite.texture = this.frozenPose.texture;
         const showingOrcBattleCry =
             props.name === ORC_UNIT_NAME && this.isShowingOrcBattleCryFrame && !this.walkAnim && !this.oneShotAnim;
         const showingScavengerFlourish =
@@ -4235,10 +4220,10 @@ export class RenderableUnit extends Unit {
         if (this.sprite.visible !== spriteVisible) this.sprite.visible = spriteVisible;
         // Units with the "Hidden" buff (e.g. White Tiger) are drawn semi-transparent as a cue.
         const isHidden = this.hasBuffActive("Hidden");
-        const normalSpriteAlpha = isHidden ? 0.4 : 1;
+        const normalSpriteAlpha = isHidden && !frozen ? 0.4 : 1;
         const spriteAlpha = this.visualMode === "ghost" ? 0.25 : normalSpriteAlpha;
         if (this.sprite.alpha !== spriteAlpha) this.sprite.alpha = spriteAlpha;
-        const spriteTint = this.currentEffectTint(now);
+        const spriteTint = frozen ? 0xffffff : this.currentEffectTint(now);
         if (this.sprite.tint !== spriteTint) this.sprite.tint = spriteTint;
         // Revealed opponents retain their full colour; team flags distinguish the two armies.
         // Retire the experimental shared colour grade. The purpose-built contour pass below is deliberately
@@ -4268,7 +4253,7 @@ export class RenderableUnit extends Unit {
                 : undefined;
         const installedFilters = this.sprite.filters ?? EMPTY_FILTERS;
         // Paralysis lifts the creature a little toward white (it replaced an electric ring on the floor).
-        const paralysisWashed = this.isParalysisWashShown();
+        const paralysisWashed = !frozen && this.isParalysisWashShown();
         const desiredFilters = reconcileManagedSpriteFilters<Filter>(
             installedFilters,
             retiredBattlefieldStyleFilter,
@@ -4286,6 +4271,27 @@ export class RenderableUnit extends Unit {
             this.sprite.filters = desiredFilters.length ? desiredFilters : null;
         }
         this.syncCreaturePalette(now, true);
+        if (frozen) {
+            const sprite = this.sprite;
+            const pose = (this.frozenPose ??= {
+                texture: sprite.texture,
+                anchorX: sprite.anchor.x,
+                anchorY: sprite.anchor.y,
+                scaleX: sprite.scale.x / (battlefieldPerspectiveScale * screenSizeCompensation.x),
+                scaleY: sprite.scale.y / (battlefieldPerspectiveScale * screenSizeCompensation.y),
+                rotation: sprite.rotation,
+                releaseTexture:
+                    this.arbalesterIdlePager?.retainDisplayedFrame(sprite.texture) ??
+                    this.abominationIdlePager?.retainDisplayedFrame(sprite.texture),
+            });
+            this.restoreFrozenPose(
+                pose.scaleX * battlefieldPerspectiveScale * screenSizeCompensation.x,
+                pose.scaleY * battlefieldPerspectiveScale * screenSizeCompensation.y,
+            );
+            shadowReferenceAnchorX = pose.anchorX;
+            shadowReferenceAnchorY = pose.anchorY;
+        }
+        syncIceStatue(this.sprite, frozen);
         if (props.name === "Black Dragon") {
             syncBlackDragonFireBreath(
                 this.sprite,
@@ -4301,9 +4307,10 @@ export class RenderableUnit extends Unit {
         // Wolf's idle is rendered by a filter. Always project its opaque canonical figure,
         // independently of the filtered display texture or any previous animation carrier.
         const shadowSourceTexture =
-            props.name === WOLF_UNIT_NAME && !this.walkAnim && !this.oneShotAnim
+            this.frozenPose?.texture ??
+            (props.name === WOLF_UNIT_NAME && !this.walkAnim && !this.oneShotAnim
                 ? canonicalShadowReferenceTexture
-                : battlefieldShadowSourceForUnit(props.name, shadowReferenceTexture, currentTexture);
+                : battlefieldShadowSourceForUnit(props.name, shadowReferenceTexture, currentTexture));
         if (!this.silhouetteShadow) {
             this.silhouetteShadow = new Sprite(shadowSourceTexture);
             this.silhouetteShadow.label = "creature-cast-shadow";
@@ -5053,8 +5060,6 @@ export class RenderableUnit extends Unit {
         if (this.stunStars) this.stunStars.root.zIndex = depth + 1.05;
         // Response swords are a local badge child; their layer is controlled by child order, not world depth.
         if (this.respondContainer) this.respondContainer.zIndex = 0;
-        if (this.freezeCrust) this.freezeCrust.zIndex = depth + 0.5;
-        if (this.freezeLight) this.freezeLight.zIndex = depth + 0.55;
         if (this.waterShieldBreakGfx) this.waterShieldBreakGfx.zIndex = depth + 0.6;
         this.waterShieldVisual?.setDepth(depth);
         for (const ghost of this.dodgeAnim?.ghosts ?? []) ghost.sprite.zIndex = depth - 1;
@@ -5152,15 +5157,6 @@ export class RenderableUnit extends Unit {
             this.whirlpoolAura.visible = false;
         }
 
-        // Freeze (Blacksmith's "Freeze" status): an ice crust encasing the unit, over the icy tint.
-        if (this.getDisplayedAmount() > 0 && this.hasPresentedStatus("Freeze")) {
-            this.updateFreezeCrust(worldRoot, gs, pos, now);
-        } else {
-            if (this.freezeCrust) this.freezeCrust.visible = false;
-            if (this.freezeLight) this.freezeLight.visible = false;
-        }
-        // The shield is permanent until it absorbs a hit, so a still-alive unit losing the buff means it
-        // just broke — kick off the one-shot dissolve burst at that instant.
         if (this.waterShieldWasActive && !waterShieldActive && this.getDisplayedAmount() > 0) {
             this.waterShieldBreakStartMs = now;
             RenderableUnit.onWaterShieldDissolve(this);
@@ -5346,170 +5342,6 @@ export class RenderableUnit extends Unit {
             });
         }
     }
-    private updateFreezeCrust(worldRoot: Container, gs: GridSettings, pos: HoCMath.XY, nowMs: number): void {
-        if (!this.freezeCrust) {
-            this.freezeCrust = new Graphics();
-            if (!worldRoot.sortableChildren) worldRoot.sortableChildren = true;
-            worldRoot.addChild(this.freezeCrust);
-        } else if (this.freezeCrust.parent !== worldRoot) {
-            worldRoot.addChild(this.freezeCrust);
-        }
-        // Sit just above the sprite so the frost reads as a shell over the unit (below the badge at +1).
-        this.freezeCrust.zIndex = 4000 - pos.y + 0.5;
-        this.freezeCrust.visible = true;
-
-        const cell = gs.getCellSize();
-        const footprintWidth = this.getFootprintWidth();
-        const footprintHeight = this.getFootprintHeight();
-        const drawState = (this.freezeCrustDrawState ??= newContinuousEffectDrawState());
-        if (!shouldRedrawContinuousEffect(drawState, nowMs, pos, cell, footprintWidth, footprintHeight)) {
-            if (this.freezeLight) {
-                this.freezeLight.zIndex = 4000 - pos.y + 0.55;
-                this.freezeLight.visible = true;
-            }
-            return;
-        }
-        // The pane covers the body, so its two half-extents follow the two footprint sides. Everything the
-        // frost DECORATES with (stroke widths, glint and spark sizes) keeps one scalar taken from the
-        // shorter side: those are thicknesses, not extents, and must not stretch with the pane.
-        const halfWidth = cell * footprintEffectExtent(0.56, 1.02, footprintWidth);
-        const halfHeight = cell * footprintEffectExtent(0.56, 1.02, footprintHeight);
-        const half = Math.min(halfWidth, halfHeight);
-        const t = nowMs / 1000;
-        const shimmer = 0.5 + 0.5 * Math.sin(t * 1.6);
-        const ice = 0xbfe8ff;
-        const iceBright = 0xeaf7ff;
-        const g = this.freezeCrust;
-        g.clear();
-
-        // A softly rounded frozen pane, with a second diffuse rim that gives the shell some thickness.
-        const corner = half * 0.18;
-        g.roundRect(pos.x - halfWidth, pos.y - halfHeight, halfWidth * 2, halfHeight * 2, corner)
-            .fill({ color: ice, alpha: 0.08 + 0.035 * shimmer })
-            .stroke({ color: iceBright, alpha: 0.44 + 0.08 * shimmer, width: 1.4 });
-        const rimInset = half * 0.045;
-        g.roundRect(
-            pos.x - halfWidth + rimInset,
-            pos.y - halfHeight + rimInset,
-            (halfWidth - rimInset) * 2,
-            (halfHeight - rimInset) * 2,
-            corner * 0.82,
-        ).stroke({ color: ice, alpha: 0.2 + 0.05 * shimmer, width: half * 0.055 });
-
-        // Frost collects in short, bowed deposits along the edge. Rounded strokes avoid both the old sharp
-        // wedges and a ring of circular blobs; only their shared translucency shimmers.
-        for (let i = 0; i < FREEZE_FROST_PATCHES.length; i++) {
-            const [nx, ny, normalizedRadius] = FREEZE_FROST_PATCHES[i];
-            const len = Math.hypot(nx, ny) || 1;
-            const outwardX = nx / len;
-            const outwardY = ny / len;
-            const perpendicularX = -outwardY;
-            const perpendicularY = outwardX;
-            const side = (((i * 5) % 7) - 3) / 3;
-            const radius = half * normalizedRadius;
-            const baseX = pos.x + nx * halfWidth;
-            const baseY = pos.y + ny * halfHeight;
-            const startX = baseX - perpendicularX * radius * (0.9 + Math.abs(side) * 0.15);
-            const startY = baseY - perpendicularY * radius * (0.9 + Math.abs(side) * 0.15);
-            const endX = baseX + perpendicularX * radius * (0.78 - side * 0.08);
-            const endY = baseY + perpendicularY * radius * (0.78 - side * 0.08);
-            g.moveTo(startX, startY).quadraticCurveTo(
-                baseX - outwardX * radius * (0.38 + Math.abs(side) * 0.08),
-                baseY - outwardY * radius * (0.38 + Math.abs(side) * 0.08),
-                endX,
-                endY,
-            );
-        }
-        g.stroke({
-            color: ice,
-            alpha: 0.22 + 0.06 * shimmer,
-            width: half * 0.065,
-            cap: "round",
-            join: "round",
-        });
-
-        // Fine, bent frost veins grow inward from selected deposits. Small side branches break up the radial
-        // pattern without producing filled wedges or sharp triangular silhouettes.
-        for (let i = 0; i < FREEZE_FROST_PATCHES.length; i += 2) {
-            const [nx, ny] = FREEZE_FROST_PATCHES[i];
-            const len = Math.hypot(nx, ny) || 1;
-            const outwardX = nx / len;
-            const outwardY = ny / len;
-            const perpendicularX = -outwardY;
-            const perpendicularY = outwardX;
-            const startX = pos.x + nx * halfWidth;
-            const startY = pos.y + ny * halfHeight;
-            const depth = half * (0.2 + (i % 3) * 0.035);
-            const bend = half * ((((i * 5) % 7) - 3) * 0.018);
-            const midX = startX - outwardX * depth * 0.55 + perpendicularX * bend;
-            const midY = startY - outwardY * depth * 0.55 + perpendicularY * bend;
-            const tipX = startX - outwardX * depth - perpendicularX * bend * 0.6;
-            const tipY = startY - outwardY * depth - perpendicularY * bend * 0.6;
-            const branchSide = i % 4 === 0 ? 1 : -1;
-            g.moveTo(startX, startY).lineTo(midX, midY).lineTo(tipX, tipY);
-            g.moveTo(midX, midY).lineTo(
-                midX - outwardX * half * 0.07 + perpendicularX * half * 0.09 * branchSide,
-                midY - outwardY * half * 0.07 + perpendicularY * half * 0.09 * branchSide,
-            );
-        }
-        g.stroke({ color: iceBright, alpha: 0.3 + 0.1 * shimmer, width: 1, cap: "round", join: "round" });
-
-        // Three restrained highlights pulse in place instead of orbiting around the unit.
-        for (let i = 0; i < 3; i++) {
-            const [nx, ny] = FREEZE_FROST_PATCHES[i * 4 + 1];
-            const glintX = pos.x + nx * halfWidth * 0.82;
-            const glintY = pos.y + ny * halfHeight * 0.82;
-            const twinkle = 0.5 + 0.5 * Math.sin(t * 3.2 + i * 2.3);
-            const glintRadius = half * (0.018 + 0.008 * twinkle);
-            g.moveTo(glintX - glintRadius, glintY).lineTo(glintX + glintRadius, glintY);
-            g.moveTo(glintX, glintY - glintRadius).lineTo(glintX, glintY + glintRadius);
-            g.stroke({ color: iceBright, alpha: 0.35 + 0.4 * twinkle, width: 1, cap: "round" });
-        }
-
-        // --- play of light INSIDE the ice ---
-        // A separate additive layer so these read as luminous refractions rather than paint: a slow sheen
-        // rakes across the frozen pane while a handful of caustic sparks drift and breathe deep in the shell.
-        if (!this.freezeLight) {
-            this.freezeLight = new Graphics();
-            this.freezeLight.blendMode = "add";
-            if (!worldRoot.sortableChildren) worldRoot.sortableChildren = true;
-            worldRoot.addChild(this.freezeLight);
-        } else if (this.freezeLight.parent !== worldRoot) {
-            worldRoot.addChild(this.freezeLight);
-        }
-        // Just above the crust (+0.5), still below the badge (+1).
-        this.freezeLight.zIndex = 4000 - pos.y + 0.55;
-        this.freezeLight.visible = true;
-        const gl = this.freezeLight;
-        gl.clear();
-
-        // Caustic sparks: soft points of light, each wandering an independent slow path and breathing on its
-        // own cycle. Held well inside the pane (±0.46·half) so they read as refractions within the ice.
-        for (let i = 0; i < 4; i++) {
-            const cx = pos.x + Math.sin(t * (0.55 + i * 0.17) + i * 1.7) * halfWidth * 0.46;
-            const cy = pos.y + Math.cos(t * (0.63 + i * 0.13) + i * 2.6) * halfHeight * 0.46;
-            const breathe = 0.5 + 0.5 * Math.sin(t * (1.1 + i * 0.4) + i * 1.3);
-            const r = half * (0.05 + 0.035 * breathe);
-            gl.circle(cx, cy, r).fill({ color: ice, alpha: 0.05 + 0.06 * breathe });
-            gl.circle(cx, cy, r * 0.45).fill({ color: 0xffffff, alpha: 0.05 + 0.11 * breathe });
-        }
-
-        // A glancing sheen rakes across the pane on a loop — brightest mid-pass, fading to nothing at the
-        // ends (which also hides the instant its tips would cross the rounded corners). The bar lies along
-        // the main diagonal and travels perpendicular to its own length.
-        const sweepPhase = (t % 4.6) / 4.6;
-        const sweepPos = -1 + 2 * sweepPhase;
-        const sweepFade = Math.sin(sweepPhase * Math.PI);
-        const sweepCx = pos.x + sweepPos * halfWidth * 0.72;
-        const sweepCy = pos.y - sweepPos * halfHeight * 0.72;
-        const sweepArm = half * 0.44;
-        gl.moveTo(sweepCx - sweepArm, sweepCy - sweepArm)
-            .lineTo(sweepCx + sweepArm, sweepCy + sweepArm)
-            .stroke({ color: ice, alpha: 0.2 * sweepFade, width: half * 0.06, cap: "round" });
-        gl.moveTo(sweepCx - sweepArm * 0.82, sweepCy - sweepArm * 0.82)
-            .lineTo(sweepCx + sweepArm * 0.82, sweepCy + sweepArm * 0.82)
-            .stroke({ color: 0xffffff, alpha: 0.26 * sweepFade, width: 1.4, cap: "round" });
-    }
     private updateWaterShieldBreak(worldRoot: Container, gs: GridSettings, pos: HoCMath.XY, nowMs: number): void {
         if (this.waterShieldBreakStartMs === undefined) return;
         // A later shot can already have killed the model. The first shield rupture belongs to the
@@ -5529,7 +5361,7 @@ export class RenderableUnit extends Unit {
             }
             return;
         }
-        const DURATION_MS = 550;
+        const DURATION_MS = WATER_SHIELD_RING_BREAK_MS;
         const elapsed = nowMs - this.waterShieldBreakStartMs;
         if (elapsed >= DURATION_MS || this.getDisplayedAmount() <= 0) {
             if (this.waterShieldBreakGfx) this.waterShieldBreakGfx.visible = false;
@@ -6597,6 +6429,7 @@ export class RenderableUnit extends Unit {
         this.stepSelectionAnimation();
     }
     public stepSelectionAnimation(now = performance.now()): void {
+        if (this.frozenPose) return;
         this.syncCreaturePalette(now);
         // The redrawn cannon loop owns its complete sprite and must not be reset to static idle.
         if (this.creatureAnimationLabPreviewEnabled && this.getName() === "Tsar Cannon") return;
@@ -7930,6 +7763,7 @@ export class RenderableUnit extends Unit {
         }
     }
     private syncCreaturePalette(now = performance.now(), valkyrieScaleWasReset = false): void {
+        if (this.frozenPose) return;
         if (this.sprite && this.getName() === "Angel") {
             const action = this.oneShotAnim;
             const frames = action?.frames ?? this.walkAnim?.frames ?? this.selectionAnimFrames;
@@ -9122,6 +8956,9 @@ export class RenderableUnit extends Unit {
             : 1;
     }
     public stepSpawnAnimation(dt: number): void {
+        const frozen = this.frozenPose;
+        const scaleX = frozen ? this.sprite?.scale.x : undefined;
+        const scaleY = frozen ? this.sprite?.scale.y : undefined;
         const mayChangeSpriteBounds = !!this.spawnAnim || !!this.walkAnim || !!this.oneShotAnim;
         // --- Spawn animation ---
         if (this.spawnAnim && this.sprite && this.shadow && this.sprite.parent && dt) {
@@ -9202,6 +9039,9 @@ export class RenderableUnit extends Unit {
             (this.getName() === "Fairy" || this.getName() === "Valkyrie" || this.getName() === "Manticore")
         )
             this.syncCreaturePalette();
+        if (frozen === this.frozenPose && scaleX !== undefined && scaleY !== undefined) {
+            this.restoreFrozenPose(scaleX, scaleY);
+        }
         if (mayChangeSpriteBounds) this.depthSortBoundsAreCurrent = false;
     }
     private stopSelectionAnimationInternal(): void {
@@ -12186,6 +12026,8 @@ export class RenderableUnit extends Unit {
             this.syncCreaturePalette();
     }
     private releaseVisualLifecycleResources(): void {
+        this.takeFrozenTextureLease()?.();
+        this.frozenPose = undefined;
         this.cancelArbalesterRangedShot();
         this.cancelDryadRangedShot();
         this.arbalesterIdlePager?.dispose();
@@ -12319,14 +12161,6 @@ export class RenderableUnit extends Unit {
         if (this.whirlpoolAura) {
             this.whirlpoolAura.destroy({ children: true });
             this.whirlpoolAura = undefined;
-        }
-        if (this.freezeCrust) {
-            this.freezeCrust.destroy({ children: true });
-            this.freezeCrust = undefined;
-        }
-        if (this.freezeLight) {
-            this.freezeLight.destroy({ children: true });
-            this.freezeLight = undefined;
         }
         if (this.waterShieldBreakGfx) {
             this.waterShieldBreakGfx.destroy({ children: true });
@@ -13515,11 +13349,6 @@ export class RenderableUnit extends Unit {
         this.effectFlashColor = 0xffd94d;
     }
     private currentEffectTint(now = performance.now()): number {
-        // Frozen (Blacksmith's "Freeze" status): a persistent icy-blue cast so the unit visibly reads as
-        // encased in ice, overriding any transient buff/debuff flash for as long as the freeze holds.
-        if (this.hasPresentedStatus("Freeze")) {
-            return 0x8ec6ff;
-        }
         if (!this.effectFlashStartMs) return 0xffffff;
         const DURATION = 650;
         const t = (now - this.effectFlashStartMs) / DURATION;
@@ -13697,7 +13526,8 @@ export class RenderableUnit extends Unit {
         y: number;
         scaleX: number;
         scaleY: number;
-        frozenShellHalf?: number;
+        frozen: boolean;
+        rotation: number;
     } | null {
         const s = this.sprite;
         if (!s || !s.texture) return null;
@@ -13712,24 +13542,38 @@ export class RenderableUnit extends Unit {
         // full-body model is the foot line (~0.95 of the frame) rather than the middle of the art.
         // Reading the live sprite covers both, and every later placement refinement, for free — the
         // effect already took its SCALE from here for exactly that reason.
-        const frame = s.texture.frame;
-        const offsetX = (0.5 - s.anchor.x) * frame.width * s.scale.x;
-        const offsetY = (0.5 - s.anchor.y) * frame.height * s.scale.y;
-        const cos = Math.cos(s.rotation);
-        const sin = Math.sin(s.rotation);
-        const freezeBounds = this.freezeCrust?.getLocalBounds();
-        const frozenShellHalf =
-            freezeBounds && freezeBounds.width > 1 && freezeBounds.height > 1
-                ? Math.max(freezeBounds.width, freezeBounds.height) * 0.5
-                : undefined;
+        const pose = this.frozenPose;
+        const texture = pose?.texture ?? s.texture;
+        const rotation = pose?.rotation ?? s.rotation;
+        const frame = pose ? texture.orig : texture.frame;
+        const offsetX = (0.5 - (pose?.anchorX ?? s.anchor.x)) * frame.width * s.scale.x;
+        const offsetY = (0.5 - (pose?.anchorY ?? s.anchor.y)) * frame.height * s.scale.y;
+        const cos = Math.cos(rotation);
+        const sin = Math.sin(rotation);
         return {
-            texture: s.texture,
+            texture,
             x: s.x + offsetX * cos - offsetY * sin,
             y: s.y + offsetX * sin + offsetY * cos,
             scaleX: s.scale.x,
             scaleY: s.scale.y,
-            frozenShellHalf,
+            frozen: pose !== undefined,
+            rotation,
         };
+    }
+    public takeFrozenTextureLease(): (() => void) | undefined {
+        const pose = this.frozenPose;
+        const release = pose?.releaseTexture;
+        if (pose) pose.releaseTexture = undefined;
+        return release;
+    }
+    private restoreFrozenPose(scaleX: number, scaleY: number): void {
+        const pose = this.frozenPose;
+        const sprite = this.sprite;
+        if (!pose || !sprite) return;
+        sprite.texture = pose.texture;
+        sprite.anchor.set(pose.anchorX, pose.anchorY);
+        sprite.scale.set(scaleX, scaleY);
+        sprite.rotation = pose.rotation;
     }
     private ensureStackPowerIndicator(
         _worldRoot: Container,
@@ -14704,6 +14548,8 @@ export class RenderableUnit extends Unit {
 }
 
 export const SQUIRE_WALK_HORIZONTAL_SCALE_MULTIPLIER = 426 / 408 / SQUIRE_WALK_VISIBLE_SCALE_MULTIPLIER;
+
+export { refreshedIdlePhaseRatio } from "../settings/idleTiming";
 
 export {
     SCAVENGER_BATTLEFIELD_VERTICAL_LIFT_FRACTION,

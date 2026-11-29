@@ -26,6 +26,7 @@ final class BattlefieldAuraRenderer {
     struct Target {
         let mesh: Mesh
         let layers: [Layer]
+        var uniforms: [SIMD4<Float>]? = nil
     }
 
     static let gpu: (device: MTLDevice, queue: MTLCommandQueue)? = {
@@ -101,6 +102,41 @@ final class BattlefieldAuraRenderer {
         return vertices
     }
 
+    static func rimVertices(_ visible: CGRect, projection: BattlefieldProjection) -> [Vertex] {
+        func vertex(_ x: CGFloat, _ y: CGFloat, _ u: CGFloat, _ v: CGFloat) -> Vertex {
+            let point = projection.point(x: x, y: y)
+            return .init(position: SIMD2(Float(point.x), Float(point.y)), uv: SIMD2(Float(u), Float(v)))
+        }
+
+        // The border's UV measures distance around the clipped range, in board cells.
+        let corners = [CGPoint(x: visible.minX, y: visible.minY), CGPoint(x: visible.maxX, y: visible.minY),
+                       CGPoint(x: visible.maxX, y: visible.maxY), CGPoint(x: visible.minX, y: visible.maxY)]
+        var vertices: [Vertex] = []
+        var arc: CGFloat = 0
+        for edge in corners.indices {
+            let p = corners[edge]
+            let q = corners[(edge + 1) % corners.count]
+            let dx = q.x - p.x
+            let dy = q.y - p.y
+            let length = hypot(dx, dy)
+            let divisions = Int(ceil(length * 16))
+            let ribbon = (0...divisions).flatMap { index in
+                let fraction = CGFloat(index) / CGFloat(divisions)
+                return [-1.0, 1.0].map { side in
+                    vertex(p.x + dx * fraction - dy / length * 0.42 * side,
+                           p.y + dy * fraction + dx / length * 0.42 * side, arc + length * fraction, side)
+                }
+            }
+            for index in 0..<divisions {
+                let a = 2 * index
+                vertices += [ribbon[a], ribbon[a + 1], ribbon[a + 2], ribbon[a + 1], ribbon[a + 3], ribbon[a + 2]]
+            }
+            arc += length
+        }
+
+        return vertices
+    }
+
     func mesh(_ vertices: [Vertex], scale: CGFloat) -> Mesh? {
         let bounds = vertices.reduce(CGRect.null) { bounds, vertex in
             bounds.union(CGRect(x: CGFloat(vertex.position.x), y: CGFloat(vertex.position.y), width: 0, height: 0))
@@ -148,10 +184,10 @@ final class BattlefieldAuraRenderer {
         return texture
     }
 
-    func images(_ targets: [Target], uniforms: [SIMD4<Float>], texture: MTLTexture? = nil) -> [CGImage]? {
+    func images(_ targets: [Target], uniforms: [SIMD4<Float>] = [], texture: MTLTexture? = nil) -> [CGImage]? {
         guard let command = queue.makeCommandBuffer() else { return nil }
         for target in targets {
-            guard encode(target, in: command, uniforms: uniforms, texture: texture) else { return nil }
+            guard encode(target, in: command, uniforms: target.uniforms ?? uniforms, texture: texture) else { return nil }
         }
         if !device.hasUnifiedMemory {
             guard let sync = command.makeBlitCommandEncoder() else { return nil }

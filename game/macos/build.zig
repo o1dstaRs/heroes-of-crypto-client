@@ -79,6 +79,20 @@ fn nativeArtifacts(b: *std.Build) []const u8 {
         after("        const dealt = engine.applyDamageElement(s, i, damage, 0, false, st.Element.UNSET);\n        if (dealt <= 0) continue;",
             \\        trace.fuseHit(s, explosion, e.uid, dealt, amount_before - e.amount_alive, e.isDead());
         ),
+        after("    visited.add(tgt.uid);",
+            \\    const trace = @import("strike_trace.zig");
+            \\    var wave = trace.beginGravechain(s, tgt);
+            \\    defer if (wave) |*route| trace.recordGravechain(s, route, att.uid);
+        ),
+        after("                        links[n] = ui;",
+            \\                        if (wave) |*route| route.link(u, s.units[src_i].uid, hop + 1);
+        ),
+        .{ .seam = "    for (links[0..n]) |li| {", .replacement = "    for (links[0..n], 0..) |li, link_index| {" },
+        after("        abilities.pushChecked(s, &e.debuffs, .{ .id = .gravebound, .laps = laps + extend, .power = s.gravebound_power });",
+            \\        if (wave) |*route| {
+            \\            if (e.debuffs.find(.gravebound) != null) route.bind(link_index);
+            \\        }
+        ),
     });
 }
 

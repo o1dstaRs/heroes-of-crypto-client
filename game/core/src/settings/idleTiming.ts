@@ -1,5 +1,16 @@
 import { onMacPreferenceChange } from "./macPreferences";
 
+/** Stable per-stack phase for idle and status motion, including recreated ranked units. */
+export function refreshedIdlePhaseRatio(unitId: string, unitName: string): number {
+    const value = `${unitName}:${unitId}`;
+    let hash = 2166136261;
+    for (let index = 0; index < value.length; index += 1) {
+        hash ^= value.charCodeAt(index);
+        hash = Math.imul(hash, 16777619);
+    }
+    return (hash >>> 0) / 0x100000000;
+}
+
 const STORAGE_KEY = "hoc:staggerDuplicateIdle";
 const listeners = new Set<() => void>();
 let enabled = true;

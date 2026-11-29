@@ -5,6 +5,7 @@ const combat = @import("common/combat.zig");
 const artifacts = @import("common/artifacts.zig");
 const ai = @import("common/ai.zig");
 const pathing = @import("common/path.zig");
+const spell_rules = @import("common/spells.zig");
 const rec = @import("common/recording.zig");
 const st = @import("common/state.zig");
 const v08 = @import("common/v08/policy.zig");
@@ -33,6 +34,7 @@ const Presentation = struct {
     gazes: []const gaze.Impact = &.{},
     strikes: ?[]const strikes.Strike = null,
     fuses: []const strikes.CapturedFuse = &.{},
+    gravechains: []const strikes.Gravechain = &.{},
 };
 const Moment = struct {
     kind: MomentKind,
@@ -73,6 +75,7 @@ const Moment = struct {
     ranged_kills: [st.MAX_UNITS]strikes.RangedKill = undefined,
     ranged_kill_count: usize = 0,
     last_fuse_explosions: []const FuseExplosion = &.{},
+    gravechains: []const strikes.Gravechain = &.{},
     piercing: ?bool = null,
     obstacle_ranged: ?bool = null,
 };
@@ -185,6 +188,7 @@ const Battle = struct {
         moment.gaze_len = presentation.gazes.len;
         @memcpy(moment.gaze_impacts[0..moment.gaze_len], presentation.gazes);
         moment.last_fuse_explosions = self.copyFuseExplosions(presentation.fuses);
+        moment.gravechains = self.copyGravechains(presentation.gravechains);
         if (moment.kind == .shot and flights.count != 0) {
             const first = &flights.items[0];
             if (first.actor == moment.actor) moment.target = first.contacts[0].target;
@@ -259,6 +263,11 @@ const Battle = struct {
             const gazes = moment.gaze_impacts[strike.gaze_start..if (next) |later| later.gaze_start else moment.gaze_len];
             phase.gaze_len = gazes.len;
             @memcpy(phase.gaze_impacts[0..gazes.len], gazes);
+            if (moment.gravechains.len > 0) {
+                const wave_start = if (index == 0) 0 else strike.gravechain_start;
+                const wave_end = if (next) |later| later.gravechain_start else moment.gravechains.len;
+                phase.gravechains = moment.gravechains[wave_start..wave_end];
+            }
             recordHealthChanges(phase, prior, end);
             recordStatusApplications(phase, prior, end);
             if (next == null) phase.last_fuse_explosions = moment.last_fuse_explosions;
@@ -276,6 +285,17 @@ const Battle = struct {
             explosion.* = .{ .source = fuse.source, .hits = hits };
         }
         return explosions;
+    }
+
+    fn copyGravechains(self: *Battle, waves: []const strikes.Gravechain) []const strikes.Gravechain {
+        if (waves.len == 0) return &.{};
+        const allocator = self.strike_storage.allocator();
+        const copied = allocator.alloc(strikes.Gravechain, waves.len) catch return &.{};
+        for (waves, copied) |wave, *recorded| {
+            const links = allocator.dupe(strikes.Gravechain.Link, wave.links) catch return &.{};
+            recorded.* = .{ .source = wave.source, .links = links };
+        }
+        return copied;
     }
 
     fn tallyDamage(self: *Battle, moment: *const Moment, before: *const HealthSnapshot) void {
@@ -366,6 +386,7 @@ const Battle = struct {
             .gazes = gaze_capture.drain(),
             .strikes = strike_capture.slice(),
             .fuses = strike_capture.fuses.items,
+            .gravechains = strike_capture.gravechains.items,
         });
         self.prepared_spell = null;
         self.recordEvents(events.slice());
@@ -701,6 +722,7 @@ const MomentView = struct {
     rayContacts: []const strikes.RayContact,
     rangedKills: []const strikes.RangedKill,
     lastFuseExplosions: []const FuseExplosion,
+    gravechains: []const strikes.Gravechain,
     piercing: ?bool,
     obstacleRanged: ?bool,
 
@@ -732,6 +754,7 @@ const MomentView = struct {
             .rayContacts = moment.ray_contacts[0..moment.ray_contact_count],
             .rangedKills = moment.ranged_kills[0..moment.ranged_kill_count],
             .lastFuseExplosions = moment.last_fuse_explosions,
+            .gravechains = moment.gravechains,
             .piercing = moment.piercing,
             .obstacleRanged = moment.obstacle_ranged,
         };
@@ -800,6 +823,8 @@ export fn hoc_macos_view(battle: *Battle, output: ?[*]u8, capacity: usize) usize
     var spell_targets: [st.MAX_UNITS]projectile.Spell = undefined;
     var spell_target_storage: [st.MAX_UNITS]projectile.SpellTargetStorage = undefined;
     var n_spell_targets: usize = 0;
+    var vine_aim_targets: [st.MAX_UNITS]u16 = undefined;
+    var n_vine_aim_targets: usize = 0;
     var meteor_aims: [st.GRID * st.GRID]projectile.MeteorAim = undefined;
     var meteor_cells: [st.GRID * st.GRID]projectile.MeteorCells = undefined;
     var meteor_hits: [st.GRID * st.GRID][9]projectile.SpellDamage = undefined;
@@ -846,6 +871,12 @@ export fn hoc_macos_view(battle: *Battle, output: ?[*]u8, capacity: usize) usize
                     for (state.holderOrder()) |target| {
                         const other = &state.units[target];
                         if (other.isDead()) continue;
+                        if (spell == @intFromEnum(st.CastSpell.vine_throw) and
+                            spell_rules.canCastSpell(&state, slot, target, .vine_throw, &state.spell_cfg[spell]))
+                        {
+                            vine_aim_targets[n_vine_aim_targets] = other.uid;
+                            n_vine_aim_targets += 1;
+                        }
                         if (tactics.spellAction(&state, slot, spell, engine.baseCell(other), 0) == null) continue;
                         spell_target_storage[n_spell_targets] = .{};
                         spell_targets[n_spell_targets] = projectile.spellTarget(&state, slot, target, spell, &spell_target_storage[n_spell_targets]);
@@ -1062,6 +1093,10 @@ export fn hoc_macos_view(battle: *Battle, output: ?[*]u8, capacity: usize) usize
     for (state.fight.smoke[0..state.fight.n_smoke], 0..) |smoke, i| {
         smoke_tiles[i] = .{ .cell = .{ .x = smoke.x, .y = smoke.y }, .laps = smoke.laps };
     }
+    var vine_tiles: [st.MAX_VINES]TerrainTileView = undefined;
+    for (state.fight.vines[0..state.fight.n_vines], 0..) |vine, i| {
+        vine_tiles[i] = .{ .cell = .{ .x = vine.x, .y = vine.y }, .laps = vine.laps };
+    }
     const view = std.json.Stringify.valueAlloc(alloc, .{
         .size = st.GRID,
         .map = state.fight.grid_type,
@@ -1090,12 +1125,14 @@ export fn hoc_macos_view(battle: *Battle, output: ?[*]u8, capacity: usize) usize
         .lava = lava[0..n_lava],
         .fireTiles = fire_tiles[0..state.fight.n_fire],
         .smokeTiles = smoke_tiles[0..state.fight.n_smoke],
+        .vineTiles = vine_tiles[0..state.fight.n_vines],
         .obstacleTargets = obstacle_targets[0..n_obstacle_targets],
         .canWait = can_wait,
         .spells = spells[0..n_spells],
         .preparedSpell = battle.prepared_spell,
         .spellCells = spell_cells[0..n_spell_cells],
         .spellTargets = spell_targets[0..n_spell_targets],
+        .vineAimTargets = vine_aim_targets[0..n_vine_aim_targets],
         .meteorAims = meteor_aims[0..n_meteor_aims],
         .fireWallAims = if (is_fire_wall) fire_wall_aims[0..n_spell_cells] else @as(?[]const FireWallAimView, null),
         .queue = queue[0..next.len],
@@ -1204,6 +1241,13 @@ export fn hoc_macos_select_stack(battle: *Battle, id: u8) bool {
     return true;
 }
 
+export fn hoc_macos_clear_deployment_selection(battle: *Battle) bool {
+    if (battle.handle.state.fight.started or battle.deploying == null) return false;
+    battle.beginUpdate();
+    battle.deploying = null;
+    return true;
+}
+
 export fn hoc_macos_attack_angle(battle: *Battle, target_id: u8, x: i32, y: i32, side: i32) bool {
     const cell: st.Cell = .{ .x = x, .y = y };
     if (battle.prepared_spell != null or side < -1 or side > 3 or !engine.cellWithinGrid(cell)) return false;
@@ -1297,6 +1341,7 @@ const OpponentTurn = struct {
             .gazes = turn.gaze_capture.drain(),
             .strikes = turn.strike_capture.slice(),
             .fuses = turn.strike_capture.fuses.items,
+            .gravechains = turn.strike_capture.gravechains.items,
         };
         const after = HealthSnapshot.capture(state);
         if (accepted and kind != .decide) turn.battle.journal.push(action, seed, state, events);

@@ -59,7 +59,7 @@ final class RankedWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func prepare(_ account: NativeAccountController, destination requested: RankedDestination,
-                 fullscreen: Bool, notifications: RankedNotifications) {
+                 fullscreen: Bool, notifications: RankedNotifications?) {
         guard let session = account.verifiedSession else { return }
         let entryURL = requested.entryURL(relativeTo: entry)
         if let view, self.account === account, let sessionToken {
@@ -92,7 +92,7 @@ final class RankedWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     private func open(_ url: URL, destination: RankedDestination, session: NativeAccountSession,
                       account: NativeAccountController,
-                      fullscreen: Bool, notifications: RankedNotifications,
+                      fullscreen: Bool, notifications: RankedNotifications?,
                       dataStore: WKWebsiteDataStore = .nonPersistent()) {
         reset()
         self.destination = destination
@@ -104,9 +104,11 @@ final class RankedWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         configuration.userContentController.addScriptMessageHandler(
             RankedFullscreenHandler(origin: origin), contentWorld: .page, name: "hocMacFullscreen"
         )
-        configuration.userContentController.add(
-            RankedNotificationHandler(origin: origin, notifications: notifications), name: RankedNotificationHandler.name
-        )
+        if let notifications {
+            configuration.userContentController.add(
+                RankedNotificationHandler(origin: origin, notifications: notifications), name: RankedNotificationHandler.name
+            )
+        }
         configuration.userContentController.add(
             RankedAccountHandler(origin: origin, session: self), name: RankedAccountHandler.name
         )
@@ -138,7 +140,7 @@ final class RankedWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
                 });
                 document.exitFullscreen = () => fullscreenHandler.postMessage(false);
                 Element.prototype.requestFullscreen = () => fullscreenHandler.postMessage(true);
-                \(RankedNotificationHandler.script(permitted: notifications.permitted))
+                \(RankedNotificationHandler.script(permitted: notifications?.permitted == true))
             })();
             """
         configuration.userContentController.addUserScript(WKUserScript(
@@ -217,7 +219,7 @@ final class RankedWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
                     reset()
                     return
                 }
-                if reconnect, let notifications {
+                if reconnect {
                     let fullscreen = webView.window?.styleMask.contains(.fullScreen) == true
                     open(reconnectURL, destination: destination, session: session, account: account, fullscreen: fullscreen,
                          notifications: notifications, dataStore: webView.configuration.websiteDataStore)
@@ -451,7 +453,7 @@ private final class RankedFullscreenHandler: NSObject, WKScriptMessageHandlerWit
 struct InAppRanked: View {
     let session: RankedWebSession
     let account: NativeAccountController
-    let notifications: RankedNotifications
+    let notifications: RankedNotifications?
     let destination: RankedDestination
 
     var body: some View {

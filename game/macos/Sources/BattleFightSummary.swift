@@ -1,5 +1,23 @@
 import Foundation
 
+struct BattleResultsTiming: Decodable {
+    let panelFadeSeconds: TimeInterval
+    let settleSeconds: TimeInterval
+    let maximumHoldSeconds: TimeInterval
+
+    static let bundled: Self = {
+        if let url = Bundle.main.url(forResource: "fight-results-timing", withExtension: "json"),
+           let data = try? Data(contentsOf: url),
+           let timing = try? JSONDecoder().decode(Self.self, from: data) { return timing }
+        return Self(panelFadeSeconds: 0.2, settleSeconds: 0.4, maximumHoldSeconds: 8)
+    }()
+
+    func revealDelay(afterAnimation end: TimeInterval) -> TimeInterval {
+        guard end > 0 else { return 0 }
+        return min(maximumHoldSeconds, end + settleSeconds)
+    }
+}
+
 struct BattleFightSummary {
     struct Creature: Identifiable {
         let name: String

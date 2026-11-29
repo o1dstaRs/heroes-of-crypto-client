@@ -1,6 +1,12 @@
 import { TeamVals, type TeamType } from "@heroesofcrypto/common";
 import { personalArmyPresetFor } from "../scenes/personalArmyTint";
-import { TEAM_COLOR_RED, TEAM_FLAG_PALETTE_RED, teamFlagPalette } from "../scenes/teamColors";
+import {
+    TEAM_COLOR_GREEN,
+    TEAM_COLOR_RED,
+    TEAM_FLAG_PALETTE_GREEN,
+    TEAM_FLAG_PALETTE_RED,
+    teamFlagPalette,
+} from "../scenes/teamColors";
 import Box from "@mui/joy/Box";
 import React from "react";
 
@@ -12,15 +18,17 @@ type TeamAmountFlagProps = {
     scale?: number;
 };
 
-/** Portrait flags and stack-power pips use the cloth edge shade of the team's battlefield banner. */
+/** Portrait flags and stack-power pips use the brighter accents of the battlefield palette. */
 export const getTeamFlagBackground = (teamType: TeamType): string => {
     if (teamType !== TeamVals.LEFT && teamType !== TeamVals.RIGHT) return "#8b94a6";
     const preset = personalArmyPresetFor(teamType);
-    const edge =
+    const shade =
         preset?.color === TEAM_COLOR_RED
-            ? TEAM_FLAG_PALETTE_RED.edge
-            : (preset?.gradient[0] ?? teamFlagPalette(teamType).edge);
-    return `#${edge.toString(16).padStart(6, "0")}`;
+            ? TEAM_FLAG_PALETTE_RED.badge
+            : preset?.color === TEAM_COLOR_GREEN
+              ? TEAM_FLAG_PALETTE_GREEN.badge
+              : (preset?.gradient[0] ?? teamFlagPalette(teamType).badge);
+    return `#${shade.toString(16).padStart(6, "0")}`;
 };
 
 export const TeamAmountFlag = ({ amount, teamType, top = "0px", right = "-5px", scale = 1 }: TeamAmountFlagProps) => {

@@ -1,4 +1,5 @@
 export const GOOGLE_IDENTITY_SCRIPT_URL = "https://accounts.google.com/gsi/client";
+export const AUTH_GOOGLE_BUTTON_WIDTH = 240;
 
 export type GoogleCredentialResponse = {
     credential: string;

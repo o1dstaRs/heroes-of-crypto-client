@@ -203,8 +203,7 @@ code {
 }
 
 .brand,
-.footer-brand,
-.auth-logo {
+.footer-brand {
     display: inline-flex;
     align-items: center;
     gap: 10px;
@@ -237,8 +236,7 @@ code {
 }
 
 .brand span,
-.footer-brand strong,
-.auth-logo span {
+.footer-brand strong {
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
@@ -1785,8 +1783,7 @@ code {
 .patch-body,
 .faq-list details,
 .contract-box,
-.contact-form,
-.auth-form {
+.contact-form {
     border: 1px solid var(--line);
     border-radius: 2px;
     background: linear-gradient(180deg, rgba(75, 45, 22, 0.34), rgba(9, 7, 5, 0.76)), var(--hoc-panel);
@@ -2191,7 +2188,6 @@ html.reveal-on .patches-section {
 }
 
 .patch-meta a,
-.auth-links a,
 .section-copy a {
     color: var(--blue);
     font-weight: 780;
@@ -2371,8 +2367,7 @@ html.reveal-on .patches-section {
     box-shadow: var(--shadow);
 }
 
-.contact-form label,
-.auth-form label {
+.contact-form label {
     display: grid;
     gap: 7px;
     color: var(--ink);
@@ -2381,8 +2376,7 @@ html.reveal-on .patches-section {
 }
 
 .contact-form input,
-.contact-form textarea,
-.auth-form input {
+.contact-form textarea {
     width: 100%;
     min-width: 0;
     border: 1px solid rgba(255, 255, 255, 0.2);
@@ -2392,8 +2386,7 @@ html.reveal-on .patches-section {
     font: inherit;
 }
 
-.contact-form input,
-.auth-form input {
+.contact-form input {
     min-height: 46px;
     padding: 10px 12px;
 }
@@ -2420,195 +2413,6 @@ html.reveal-on .patches-section {
 
 .legal-doc h2 {
     font-size: 1.35rem;
-}
-
-.auth-section {
-    min-height: calc(100svh - 68px);
-    padding: 76px 0;
-    background:
-        linear-gradient(90deg, rgba(7, 8, 8, 0.96), rgba(7, 8, 8, 0.68)),
-        linear-gradient(180deg, rgba(7, 8, 8, 0.1), #070808),
-        center / cover no-repeat url("/assets/images/home/features/tavern_lower_floor_20261024.webp"),
-        #111;
-}
-
-.auth-shell {
-    display: grid;
-    grid-template-columns: minmax(0, 0.9fr) minmax(360px, 0.72fr);
-    gap: 48px;
-    align-items: center;
-    width: min(1080px, calc(100vw - 48px));
-    margin-inline: auto;
-}
-
-.auth-copy {
-    padding-top: 24px;
-}
-
-.auth-copy p {
-    max-width: 560px;
-    color: rgba(251, 244, 232, 0.76);
-}
-
-.auth-mode-preview {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-    max-width: 620px;
-    margin-top: 28px;
-}
-
-.auth-mode-card {
-    display: grid;
-    gap: 12px;
-    min-height: 132px;
-    padding: 16px;
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    border-radius: 8px;
-    background: rgba(255, 255, 255, 0.07);
-    color: var(--ink);
-    backdrop-filter: blur(10px);
-    transition:
-        transform 0.16s ease,
-        border-color 0.18s ease,
-        background 0.18s ease;
-}
-
-.auth-mode-card:hover {
-    transform: translateY(-1px);
-    border-color: rgba(242, 199, 93, 0.52);
-    background: rgba(242, 199, 93, 0.1);
-}
-
-.auth-mode-card span {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-}
-
-.auth-mode-card strong {
-    color: #fff;
-    line-height: 1.1;
-}
-
-.auth-mode-card em {
-    color: rgba(251, 244, 232, 0.72);
-    font-size: 0.84rem;
-    font-style: normal;
-    font-weight: 650;
-    line-height: 1.35;
-}
-
-.auth-mode-card.is-beta {
-    border-color: rgba(242, 199, 93, 0.26);
-}
-
-.auth-form {
-    display: grid;
-    gap: 16px;
-    min-width: 0;
-    overflow: hidden;
-    padding: 26px;
-    border-color: rgba(255, 255, 255, 0.16);
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.035)), rgba(10, 13, 16, 0.9);
-    backdrop-filter: blur(14px);
-    box-shadow: var(--shadow);
-}
-
-.auth-form-head {
-    display: grid;
-    gap: 4px;
-    padding-bottom: 2px;
-}
-
-.auth-form-head span {
-    color: var(--gold);
-    font-size: 0.78rem;
-    font-weight: 820;
-    text-transform: uppercase;
-}
-
-.auth-form-head strong {
-    color: #fff;
-    font-size: 1.28rem;
-    line-height: 1.15;
-}
-
-.auth-form input {
-    border-color: rgba(255, 255, 255, 0.18);
-    background: rgba(255, 255, 255, 0.08);
-    color: var(--ink);
-    outline: none;
-}
-
-.auth-form input:focus {
-    border-color: rgba(242, 199, 93, 0.58);
-    box-shadow: 0 0 0 3px rgba(242, 199, 93, 0.12);
-}
-
-.password-field {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: stretch;
-    min-width: 0;
-}
-
-.password-field input {
-    border-top-right-radius: 0;
-    border-bottom-right-radius: 0;
-}
-
-.password-field button {
-    min-width: 74px;
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    border-left: 0;
-    border-radius: 0 8px 8px 0;
-    background: rgba(255, 255, 255, 0.1);
-    color: var(--ink);
-    font: inherit;
-    font-weight: 760;
-    cursor: pointer;
-}
-
-.auth-submit,
-.auth-secondary,
-.auth-game-link {
-    width: 100%;
-}
-
-.auth-form .button.secondary {
-    border-color: rgba(255, 255, 255, 0.22);
-    background: rgba(255, 255, 255, 0.06);
-    color: var(--ink);
-}
-
-.auth-links {
-    display: grid;
-    gap: 8px;
-    color: var(--muted);
-    font-size: 0.94rem;
-    text-align: center;
-}
-
-.auth-status {
-    padding: 12px 14px;
-    border-radius: 8px;
-    font-weight: 760;
-}
-
-.auth-status[data-kind="error"] {
-    background: #f7dddd;
-    color: #8b1f1f;
-}
-
-.auth-status[data-kind="success"] {
-    background: #dff1e6;
-    color: #1c663b;
-}
-
-.auth-status[data-kind="info"] {
-    background: #e1ebfb;
-    color: #254f8b;
 }
 
 .site-footer {
@@ -2692,8 +2496,7 @@ html.reveal-on .patches-section {
     .split.reverse,
     .token-layout,
     .patch-item,
-    .footer-inner,
-    .auth-shell {
+    .footer-inner {
         grid-template-columns: 1fr;
     }
 
@@ -2751,8 +2554,7 @@ html.reveal-on .patches-section {
 }
 
 @media (max-width: 720px) {
-    .page-shell,
-    .auth-shell {
+    .page-shell {
         width: min(1160px, calc(100vw - 28px));
     }
 
@@ -3027,8 +2829,7 @@ html.reveal-on .patches-section {
     }
 
     .patch-body,
-    .contact-form,
-    .auth-form {
+    .contact-form {
         padding: 22px;
     }
 
@@ -3119,14 +2920,6 @@ html.reveal-on .patches-section {
         width: min(1160px, calc(100% - 28px));
         font-size: 0.82rem;
     }
-
-    .auth-section {
-        padding: 48px 0;
-    }
-
-    .auth-copy {
-        padding-top: 0;
-    }
 }
 
 @media (max-width: 460px) {
@@ -3134,8 +2927,7 @@ html.reveal-on .patches-section {
         font-size: 15.5px;
     }
 
-    .page-shell,
-    .auth-shell {
+    .page-shell {
         width: min(1160px, calc(100vw - 24px));
     }
 
@@ -3238,8 +3030,7 @@ html.reveal-on .patches-section {
     .allocation-item,
     .roadmap-item,
     .patch-body,
-    .contact-form,
-    .auth-form {
+    .contact-form {
         padding: 16px;
     }
 

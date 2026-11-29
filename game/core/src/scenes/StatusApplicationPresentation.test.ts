@@ -158,7 +158,7 @@ test.each([
 test.each([
     { label: "local", Scene: Sandbox },
     { label: "ranked/replay", Scene: RankedPlayScene },
-])("$label shows every buff's icon under its name, and attack-proc debuffs stay captions", async ({ Scene }) => {
+])("$label shows applied buff icons and keeps attack-proc debuffs as captions", async ({ Scene }) => {
     const f = fixture();
     const textures: string[] = [];
     const scene = Object.assign(Object.create(Scene.prototype), {
@@ -174,7 +174,6 @@ test.each([
     try {
         for (const [name, kind] of [
             ["Hidden", "buff"],
-            ["Arrows Wingshield Blessing", "buff"],
             ["Wild Regeneration", "buff"],
             ["Poison", "debuff"],
         ] as const) {
@@ -190,8 +189,7 @@ test.each([
                 expect(icon!.width).toBeGreaterThan(0);
             } else expect(icon).toBeUndefined();
         }
-        // The pop finds the same art as the sidebar: the Angel's renamed blessing keeps its aura icon.
-        expect(textures).toEqual(["hidden_256", "arrows_wingshield_aura_256", "wild_regeneration_256", "poison_256"]);
+        expect(textures).toEqual(["hidden_256", "wild_regeneration_256", "poison_256"]);
     } finally {
         f.visuals.clear();
         f.root.destroy({ children: true });

@@ -561,6 +561,29 @@ under `.claude/skills/heroes-e2e`; `.agents/skills/heroes-e2e` is a relative sym
 .claude/skills/heroes-e2e/scripts/hoc-e2e.sh cleanup
 ```
 
+### macOS preview build cleanup
+
+A full preview app under `game/macos/.build` takes about 2 GiB. Reuse the existing app when it
+fits the check. When a separate build is needed, use a unique staging directory for the run.
+For scripts that wait for their preview and tests to exit, follow `game/macos/build.sh` and
+use `mktemp -d` with an `EXIT` trap to clean up the staging directory.
+
+Before handing off a completed preview, save useful screenshots, logs, and repro notes, then
+clear the disposable app bundles created for the run once its processes have exited. If a preview
+is still running or was requested as a deliverable, keep its bundle and report the path at handoff.
+
+From the repo root, list existing bundles and their sizes with:
+
+```bash
+find game/macos/.build -type d -name '*.app' -prune -exec du -sh {} +
+```
+
+Common leftovers include `Previous Heroes of Crypto.app` in parity directories and full apps in
+`toolbar-preview.*`, `turn-queue.*`, and `cyclops-roar.*`. For earlier runs, verify that the specific
+bundle is rebuildable, closed, and expendable before clearing it. Keep the top-level playable and
+AI Test apps, `LocalRankedTest.json`, release archives, and test evidence. Clear individual bundles
+so adjacent captures, logs, and source snapshots stay available.
+
 ## Canonical agent and simulation tools
 
 - Paired AI strategy screens now have a shared server workflow: `bun run ai:iterate` from

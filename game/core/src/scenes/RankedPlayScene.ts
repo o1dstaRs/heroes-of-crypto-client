@@ -1756,7 +1756,8 @@ export class RankedPlayScene extends Sandbox {
             } else if (event.type === "unit_destroyed" || event.type === "unit_deleted") {
                 const u = this.unitsHolder.getAllUnits().get(event.unitId) as RenderableUnit | undefined;
                 const info = u?.getShatterInfo();
-                if (info && u) this.combatVisuals?.spawnDeathVfx(info, event.unitId, u.hasStatusEffect("Freeze"));
+                if (u && info?.frozen) this.playCustomDeathAnimation(u);
+                else if (info) this.combatVisuals?.spawnDeathVfx(info, event.unitId);
             }
         }
     }
@@ -3737,7 +3738,7 @@ export class RankedPlayScene extends Sandbox {
             if (this.playCustomDeathAnimation(renderable)) {
                 continue;
             }
-            this.combatVisuals?.spawnDeathVfx(shatterInfo, renderable.getId(), renderable.hasStatusEffect("Freeze"));
+            this.combatVisuals?.spawnDeathVfx(shatterInfo, renderable.getId());
             // Drop the dead unit's visuals now so the imminent rebuild/skip doesn't leave it on the board,
             // and so a repeated snapshot can't shatter it twice (getShatterInfo is null after this).
             renderable.destroyVisuals();

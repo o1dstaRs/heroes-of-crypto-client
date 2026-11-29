@@ -12,6 +12,7 @@ import {
     isBlacksmithSpell,
     type BlacksmithFlagKind,
 } from "./blacksmithFlagEffects";
+import { FIGHT_RESULTS_TIMING } from "../settings/fightResultsTiming";
 import { OVERHEAD_EFFECT_DURATION_MS, RESURRECTION_RISE_DELAY_MS } from "../settings/statusEffectTiming";
 import { stunRecipients } from "./stunFlagEffects";
 import { troglodyteFlagApplications } from "./troglodyteFlagEffects";
@@ -287,6 +288,7 @@ import { SmokeLayer } from "./sandbox/SmokeLayer";
 import { MAGE_SPELL_FLAG_EFFECTS, mageSpellFlagApplications, type MageSpellFlagKind } from "./mageSpellFlagEffects";
 import { SmokeCloudLayer, type ISmokeCloudCell } from "./sandbox/SmokeCloudLayer";
 import { VineLayer, type IVineCell } from "./sandbox/VineLayer";
+import { VINE_THROW_AIM, VINE_THROW_WINDUP_MS } from "../settings/vineThrowTiming";
 import { FireWallLayer, type IFireWallCell } from "./sandbox/FireWallLayer";
 import { PlayAimKind, type PlayAim, type OpponentAim } from "../api/play_protocol";
 import { OpponentAimOverlay } from "./OpponentAimOverlay";
@@ -7592,7 +7594,11 @@ export class Sandbox extends PixiScene {
     }
     protected playCustomDeathAnimation(unit: RenderableUnit): boolean {
         this.endHelpingHandLinksAtImpact(unit.getId());
-        if (this.combatVisuals?.playCyclopsGoreDeath?.(unit) || this.combatVisuals?.playZenaBrutalityDeath?.(unit)) {
+        if (
+            this.combatVisuals?.playFrozenDeath?.(unit) ||
+            this.combatVisuals?.playCyclopsGoreDeath?.(unit) ||
+            this.combatVisuals?.playZenaBrutalityDeath?.(unit)
+        ) {
             unit.destroyVisuals();
             this.dyingVisualUnits.delete(unit);
             this.pyreDeaths?.play(unit.getId(), unit);
@@ -7639,7 +7645,7 @@ export class Sandbox extends PixiScene {
             }
             const shatterInfo = unit.getShatterInfo();
             if (shatterInfo) {
-                this.combatVisuals?.spawnDeathVfx(shatterInfo, unitId, unit.hasStatusEffect("Freeze"));
+                this.combatVisuals?.spawnDeathVfx(shatterInfo, unitId);
             }
             unit.destroyVisuals();
         }
@@ -7897,7 +7903,11 @@ export class Sandbox extends PixiScene {
                 : action.targetCell;
             const fromCell = caster.getBaseCell();
             if (fromCell && targetCell)
-                this.vineLayer?.previewCast(VineHelper.vinePathCells(fromCell, targetCell), 470, fromCell);
+                this.vineLayer?.previewCast(
+                    VineHelper.vinePathCells(fromCell, targetCell),
+                    VINE_THROW_WINDUP_MS,
+                    fromCell,
+                );
         }
         let castCompletion: Promise<void> | undefined;
         if (caster.hasAnimationState("cast") && !(caster.getName() === "Harpy" && action.spellName === "Castling")) {
@@ -8541,7 +8551,7 @@ export class Sandbox extends PixiScene {
                 if (isDead && !customDeathPlaying) {
                     const shatterInfo = utd.getShatterInfo();
                     if (shatterInfo) {
-                        this.combatVisuals?.spawnDeathVfx(shatterInfo, unitId, utd.hasStatusEffect("Freeze"));
+                        this.combatVisuals?.spawnDeathVfx(shatterInfo, unitId);
                     }
                 }
                 // console.log(`Sandbox: calling destroyVisuals for ${unitId}`);
@@ -16409,7 +16419,8 @@ export class Sandbox extends PixiScene {
                         GridMath.getPositionForCell(to, gs.getMinX(), gs.getStep(), gs.getHalfStep()),
                 );
                 const started = unit.playOneShotAnimation(state, undefined, true);
-                if (started) this.vineLayer?.previewCast(VineHelper.vinePathCells(from, to), 470, from);
+                if (started)
+                    this.vineLayer?.previewCast(VineHelper.vinePathCells(from, to), VINE_THROW_WINDUP_MS, from);
                 return {
                     ok: started,
                     message: started ? "Trent: cast — удар руками и лоза до цели" : "Дождитесь окончания анимации",
@@ -18695,9 +18706,7 @@ export class Sandbox extends PixiScene {
                               targetUnit.getFootprintWidth(),
                               targetUnit.getFootprintHeight(),
                           ),
-                          ...(this.hoverManager.hoveredUnitId
-                              ? { color: this.shotRangeColorForHoveredUnit(targetUnit) }
-                              : {}),
+                          color: this.shotRangeColorForHoveredUnit(targetUnit),
                       }
                     : undefined;
         } else if (!this.sc_hoveredShotRange) {
@@ -19863,7 +19872,7 @@ export class Sandbox extends PixiScene {
             | {
                   xy: HoCMath.XY;
                   auraOwner?: { name: string; id: string; team?: TeamType };
-                  attackRange: number;
+                  shotRange?: ShotRangeOverlay;
                   auraRanges: { range: number; isBuff: boolean }[];
                   footprint: IFootprintExtent;
               }
@@ -19875,8 +19884,6 @@ export class Sandbox extends PixiScene {
                 // If the selected board unit IS the current active unit, we rely on standard active unit visuals?
                 // Or maybe we want to force sidebar visuals too?
             } else {
-                // If the selected unit is also the hovered unit OR shift-selected, we want the "Interactive/Yellow" ring to take precedence.
-                // So we suppress the "Sidebar/Blue" ring by setting attackRange to 0 here.
                 const isHovered = this.hoverManager.hoveredUnitId === u.getId();
                 const isShifted = this.currentShiftedUnit?.getId() === u.getId();
                 // Real auras only, widened by the team synergy — visibleAuraRanges drops the
@@ -19889,32 +19896,31 @@ export class Sandbox extends PixiScene {
                     this.sidebarAuraRangesScratch,
                 );
 
+                let shotRange: ShotRangeOverlay | undefined;
+                if (!isHovered && !isShifted && u.getAttackType() === AttackVals.RANGE && u.getRangeShots() > 0) {
+                    const gs = this.sc_sceneSettings.getGridSettings();
+                    if (u.hasAbilityActive("Sniper")) {
+                        const distance =
+                            GridMath.getDistanceToFurthestCorner(u.getPosition(), gs) / gs.getStep() - 0.45;
+                        u.setRangeShotDistance(Number(distance.toFixed(2)));
+                    }
+                    const distance = fullDamageFrameShotDistance(u, gs);
+                    if (distance > 0) {
+                        shotRange = {
+                            ...fullDamageShotRangeForFootprint(
+                                u.getPosition(),
+                                distance,
+                                u.getFootprintWidth(),
+                                u.getFootprintHeight(),
+                            ),
+                            color: this.shotRangeColorForHoveredUnit(u),
+                        };
+                    }
+                }
                 sidebarUnitRanges = {
                     auraOwner: { name: u.getName(), id: u.getId(), team: u.getTeam() },
                     xy: u.getPosition(),
-                    attackRange:
-                        !isHovered && !isShifted && u.getAttackType() === AttackVals.RANGE && u.getRangeShots() > 0
-                            ? (() => {
-                                  if (u.hasAbilityActive("Sniper")) {
-                                      u.setRangeShotDistance(
-                                          Number(
-                                              (
-                                                  GridMath.getDistanceToFurthestCorner(
-                                                      u.getPosition(),
-                                                      this.sc_sceneSettings.getGridSettings(),
-                                                  ) /
-                                                      this.sc_sceneSettings.getGridSettings().getStep() -
-                                                  0.45
-                                              ).toFixed(2),
-                                          ),
-                                      );
-                                  }
-                                  return (
-                                      fullDamageFrameShotDistance(u, this.sc_sceneSettings.getGridSettings()) *
-                                      GridConstants.STEP
-                                  );
-                              })()
-                            : 0,
+                    shotRange,
                     auraRanges,
                     footprint: footprintExtentOf(u),
                 };
@@ -20223,12 +20229,20 @@ export class Sandbox extends PixiScene {
             // On a blocked lane the interceptor's cell is the bright one instead: that is the answer to
             // "why can't I hit them", and the lane behind it is never reached.
             const isEndCell = i === lastDrawnIndex;
-            const fillAlpha = (isEndCell ? 0.3 : 0.18) + 0.14 * pulse;
-            const fillColor = blockedIndex >= 0 ? 0x8f3a3a : 0x3f8f3a;
-            const strokeColor = blockedIndex >= 0 ? (isEndCell ? 0xff9a9a : 0xd16a6a) : isEndCell ? 0xbff59a : 0x86d16a;
+            const style = VINE_THROW_AIM;
+            const fillAlpha = (isEndCell ? style.endAlpha : style.pathAlpha) + style.pulseAlpha * pulse;
+            const fillColor = blockedIndex >= 0 ? style.blockedFill : style.openFill;
+            const strokeColor =
+                blockedIndex >= 0
+                    ? isEndCell
+                        ? style.blockedEnd
+                        : style.blockedStroke
+                    : isEndCell
+                      ? style.openEnd
+                      : style.openStroke;
             g.poly(tunedCellFillPolygon(pathCells[i], gs, 1 / size))
                 .fill({ color: fillColor, alpha: fillAlpha })
-                .stroke({ width: 2, color: strokeColor, alpha: 0.75 });
+                .stroke({ width: style.strokeWidth, color: strokeColor, alpha: style.strokeAlpha });
         }
     }
     private drawCraftAim(g: Graphics): void {
@@ -21018,9 +21032,7 @@ export class Sandbox extends PixiScene {
                     break;
                 }
                 case "vine_placed": {
-                    // Throw the dart from the caster to the victim. Fire-and-forget: the terrain vine is
-                    // owned by VineLayer off the authoritative store and creeps in behind the flight, so
-                    // nothing downstream has to wait on the animation.
+                    // The terrain is authoritative. The vine renderer grows it after the cast wind-up.
                     const caster = this.unitsHolder.getAllUnits().get(event.casterId);
                     const gsVineShot = this.sc_sceneSettings.getGridSettings();
                     const fromCell = caster?.getBaseCell();
@@ -21047,7 +21059,11 @@ export class Sandbox extends PixiScene {
                             caster instanceof RenderableUnit
                                 ? this.projectileRelease(caster, to, gsVineShot)
                                 : projectBattlefieldPoint(fromLogical, gsVineShot);
-                        this.vineLayer?.delayGrowth(event.cells, this.replayPlaybackActive ? 0 : 470, fromCell);
+                        this.vineLayer?.delayGrowth(
+                            event.cells,
+                            this.replayPlaybackActive ? 0 : VINE_THROW_WINDUP_MS,
+                            fromCell,
+                        );
                         // Magic armor shrugged the snare off: the vine still painted the ground, so the save
                         // needs its own tell or the throw looks identical either way. LIVE path only — during
                         // replay these events come from the best-effort local re-apply, which RE-ROLLS the
@@ -21291,7 +21307,7 @@ export class Sandbox extends PixiScene {
             // noted) from the unit's current sprite before tearing it down.
             const shatterInfo = unit.getShatterInfo();
             if (shatterInfo) {
-                this.combatVisuals?.spawnDeathVfx(shatterInfo, unitId, unit.hasStatusEffect("Freeze"));
+                this.combatVisuals?.spawnDeathVfx(shatterInfo, unitId);
             }
         }
 
@@ -21996,10 +22012,6 @@ export class Sandbox extends PixiScene {
         };
         this.sc_visibleStateUpdateNeeded = true;
     }
-    /** A beat after the last animation, so the final frame registers before the results cover it. */
-    private static readonly RESULTS_HOLD_GRACE_MS = 400;
-    /** The results never wait longer than this, whatever is still animating. */
-    private static readonly RESULTS_HOLD_MAX_MS = 8000;
     private resultsHoldSince?: number;
     private resultsHoldLastBusyAt?: number;
     /**
@@ -22021,10 +22033,10 @@ export class Sandbox extends PixiScene {
         }
         const now = performance.now();
         this.resultsHoldSince ??= now;
-        if (this.hasPendingCombatPresentation()) this.resultsHoldLastBusyAt = now;
+        if (this.hasPendingCombatPresentation() || this.combatVisuals?.iceBreakActive) this.resultsHoldLastBusyAt = now;
         const held =
-            now - this.resultsHoldSince < Sandbox.RESULTS_HOLD_MAX_MS &&
-            now - (this.resultsHoldLastBusyAt ?? Number.NEGATIVE_INFINITY) < Sandbox.RESULTS_HOLD_GRACE_MS;
+            now - this.resultsHoldSince < FIGHT_RESULTS_TIMING.maximumHoldSeconds * 1000 &&
+            now - (this.resultsHoldLastBusyAt ?? Number.NEGATIVE_INFINITY) < FIGHT_RESULTS_TIMING.settleSeconds * 1000;
         if (!!state.resultsHeld !== held) {
             state.resultsHeld = held;
             this.sc_visibleStateUpdateNeeded = true;

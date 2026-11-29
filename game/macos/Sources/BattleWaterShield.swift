@@ -1,188 +1,177 @@
 import SwiftUI
 
+struct BattleWaterShieldRules: Decodable, Sendable {
+    let shellSeconds: TimeInterval
+    let ringSeconds: TimeInterval
+    let filmSeconds: TimeInterval
+    let centerX: CGFloat
+    let centerY: CGFloat
+    let radiusX: CGFloat
+    let radiusY: CGFloat
+    let maxCellRadius: CGFloat
+    let margin: CGFloat
+    let burstMarginX: CGFloat
+    let burstMarginY: CGFloat
+    let restingFloor: CGFloat
+
+    static let bundled: Self = {
+        if let url = Bundle.main.url(forResource: "water-shield", withExtension: "json"),
+           let data = try? Data(contentsOf: url), let rules = try? JSONDecoder().decode(Self.self, from: data) {
+            return rules
+        }
+        return Self(shellSeconds: 2.2, ringSeconds: 0.55, filmSeconds: 0.4, centerX: 0.48, centerY: 0.515,
+                    radiusX: 0.405, radiusY: 0.495, maxCellRadius: 0.475, margin: 0.055,
+                    burstMarginX: 0.95, burstMarginY: 0.3, restingFloor: 0.94)
+    }()
+}
+
 @MainActor
 enum BattleWaterShield {
-    private static let water = BattlePalette.color(0x67d6ea)
-    private static let shine = BattlePalette.color(0xc4f2fb)
+    /// Sprite-local coordinates include transparent atlas padding and follow the drawn facing.
+    /// The captured frame stays at the impact point for the entire dissolve.
+    struct Pose {
+        let origin: CGPoint
+        let size: CGSize
+        let anchor: CGPoint
+        let facing: CGFloat
+        let floor: CGPoint
+        let cellWidth: CGFloat
+        let opacity: CGFloat
+        var body: BattlefieldOptics.BodyMask? = nil
 
-    static func draw(_ stack: Stack, at position: CGPoint, presentation: CreatureBoardPresentation,
-                     facing: CGFloat, projection: BattlefieldProjection, time: Double,
-                     front: Bool, in context: GraphicsContext) {
-        if stack.name == "Mermaid" {
-            let shell = geometry(stack, position: position, presentation: presentation, facing: facing, projection: projection)
-            var water = context
-            water.translateBy(x: shell.midX, y: shell.midY)
-            water.scaleBy(x: shell.width / 2, y: shell.height / 2)
-            film(time: time, front: front, in: water)
-        } else if !front {
-            let pool = groundRing(stack, center: presentation.ground, projection: projection)
-            context.fill(Path(ellipseIn: pool), with: .color(water.opacity(0.08)))
-            context.stroke(Path(ellipseIn: pool), with: .color(water.opacity(0.62)), lineWidth: 1)
-            for index in 0..<8 {
-                let angle = Double(index) * .pi / 4 + time * 1.4
-                let point = CGPoint(x: pool.midX + cos(angle) * pool.width / 2, y: pool.midY + sin(angle) * pool.height / 2)
-                context.fill(Path(ellipseIn: CGRect(x: point.x - 1, y: point.y - 1, width: 2, height: 2)),
-                             with: .color(shine.opacity(0.8)))
+        private var settings: BattleWaterShieldRules { .bundled }
+        var radiusX: CGFloat { min(settings.radiusX, settings.maxCellRadius * cellWidth / size.width) }
+        var center: CGPoint { point(u: settings.centerX, v: settings.centerY) }
+        var radii: CGSize { CGSize(width: radiusX * size.width, height: settings.radiusY * size.height) }
+        var groundY: CGFloat { ((floor.y - origin.y) / size.height + anchor.y - settings.centerY) / settings.radiusY }
+
+        func atContact(_ point: CGPoint) -> Self {
+            let dx = point.x - floor.x
+            let dy = point.y - floor.y
+            return Self(origin: CGPoint(x: origin.x + dx, y: origin.y + dy), size: size, anchor: anchor,
+                        facing: facing, floor: point, cellWidth: cellWidth, opacity: opacity, body: body.map {
+                .init(image: $0.image, bounds: $0.bounds.offsetBy(dx: dx, dy: dy), mirrored: $0.mirrored)
+            })
+        }
+
+        func point(u: CGFloat, v: CGFloat) -> CGPoint {
+            CGPoint(x: origin.x + (u - anchor.x) * size.width * facing, y: origin.y + (v - anchor.y) * size.height)
+        }
+
+        func frame(for crop: CGRect) -> CGRect {
+            let a = point(u: crop.minX, v: crop.minY)
+            let b = point(u: crop.maxX, v: crop.maxY)
+            return CGRect(x: min(a.x, b.x), y: a.y, width: abs(b.x - a.x), height: b.y - a.y)
+        }
+
+        func vertices(burst: Bool, viewport: CGRect) -> [BattlefieldAuraRenderer.Vertex] {
+            let marginX = burst ? settings.burstMarginX : settings.margin
+            let marginY = burst ? settings.burstMarginY : settings.margin
+            let bounds = frame(for: CGRect(x: -marginX, y: -marginY, width: 1 + 2 * marginX, height: 1 + 2 * marginY))
+                .intersection(viewport)
+            guard !bounds.isEmpty else { return [] }
+            func vertex(_ x: CGFloat, _ y: CGFloat) -> BattlefieldAuraRenderer.Vertex {
+                let u = (x - origin.x) / (size.width * facing) + anchor.x
+                let v = (y - origin.y) / size.height + anchor.y
+                return .init(position: SIMD2(Float(x), Float(y)), uv: SIMD2(Float(u), Float(v)))
             }
+            let a = vertex(bounds.minX, bounds.minY), b = vertex(bounds.maxX, bounds.minY)
+            let c = vertex(bounds.maxX, bounds.maxY), d = vertex(bounds.minX, bounds.maxY)
+            return [a, b, c, a, c, d]
         }
     }
 
-    static func dissolve(_ burst: BattleWaterShieldBreak, age: Double, time: Double, facing: CGFloat,
-                         projection: BattlefieldProjection, in context: GraphicsContext) {
-        let stack = burst.stack
-        let body = CreatureAnimation.boardPresentation(stack, position: burst.position, projection: projection, facing: facing)
-        if stack.name != "Mermaid" {
-            let pool = groundRing(stack, center: body.ground, projection: projection)
-            let progress = age / burst.duration
-            let spread = 1 + 1.25 * (1 - pow(1 - progress, 2))
-            let ring = pool.insetBy(dx: pool.width * (1 - spread) / 2, dy: pool.height * (1 - spread) / 2)
-            context.stroke(Path(ellipseIn: ring), with: .color(water.opacity(0.75 * (1 - progress))), lineWidth: 1.4)
+    struct Film {
+        let rear: CGImage
+        let front: CGImage
+        let bounds: CGRect
+        let opacity: CGFloat
+        let scale: CGFloat
+
+        func draw(front: Bool, in canvas: GraphicsContext) {
+            var context = canvas
+            context.opacity *= opacity
+            context.draw(Image(decorative: front ? self.front : rear, scale: scale), in: bounds)
+        }
+    }
+
+    private static let renderer = BattlefieldAuraRenderer(["waterShieldFragment"], resource: "water-shield",
+                                                          vertexName: "waterShieldVertex")
+
+    static func prewarm() { _ = renderer }
+
+    static func film(_ pose: Pose, time: TimeInterval, age: TimeInterval = -1,
+                     scale: CGFloat, viewport: CGRect) -> Film? {
+        guard let renderer, pose.size.width > 0, pose.size.height > 0, pose.opacity > 0 else { return nil }
+        let vertices = pose.vertices(burst: age >= 0, viewport: viewport)
+        guard !vertices.isEmpty, let rear = renderer.mesh(vertices, scale: scale), let front = renderer.mesh(vertices, scale: scale) else {
+            return nil
+        }
+        let uniforms = SIMD4(Float(time), Float(pose.radiusX), Float(age),
+                             Float(age >= 0 ? pose.groundY : BattleWaterShieldRules.bundled.restingFloor))
+        let targets = [BattlefieldAuraRenderer.Target(mesh: rear, layers: [.init(material: 0, vertices: 0..<vertices.count)]),
+                       .init(mesh: front, layers: [.init(material: 0, vertices: 0..<vertices.count, parameter: 1)])]
+        guard let images = renderer.images(targets, uniforms: [uniforms]) else { return nil }
+        return Film(rear: images[0], front: images[1], bounds: front.bounds, opacity: pose.opacity, scale: scale)
+    }
+
+    static func optics(_ pose: Pose, film: Film, time: TimeInterval, age: TimeInterval = -1) -> BattlefieldOptics.Field {
+        .init(medium: .water, center: pose.center, radii: pose.radii, strength: pose.opacity, time: time, burst: age,
+              mirrored: pose.facing < 0, bodyMask: pose.body,
+              frontFilm: .init(image: film.front, bounds: film.bounds, mirrored: false))
+    }
+
+    // Water Shield copied onto another creature uses the web's floor ring instead of the Mermaid's film.
+    static func ring(_ stack: Stack, position: CGPoint, projection: BattlefieldProjection, time: TimeInterval,
+                     age: TimeInterval = -1, in canvas: GraphicsContext) {
+        let center = projection.point(x: position.x, y: position.y)
+        let pixel = projection.worldPointScale
+        guard pixel > 0 else { return }
+        let cell = projection.screenCellWidth / pixel
+        let rx = cell * (0.52 + 0.40 * CGFloat(stack.footprint.width - 1))
+        let ry = cell * (0.52 + 0.40 * CGFloat(stack.footprint.height - 1))
+        var context = canvas
+        context.translateBy(x: center.x, y: center.y)
+        context.scaleBy(x: pixel, y: -projection.screenCellHeight / cell)
+        let water = Color(red: 0.4, green: 0.8, blue: 1)
+        func ellipse(_ x: CGFloat, _ y: CGFloat, _ a: CGFloat, _ b: CGFloat) -> Path {
+            Path(ellipseIn: CGRect(x: x - a, y: y - b, width: a * 2, height: b * 2))
+        }
+        func bead(angle: Double, orbit: Double, radius: Double, alpha: Double) {
+            let dot = ellipse(cos(angle) * rx * orbit, sin(angle) * ry * orbit, radius, radius)
+            context.fill(dot, with: .color(water.opacity(alpha)))
+        }
+        if age < 0 {
+            let pulse = 0.5 + 0.5 * sin(time * 2.2)
+            let halo = 1.02 + 0.04 * pulse
+            context.fill(ellipse(0, 0, rx * halo, ry * halo), with: .color(water.opacity(0.06 + 0.05 * pulse)))
+            context.stroke(ellipse(0, 0, rx, ry), with: .color(water.opacity(0.55)), lineWidth: 2)
+            for index in 0..<8 {
+                let radius = 2.2 + 1.3 * (0.5 + 0.5 * sin(time * 3 + Double(index)))
+                bead(angle: Double(index) * .pi / 4 + time * 1.4, orbit: 1, radius: radius, alpha: 0.85)
+            }
+            for index in 0..<4 {
+                bead(angle: Double(index) * .pi / 2 - time, orbit: 0.72, radius: 1.6, alpha: 0.6)
+            }
             return
         }
-        let shell = geometry(stack, position: burst.position, presentation: body, facing: facing, projection: projection)
-        var liquid = context
-        liquid.translateBy(x: shell.midX, y: shell.midY)
-        liquid.scaleBy(x: shell.width / 2, y: shell.height / 2)
-        if age < 0.40 {
-            let opening = max(0, age - 0.025) * 7.4
-            let tear = contour(from: 0, to: 2 * .pi, center: CGPoint(x: 0.30, y: -0.28)) { angle in
-                max(0, opening - sin(angle * 3 + age * 12) * 0.035 - sin(angle * 5 - age * 9) * 0.018)
-            }
-            var remainder = Path(CGRect(x: -1.2, y: -1.2, width: 2.4, height: 2.4))
-            remainder.addPath(tear)
-            var filmLayer = liquid
-            filmLayer.clip(to: remainder, style: FillStyle(eoFill: true))
-            filmLayer.opacity *= 1 - smoothstep(0.20, 0.40, age)
-            film(time: time, front: true, in: filmLayer)
-            var lip = liquid
-            lip.clip(to: outline(time: time))
-            lip.stroke(tear, with: .color(shine.opacity(0.56 * (1 - smoothstep(0.20, 0.38, age)))), lineWidth: 0.035)
+        let progress = age / BattleWaterShieldRules.bundled.ringSeconds
+        guard progress < 1 else { return }
+        let fade = 1 - progress
+        let ease = 1 - fade * fade
+        if progress < 0.35 {
+            let splash = 0.5 + 0.6 * progress
+            let flash = Color(red: 191.0 / 255, green: 232.0 / 255, blue: 1)
+            context.fill(ellipse(0, 0, rx * splash, ry * splash), with: .color(flash.opacity(0.3 * (1 - progress / 0.35))))
         }
-        let floor = (body.ground.y - shell.midY) / (shell.height / 2)
-        spray(age: age, floor: floor, in: liquid)
-    }
-
-    static func geometry(_ stack: Stack, position: CGPoint, presentation: CreatureBoardPresentation,
-                         facing: CGFloat, projection: BattlefieldProjection) -> CGRect {
-        let cell = projection.spriteCellSize
-        let flag = CreatureAnimation.flagLayout(for: stack.name, presentation: presentation,
-                                                projection: projection, facing: facing)
-        let left = projection.point(x: position.x - 0.5, y: position.y).x
-        let right = projection.point(x: position.x + 0.5, y: position.y).x
-        let width = min(max(1, right - left) * 0.95, presentation.height * 0.84)
-        let top = flag?.bottom ?? presentation.ground.y - presentation.height
-        return CGRect(x: presentation.ground.x - width / 2, y: top, width: width,
-                      height: max(1, presentation.ground.y - top + cell * 0.045))
-    }
-
-    private static func groundRing(_ stack: Stack, center: CGPoint, projection: BattlefieldProjection) -> CGRect {
-        let rx = projection.screenCellWidth * (0.52 + 0.40 * CGFloat(stack.footprint.width - 1))
-        let ry = projection.screenCellHeight * (0.52 + 0.40 * CGFloat(stack.footprint.height - 1))
-        return CGRect(x: center.x - rx, y: center.y - ry, width: 2 * rx, height: 2 * ry)
-    }
-
-    private static func film(time: Double, front: Bool, in context: GraphicsContext) {
-        let shell = outline(time: time)
-        let alpha = front ? 1.0 : 0.24
-        context.fill(shell, with: .radialGradient(
-            Gradient(stops: [.init(color: .clear, location: 0.48),
-                             .init(color: water.opacity(0.07 * alpha), location: 0.83),
-                             .init(color: water.opacity(0.31 * alpha), location: 1)]),
-            center: .zero, startRadius: 0, endRadius: 1
-        ))
-        context.stroke(shell, with: .linearGradient(
-            Gradient(colors: [shine.opacity(0.79 * alpha), water.opacity(0.37 * alpha), shine.opacity(0.45 * alpha)]),
-            startPoint: CGPoint(x: -0.8, y: -1), endPoint: CGPoint(x: 0.7, y: 1)
-        ), style: StrokeStyle(lineWidth: 0.034, lineJoin: .round))
-        guard front else { return }
-        let gleam = contour(from: -2.68 + 0.07 * sin(time), to: -1.39, closed: false) {
-            wave(at: $0, time: time) * 0.956
+        let snap = 1 + 1.25 * ease
+        context.stroke(ellipse(0, 0, rx * snap, ry * snap), with: .color(water.opacity(0.75 * fade)),
+                       lineWidth: max(0.5, 3 * fade))
+        for index in 0..<16 {
+            let angle = Double(index) * .pi / 8 + Double(index % 3) * 0.5
+            let orbit = 1 + (1.5 + 0.15 * Double(index % 4)) * ease
+            let radius = max(0.4, (2.6 - Double(index % 3) * 0.5) * fade)
+            bead(angle: angle, orbit: orbit, radius: radius, alpha: 0.9 * fade)
         }
-        context.stroke(gleam, with: .linearGradient(Gradient(colors: [.clear, shine.opacity(0.78), .clear]),
-                                                    startPoint: CGPoint(x: -0.86, y: -0.46),
-                                                    endPoint: CGPoint(x: 0.18, y: -1)),
-                       style: StrokeStyle(lineWidth: 0.061, lineCap: .round))
-        for index in 0..<7 {
-            let seed = Double(index)
-            let age = fract(time * (0.12 + seed * 0.006) + seed * 0.618034)
-            let y = 0.82 - age * 1.60
-            let side = index.isMultiple(of: 2) ? -1.0 : 1.0
-            let x = side * (0.44 + 0.12 * sin(seed * 2.4 + time * 0.45)) * sqrt(max(0.05, 1 - y * y))
-            let tint = smoothstep(0, 0.16, age) * (1 - smoothstep(0.78, 1, age))
-            let bead = Path(ellipseIn: CGRect(x: x - 0.025, y: y - 0.018, width: 0.05, height: 0.036))
-            context.stroke(bead, with: .color(shine.opacity(0.66 * tint)), lineWidth: 0.011)
-        }
-    }
-
-    private static func outline(time: Double) -> Path {
-        contour(from: 0, to: 2 * .pi) { wave(at: $0, time: time) }
-    }
-
-    private static func contour(from start: Double, to end: Double, center: CGPoint = .zero, closed: Bool = true,
-                                radius: (Double) -> Double) -> Path {
-        Path { path in
-            let steps = closed ? 72 : 20
-            for index in 0...steps {
-                let angle = start + (end - start) * Double(index) / Double(steps)
-                let r = radius(angle)
-                let point = CGPoint(x: center.x + r * cos(angle), y: center.y + r * sin(angle))
-                if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
-            }
-            if closed { path.closeSubpath() }
-        }
-    }
-
-    private static func wave(at angle: Double, time: Double) -> Double {
-        let x = cos(angle), y = sin(angle)
-        return 1 + sin(4.3 * x + 3.1 * y - time * 1.14) * 0.017 + sin(-3.4 * x + 5.2 * y + time * 0.89) * 0.012
-            + sin(10.2 * x - 7.6 * y - time * 1.72) * 0.004 + sin(15.3 * x + 12.1 * y + time * 2.05) * 0.003
-    }
-
-    // The same fixed seeds, drag and gravity as the web spray. Each droplet lands at its own floor point.
-    private static func spray(age: Double, floor: Double, in context: GraphicsContext) {
-        for index in 0..<48 {
-            let seed = Double(index)
-            let h = hash(seed), h2 = hash(seed + 52)
-            let angle = seed * 2.399963 + h * 0.6
-            let delay = 0.025 + h2 * 0.11
-            let t = age - delay
-            guard t >= 0 else { continue }
-            let ground = floor + (h2 - 0.5) * 0.25
-            let startX = cos(angle) * 0.83
-            let startY = min(sin(angle) * 0.81, ground - 0.06)
-            let dx = cos(angle) * (1.5 + h * 1.6)
-            let dy = sin(angle) * 0.65 - 0.65 - h2 * 0.45
-            let drag = index >= 34 ? 1.55 : 0.65
-            let hit = (-dy + sqrt(dy * dy + 9.2 * (ground - startY))) / 4.6
-            let flight = min(t, hit)
-            let x = startX + dx * (1 - exp(-drag * flight)) / drag
-            if t < hit {
-                let y = startY + dy * flight + 2.3 * flight * flight
-                let r = (index < 12 ? 0.060 : 0.035) * (0.75 + h * 0.5) * (index >= 34 ? 0.6 : 1)
-                let vx = dx * exp(-drag * flight), vy = dy + 4.6 * flight
-                let stretch = r + (index < 12 ? 0.18 * exp(-t * 7) : 0) + hypot(vx, vy) * 0.009
-                var drop = context
-                drop.translateBy(x: x, y: y)
-                drop.rotate(by: .radians(atan2(vy, vx)))
-                drop.fill(Path(ellipseIn: CGRect(x: -stretch, y: -r, width: 2 * stretch, height: 2 * r)),
-                          with: .color(water.opacity(0.64 * smoothstep(0, 0.025, t))))
-                drop.fill(Path(ellipseIn: CGRect(x: -stretch * 0.5, y: -r * 0.7, width: stretch, height: r * 0.6)),
-                          with: .color(shine.opacity(0.60 * smoothstep(0, 0.025, t))))
-            } else if t - hit < 0.65 {
-                let impact = t - hit
-                let radius = 0.035 + impact * (index < 12 ? 0.64 : 0.46)
-                let ring = CGRect(x: x - radius, y: ground - radius * 0.25, width: radius * 2, height: radius * 0.5)
-                context.stroke(Path(ellipseIn: ring),
-                               with: .color(shine.opacity(0.46 * (1 - smoothstep(0.10, 0.55, impact)))), lineWidth: 0.024)
-            }
-        }
-    }
-
-    private static func fract(_ x: Double) -> Double { x - floor(x) }
-    private static func hash(_ x: Double) -> Double { fract(sin(x * 127.1 + 311.7) * 43_758.5453) }
-
-    private static func smoothstep(_ start: Double, _ end: Double, _ value: Double) -> Double {
-        let unit = min(1, max(0, (value - start) / (end - start)))
-        return unit * unit * (3 - 2 * unit)
     }
 }

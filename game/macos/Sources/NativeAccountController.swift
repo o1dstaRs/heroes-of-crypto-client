@@ -81,11 +81,12 @@ final class NativeAccountController {
     private var current: NativeAccountSession?
     @ObservationIgnored private var started = false
 
-    init(api: NativeAuthAPI? = nil, store: any NativeSessionStore = KeychainAccountStore()) {
+    init(api: NativeAuthAPI? = nil, store: any NativeSessionStore = KeychainAccountStore(),
+         deviceID: String? = nil) {
         let defaults = UserDefaults.standard
         let key = "hoc.account.device"
-        let device = defaults.string(forKey: key) ?? UUID().uuidString
-        defaults.set(device, forKey: key)
+        let device = deviceID ?? defaults.string(forKey: key) ?? UUID().uuidString
+        if deviceID == nil { defaults.set(device, forKey: key) }
         self.deviceID = device
         self.api = api ?? NativeAuthAPI(deviceID: device)
         self.store = store

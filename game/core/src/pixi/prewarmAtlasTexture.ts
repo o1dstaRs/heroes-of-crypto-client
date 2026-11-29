@@ -1,5 +1,7 @@
 import { RendererType, type Renderer, type Texture, type TextureSource } from "pixi.js";
 
+import { decodeAtlasBitmap } from "./decodedSceneTextures";
+
 type PrewarmRenderer = Pick<Renderer, "texture"> & Partial<Pick<Renderer, "type" | "uid">>;
 type PrepareBitmap = (image: HTMLImageElement, source: TextureSource, signal: AbortSignal) => Promise<ImageBitmap>;
 
@@ -9,10 +11,11 @@ const prepareBitmap: PrepareBitmap = async (image, source, signal) => {
     const response = await fetch(image.currentSrc || image.src, { cache: "force-cache", signal });
     if (!response.ok) throw new Error(`Atlas preparation failed: ${response.status}`);
     const blob = await response.blob();
-    if (signal.aborted) throw new Error("Atlas preparation cancelled");
-    return createImageBitmap(blob, {
-        premultiplyAlpha: source.alphaMode === "premultiply-alpha-on-upload" ? "premultiply" : "none",
-    });
+    return decodeAtlasBitmap(
+        blob,
+        { premultiplyAlpha: source.alphaMode === "premultiply-alpha-on-upload" ? "premultiply" : "none" },
+        signal,
+    );
 };
 
 interface PendingAtlas {

@@ -8,7 +8,7 @@
  *
  * So a fast upward cursor is read as travel, not as a new inspection: the switch to the card it crosses is
  * deferred until the cursor settles, and the readout is held through the gaps for as long as the climb
- * lasts. Sideways and downward moves keep the old instant behaviour.
+ * lasts. Sideways and downward moves use a shorter dwell to keep a sweep across the pool smooth.
  */
 
 export interface CursorSample {
@@ -29,6 +29,9 @@ export const HOVER_CLIMB_MIN_STEEPNESS = 1;
 
 /** How long a deferred switch waits before it gives in and shows the card the cursor stopped on. */
 export const HOVER_SWITCH_DELAY_MS = 190;
+
+/** A brief dwell filters out cards the pointer passes while scanning the pool. */
+export const HOVER_DWELL_DELAY_MS = 100;
 
 /** Grace before the readout clears once the cursor is off every card. */
 export const INSPECT_CLEAR_DELAY_MS = 90;
@@ -68,8 +71,7 @@ export const inspectClearDelayMs = (climbing: boolean): number =>
     climbing ? INSPECT_CLEAR_CLIMBING_DELAY_MS : INSPECT_CLEAR_DELAY_MS;
 
 /**
- * Whether a freshly hovered card should wait its turn instead of taking the readout immediately. Only a
- * card crossed mid-climb waits, and only while there is a readout it would displace.
+ * Whether a freshly hovered card should use the longer delay while the cursor climbs to the readout.
  */
 export const shouldDeferInspectSwitch = (options: {
     climbing: boolean;

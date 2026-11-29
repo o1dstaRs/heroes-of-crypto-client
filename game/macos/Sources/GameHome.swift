@@ -20,6 +20,7 @@ struct GameHome: View {
     let music: StartupMusic
     let signInTitle: String?
     let openArena: () -> Void
+    let openRankedTest: (() -> Void)?
     let openLobby: () -> Void
     let openSkirmish: () -> Void
     let openStatistics: () -> Void
@@ -64,6 +65,10 @@ struct GameHome: View {
             VStack(alignment: .trailing, spacing: 9) {
                 GameModeButton(title: "Ranked Arena", detail: "Find an opponent and climb the ladder",
                                titleSize: titleSize, action: openArena)
+                if let openRankedTest {
+                    GameModeButton(title: "Ranked AI Test", detail: "Choose a doctrine and practice against AI",
+                                   titleSize: titleSize, action: openRankedTest)
+                }
                 GameModeButton(title: "Lobby", detail: "Create or join a custom game",
                                titleSize: titleSize, action: openLobby)
                 GameModeButton(title: "Local Sandbox", detail: "Build armies and battle offline",

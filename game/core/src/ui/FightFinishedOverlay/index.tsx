@@ -17,6 +17,7 @@ import { HOC_GAME_FONT_FAMILY } from "../../fontFamilies";
 import { images } from "../../generated/image_imports";
 import { usePixiManager } from "../../pixi/PixiGameManager";
 import { IFightDeathEntry, IFightResultSetup, IVisibleState } from "../../scenes/VisibleState";
+import { FIGHT_RESULTS_TIMING } from "../../settings/fightResultsTiming";
 import { CreaturePortraitImage } from "../CreaturePortraitImage";
 import { MatchupPlayerTooltip, type MatchupPlayer } from "../MatchupOverlay";
 import { matchupTeamTone } from "../matchupOverlayTone";
@@ -1326,7 +1327,7 @@ export const FightFinishedOverlay: React.FC<FightFinishedOverlayProps> = ({
                 component={motion.div}
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
-                transition={{ duration: 0.2, ease: "easeOut" }}
+                transition={{ duration: FIGHT_RESULTS_TIMING.panelFadeSeconds, ease: "easeOut" }}
                 sx={{
                     position: "relative",
                     zIndex: 2,

@@ -179,6 +179,7 @@ export class ArbalesterIdlePager {
     private readonly ends: number[];
     private readonly duration: number;
     private displayedPage?: number;
+    private displayedTexture?: Texture;
     private disposed = false;
     public constructor(
         public readonly format: ArbalesterIdlePages,
@@ -219,6 +220,7 @@ export class ArbalesterIdlePager {
         if (texture && !texture.destroyed) {
             apply(texture, frame);
             this.displayedPage = pageIndex;
+            this.displayedTexture = texture;
         }
         for (const retained of this.retained) {
             if (this.retainShortLoop && this.format.pages.length <= 4) continue;
@@ -227,6 +229,13 @@ export class ArbalesterIdlePager {
             this.retained.delete(retained);
         }
         return !!texture && !texture.destroyed;
+    }
+    public retainDisplayedFrame(texture: Texture): (() => void) | undefined {
+        if (this.disposed || this.displayedTexture !== texture || this.displayedPage === undefined) return;
+        const page = this.format.pages[this.displayedPage];
+        const owner = Symbol();
+        this.pool.retain(page, this.format, owner);
+        return () => this.pool.release(page, owner);
     }
     public dispose(): void {
         if (this.disposed) return;

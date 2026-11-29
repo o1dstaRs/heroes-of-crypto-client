@@ -14,10 +14,14 @@ enum BattlefieldOptics {
         let time: TimeInterval
         var burst: TimeInterval = -1
         var bodyID: Int? = nil
+        var mirrored = false
+        var bodyMask: BodyMask? = nil
+        var frontFilm: BodyMask? = nil
 
         var bounds: CGRect {
-            CGRect(x: center.x - radii.width * 1.06, y: center.y - radii.height * 1.06,
-                   width: radii.width * 2.12, height: radii.height * 2.12)
+            let limit: CGFloat = medium == .water ? 1.08 : 1.06
+            return CGRect(x: center.x - radii.width * limit, y: center.y - radii.height * limit,
+                          width: radii.width * limit * 2, height: radii.height * limit * 2)
         }
     }
 
@@ -53,15 +57,15 @@ enum BattlefieldOptics {
 
     @ViewBuilder
     static func compose<Scene: View>(_ scene: Scene, size: CGSize, scale: CGFloat, fields: [Field],
-                                     bodyMasks: () -> [Int: BodyMask]) -> some View {
-        if size.width > 0, size.height > 0, !fields.isEmpty {
+                                     waterFields: (() -> [Field])? = nil) -> some View {
+        if size.width > 0, size.height > 0, !fields.isEmpty || waterFields != nil {
             let renderer = ImageRenderer(content: scene.frame(width: size.width, height: size.height))
             let scale = min(max(scale, 1), 2)
             let _ = renderer.scale = scale
             if let image = renderer.cgImage {
                 ZStack(alignment: .topLeading) {
                     Image(decorative: image, scale: scale)
-                    if let patch = refract(image, viewport: size, scale: scale, fields: fields, bodyMasks: bodyMasks()) {
+                    if let patch = refract(image, viewport: size, scale: scale, fields: (waterFields?() ?? []) + fields) {
                         Image(decorative: patch.image, scale: scale)
                             .position(x: patch.bounds.midX, y: patch.bounds.midY)
                     }
@@ -86,14 +90,18 @@ enum BattlefieldOptics {
 
         var scene = base.clampedToExtent()
         for field in sources where field.medium == .water {
-            let body = field.bodyID.flatMap { bodyMasks[$0] }?.texture(viewport: viewport, scale: scale)
+            let body = (field.bodyMask ?? field.bodyID.flatMap { bodyMasks[$0] })?.texture(viewport: viewport, scale: scale)
             let bounds = body?.extent ?? .zero
+            let film = field.frontFilm?.texture(viewport: viewport, scale: scale)
+            let filmBounds = film?.extent ?? .zero
             let transparent = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0))
                 .cropped(to: base.extent)
             let arguments: [Any] = [
-                scene, body ?? transparent, region(field, viewport: viewport, scale: scale),
+                scene, body ?? transparent, film ?? transparent, region(field, viewport: viewport, scale: scale),
                 CIVector(x: bounds.minX, y: bounds.minY, z: bounds.maxX, w: bounds.maxY),
+                CIVector(x: filmBounds.minX, y: filmBounds.minY, z: filmBounds.maxX, w: filmBounds.maxY),
                 CIVector(x: field.strength, y: field.time, z: field.burst, w: scale),
+                CIVector(x: field.mirrored ? -1 : 1, y: field.strength),
             ]
             let padding = ceil(4 * scale) + 1
             guard let next = waterKernel?.apply(extent: base.extent, roiCallback: { _, area in
@@ -164,49 +172,9 @@ enum BattlefieldOptics {
             """)
     }()
 
-    private static let waterKernel = CIKernel(source: """
-        vec3 waterWave(vec2 p, float time) {
-            vec4 angle = vec4(dot(p,vec2(4.3,3.1)),dot(p,vec2(-3.4,5.2)),
-                              dot(p,vec2(10.2,-7.6)),dot(p,vec2(15.3,12.1)))+time*vec4(-1.14,.89,-1.72,2.05);
-            vec4 amplitude = vec4(.017,.012,.004,.003);
-            vec4 slope = cos(angle)*amplitude;
-            return vec3(dot(sin(angle),amplitude),dot(slope,vec4(4.3,-3.4,10.2,15.3)),
-                        dot(slope,vec4(3.1,5.2,-7.6,12.1)));
-        }
-        float bodyAlpha(sampler body, vec4 bounds, vec2 p) {
-            vec2 inside = step(bounds.xy,p)*step(p,bounds.zw);
-            return sample(body,samplerTransform(body,p)).a*inside.x*inside.y;
-        }
-        kernel vec4 water(sampler scene, sampler body, vec4 region, vec4 bounds, vec4 state) {
-            vec2 p = destCoord();
-            vec4 unchanged = sample(scene,samplerTransform(scene,p));
-            vec2 q = (p-region.xy)/region.zw;
-            q.y = -q.y;
-            float radius = length(q);
-            if (radius>1.06 || state.z>=.40) return unchanged;
-            vec3 wave = waterWave(q,state.y);
-            float surface = radius-wave.x;
-            vec2 x = q+vec2(1./region.z,0.);
-            vec2 y = q+vec2(0.,1./region.w);
-            float aa = max(abs(length(x)-waterWave(x,state.y).x-surface)+abs(length(y)-waterWave(y,state.y).x-surface),.002);
-            float mask = (1.-smoothstep(1.-aa,1.+aa,surface))*state.x;
-            if (state.z>=0.) {
-                vec2 tear = q-vec2(.30,-.28);
-                float angle = atan(tear.y,tear.x);
-                float edge = length(tear)-max(0.,state.z-.025)*7.4+
-                             sin(angle*3.+state.z*12.)*.035+sin(angle*5.-state.z*9.)*.018;
-                mask *= smoothstep(-.025,.025,edge)*(1.-smoothstep(.20,.40,state.z));
-            }
-            vec2 bend = (-q*.10+wave.yz*.32)*
-                        sqrt(max(0.,1.-min(surface*surface,1.)))*(1.-smoothstep(.80,1.,surface));
-            vec2 offset = bend*vec2(region.z,-region.w);
-            offset *= min(1.,4.*state.w/max(.001,length(offset)))*state.x;
-            // Guard the destination and the entire short ray, including thin limbs or a trident.
-            float silhouette = max(bodyAlpha(body,bounds,p),max(bodyAlpha(body,bounds,p+offset*.5),bodyAlpha(body,bounds,p+offset)));
-            offset *= mix(1.,.12,smoothstep(.015,.55,silhouette));
-            float displaced = length(q+bend)-waterWave(q+bend,state.y).x;
-            offset *= 1.-smoothstep(.97,1.,displaced);
-            return mix(unchanged,sample(scene,samplerTransform(scene,p+offset)),mask);
-        }
-        """)
+    private static let waterKernel: CIKernel? = {
+        guard let url = Bundle.main.url(forResource: "water-shield-optics", withExtension: "cikernel"),
+              let source = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        return CIKernel(source: source)
+    }()
 }

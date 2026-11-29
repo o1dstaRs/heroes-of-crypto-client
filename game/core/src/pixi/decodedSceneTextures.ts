@@ -27,13 +27,13 @@ interface HalvingWorkerClient {
 }
 
 /**
- * One lazily started worker for the half-size atlases (see atlasHalvingWorker.ts for why). If it
- * cannot start or dies, every pending and later request rejects and the parser resamples in place.
+ * One lazily started worker for decoding and resampling atlases. If it cannot start or dies,
+ * every pending and later request rejects and the caller falls back to an in-place decode.
  */
 let halvingWorker: HalvingWorkerClient | null | undefined;
 const getHalvingWorker = (): HalvingWorkerClient | null => {
     if (halvingWorker !== undefined) return halvingWorker;
-    if (typeof Worker === "undefined") return (halvingWorker = null);
+    if (typeof window === "undefined" || typeof Worker === "undefined") return (halvingWorker = null);
     let worker: Worker;
     try {
         worker = new Worker(new URL("./atlasHalvingWorker.ts", import.meta.url), { type: "module" });
@@ -58,17 +58,39 @@ const getHalvingWorker = (): HalvingWorkerClient | null => {
         if ("bitmap" in event.data) request.resolve(event.data.bitmap);
         else request.reject(new Error(event.data.error));
     };
-    worker.onerror = () => failAll("Atlas halving worker failed");
+    worker.onerror = () => failAll("Atlas bitmap worker failed");
+    worker.onmessageerror = () => failAll("Atlas bitmap worker returned an unreadable result");
     halvingWorker = {
         scale: (blob, options, factor) =>
             new Promise<ImageBitmap>((resolve, reject) => {
                 const id = nextId++;
                 pending.set(id, { resolve, reject });
-                worker.postMessage({ id, blob, options, factor });
+                try {
+                    worker.postMessage({ id, blob, options, factor });
+                } catch (error) {
+                    pending.delete(id);
+                    reject(error);
+                }
             }),
     };
     return halvingWorker;
 };
+
+const decodeInAtlasWorker = (blob: Blob, options: ImageBitmapOptions, factor: number): Promise<ImageBitmap> => {
+    const worker = getHalvingWorker();
+    return worker ? worker.scale(blob, options, factor) : Promise.reject(new Error("No atlas bitmap worker"));
+};
+
+/** WebKit can decode a WebP on the caller's thread even when createImageBitmap returns a promise. */
+export function decodeAtlasBitmap(blob: Blob, options: ImageBitmapOptions, signal?: AbortSignal): Promise<ImageBitmap> {
+    signal?.throwIfAborted();
+    const worker = getHalvingWorker();
+    if (!worker) return createImageBitmap(blob, options);
+    return worker.scale(blob, options, 1).catch(() => {
+        signal?.throwIfAborted();
+        return createImageBitmap(blob, options);
+    });
+}
 
 const browserPlatform: DecodePlatform = {
     async fetchBlob(url) {
@@ -76,7 +98,7 @@ const browserPlatform: DecodePlatform = {
         if (!response.ok) throw new Error(`Scene texture request failed: ${response.status}`);
         return response.blob();
     },
-    decode: (blob, options) => createImageBitmap(blob, options),
+    decode: decodeAtlasBitmap,
     resize: async (bitmap, width, height) => {
         try {
             return await createImageBitmap(bitmap, { resizeWidth: width, resizeHeight: height, resizeQuality: "high" });
@@ -94,10 +116,7 @@ const browserPlatform: DecodePlatform = {
             return createImageBitmap(canvas);
         }
     },
-    decodeScaled: (blob, options, factor) => {
-        const worker = getHalvingWorker();
-        return worker ? worker.scale(blob, options, factor) : Promise.reject(new Error("No atlas halving worker"));
-    },
+    decodeScaled: decodeInAtlasWorker,
     supported: () => typeof createImageBitmap === "function",
     fallback: (url, asset, loader) => loadTextures.load!<Texture>(url, asset, loader),
 };

@@ -14,14 +14,25 @@ import {
     type FireBurnParticle,
 } from "../../core/src/scenes/sandbox/FireWallCrossingEffect";
 import { fireWallCrossingSchedule } from "../../core/src/scenes/sandbox/fireWallCrossing";
+import { createIceFragments, drawIceFragments, iceShatterSeed } from "../../core/src/scenes/sandbox/IceShatter";
 import type { SpellAtmosphereSample } from "../../core/src/scenes/sandbox/SpellAtmosphere";
 import { createFireParticleMaterials, SpellFireParticles } from "../../core/src/scenes/sandbox/SpellFireParticles";
 import { SpellFireSprites } from "../../core/src/scenes/sandbox/SpellFireSprites";
 import { ThunderbirdLightningProcedural } from "../../core/src/scenes/sandbox/ThunderbirdLightningProcedural";
 import type { WhirlpoolFootprint as Footprint } from "../../core/src/scenes/sandbox/WhirlpoolSprites";
-import { StunStars } from "../../core/src/scenes/StunStars";
+import { StunStars, stunBodySway } from "../../core/src/scenes/StunStars";
+import { refreshedIdlePhaseRatio } from "../../core/src/settings/idleTiming";
 import { STUN_ORBIT_DEFAULTS } from "../../core/src/settings/stunOrbitSettings";
-import { atlasSources, Container, Filter, materialPixels, recordLayer, Sprite, Texture } from "./spell-drawing";
+import {
+    atlasSources,
+    Container,
+    Filter,
+    Graphics,
+    materialPixels,
+    recordLayer,
+    Sprite,
+    Texture,
+} from "./spell-drawing";
 
 type Point = { x: number; y: number };
 type Cast = {
@@ -289,33 +300,56 @@ function render(frameTime: number, actors: Record<number, Point> = {}) {
 // Status stars have their own lifetime, independent of the cast and damage particles in the world layer.
 const statusRoot = new Container();
 statusRoot.scale.y = -1;
-const stunned = new Map<number, { flag: Container; effect: StunStars }>();
-function drawStunStars(timestamp: number, cell: number, stacks: ({ id: number } & Point)[]): Float32Array {
-    const ids = new Set(stacks.map(({ id }) => id));
-    for (const [id, { flag, effect }] of stunned) {
-        if (ids.has(id)) continue;
-        effect.destroy();
-        flag.destroy();
-        stunned.delete(id);
+const stunned = new Map<number, { flag: Container; effect: StunStars; seen: boolean }>();
+type StunStack = Point & { id: number; name: string; width: number; height: number; perspective: number };
+
+function sampleStunFeedback(timestamp: number, cell: number, stack: StunStack) {
+    let status = stunned.get(stack.id);
+    if (!status) {
+        status = { flag: new Container(), effect: new StunStars(), seen: true };
+        statusRoot.addChild(status.flag);
+        stunned.set(stack.id, status);
     }
-    for (const { id, x, y } of stacks) {
-        let status = stunned.get(id);
-        if (!status) {
-            status = { flag: new Container(), effect: new StunStars() };
-            statusRoot.addChild(status.flag);
-            stunned.set(id, status);
+    status.seen = true;
+    status.flag.position.set(stack.x, -stack.y);
+    status.effect.update(
+        status.flag as unknown as PixiContainer,
+        timestamp,
+        cell,
+        stack.width,
+        stack.height,
+        STUN_ORBIT_DEFAULTS,
+    );
+    const phase = refreshedIdlePhaseRatio(String(stack.id), stack.name);
+    return {
+        bodyX: stunBodySway(timestamp, cell * stack.perspective, phase).x * status.effect.root.alpha,
+        commands: recordLayer(status.effect.root as unknown as Container),
+    };
+}
+
+function endStunFrame(reset = false): boolean {
+    for (const [id, status] of stunned) {
+        if (!reset && status.seen) status.seen = false;
+        else {
+            status.effect.destroy();
+            status.flag.destroy();
+            stunned.delete(id);
         }
-        status.flag.position.set(x, -y);
-        status.effect.update(
-            status.flag as unknown as PixiContainer,
-            timestamp,
-            cell,
-            Math.max(17, cell * 0.42),
-            Math.max(9, cell * 0.2),
-            STUN_ORBIT_DEFAULTS,
-        );
     }
-    return recordLayer(statusRoot, [1, 0, 0, 1, 0, 0]);
+    return stunned.size > 0;
+}
+
+const iceShards = new Graphics();
+const iceFragmentSets = new Map<number, ReturnType<typeof createIceFragments>>();
+function sampleIceShatter(id: number, age: number, width: number, height: number): Float32Array {
+    let shards = iceFragmentSets.get(id);
+    if (!shards) {
+        if (iceFragmentSets.size >= 64) iceFragmentSets.clear();
+        shards = createIceFragments(iceShatterSeed(String(id)));
+        iceFragmentSets.set(id, shards);
+    }
+    drawIceFragments(iceShards as unknown as Parameters<typeof drawIceFragments>[0], shards, age, width, height);
+    return recordLayer(iceShards);
 }
 
 Object.assign(globalThis, {
@@ -323,7 +357,9 @@ Object.assign(globalThis, {
         materialPixels,
         begin,
         render,
-        drawStunStars,
+        sampleStunFeedback,
+        endStunFrame,
+        sampleIceShatter,
         setWalls(cells: Wall[], size: number, changedAt?: number) {
             if (!walls.length && cells.length) wallStarted = changedAt;
             walls = cells;

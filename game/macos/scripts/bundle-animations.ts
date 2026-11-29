@@ -538,6 +538,7 @@ export async function bundleAnimations(
                                 cases: idle.placementCases,
                                 flagAnimation: idle.flagAnimation,
                                 standing: idle.standingPlacement,
+                                walk: references.get(name)?.walk?.walkReference,
                                 canvasInset: name === "Leprechaun" ? leprechaunIdleInset : undefined,
                             },
                         ];
@@ -708,11 +709,14 @@ export async function bundleAnimations(
                 const idleFraming = creature === "Wolf" ? undefined : board.idleFraming;
                 const canvas = idleFraming ?? board.actionScale;
                 const profile = framing[creature];
-                const baseHeight = profile.heightCells * (canvas?.square ? profile.squareScale : 1);
-                const canvasRegistration = canvas && {
-                    x: canvas.xCells / (baseHeight * profile.scaleX * profile.widthScale),
-                    y: canvas.yCells / (baseHeight * profile.scaleY),
+                const registerCanvas = (pose: NonNullable<typeof canvas>): ClipRegistration => {
+                    const height = profile.heightCells * (pose.square ? profile.squareScale : 1);
+                    return {
+                        x: pose.xCells / (height * profile.scaleX * profile.widthScale),
+                        y: pose.yCells / (height * profile.scaleY),
+                    };
                 };
+                const canvasRegistration = canvas && registerCanvas(canvas);
                 const idleRegistration = idleFraming &&
                     canvasRegistration && {
                         ...canvasRegistration,
@@ -737,14 +741,20 @@ export async function bundleAnimations(
                         ),
                 );
                 // Existing sole and per-frame registrations take precedence over a clip-wide scale.
-                const registration =
-                    board.actionScale &&
-                    canvasRegistration &&
-                    creature !== "Wolf" &&
-                    creature !== "Arbalester" &&
-                    !authoredRegistration.some(hasRegistration)
-                        ? board.frames.map(() => canvasRegistration)
-                        : authoredRegistration;
+                const walk = board.walkReference;
+                const registration = walk
+                    ? walk.framing.map((pose, index) =>
+                          pose
+                              ? { ...registerCanvas(pose), anchorX: pose.anchorX, foot: pose.foot }
+                              : authoredRegistration[index],
+                      )
+                    : board.actionScale &&
+                        canvasRegistration &&
+                        creature !== "Wolf" &&
+                        creature !== "Arbalester" &&
+                        !authoredRegistration.some(hasRegistration)
+                      ? board.frames.map(() => canvasRegistration)
+                      : authoredRegistration;
                 const frameSources =
                     creature === "Wolf" && shaderRenderer && (action === "hit" || action === "death")
                         ? await bakeWolfReaction(
@@ -762,7 +772,11 @@ export async function bundleAnimations(
                     ...timeline,
                     idleWind,
                     footAnchor,
-                    walk: board.walk,
+                    walk: board.walk && {
+                        ...board.walk,
+                        introHoldsMs: walk?.introHoldsMs,
+                        landing: walk?.landing,
+                    },
                     impactFrame: sourceMeta?.impactFrameIndex,
                     releaseFrame: sourceMeta?.releaseFrameIndex,
                     bowRelease: bowRelease(creature, action, sourceMeta),

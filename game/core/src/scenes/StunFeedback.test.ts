@@ -207,8 +207,15 @@ test("Freeze retains its static ice visual, while Whirlpool cannot hide another 
     f.apply("Blindness");
     f.apply("Freeze");
     f.draw();
+    const iceFrame = f.view.sprite.texture;
+    const filters = f.view.sprite.filters?.length ?? 0;
+    expect(f.unit.getShatterInfo()?.frozen).toBe(true);
+    expect(filters).toBeGreaterThan(0);
+    expect(f.view.sprite.tint).toBe(0xffffff);
+    f.view.sprite.texture = Texture.EMPTY;
     f.time(1500);
     f.draw();
+    expect(f.view.sprite.texture).toBe(iceFrame);
     expect(f.view.stunStars?.root.visible ?? false).toBe(false);
     expect(point(f.view.sprite)).toEqual(base);
     f.unit.deleteEffect("Freeze");
@@ -216,6 +223,8 @@ test("Freeze retains its static ice visual, while Whirlpool cannot hide another 
     properties.applied_debuffs.push("Whirlpool");
     properties.applied_debuffs_laps.push(2);
     f.draw();
+    expect(f.unit.getShatterInfo()?.frozen).toBe(false);
+    expect(f.view.sprite.filters?.length ?? 0).toBeLessThan(filters);
     expect(f.view.stunStars?.root.visible).toBe(true);
     f.unit.deleteEffect("Blindness");
     f.draw();

@@ -85,5 +85,29 @@ extension SkirmishSmoke {
         let gone = try BattlefieldOptics.refract(image, viewport: size, scale: 2, fields: [vanished])
             .unwrap("an expired water field failed to preserve its input")
         try require(try changes(gone) == 0, "Water Shield still warped the board after its tear disappeared")
+
+        let rules = BattleWaterShieldRules.bundled
+        try require(rules.shellSeconds == 2.2 && rules.ringSeconds == 0.55 && rules.filmSeconds == 0.4,
+                    "the app did not load the web's shield timings")
+        let pose = BattleWaterShield.Pose(origin: CGPoint(x: 72, y: 78), size: CGSize(width: 65, height: 66),
+                                         anchor: CGPoint(x: 0.52, y: 0.92), facing: -1,
+                                         floor: CGPoint(x: 72, y: 83), cellWidth: 50, opacity: 1)
+        let viewport = CGRect(origin: .zero, size: size)
+        func film(_ age: TimeInterval) throws -> BattleWaterShield.Film {
+            try BattleWaterShield.film(pose, time: 1, age: age, scale: 2, viewport: viewport)
+                .unwrap("the web's Water Shield shader did not render on Metal")
+        }
+        func coverage(_ image: CGImage) throws -> Int {
+            let pixels = try (image.dataProvider?.data).unwrap("missing film pixels") as Data
+            return stride(from: 3, to: pixels.count, by: 4).filter { pixels[$0] > 8 }.count
+        }
+        let intact = try film(-1), torn = try film(0.17), spray = try film(0.47), dry = try film(2.19)
+        let front = try coverage(intact.front), rear = try coverage(intact.rear)
+        let tornPixels = try coverage(torn.front), sprayPixels = try coverage(spray.front), dryPixels = try coverage(dry.front)
+        try require(front > rear && rear > 0 && torn.bounds.width > intact.bounds.width &&
+                    tornPixels != front && sprayPixels > 0 && sprayPixels < front && dryPixels == 0,
+                    "the shared film, tearing, or settling phases did not produce distinct frames")
+        try require(pose.center.x > pose.origin.x && abs(pose.radii.width - 50 * 0.475) < 0.001 &&
+                    pose.groundY > 0.97, "the shield did not follow the mirrored sprite anchor and world floor")
     }
 }

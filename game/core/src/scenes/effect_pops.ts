@@ -26,23 +26,6 @@ import { satyrSpellFlagKind } from "./satyrSpellFlagEffects";
  */
 export const isAuraEffectName = (name: string): boolean => HoCConfig.isAuraEffectName(name);
 
-/**
- * Passive "team mark" effects a creature applies as a side effect of attacking — not a deliberately-cast
- * debuff. From the player's point of view these are ambient bonuses (grouped with the creature's auras),
- * so they must not pop either. Pegasus's "Pegasus Light" (applied to whoever it attacks, so allies
- * attacking that target gain morale) is one such: it isn't in aura_effects.json (it's a regular
- * EFFECT-type ability), hence this explicit list.
- */
-const NON_ANIMATABLE_PASSIVE_EFFECT_NAMES: ReadonlySet<string> = new Set([
-    "Pegasus Light",
-    "Sharpened Weapons Blessing",
-    "Tie up the Horses Blessing",
-    "Luck Blessing",
-    "Sylvan Focus Blessing",
-    "Pegasus Might Blessing",
-    "Wolf Trail Blessing",
-]);
-
 export const LIFE_BUFF_FLAG_EFFECTS = {
     Blessing: "life_blessing",
     "Spiritual Armor": "life_spiritual_armor",
@@ -114,7 +97,8 @@ export function battleRoarAppliedUnitIds(events: readonly GameEvent[] | undefine
 export const isMoraleEffectName = (name: string): boolean => name === "Morale" || name === "Dismorale";
 
 export function isPassiveEffectName(name: string): boolean {
-    return isAuraEffectName(name) || NON_ANIMATABLE_PASSIVE_EFFECT_NAMES.has(name);
+    // Team blessings are reapplied by stack-power refreshes. The castable spell is plain "Blessing".
+    return isAuraEffectName(name) || name.endsWith(" Blessing") || name === "Pegasus Light";
 }
 
 /**

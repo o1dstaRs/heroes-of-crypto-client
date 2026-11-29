@@ -310,7 +310,7 @@ export interface IGameplayDrawContext {
     hoveredUnitFootprint?: IHoveredUnitFootprint;
     sidebarUnitRanges?: {
         xy: HoCMath.XY;
-        attackRange: number; // World distance radius
+        shotRange?: ShotRangeOverlay;
         auraRanges: { range: number; isBuff: boolean }[]; // Range in cells
         footprint: IFootprintExtent;
         auraOwner?: { name: string; id: string; team?: TeamType };
@@ -535,11 +535,10 @@ export class SandboxDrawer {
 
         // 0.5 Sidebar Unit Range (New Feature)
         if (sidebarUnitRanges) {
-            const { xy, attackRange, auraRanges, footprint, auraOwner } = sidebarUnitRanges;
-            SandboxDrawer.drawAuraAndAttackRanges(
+            const { xy, auraRanges, footprint, auraOwner } = sidebarUnitRanges;
+            SandboxDrawer.drawAuraRanges(
                 g,
                 xy,
-                attackRange,
                 auraOwnerIsMoving(auraOwner?.id) ? [] : auraRanges,
                 footprint,
                 gs,
@@ -554,10 +553,9 @@ export class SandboxDrawer {
         // 0.51 Hovered Aura Ranges
         if (hoveredAuraRanges && !auraOwnerIsMoving(hoveredAuraRanges.auraOwner?.id)) {
             const { xy, auraRanges, footprint, auraOwner } = hoveredAuraRanges;
-            SandboxDrawer.drawAuraAndAttackRanges(
+            SandboxDrawer.drawAuraRanges(
                 g,
                 xy,
-                0,
                 auraRanges,
                 footprint,
                 gs,
@@ -585,11 +583,9 @@ export class SandboxDrawer {
                     width: currentActiveUnit.getFootprintWidth(),
                     height: currentActiveUnit.getFootprintHeight(),
                 };
-                // Draw only Aura ranges (skip attack range as it's handled elsewhere or we can add it if needed)
-                SandboxDrawer.drawAuraAndAttackRanges(
+                SandboxDrawer.drawAuraRanges(
                     g,
                     xy,
-                    0,
                     auraRanges,
                     footprint,
                     gs,
@@ -602,32 +598,12 @@ export class SandboxDrawer {
             }
         }
 
-        // 1. Shift Selected Shot Range (Same style as Active)
-        if (shiftSelectedShotRange) {
-            const { xy, distance, verticalDistance = distance } = shiftSelectedShotRange;
-            SandboxDrawer.drawShotRangeSquare(
-                g,
-                xy,
-                distance,
-                verticalDistance,
-                gs,
-                shotRangePulsePhase,
-                SHOT_RANGE_COLOR,
-                narrowingLayers,
-                shotRangeCornerContainer,
-                shotRangeCornerPool,
-                shotRangeCornerTextureForColor(
-                    SHOT_RANGE_COLOR,
-                    shotRangeCornerTexture,
-                    shotRangeCornerFriendlyTexture,
-                    shotRangeCornerEnemyTexture,
-                ),
-            );
-        }
-
-        // 2. Shot range ring (Active Unit)
-        if (currentActiveShotRange && !isActiveUnitMoving) {
-            const { xy, distance, verticalDistance = distance, color = SHOT_RANGE_COLOR } = currentActiveShotRange;
+        const drawShotRange = ({
+            xy,
+            distance,
+            verticalDistance = distance,
+            color = SHOT_RANGE_COLOR,
+        }: ShotRangeOverlay) =>
             SandboxDrawer.drawShotRangeSquare(
                 g,
                 xy,
@@ -646,35 +622,21 @@ export class SandboxDrawer {
                     shotRangeCornerEnemyTexture,
                 ),
             );
-        }
-
-        // Hover inspection is the player's immediate focus. Paint it after the active unit's neutral range
-        // so an enemy with identical bounds remains visibly red instead of being covered by the grey frame.
+        const activeRange = isActiveUnitMoving ? undefined : currentActiveShotRange;
+        const hoverRange = !fightStarted || !isActiveUnitMoving ? hoveredShotRange : undefined;
+        const sidebarRange = sidebarUnitRanges?.shotRange;
         if (
-            hoveredShotRange &&
-            (!fightStarted || !isActiveUnitMoving) &&
-            (!currentActiveShotRange || !sameShotRangeOverlay(hoveredShotRange, currentActiveShotRange))
+            sidebarRange &&
+            ![shiftSelectedShotRange, activeRange, hoverRange].some(
+                (range) => range && sameShotRangeOverlay(sidebarRange, range),
+            )
         ) {
-            const { xy, distance, verticalDistance = distance, color = SHOT_RANGE_COLOR } = hoveredShotRange;
-            SandboxDrawer.drawShotRangeSquare(
-                g,
-                xy,
-                distance,
-                verticalDistance,
-                gs,
-                shotRangePulsePhase,
-                color,
-                narrowingLayers,
-                shotRangeCornerContainer,
-                shotRangeCornerPool,
-                shotRangeCornerTextureForColor(
-                    color,
-                    shotRangeCornerTexture,
-                    shotRangeCornerFriendlyTexture,
-                    shotRangeCornerEnemyTexture,
-                ),
-            );
+            drawShotRange(sidebarRange);
         }
+        if (shiftSelectedShotRange) drawShotRange(shiftSelectedShotRange);
+        if (activeRange) drawShotRange(activeRange);
+        // Hover inspection is drawn last so coinciding enemy bounds keep their team color.
+        if (hoverRange && (!activeRange || !sameShotRangeOverlay(hoverRange, activeRange))) drawShotRange(hoverRange);
 
         const hasHoveredMovement = !!hoveredUnitMoveRange?.length && !sc_isAnimating;
 
@@ -810,10 +772,9 @@ export class SandboxDrawer {
             drawUnitFootprint(g, cells, gs, { width, color: 0xffe2a0, alpha: 0.44 }, { color: 0xffc85a, alpha: 0.14 });
         }
     }
-    private static drawAuraAndAttackRanges(
+    private static drawAuraRanges(
         g: Graphics,
         xy: HoCMath.XY,
-        attackRange: number,
         auraRanges: { range: number; isBuff: boolean }[],
         footprint: IFootprintExtent,
         gs: GridSettings,
@@ -838,25 +799,6 @@ export class SandboxDrawer {
             | "abominationGustContainer"
         >,
     ): void {
-        // Shot reach of a unit selected in the sidebar.
-        //
-        // Drawn as a RECTANGLE, like the aura fields below and like the live shot-range bounds, because
-        // reach on this board is measured in cells: a circle claims the diagonal corners are out of range
-        // when they are not, and it was the last visual still speaking the pre-grid vocabulary — the
-        // "thin cyan ring" that read as leftover next to everything else. Half-extents come off the
-        // FOOTPRINT for the same reason the auras do: a 2x1 body measured from its centre would otherwise
-        // advertise half a cell of reach it does not have on its short axis.
-        if (attackRange > 0) {
-            const cellSize = gs.getCellSize();
-            const extentX = attackRange + (footprint.width / 2) * cellSize - cellSize * 0.055;
-            const extentY = attackRange + (footprint.height / 2) * cellSize - cellSize * 0.055;
-            g.poly(projectedRectPoints(xy.x - extentX, xy.y - extentY, xy.x + extentX, xy.y + extentY, gs)).stroke({
-                width: 1.5,
-                color: 0x00ffff,
-                alpha: 0.5 * alphaMultiplier,
-            });
-        }
-
         // Aura ranges are soft energy fields. The edge stays slightly inside the outer grid separators,
         // while broad, fading square waves travel from the owner toward the aura's full reach.
         if (auraRanges && auraRanges.length > 0) {
@@ -1149,11 +1091,14 @@ export class SandboxDrawer {
         gs: GridSettings,
         narrowingLayers = 0,
     ): ShotRangeBounds | undefined {
-        const inset = narrowingLayers * gs.getCellSize();
-        const left = Math.max(xy.x - horizontalHalfExtent, gs.getMinX() + inset);
-        const right = Math.min(xy.x + horizontalHalfExtent, gs.getMaxX() - inset);
-        const bottom = Math.max(xy.y - verticalHalfExtent, gs.getMinY() + inset);
-        const top = Math.min(xy.y + verticalHalfExtent, gs.getMaxY() - inset);
+        const cell = gs.getCellSize();
+        const inset = narrowingLayers * cell;
+        // Inspection can sample a sprite while it moves between cells. The frame belongs on the grid.
+        const border = (point: number, min: number): number => min + Math.round((point - min) / cell) * cell;
+        const left = Math.max(border(xy.x - horizontalHalfExtent, gs.getMinX()), gs.getMinX() + inset);
+        const right = Math.min(border(xy.x + horizontalHalfExtent, gs.getMinX()), gs.getMaxX() - inset);
+        const bottom = Math.max(border(xy.y - verticalHalfExtent, gs.getMinY()), gs.getMinY() + inset);
+        const top = Math.min(border(xy.y + verticalHalfExtent, gs.getMinY()), gs.getMaxY() - inset);
         const width = right - left;
         const height = top - bottom;
         return width > 0 && height > 0 ? { left, bottom, width, height } : undefined;

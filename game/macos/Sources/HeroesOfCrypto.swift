@@ -1,9 +1,10 @@
 import SwiftUI
+import WebKit
 
 @main
 struct HeroesOfCrypto: App {
     private enum Screen: Equatable {
-        case home, skirmish, sandboxInvite, statistics, online(RankedDestination), premium
+        case home, skirmish, sandboxInvite, statistics, online(RankedDestination), premium, localRankedTest
 
         var destination: RankedDestination? {
             if case let .online(destination) = self { return destination }
@@ -26,6 +27,7 @@ struct HeroesOfCrypto: App {
     @State private var premiumSignIn = false
     @State private var sandboxArtwork: SandboxLoadingScreen.Artwork?
     @State private var cursor = SandboxCursorController()
+    private let localRankedTest: LocalRankedTest?
     private let statisticsAPI = RankedStatisticsAPI()
     private let coopAPI = NativeCoopAPI()
 
@@ -37,11 +39,20 @@ struct HeroesOfCrypto: App {
         _model = State(initialValue: SkirmishModel(audio: audio))
         _startupMusic = State(initialValue: StartupMusic(audio: audio))
         _ranked = State(initialValue: RankedWebSession(preferences: online, audio: audio))
+        localRankedTest = LocalRankedTest.load(preferences: online, audio: audio)
     }
 
     var body: some Scene {
         Window(GameWindow.title, id: "home") {
             content
+                .background {
+                    if screen != .skirmish {
+                        GameEscapeKey(webView: hostedEscapeTarget) {
+                            if screen != .home { goBack() }
+                        }
+                        .accessibilityHidden(true)
+                    }
+                }
                 .environment(\.locale, Locale(identifier: onlinePreferences.get(.language)))
                 .navigationTitle(screen == .skirmish ? GameWindow.sandboxTitle : GameWindow.title)
                 .frame(minWidth: 570, minHeight: 560)
@@ -51,8 +62,12 @@ struct HeroesOfCrypto: App {
                     startupMusic.refresh()
                     model.refreshAudioMix()
                     ranked.syncPreferences()
+                    localRankedTest?.web.syncPreferences()
                 }
-                .onChange(of: onlinePreferences.values) { ranked.syncPreferences() }
+                .onChange(of: onlinePreferences.values) {
+                    ranked.syncPreferences()
+                    localRankedTest?.web.syncPreferences()
+                }
                 .onChange(of: account.account) { _, profile in
                     if profile?.verified != true { ranked.reset() }
                 }
@@ -105,6 +120,13 @@ struct HeroesOfCrypto: App {
                     Button("Reload \(destination.title)", action: ranked.retry)
                         .keyboardShortcut("r", modifiers: .command)
                         .disabled(ranked.view == nil || ranked.loading)
+                } else if screen == .localRankedTest, let localRankedTest {
+                    Button("Reload Ranked AI Test") {
+                        if localRankedTest.web.view != nil { localRankedTest.web.retry() }
+                        else { localRankedTest.connect() }
+                    }
+                    .keyboardShortcut("r", modifiers: .command)
+                    .disabled(localRankedTest.web.loading || localRankedTest.account.activity != nil)
                 } else if screen != .statistics {
                     Button("Restart Sandbox") {
                         if screen == .skirmish || model.battle != nil { model.restart() }
@@ -134,6 +156,8 @@ struct HeroesOfCrypto: App {
                 .onExitCommand(perform: goBack)
         } else if let destination = screen.destination, account.verifiedSession != nil {
             InAppRanked(session: ranked, account: account, notifications: appDelegate.notifications, destination: destination)
+        } else if screen == .localRankedTest, let localRankedTest {
+            InAppLocalRankedTest(test: localRankedTest)
         } else if screen == .premium && !premiumSignIn {
             InAppPremium(session: premium, account: account, handle: handlePremium)
         } else {
@@ -149,7 +173,8 @@ struct HeroesOfCrypto: App {
                         else if screen == .sandboxInvite { "Co-op Sandbox" }
                         else { screen.destination?.title }
                     GameHome(account: account, music: startupMusic, signInTitle: signInTitle,
-                             openArena: showRanked, openLobby: showLobby, openSkirmish: { screen = .skirmish },
+                             openArena: showRanked, openRankedTest: localRankedTest == nil ? nil : { screen = .localRankedTest },
+                             openLobby: showLobby, openSkirmish: { screen = .skirmish },
                              openStatistics: showStatistics, openPremium: showPremium, closeSignIn: goBack)
                 }
             }
@@ -160,6 +185,17 @@ struct HeroesOfCrypto: App {
 
     private func showRanked() {
         showOnline(.arena)
+    }
+
+    private var hostedEscapeTarget: WKWebView? {
+        if screen.destination != nil, account.verifiedSession != nil, ranked.problem == nil, !ranked.loading {
+            return ranked.view
+        }
+        if screen == .localRankedTest, let localRankedTest, localRankedTest.account.verifiedSession != nil,
+           localRankedTest.web.problem == nil, !localRankedTest.web.loading {
+            return localRankedTest.web.view
+        }
+        return nil
     }
 
     private func showLobby() {
@@ -314,13 +350,16 @@ private struct SkirmishWindow: View {
             suggestion = advice
             suggestionTurn = revision
         }
-        .onExitCommand {
-            if showsLoading { closeSandbox() }
-            else if model.isReplaying { model.finishReplay() }
-            else if model.showsFightResults { model.setFightResultsVisible(false) }
-            else if model.spellbookOpen { model.closeSpellbook() }
-            else { model.cancelSelection() }
-        }
+        .background { GameEscapeKey(perform: handleEscape).accessibilityHidden(true) }
+        .onExitCommand(perform: handleEscape)
+    }
+
+    private func handleEscape() {
+        if showsLoading || model.battle == nil { closeSandbox() }
+        else if model.isReplaying { model.finishReplay() }
+        else if model.showsFightResults { model.setFightResultsVisible(false) }
+        else if model.spellbookOpen { model.closeSpellbook() }
+        else { model.cancelSelection() }
     }
 
     private var suggestionAccount: NativeAccountSession? {

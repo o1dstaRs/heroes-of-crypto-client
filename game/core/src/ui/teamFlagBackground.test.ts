@@ -21,8 +21,8 @@ const store = new Map<string, string>();
 };
 
 const AMETHYST = ARMY_COLOR_PRESETS[0];
-const GREEN = "#176238";
-const RED = "#7b1928";
+const GREEN = "#197443";
+const RED = "#971d31";
 const AMETHYST_CLOTH = `#${AMETHYST.gradient[0].toString(16)}`;
 
 afterEach(() => {

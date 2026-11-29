@@ -47,6 +47,14 @@ import {
     type IGravechainWave,
 } from "@heroesofcrypto/common";
 import { RenderableUnit } from "../RenderableUnit";
+import { syncIceStatue } from "../IceStatueFilter";
+import {
+    createIceFragments,
+    drawIceFragments,
+    ICE_FRACTURE_SECONDS,
+    ICE_SHATTER_SECONDS,
+    iceShatterSeed,
+} from "./IceShatter";
 import { images } from "../../generated/image_imports";
 import { HOC_NUMERIC_ARIAL_FONT_FAMILY } from "../../fontFamilies";
 import { STATUS_EFFECT_APPEARANCE_SPEED } from "../../settings/statusEffectTiming";
@@ -138,28 +146,14 @@ interface IShatterGroup {
     shards: IShard[];
 }
 
-interface IIceCrystal {
-    node: Graphics;
-    x: number;
-    y: number;
-    vx: number;
-    vy: number;
-    spin: number;
-    delay: number;
-    life: number;
-    gravity: number;
-    drag: number;
-    large: boolean;
-}
-
 interface IIceBreak {
     container: Container;
     body: Sprite;
-    iceShell: Graphics;
-    crackFlash: Graphics;
-    crystals: IIceCrystal[];
-    age: number;
-    burstAt: number;
+    shards: Graphics;
+    fragments: ReturnType<typeof createIceFragments>;
+    startedAtMs: number;
+    width: number;
+    height: number;
 }
 
 interface IDeathVfxInfo {
@@ -168,7 +162,9 @@ interface IDeathVfxInfo {
     y: number;
     scaleX: number;
     scaleY: number;
-    frozenShellHalf?: number;
+    frozen?: boolean;
+    rotation?: number;
+    releaseTexture?: () => void;
 }
 
 /** What killed a unit — recorded before its death visuals spawn so the animation can match the blow. */
@@ -631,8 +627,7 @@ interface IHealBurst {
     moteColor: number;
     motes: { angle: number; radius: number; speed: number }[];
 }
-const ICE_BREAK_BURST_S = 0.085;
-const ICE_BREAK_COLORS = [0x91d8ff, 0xbdeaff, 0x6fc5f2, 0xd9f6ff] as const;
+
 const CRAFT_TEXTURE_URLS = [images.craft_anvil, images.craft_hammer] as const;
 let craftTextureLeaseCount = 0;
 
@@ -1984,10 +1979,10 @@ export class CombatVisuals {
             group.container.destroy({ children: true });
         }
         this.shatterGroups.length = 0;
-        for (const iceBreak of this.iceBreaks) {
-            iceBreak.container.destroy({ children: true });
+        if (!keepDetachedOverlays) {
+            for (const iceBreak of this.iceBreaks) iceBreak.container.destroy({ children: true });
+            this.iceBreaks.length = 0;
         }
-        this.iceBreaks.length = 0;
         for (const cleave of this.cleaveDeaths) {
             cleave.container.destroy({ children: true });
         }
@@ -2229,7 +2224,7 @@ export class CombatVisuals {
 
         this.layoutFlagOverlays();
         this.stepShatters(dt);
-        this.stepIceBreaks(dt);
+        this.stepIceBreaks();
         this.stepCleaveDeaths(dt);
         this.stepDissolveDeaths(dt);
         this.stepFireSweeps(dt);
@@ -2351,222 +2346,59 @@ export class CombatVisuals {
             }
         }
     }
-    private createIceCrystal(width: number, height: number, color: number, large: boolean): Graphics {
-        const crystal = new Graphics();
-        if (large) {
-            crystal
-                .poly([
-                    0,
-                    -height * 0.5,
-                    width * 0.5,
-                    -height * 0.12,
-                    width * 0.34,
-                    height * 0.33,
-                    0,
-                    height * 0.5,
-                    -width * 0.36,
-                    height * 0.31,
-                    -width * 0.5,
-                    -height * 0.13,
-                ])
-                .fill({ color, alpha: 0.78 })
-                .stroke({ color: 0xeafaff, alpha: 0.9, width: 1, join: "round" });
-            crystal
-                .poly([0, -height * 0.5, width * 0.5, -height * 0.12, 0, height * 0.08])
-                .fill({ color: 0xf1fcff, alpha: 0.34 });
-            crystal
-                .poly([0, height * 0.08, width * 0.34, height * 0.33, 0, height * 0.5])
-                .fill({ color: 0x469dce, alpha: 0.3 });
-            crystal
-                .moveTo(0, -height * 0.5)
-                .lineTo(0, height * 0.5)
-                .moveTo(-width * 0.5, -height * 0.13)
-                .lineTo(0, height * 0.08)
-                .stroke({ color: 0xeafaff, alpha: 0.45, width: 0.8, cap: "round" });
-        } else {
-            crystal
-                .poly([0, -height * 0.5, width * 0.5, height * 0.12, 0, height * 0.5, -width * 0.45, height * 0.08])
-                .fill({ color, alpha: 0.86 })
-                .stroke({ color: 0xf1fcff, alpha: 0.85, width: 0.7, join: "round" });
-            crystal
-                .moveTo(0, -height * 0.42)
-                .lineTo(0, height * 0.38)
-                .stroke({ color: 0xffffff, alpha: 0.45, width: 0.55, cap: "round" });
-        }
-        return crystal;
-    }
-    private spawnIceBreak(info: IDeathVfxInfo): boolean {
-        const frame = info.texture?.frame;
-        if (!frame || frame.width <= 1 || frame.height <= 1) return false;
-
-        const worldW = Math.abs(info.scaleX) * frame.width;
-        const worldH = Math.abs(info.scaleY) * frame.height;
-        const bodySize = Math.min(worldW, worldH);
-        if (bodySize <= 1) return false;
-        const shellHalf = Math.max(info.frozenShellHalf ?? Math.max(worldW, worldH) * 0.54, bodySize * 0.54);
-        const shellSize = shellHalf * 2;
+    private spawnIceBreak(info: IDeathVfxInfo, unitId: string): boolean {
+        const frame = info.texture.orig;
+        const width = Math.abs(info.scaleX) * frame.width;
+        const height = Math.abs(info.scaleY) * frame.height;
+        if (width <= 1 || height <= 1) return false;
 
         const container = new Container();
         container.position.set(info.x, info.y);
         this.attachEffect(container, ICE_BREAK_Z);
 
-        // Preserve the dying unit for a very short crack beat after its live sprite is torn down.
         const body = new Sprite(info.texture);
+        body.label = "frozen-death-body";
         body.anchor.set(0.5);
         body.scale.set(info.scaleX, info.scaleY);
-        body.tint = 0x9fdcff;
-        body.alpha = 0.92;
-        container.addChild(body);
-
-        // Rebuild the same square frozen pane the live unit occupied so the kill starts from its existing
-        // silhouette instead of dropping the shell and briefly reading as a circular ice cast.
-        const iceShell = new Graphics();
-        const shellCorner = shellHalf * 0.18;
-        iceShell
-            .roundRect(-shellHalf, -shellHalf, shellSize, shellSize, shellCorner)
-            .fill({ color: 0xbfe8ff, alpha: 0.1 })
-            .stroke({ color: 0xeaf7ff, alpha: 0.54, width: 1.4 });
-        const rimInset = shellHalf * 0.045;
-        iceShell
-            .roundRect(
-                -shellHalf + rimInset,
-                -shellHalf + rimInset,
-                shellSize - rimInset * 2,
-                shellSize - rimInset * 2,
-                shellCorner * 0.82,
-            )
-            .stroke({ color: 0xbfe8ff, alpha: 0.26, width: shellHalf * 0.055 });
-        container.addChild(iceShell);
-
-        const crackFlash = new Graphics();
-        for (let i = 0; i < 8; i++) {
-            const angle = (i / 8) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
-            const rayX = Math.cos(angle);
-            const rayY = Math.sin(angle);
-            const edgeDistance = (shellHalf * (0.78 + Math.random() * 0.16)) / Math.max(Math.abs(rayX), Math.abs(rayY));
-            const endX = rayX * edgeDistance;
-            const endY = rayY * edgeDistance;
-            const bendX = -Math.sin(angle) * bodySize * (Math.random() - 0.5) * 0.1;
-            const bendY = Math.cos(angle) * bodySize * (Math.random() - 0.5) * 0.1;
-            const midX = endX * 0.5 + bendX;
-            const midY = endY * 0.5 + bendY;
-            crackFlash.moveTo(0, 0).lineTo(midX, midY).lineTo(endX, endY);
-            if (i % 2 === 0) {
-                crackFlash
-                    .moveTo(midX, midY)
-                    .lineTo(midX - Math.sin(angle) * bodySize * 0.1, midY + Math.cos(angle) * bodySize * 0.1);
-            }
-        }
-        crackFlash.stroke({
-            color: 0xf4fdff,
-            alpha: 0.95,
-            width: Math.max(1, bodySize * 0.012),
-            cap: "round",
-            join: "round",
-        });
-        container.addChild(crackFlash);
-
-        const sizeScale = Math.max(1, Math.min(2, shellSize / 128));
-        const largeCount = Math.round(6 + (sizeScale - 1) * 4);
-        const smallCount = Math.round(14 + (sizeScale - 1) * 14);
-        const crystals: IIceCrystal[] = [];
-        const addCrystal = (large: boolean): void => {
-            const height = large ? shellSize * (0.2 + Math.random() * 0.13) : shellSize * (0.06 + Math.random() * 0.1);
-            const width = height * (large ? 0.28 + Math.random() * 0.22 : 0.2 + Math.random() * 0.2);
-            const color = ICE_BREAK_COLORS[Math.floor(Math.random() * ICE_BREAK_COLORS.length)];
-            const node = this.createIceCrystal(width, height, color, large);
-            const x = (Math.random() - 0.5) * shellSize * (large ? 1.36 : 1.76);
-            const y = (Math.random() - 0.5) * shellSize * (large ? 1.36 : 1.76);
-            const fallbackAngle = Math.random() * Math.PI * 2;
-            const distance = Math.hypot(x, y);
-            const outwardX = distance > shellSize * 0.04 ? x / distance : Math.cos(fallbackAngle);
-            const outwardY = distance > shellSize * 0.04 ? y / distance : Math.sin(fallbackAngle);
-            const spread = (Math.random() - 0.5) * (large ? 0.45 : 0.7);
-            const dirX = outwardX * Math.cos(spread) - outwardY * Math.sin(spread);
-            const dirY = outwardX * Math.sin(spread) + outwardY * Math.cos(spread);
-            const speed = shellSize * (large ? 0.65 + Math.random() * 0.65 : 1.5 + Math.random() * 1.2);
-            node.position.set(x, y);
-            node.rotation = Math.random() * Math.PI * 2;
-            node.visible = false;
-            container.addChild(node);
-            crystals.push({
-                node,
-                x,
-                y,
-                vx: dirX * speed,
-                vy: dirY * speed + shellSize * (large ? 0.35 + Math.random() * 0.35 : 0.45 + Math.random() * 0.45),
-                spin: (Math.random() - 0.5) * (large ? 6 : 16),
-                delay: ICE_BREAK_BURST_S + Math.random() * (large ? 0.035 : 0.065),
-                life: large ? 0.76 + Math.random() * 0.34 : 0.44 + Math.random() * 0.3,
-                gravity: shellSize * (large ? 3.8 : 5.2),
-                drag: large ? 0.32 : 0.75,
-                large,
-            });
-        };
-        for (let i = 0; i < largeCount; i++) addCrystal(true);
-        for (let i = 0; i < smallCount; i++) addCrystal(false);
-
+        body.rotation = info.rotation ?? 0;
+        syncIceStatue(body, true, 1);
+        if (info.releaseTexture) body.once("destroyed", info.releaseTexture);
+        const shards = new Graphics();
+        shards.label = "frozen-death-shards";
+        container.addChild(body, shards);
         this.iceBreaks.push({
             container,
             body,
-            iceShell,
-            crackFlash,
-            crystals,
-            age: 0,
-            burstAt: ICE_BREAK_BURST_S,
+            shards,
+            fragments: createIceFragments(iceShatterSeed(unitId)),
+            width,
+            height,
+            startedAtMs: performance.now(),
         });
         return true;
     }
-    private stepIceBreaks(dt: number): void {
-        const fadeFrom = 0.62;
-        for (let i = this.iceBreaks.length - 1; i >= 0; i--) {
-            const iceBreak = this.iceBreaks[i];
-            iceBreak.age += dt;
-            if (iceBreak.age < iceBreak.burstAt) {
-                const crackT = iceBreak.age / iceBreak.burstAt;
-                iceBreak.body.alpha = 0.92 * (1 - crackT * 0.25);
-                iceBreak.iceShell.alpha = 1 - crackT * 0.12;
-                iceBreak.crackFlash.alpha = 1 - crackT * 0.35;
-            } else {
-                iceBreak.body.visible = false;
-                iceBreak.iceShell.visible = false;
-                const burstFlashT = (iceBreak.age - iceBreak.burstAt) / 0.09;
-                iceBreak.crackFlash.visible = burstFlashT < 1;
-                iceBreak.crackFlash.alpha = Math.max(0, (1 - burstFlashT) * 0.62);
-                const flashScale = 1 + Math.min(1, burstFlashT) * 0.18;
-                iceBreak.crackFlash.scale.set(flashScale, flashScale * this.boardStretchCache);
+    private stepIceBreaks(): void {
+        const now = performance.now();
+        for (let index = this.iceBreaks.length - 1; index >= 0; index--) {
+            const ice = this.iceBreaks[index];
+            const age = (now - ice.startedAtMs) / 1000;
+            if (age >= ICE_SHATTER_SECONDS) {
+                ice.container.destroy({ children: true });
+                this.iceBreaks.splice(index, 1);
+                continue;
             }
-
-            for (let c = iceBreak.crystals.length - 1; c >= 0; c--) {
-                const crystal = iceBreak.crystals[c];
-                const elapsed = iceBreak.age - crystal.delay;
-                if (elapsed < 0) continue;
-                crystal.node.visible = true;
-                const lifeT = elapsed / crystal.life;
-                if (lifeT >= 1) {
-                    crystal.node.destroy();
-                    iceBreak.crystals.splice(c, 1);
-                    continue;
-                }
-                crystal.vy -= crystal.gravity * dt;
-                const drag = Math.exp(-crystal.drag * dt);
-                crystal.vx *= drag;
-                crystal.vy *= drag;
-                crystal.x += crystal.vx * dt;
-                crystal.y += crystal.vy * dt;
-                crystal.node.position.set(crystal.x, crystal.y);
-                crystal.node.rotation += crystal.spin * dt;
-                const releaseScale = 0.7 + 0.3 * easeOutCubic(Math.min(1, lifeT / 0.12));
-                crystal.node.scale.set(releaseScale, releaseScale * this.boardStretchCache);
-                crystal.node.alpha =
-                    lifeT > fadeFrom ? 1 - (lifeT - fadeFrom) / (1 - fadeFrom) : crystal.large ? 0.96 : 0.9;
-            }
-
-            if (iceBreak.crystals.length === 0) {
-                iceBreak.container.destroy({ children: true });
-                this.iceBreaks.splice(i, 1);
-            }
+            ice.body.visible = age < ICE_FRACTURE_SECONDS;
+            if (!ice.body.visible) drawIceFragments(ice.shards, ice.fragments, age, ice.width, ice.height);
         }
+    }
+    public playFrozenDeath(unit: RenderableUnit): boolean {
+        const info = unit.getShatterInfo?.();
+        if (!info?.frozen) return false;
+        this.spawnDeathVfx({ ...info, releaseTexture: unit.takeFrozenTextureLease?.() }, unit.getId());
+        return true;
+    }
+    public get iceBreakActive(): boolean {
+        return this.iceBreaks.length > 0;
     }
     public noteCyclopsKill(
         attacker: Pick<Unit, "getName" | "getTeam">,
@@ -2652,8 +2484,9 @@ export class CombatVisuals {
         }
         this.deathBlowByUnitId.set(unitId, { kind, dir });
     }
-    public spawnDeathVfx(info: IDeathVfxInfo, unitId?: string, frozen = false): void {
-        if (!this.context.legacyEffectsEnabled) return;
+    public spawnDeathVfx(info: IDeathVfxInfo, unitId?: string): void {
+        const frozen = info.frozen === true;
+        if (!frozen && !this.context.legacyEffectsEnabled) return;
         const blow = unitId ? this.deathBlowByUnitId.get(unitId) : undefined;
         if (unitId) {
             this.deathBlowByUnitId.delete(unitId);
@@ -2667,9 +2500,11 @@ export class CombatVisuals {
             (w.__hocDeathVfxLog ??= []).push({ kind: blow?.kind, dir: blow?.dir, frozen });
         }
         // A frozen stack always cracks into mixed-size crystals, however the killing blow was delivered.
-        if (frozen && this.spawnIceBreak(info)) {
-            return;
+        if (frozen) {
+            if (this.spawnIceBreak(info, unitId ?? "")) return;
+            info.releaseTexture?.();
         }
+        if (!this.context.legacyEffectsEnabled) return;
         if (blow && Math.random() < 0.5) {
             if (blow.kind === "melee") {
                 this.spawnCleaveDeath(info, blow.dir);

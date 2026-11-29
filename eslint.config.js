@@ -43,6 +43,7 @@ module.exports = [
         ignores: [
             "game/engine/**",
             "game/heroes-of-crypto-common/**",
+            "game/macos/.build/",
             "game/**/dist/**",
             "game/**/tmp/**",
             "game/core/src/generated/**",

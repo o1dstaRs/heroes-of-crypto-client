@@ -24,6 +24,11 @@ final class BattleSpellRenderer {
         let age: TimeInterval
     }
 
+    struct StunFeedback {
+        let bodyX: CGFloat
+        let stars: Layer
+    }
+
     private struct Scheduled {
         enum Effect {
             case cast(BattleDamageCast)
@@ -55,34 +60,65 @@ final class BattleSpellRenderer {
         let isWhite: Bool
     }
 
-    private static let log = Logger(subsystem: "io.heroesofcrypto.skirmish", category: "SpellRenderer")
+    private struct Runtime {
+        let context: JSContext
+        let api: JSValue
+        let materials: [Int: Material]
+    }
+
+    private enum RuntimeState {
+        case unprepared, prewarming, ready(Runtime?)
+    }
+
+    private nonisolated static let log = Logger(subsystem: "io.heroesofcrypto.skirmish", category: "SpellRenderer")
     private let atlases = Dictionary(uniqueKeysWithValues: (BattleDamageSpellRules.bundled?.atlases ?? []).map { ($0.id, $0) })
-    private var context: JSContext?
-    private var api: JSValue?
-    private var activated = false
-    private var materials: [Int: Material] = [:]
+    private var runtimeState = RuntimeState.unprepared
+    private var runtime: Runtime? {
+        guard case let .ready(runtime) = runtimeState else { return nil }
+        return runtime
+    }
+    private var api: JSValue? { runtime?.api }
     private var tinted: [UInt64: CGImage] = [:]
     private var playbackStart: Date?
     private var scheduled: [Scheduled] = []
     private var projectedTo: CGRect?
     private var activeWalls: [BattleTerrainTile] = []
     private var wallDecay: Date?
-    private var hadStunStars = false
+    private var hasStunFeedback = false
 
     func prewarm() {
         for atlas in BattleDamageSpellRules.bundled?.atlases ?? [] { BattlefieldAtlas.prefetch(atlas.resource, combat: true) }
-        prepare()
+        guard case .unprepared = runtimeState else { return }
+        runtimeState = .prewarming
+        Task { [weak self] in
+            let runtime = await Self.loadRuntimeInBackground()
+            guard let self, case .prewarming = self.runtimeState else { return }
+            self.runtimeState = .ready(runtime)
+        }
     }
 
-    func drawStunStars(_ flags: [Int: CGPoint], cell: CGFloat, seconds: TimeInterval, in context: GraphicsContext) {
-        guard !flags.isEmpty || hadStunStars else { return }
-        hadStunStars = !flags.isEmpty
+    func stunFeedback(for stack: Stack, flag: BattleStackFlagLayout, cell: CGFloat, perspective: CGFloat,
+                      at seconds: TimeInterval) -> StunFeedback? {
         prepare()
-        let units = flags.keys.sorted().compactMap { id in
-            flags[id].map { ["id": CGFloat(id), "x": $0.x, "y": $0.y] }
-        }
-        guard let buffer = api?.invokeMethod("drawStunStars", withArguments: [seconds * 1000, cell, units]) else { return }
-        draw(Layer(depth: 0, commands: copyBuffer(buffer)), in: context)
+        let target: [String: Any] = ["id": stack.id, "name": stack.name, "x": flag.center.x, "y": flag.center.y,
+                                     "width": flag.width, "height": flag.height, "perspective": perspective]
+        guard let sample = api?.invokeMethod("sampleStunFeedback", withArguments: [seconds * 1000, cell, target]),
+              let bodyX = sample.forProperty("bodyX")?.toDouble(), bodyX.isFinite,
+              let commands = sample.forProperty("commands"), commands.isObject else { return nil }
+        hasStunFeedback = true
+        return StunFeedback(bodyX: CGFloat(bodyX), stars: Layer(depth: 0, commands: copyBuffer(commands)))
+    }
+
+    func endStunFrame() {
+        guard hasStunFeedback else { return }
+        hasStunFeedback = api?.invokeMethod("endStunFrame", withArguments: [])?.toBool() == true
+    }
+
+    func iceShatter(id: Int, age: TimeInterval, size: CGSize) -> Layer? {
+        prepare()
+        guard let commands = api?.invokeMethod("sampleIceShatter", withArguments: [id, age, size.width, size.height]),
+              commands.isObject else { return nil }
+        return Layer(depth: 0, commands: copyBuffer(commands))
     }
 
     func frame(playback: BattlePlayback, battle: BattleView, projection: BattlefieldProjection, now: Date) -> Frame? {
@@ -170,21 +206,33 @@ final class BattleSpellRenderer {
     }
 
     private func prepare() {
-        guard !activated else { return }
-        activated = true
+        if case .ready = runtimeState { return }
+        // A real effect may arrive before prewarming has finished. Preserve its first frame.
+        runtimeState = .ready(Self.loadRuntime())
+    }
+
+    private nonisolated static func loadRuntimeInBackground() async -> sending Runtime? {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                // The render thread takes sole ownership of the context and its values.
+                continuation.resume(returning: Self.loadRuntime())
+            }
+        }
+    }
+
+    private nonisolated static func loadRuntime() -> Runtime? {
         guard let url = Bundle.main.url(forResource: "damage-spells", withExtension: "js"),
-              let script = try? String(contentsOf: url, encoding: .utf8), let context = JSContext() else { return }
-        self.context = context
+              let script = try? String(contentsOf: url, encoding: .utf8), let context = JSContext() else { return nil }
         context.exceptionHandler = { _, error in
             if let message = error?.toString() { Self.log.error("\(message, privacy: .public)") }
         }
         context.evaluateScript(script)
         guard let api = context.objectForKeyedSubscript("hocSpellEffects"), api.isObject,
-              let pixels = api.forProperty("materialPixels"), let count = pixels.forProperty("length")?.toInt32(), count > 0 else { return }
-        self.api = api
+              let pixels = api.forProperty("materialPixels"), let count = pixels.forProperty("length")?.toInt32(), count > 0 else { return nil }
+        var materials: [Int: Material] = [:]
         for index in 0..<Int(count) {
             guard let value = pixels.atIndex(index) else { continue }
-            let bytes: [UInt8] = copyBuffer(value)
+            let bytes: [UInt8] = copyBuffer(value, in: context)
             let data = Data(bytes)
             guard let image = Self.materialImage(data) else { continue }
             let white = stride(from: 0, to: bytes.count, by: 4).allSatisfy {
@@ -192,9 +240,14 @@ final class BattleSpellRenderer {
             }
             materials[index + 1] = Material(bytes: data, image: image, isWhite: white)
         }
+        return Runtime(context: context, api: api, materials: materials)
     }
 
     private func clear() {
+        if hasStunFeedback {
+            api?.invokeMethod("endStunFrame", withArguments: [true])
+            hasStunFeedback = false
+        }
         scheduled = []
         projectedTo = nil
         resetRenderer()
@@ -207,7 +260,12 @@ final class BattleSpellRenderer {
     }
 
     private func copyBuffer<T>(_ value: JSValue) -> [T] {
-        guard let context, let object = value.jsValueRef else { return [] }
+        guard let context = runtime?.context else { return [] }
+        return Self.copyBuffer(value, in: context)
+    }
+
+    private nonisolated static func copyBuffer<T>(_ value: JSValue, in context: JSContext) -> [T] {
+        guard let object = value.jsValueRef else { return [] }
         let length = JSObjectGetTypedArrayLength(context.jsGlobalContextRef, object, nil)
         guard length > 0, let bytes = JSObjectGetTypedArrayBytesPtr(context.jsGlobalContextRef, object, nil) else { return [] }
         return Array(UnsafeBufferPointer(start: bytes.assumingMemoryBound(to: T.self), count: length))
@@ -407,7 +465,7 @@ final class BattleSpellRenderer {
             }
             return
         }
-        guard let material = materials[key] else { return }
+        guard let material = runtime?.materials[key] else { return }
         let image = color == 0xffffff || material.isWhite ? material.image : tintedImage(material, key: key, color: color)
         var resolved = context.resolve(Image(decorative: image, scale: 1))
         if material.isWhite && color != 0xffffff { resolved.shading = .color(BattlePalette.color(color)) }
@@ -433,7 +491,7 @@ final class BattleSpellRenderer {
         return image
     }
 
-    private static func materialImage(_ data: Data) -> CGImage? {
+    private nonisolated static func materialImage(_ data: Data) -> CGImage? {
         let size = 64
         guard data.count == size * size * 4, let provider = CGDataProvider(data: data as CFData),
               let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }

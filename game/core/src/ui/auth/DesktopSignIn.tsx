@@ -1,9 +1,8 @@
-import { Alert, Box, Button, Sheet, Stack, Typography } from "@mui/joy";
 import React, { useRef, useState, useSyncExternalStore } from "react";
 
 import { axiosAuthInstance, endpoints } from "../../api/axios";
 import { tf, useTranslation } from "../../i18n/i18n";
-import { hocColors, hocPanelSx, hocPrimaryButtonSx } from "../hocTheme";
+import { AuthScreen } from "./AuthScreen";
 import { useAuthContext } from "./context/auth_context";
 import { GoogleSignInButton } from "./GoogleSignInButton";
 
@@ -65,52 +64,46 @@ function BrowserSignIn({ fragment }: { fragment: string }) {
     };
 
     return (
-        <Box
-            component="main"
-            sx={{ minHeight: "100dvh", display: "grid", placeItems: "center", p: 2, bgcolor: hocColors.black }}
-        >
-            <Sheet variant="outlined" sx={{ ...hocPanelSx, width: "100%", maxWidth: 380, borderRadius: "md", p: 3 }}>
-                <Stack spacing={2}>
-                    <Typography level="h2" component="h1" textColor={hocColors.parchment}>
-                        Heroes of Crypto
-                    </Typography>
-                    <Typography textColor={hocColors.sidebarTitle}>
-                        {t(valid ? "Sign in to the Mac app" : "Start sign-in from the Heroes of Crypto Mac app.")}
-                    </Typography>
-                    {valid &&
-                        (loading ? (
-                            <Typography role="status" textColor={hocColors.sidebarTitle}>
-                                {t("Checking your session…")}
-                            </Typography>
-                        ) : (
-                            <>
-                                {returnURL && (
-                                    <Button component="a" href={returnURL} sx={hocPrimaryButtonSx}>
-                                        {t("Return to Heroes of Crypto")}
-                                    </Button>
-                                )}
-                                {!returnURL && authenticated && user?.username && (
-                                    <Button
-                                        disabled={busy}
-                                        onClick={() => void continueOnMac()}
-                                        sx={hocPrimaryButtonSx}
-                                    >
-                                        {tf("Continue as {player}", { player: user.username })}
-                                    </Button>
-                                )}
-                                {!returnURL && (
-                                    <GoogleSignInButton
-                                        action="login"
-                                        disabled={busy}
-                                        onCredential={(credential) => void continueOnMac(credential)}
-                                    />
-                                )}
-                            </>
-                        ))}
-                    {busy && <Typography role="status">{t("Returning to the Mac app…")}</Typography>}
-                    {error && <Alert color="danger">{t(error)}</Alert>}
-                </Stack>
-            </Sheet>
-        </Box>
+        <AuthScreen title={t("Sign in to the Mac app")}>
+            {!valid ? (
+                <p className="hoc-auth-note">{t("Start sign-in from the Heroes of Crypto Mac app.")}</p>
+            ) : loading ? (
+                <p className="hoc-auth-note" role="status">
+                    {t("Checking your session…")}
+                </p>
+            ) : returnURL ? (
+                <a className="hoc-auth-primary" href={returnURL}>
+                    {t("Return to Heroes of Crypto")}
+                </a>
+            ) : (
+                <>
+                    {authenticated && user?.username && (
+                        <button
+                            type="button"
+                            className="hoc-auth-primary"
+                            disabled={busy}
+                            onClick={() => void continueOnMac()}
+                        >
+                            {tf("Continue as {player}", { player: user.username })}
+                        </button>
+                    )}
+                    <GoogleSignInButton
+                        action="login"
+                        disabled={busy}
+                        onCredential={(credential) => void continueOnMac(credential)}
+                    />
+                </>
+            )}
+            {busy && (
+                <p className="hoc-auth-note" role="status">
+                    {t("Returning to the Mac app…")}
+                </p>
+            )}
+            {error && (
+                <p className="hoc-auth-status" role="alert" data-kind="error">
+                    {t(error)}
+                </p>
+            )}
+        </AuthScreen>
     );
 }

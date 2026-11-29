@@ -55,7 +55,7 @@ describe("isAuraEffectName / animatableEffectNames", () => {
         expect([...names]).toEqual(["Sadness", "Quagmire"]);
     });
 
-    test("continuous aura and army attack bonuses yield an empty animatable set", () => {
+    test("continuous auras and army blessings do not pop or tint the unit when refreshed", () => {
         expect(
             animatableEffectNames([
                 "Luck",
@@ -66,8 +66,18 @@ describe("isAuraEffectName / animatableEffectNames", () => {
                 "Tie up the Horses Blessing",
                 "Pegasus Might Blessing",
                 "Wolf Trail Blessing",
+                "Angelic Host Blessing",
+                "Arcane Ward Blessing",
+                "Warding Mane Blessing",
+                "Arrows Wingshield Blessing",
+                "Rallying Volley Blessing",
+                "Ember Covenant Blessing",
             ]).size,
         ).toBe(0);
+        const refreshed = animatableEffectNames(["Arrows Wingshield Blessing", "Warding Mane Blessing"]);
+        const diff = diffUnitEffects(new Set(), new Set(), new Set(), refreshed);
+        expect(diff.newBuffs).toEqual([]);
+        expect(diff.flash).toBe("none");
     });
 
     test("the passive 'Pegasus Light' team mark is never animated (not an aura, but still excluded)", () => {

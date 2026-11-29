@@ -35,6 +35,11 @@ struct BattlefieldArtwork: Decodable {
     let fires: [Fire]
     var aim: Aim? = nil
 
+    static let bundled: Self? = {
+        guard let url = Bundle.main.url(forResource: "battlefield", withExtension: "json") else { return nil }
+        return try? load(url)
+    }()
+
     static func load(_ url: URL) throws -> Self {
         let value = try JSONDecoder().decode(Self.self, from: Data(contentsOf: url))
         guard value.rows.count == 17, value.rows.allSatisfy({ $0.x.count == 17 }),
@@ -61,6 +66,12 @@ func pointerHintPosition(anchor: CGPoint, size: CGSize, viewport: CGSize) -> CGP
 }
 
 struct BattlefieldProjection {
+    /// The web measures projectile travel in projected board cells, before the window's vertical scaling.
+    static let worldUnits = BattlefieldArtwork.bundled.map { data in
+        let size = CGFloat(data.rows.count - 1)
+        return Self(data: data, width: size, height: size, legacySize: size / data.heightRatio)
+    }
+
     struct Hit {
         let cell: Cell
         let logicalPoint: CGPoint
@@ -140,6 +151,10 @@ struct BattlefieldProjection {
         let bottomX = bottom.x[column] + (bottom.x[column + 1] - bottom.x[column]) * u
         return CGPoint(x: artworkRect.minX + (topX + (bottomX - topX) * v) * scaleX,
                        y: artworkRect.minY + (top.y + (bottom.y - top.y) * v) * scaleY)
+    }
+
+    func artworkPoint(x: CGFloat, y: CGFloat) -> CGPoint {
+        CGPoint(x: artworkRect.minX + x * scaleX, y: artworkRect.minY + y * scaleY)
     }
 
     func fireRect(_ fire: BattlefieldArtwork.Fire) -> CGRect {
@@ -389,6 +404,8 @@ struct BattlefieldAura: Equatable {
     let opacity: Double
     let revealed: Bool
 
+    var isValkyrieBlood: Bool { owner.name == "Valkyrie" && effect.name == "War Anger Aura" && !effect.positive }
+
     func bounds(center: CGPoint) -> CGRect {
         let footprint = owner.footprint
         let x = CGFloat(footprint.width) / 2 + effect.range
@@ -412,9 +429,10 @@ struct BattlefieldAura: Equatable {
                         }
                     }
                 }
-                // The web draws the active Dryad's wind last, including when it is inspected.
-                let activeDryad = active && effect.name == "Guiding Winds Aura"
-                return Self(owner: stack, effect: effect, opacity: highlighted && !activeDryad ? 0.7 : 0.5, revealed: revealed)
+                // The web's final active-unit draw sets the opacity on these shared aura meshes.
+                let activeMesh = active && (effect.name == "Guiding Winds Aura" ||
+                    (stack.name == "Valkyrie" && effect.name == "War Anger Aura"))
+                return Self(owner: stack, effect: effect, opacity: highlighted && !activeMesh ? 0.7 : 0.5, revealed: revealed)
             }
         }
     }

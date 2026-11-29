@@ -47,6 +47,9 @@ mkdir -p "$build"
 stage="$(mktemp -d "$build/package.XXXXXX")"
 trap 'rm -r "$stage"' EXIT
 app_name="Heroes of Crypto.app"
+if [[ "${1:-}" != "--release" && "${HOC_MACOS_LOCAL_RANKED_TEST:-0}" == 1 ]]; then
+    app_name="Heroes of Crypto AI Test.app"
+fi
 contents="$stage/$app_name/Contents"
 mkdir -p "$contents/MacOS" "$contents/Resources"
 
@@ -70,8 +73,12 @@ bun scripts/bundle-animation-timing.ts "$contents/Resources/animation-timing.jso
 bun scripts/bundle-wind-aura.ts "$contents/Resources"
 bun scripts/bundle-arachna-aura.ts "$contents/Resources"
 bun scripts/bundle-abomination-sand.ts "$contents/Resources"
+bun scripts/bundle-valkyrie-aura.ts "$contents/Resources"
 bun scripts/bundle-cyclops-death.ts "$contents/Resources"
 bun scripts/bundle-smoke-cloud.ts "$contents/Resources"
+bun scripts/bundle-water-shield.ts "$contents/Resources"
+bun scripts/bundle-gravechain.ts "$contents/Resources"
+bun scripts/bundle-vine-throw.ts "$contents/Resources"
 bun scripts/bundle-damage-spells.ts "$contents/Resources"
 bun build --target browser --format iife --minify scripts/battle-presentation.ts --outfile "$contents/Resources/battle-presentation.js"
 bun scripts/bundle-status-effects.ts "$contents/Resources" "$stage/render-status-shader"
@@ -79,6 +86,14 @@ bun scripts/bundle-fight-log.ts "$contents/Resources"
 bun build --target browser --format iife --minify --define 'process.env={}' \
     scripts/sandbox-loadouts.ts --outfile "$contents/Resources/sandbox-loadouts.js"
 cp Info.plist "$contents/Info.plist"
+if [[ "$app_name" == "Heroes of Crypto AI Test.app" ]]; then
+    /usr/libexec/PlistBuddy \
+        -c 'Set :CFBundleDisplayName Heroes of Crypto AI Test' \
+        -c 'Set :CFBundleIdentifier io.heroesofcrypto.skirmish.rankedaidev' \
+        -c 'Delete :CFBundleURLTypes' \
+        -c 'Add :HOCLocalRankedTest bool true' \
+        -c 'Add :WKAppBoundDomains: string localhost' "$contents/Info.plist"
+fi
 
 # Swift 6.1's IR generator crashes while specializing SwiftUI bindings with default CMO.
 swift_flags=(-target "$swift_arch-apple-macos14.0" -swift-version 6 -O -disable-cmo -I Engine/include)
@@ -89,10 +104,15 @@ if [[ "${1:-}" == "--test" ]]; then
     smoke="$contents/MacOS/skirmish-smoke"
     xcrun swiftc "${swift_flags[@]}" Sources/NativeBattle.swift Sources/BattlefieldProjection.swift Sources/BattlePlayback.swift \
         Sources/BattlefieldAuraRenderer.swift Sources/BattleCyclopsDeath.swift Sources/BattleCreatureShadow.swift Sources/BattleStackFlagLayout.swift \
+        Sources/BattleIceMaterial.swift \
+        Sources/BattleWaterShield.swift \
         Sources/BattlefieldWindAura.swift Sources/BattlefieldGriffinAura.swift \
         Sources/BattlefieldWyvernAura.swift Sources/BattlefieldArachnaAura.swift Sources/ArachnaContactSimulation.swift \
         Sources/BattlefieldAbominationAura.swift Tests/AbominationAuraSmoke.swift \
-        Sources/BattleSmokeClouds.swift Tests/SmokeVolumeSmoke.swift Sources/BattlefieldOptics.swift Tests/OpticsSmoke.swift \
+        Sources/BattlefieldValkyrieAura.swift Tests/ValkyrieAuraSmoke.swift \
+        Sources/BattleSmokeClouds.swift Tests/SmokeVolumeSmoke.swift Sources/BattleVineEffects.swift Tests/VineThrowSmoke.swift \
+        Sources/BattleGravechain.swift Tests/GravechainSmoke.swift \
+        Sources/BattlefieldOptics.swift Tests/OpticsSmoke.swift \
         Sources/BattleDamageSpell.swift Sources/BattleStatusEffects.swift Sources/BattleChakram.swift Sources/SandboxKeyboardShortcuts.swift \
         Sources/CreatureAnimation.swift Sources/BattleProjectile.swift Sources/FairyIdleAppearance.swift Sources/BattleMageIdleAppearance.swift \
         Sources/ElfIdleAppearance.swift Sources/NightmareIdleAppearance.swift Sources/GoblinKnightIdleAppearance.swift \

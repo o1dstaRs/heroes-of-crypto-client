@@ -40,6 +40,7 @@ import { images } from "../generated/image_imports";
 import LeftSideBar from "./LeftSideBar";
 import { Main } from "./Main";
 import RightSideBar from "./RightSideBar";
+import "./forgeFont.css";
 import "./style.scss";
 import "./mobile/mobileGame.scss";
 import Popover from "./Popover";

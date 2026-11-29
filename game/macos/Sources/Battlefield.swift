@@ -114,6 +114,16 @@ struct Battlefield: View {
         return Dictionary(uniqueKeysWithValues: targets.map { ($0, 0xff3030) })
     }
 
+    private var hoveredVine: BattleVineEffects.Lane? {
+        guard let actor = battle.activeStack, let origin = actor.anchor,
+              let target = battle.stacks.first(where: { $0.id == hoveredStackID }),
+              let destination = target.anchor, battle.vineAimTargets?.contains(target.id) == true else { return nil }
+        let occupied = battle.stacks.filter { $0.id != actor.id && $0.id != target.id }.flatMap(\.cells)
+        guard let lane = BattleVineEffects.aim(from: origin, to: destination, blockers: occupied),
+              lane.blocked || hoveredSpell != nil else { return nil }
+        return lane
+    }
+
     var body: some View {
         GeometryReader { geometry in
             if let projection {
@@ -359,16 +369,6 @@ struct Battlefield: View {
                         }
                     }
                 }
-                if !battle.started {
-                    for cells in [greenZone, redZone] {
-                        guard let minX = cells.map(\.x).min(), let maxX = cells.map(\.x).max(),
-                              let minY = cells.map(\.y).min(), let maxY = cells.map(\.y).max() else { continue }
-                        let zone = projection.quad(centerX: CGFloat(minX + maxX + 1) / 2,
-                                                   centerY: CGFloat(minY + maxY + 1) / 2,
-                                                   width: CGFloat(maxX - minX + 1), height: CGFloat(maxY - minY + 1))
-                        context.stroke(Path(zone.outline), with: .color(BattlePalette.gold.opacity(0.55)), lineWidth: 1.2)
-                    }
-                }
                 let attackTargets = animating ? [] : battle.attackHighlightTargets
                 for stack in battle.stacks {
                     let active = !animating && (stack.id == battle.active || (placement == nil && stack.id == battle.deploying))
@@ -381,6 +381,10 @@ struct Battlefield: View {
                     let tint = inspecting ? BattlePalette.gold : attack ? BattlePalette.opponent : active ? Color.white : BattlePalette.gold
                     context.fill(path, with: .color(tint.opacity(emphasized ? 0.24 : active ? 0.10 : 0.13)))
                     context.stroke(path, with: .color(tint.opacity(emphasized ? 0.82 : 0.30)), lineWidth: emphasized ? 1.4 : 1)
+                }
+                if !battle.started {
+                    BattlePlacementFrame.draw(greenZone, projection: projection, in: context)
+                    BattlePlacementFrame.draw(redZone, projection: projection, in: context)
                 }
             }
         }
@@ -450,7 +454,22 @@ struct Battlefield: View {
     private func spellAreaGuide(_ projection: BattlefieldProjection) -> some View {
         if canInspect, battle.playerTurn {
             let wall = battle.fireWallAims?.first { $0.anchor == hovered }
-            if let meteor = hoveredMeteor {
+            if battle.spell?.name == "Vine Throw", let vine = hoveredVine,
+               let style = BattleVineRules.bundled?.aim {
+                pulsingSpellArea { context, pulse in
+                    for (index, cell) in vine.cells.enumerated() {
+                        let end = index == vine.cells.count - 1
+                        let fill = vine.blocked ? style.blockedFill : style.openFill
+                        let stroke = vine.blocked ? (end ? style.blockedEnd : style.blockedStroke)
+                            : (end ? style.openEnd : style.openStroke)
+                        let path = Path(projection.spellAimOutline(cell))
+                        let alpha = (end ? style.endAlpha : style.pathAlpha) + style.pulseAlpha * pulse
+                        context.fill(path, with: .color(BattlePalette.color(fill).opacity(alpha)))
+                        context.stroke(path, with: .color(BattlePalette.color(stroke).opacity(style.strokeAlpha)),
+                                       lineWidth: CGFloat(style.strokeWidth) * projection.worldPointScale)
+                    }
+                }
+            } else if let meteor = hoveredMeteor {
                 let hitIDs = Set(meteor.hits.map(\.target))
                 let hitCells = Set(battle.stacks.filter { hitIDs.contains($0.id) }.flatMap(\.cells))
                 pulsingSpellArea { context, pulse in
@@ -536,7 +555,7 @@ struct Battlefield: View {
     @ViewBuilder
     private func projectileGuide(_ projection: BattlefieldProjection) -> some View {
         if canInspect, battle.playerTurn, let actor = battle.activeStack {
-            if let spell = hoveredSpell, let target = spell.end?.point {
+            if battle.spell?.name != "Vine Throw", let spell = hoveredSpell, let target = spell.end?.point {
                 BattlefieldProjectileGuide(from: visualCenter(actor, projection: projection),
                                            to: projection.point(x: target.x, y: target.y),
                                            cellSize: projection.spriteCellSize, kind: .magic(positive: spell.positive))

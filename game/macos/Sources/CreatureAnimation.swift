@@ -12,6 +12,7 @@ struct CreaturePose {
     let time: TimeInterval
     var walkDistance: Double? = nil
     var walkLength: Double? = nil
+    var landing: Bool = false
     var playbackDuration: TimeInterval? = nil
     var verticalAttack: String? = nil
 }
@@ -84,10 +85,24 @@ struct CreatureBoardPresentation {
 
 private struct CreatureClip: Decodable {
     struct Walk: Decodable {
+        struct LandingFrame: Decodable { let index: Int; let holdMs: Double }
         let first: Int
         let last: Int
         let frameDistance: Double
         let introDistance: Double?
+        let introHoldsMs: [Double]?
+        let landing: [LandingFrame]?
+
+        var landingDuration: TimeInterval { (landing ?? []).reduce(0) { $0 + $1.holdMs } / 1000 }
+
+        func landingFrame(at time: TimeInterval) -> Int? {
+            var remaining = time * 1000
+            for frame in landing ?? [] {
+                if remaining + 1e-6 < frame.holdMs { return frame.index }
+                remaining -= frame.holdMs
+            }
+            return nil
+        }
 
         func frameIndex(distance: Double, length: Double, time: TimeInterval, introHold: TimeInterval) -> Int? {
             let count = last - first + 1
@@ -96,6 +111,14 @@ private struct CreatureClip: Decodable {
             if let introDistance, first > 0 {
                 start = min(introDistance, length)
                 if start > 0, distance < start { return min(first - 1, Int(distance / start * Double(first))) }
+            } else if first > 0, let introHoldsMs, introHoldsMs.count == first {
+                var remaining = time * 1000
+                for (index, hold) in introHoldsMs.enumerated() {
+                    if remaining + 1e-6 < hold { return index }
+                    remaining -= hold
+                }
+                let introTime = (time * 1000 - remaining) / 1000
+                start = distance * introTime / max(time, 0.000_001)
             } else if first > 0, introHold > 0 {
                 let introTime = introHold * Double(first)
                 if time < introTime { return min(first - 1, Int(time / introHold)) }
@@ -466,6 +489,10 @@ enum CreatureAnimation {
         }
     }
 
+    static func landingDuration(for creature: String) -> TimeInterval {
+        clips[creature]?[CreatureAction.walk.rawValue]?.walk?.landingDuration ?? 0
+    }
+
     static func frame(_ creature: String, pose: CreaturePose, inBackground: Bool = false) -> Frame? {
         let requested = pose.action
         guard let key = clipKey(for: creature, action: requested, direction: pose.verticalAttack),
@@ -483,7 +510,9 @@ enum CreatureAnimation {
             clip.walk?.frameIndex(distance: distance, length: pose.walkLength ?? distance,
                                   time: pose.time, introHold: clip.frameDuration)
         }
-        guard let index = gaitIndex ?? clip.frameIndex(at: time, looping: looping, with: webSamples) else { return nil }
+        let index = pose.landing ? clip.walk?.landingFrame(at: time) :
+            (gaitIndex ?? clip.frameIndex(at: time, looping: looping, with: webSamples))
+        guard let index else { return nil }
         let image: CGImage?
         let source = clip.frameSources.flatMap { $0.indices.contains(index) ? $0[index] : nil }
         let limit = inBackground && creature != "Arbalester" ? 2048 : nil
@@ -636,6 +665,8 @@ enum BattlefieldAtlas {
     private static let decodeQueue = DispatchQueue(label: "io.heroesofcrypto.atlases", qos: .userInitiated)
     // Fight art gets its own lane so a cold attack does not wait behind idle and background sheets.
     private static let combatDecodeQueue = DispatchQueue(label: "io.heroesofcrypto.atlases.combat", qos: .userInitiated)
+    // Short impact cues must be drawable while full attack and reaction sheets are decoding.
+    private static let statusDecodeQueue = DispatchQueue(label: "io.heroesofcrypto.atlases.status", qos: .userInitiated)
     private static var loading: Set<String> = []
     private static var missing: Set<String> = []
     private static let sheets: NSCache<NSString, Sheet> = {
@@ -657,6 +688,14 @@ enum BattlefieldAtlas {
     }
 
     static func prefetch(_ resource: String, maxDimension: Int? = nil, combat: Bool = false) {
+        prefetch(resource, maxDimension: maxDimension, on: combat ? combatDecodeQueue : decodeQueue)
+    }
+
+    static func prefetchStatus(_ resource: String, maxDimension: Int) {
+        prefetch(resource, maxDimension: maxDimension, on: statusDecodeQueue)
+    }
+
+    private static func prefetch(_ resource: String, maxDimension: Int?, on queue: DispatchQueue) {
         let key = cacheKey(resource, maxDimension)
         guard sheets.object(forKey: key as NSString) == nil, !loading.contains(key), !missing.contains(key) else { return }
         guard let url = Bundle.main.url(forResource: resource, withExtension: nil, subdirectory: "Atlases") else {
@@ -664,7 +703,6 @@ enum BattlefieldAtlas {
             return
         }
         loading.insert(key)
-        let queue = combat ? combatDecodeQueue : decodeQueue
         queue.async {
             let image = decode(url, maxDimension: maxDimension)
             Task { @MainActor in

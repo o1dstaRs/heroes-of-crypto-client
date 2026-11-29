@@ -11,7 +11,10 @@ struct BattleStackFlagStyle: Decodable {
         let normalScale, threeDigitScale, sizeScale, notchOffset, shadowBlur, shadowDistance, shadowAngle: CGFloat
     }
     struct Cloth: Decodable {
-        struct Palette: Decodable { let edge, center: UInt32 }
+        struct Palette: Decodable {
+            let edge, center: UInt32
+            let badge: UInt32?
+        }
         let green, red: Palette
         let border: UInt32
         let panelLeft, panelRight, panelY, panelRadius, panelAlpha: CGFloat

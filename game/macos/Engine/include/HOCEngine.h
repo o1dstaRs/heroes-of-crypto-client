@@ -41,6 +41,7 @@ bool hoc_macos_attack_angle(HOCSkirmish *battle, uint8_t target_id, int32_t x, i
 size_t hoc_macos_preview_through(HOCSkirmish *battle, double x, double y, uint8_t *output, size_t capacity);
 bool hoc_macos_fire_through(HOCSkirmish *battle, double x, double y);
 bool hoc_macos_select_stack(HOCSkirmish *battle, uint8_t id);
+bool hoc_macos_clear_deployment_selection(HOCSkirmish *battle);
 bool hoc_macos_ready(HOCSkirmish *battle);
 bool hoc_macos_turn_command(HOCSkirmish *battle, HOCTurnCommand command);
 // Untargeted spells cast immediately. Other spells aim through choose_cell. Pass -1 to cancel the aim.

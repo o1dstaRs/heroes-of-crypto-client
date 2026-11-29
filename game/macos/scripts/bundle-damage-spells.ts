@@ -3,6 +3,8 @@ import { join } from "node:path";
 
 import { resolveAnimationsOutputLocation } from "../../core/src/assetLocations";
 import { animationAtlases } from "../../core/src/generated/animation_atlases";
+import { ICE_STATUE_MATERIAL } from "../../core/src/scenes/iceStatueMaterial";
+import { ICE_FRACTURE_SECONDS, ICE_SHATTER_SECONDS } from "../../core/src/scenes/sandbox/IceShatter";
 import { FIRE_WALL_AFTERBURN_SEC } from "../../core/src/scenes/sandbox/FireWallCrossingEffect";
 import { FIRE_RING_LIFE_MS, METEOR_FALL_MS, METEOR_IMPACT_MS } from "../../core/src/scenes/sandbox/SpellFireSprites";
 import { FIRE_STRIKE_BURN_MS, FIRE_STRIKE_EXPLOSION_SPEED } from "../../core/src/scenes/sandbox/SpellFireParticles";
@@ -51,7 +53,38 @@ writeFileSync(
         lightningLead: LIGHTNING_LEAD_MS,
         lightningLife: LIGHTNING_LIFE_MS,
         fireWallAfterburn: FIRE_WALL_AFTERBURN_SEC,
+        iceFracture: ICE_FRACTURE_SECONDS,
+        iceShatter: ICE_SHATTER_SECONDS,
     }),
+);
+
+const iceMaterial = ICE_STATUE_MATERIAL.replace(/\bvec([234])\b/g, "float$1").replace(/\b\d+\.\d+\b/g, "$&f");
+writeFileSync(
+    join(output, "ice-statue.metal"),
+    /* metal */ `
+#include <metal_stdlib>
+using namespace metal;
+
+struct Vertex { float2 position; float2 uv; };
+struct Raster { float4 position [[position]]; float2 uv; };
+vertex Raster iceVertex(uint id [[vertex_id]], const device Vertex *vertices [[buffer(0)]]) {
+    return {float4(vertices[id].position, 0.0, 1.0), vertices[id].uv};
+}
+
+${iceMaterial}
+
+fragment float4 iceFragment(Raster in [[stage_in]], constant float4 &crop [[buffer(0)]],
+                            constant float &broken [[buffer(1)]], texture2d<float> body [[texture(0)]]) {
+    constexpr sampler image(coord::normalized, address::clamp_to_zero, filter::linear);
+    const float2 texel = 2.0f / float2(body.get_width(), body.get_height());
+    const float4 pixel = body.sample(image, in.uv);
+    const float edgeX = min(body.sample(image, in.uv - float2(texel.x, 0)).a,
+                            body.sample(image, in.uv + float2(texel.x, 0)).a);
+    const float edgeY = min(body.sample(image, in.uv - float2(0, texel.y)).a,
+                            body.sample(image, in.uv + float2(0, texel.y)).a);
+    return iceStatue(crop.xy + in.uv * crop.zw, pixel, max(0.0f, pixel.a - min(edgeX, edgeY)), broken);
+}
+`,
 );
 
 const bundle = await Bun.build({

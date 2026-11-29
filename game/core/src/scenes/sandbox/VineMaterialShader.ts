@@ -15,18 +15,10 @@ void main(){
     gl_Position=vec4((uProjectionMatrix*uWorldTransformMatrix*uTransformMatrix*vec3(aPosition,1.)).xy,0.,1.);
 }`;
 
-const bark = /* glsl */ `#version 300 es
-in vec2 vUV;
-in vec4 vColor;
-out vec4 finalColor;
-uniform sampler2D uVine;
-uniform float uTime;
-uniform float uLife;
-uniform float uStraightAlpha;
-uniform vec2 uTexel;
-float relief(vec2 uv){vec4 c=texture(uVine,uv);return dot(c.rgb,vec3(.25,.55,.20));}
-void main(){
-    vec4 art=texture(uVine,vUV);
+export const VINE_BARK_MATERIAL = /* glsl */ `
+float relief(vec2 uv){vec4 c=VINE_SAMPLE(uv);return dot(c.rgb,vec3(.25,.55,.20));}
+vec4 vineBarkColor(vec2 vUV, vec4 vColor){
+    vec4 art=VINE_SAMPLE(vUV);
     vec3 straight=art.rgb/max(art.a,.001);
     straight=mix(straight,art.rgb,uStraightAlpha);
     // Illuminate only the painted warm cracks; transparent pixels and moss stay intact.
@@ -45,25 +37,32 @@ void main(){
     // Broad, low-energy grazing highlights; no glitter or metallic white edges.
     float rim=pow(max(0.,dot(normal,normalize(vec3(.22,.26,1.)))),24.);
     color+=vec3(.14,.105,.065)*rim*(.5+.5*slow)*straight*(1.-ember)*uLife;
-    finalColor=vec4(color*art.a,art.a)*vColor.a;
+    return vec4(color*art.a,art.a)*vColor.a;
 }`;
 
-const particle = /* glsl */ `#version 300 es
+const bark = /* glsl */ `#version 300 es
 in vec2 vUV;
 in vec4 vColor;
 out vec4 finalColor;
-uniform float uAge;
-uniform float uSeed;
-uniform float uKind;
+uniform sampler2D uVine;
+uniform float uTime;
+uniform float uLife;
+uniform float uStraightAlpha;
+uniform vec2 uTexel;
+#define VINE_SAMPLE(uv) texture(uVine, uv)
+${VINE_BARK_MATERIAL}
+void main(){ finalColor=vineBarkColor(vUV,vColor); }`;
+
+export const VINE_PARTICLE_MATERIAL = /* glsl */ `
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float noise(vec2 p){
     vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
     return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);
 }
 float field(vec2 p){return noise(p)*.68+noise(p*2.07+8.)*.32;}
-void main(){
+vec4 vineParticleColor(vec2 vUV, vec4 vColor){
     vec2 p=vUV*2.-1.; float r=length(p);
-    if(r>=1.) discard;
+    if(r>=1.) return vec4(0.);
     float a; vec3 color;
     if(uKind<.5){
         // Coherent rising lobes, soft finite edges and local density shading. Ordinary alpha soil.
@@ -104,8 +103,18 @@ void main(){
         color=vec3(1.,.27,.035);
     }
     a*=vColor.a;
-    finalColor=vec4(color*vColor.rgb*a,a);
+    return vec4(color*vColor.rgb*a,a);
 }`;
+
+const particle = /* glsl */ `#version 300 es
+in vec2 vUV;
+in vec4 vColor;
+out vec4 finalColor;
+uniform float uAge;
+uniform float uSeed;
+uniform float uKind;
+${VINE_PARTICLE_MATERIAL}
+void main(){ finalColor=vineParticleColor(vUV,vColor); }`;
 
 export function createVineMaterialShader(texture: Texture): Shader {
     return new Shader({

@@ -43,8 +43,7 @@ export class ValkyrieBloodMotion {
     private cursor = 0;
     public readonly positions = new Float32Array(BLOOD_DROP_LIMIT * 8);
     public readonly material = new Float32Array(BLOOD_DROP_LIMIT * 16);
-    public count = 0;
-    public update(bounds: ValkyrieBloodBounds, gs: GridSettings, now: number, narrowing = 0): void {
+    public update(bounds: ValkyrieBloodBounds, gs: GridSettings, now: number, narrowing = 0): number {
         const cell = gs.getCellSize(),
             width = bounds.right - bounds.left,
             height = bounds.top - bounds.bottom;
@@ -161,6 +160,6 @@ export class ValkyrieBloodMotion {
             }
             slot++;
         }
-        this.count = slot;
+        return slot;
     }
 }

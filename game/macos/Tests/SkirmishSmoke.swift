@@ -34,12 +34,14 @@ struct SkirmishSmoke {
         }
 
         let artwork = try BattlefieldArtwork.load(url.deletingLastPathComponent().appendingPathComponent("battlefield.json"))
+        try checkGravechain(setup, artwork: artwork, resources: resources)
         try checkBarrelFrames(artwork)
         try checkWindAuras(artwork)
         try checkGriffinAura(artwork)
         try checkWyvernAura(artwork)
         try checkArachnaAura(artwork)
         try checkAbominationAura(artwork)
+        try checkValkyrieAura(artwork)
         try checkSmokeVolume(artwork)
         for (width, height, scale) in [(932.0, 900.0, 900.0), (465.0, 700.0, 700.0)] {
             let projection = BattlefieldProjection(data: artwork, width: width, height: height, legacySize: scale)
@@ -108,6 +110,12 @@ struct SkirmishSmoke {
         try require(try battle.view() == opening, "refused placement mutated the board")
         try require(battle.select(squire.id), "could not select the Squire")
         let destination = Cell(x: 3, y: 7)
+        try require(battle.clearDeploymentSelection(), "could not cancel an active deployment selection")
+        let deselected = try battle.view()
+        try require(deselected.deploying == nil && deselected.movementLandings.coveredCells.isEmpty &&
+                    deselected.stacks == opening.stacks, "cancelling deployment must clear the placement preview and preserve the army")
+        try require(!battle.choose(destination) && !battle.clearDeploymentSelection(), "a cancelled deployment could still move a stack")
+        try require(battle.select(squire.id), "could not select the Squire again")
         try require(battle.choose(destination), "engine refused a legal deployment")
         let deployed = try battle.view()
         try require(deployed.stacks.first { $0.id == squire.id }?.cells == [destination], "deployment did not move the stack")
@@ -130,6 +138,7 @@ struct SkirmishSmoke {
         try checkSpell(data)
         try checkBattleRoar(setup, resources: resources)
         try checkFireWall(setup, resources: resources)
+        try checkVineThrow(setup, artwork: artwork, resources: resources)
         try checkDamageSpells(setup, resources: resources)
         try checkStatusEffects(setup, resources: resources)
         try checkWaterShield(setup, resources: resources)
@@ -267,6 +276,13 @@ struct SkirmishSmoke {
         let first = try frames.first.unwrap("missing the start of the fight")
         let last = try frames.last.unwrap("missing the end of the fight")
         let summary = try BattleFightSummary(frames: frames).unwrap("the finished fight had no report")
+        _ = try Bundle.main.url(forResource: "fight-results-timing", withExtension: "json")
+            .unwrap("missing the shared results timing")
+        let timing = BattleResultsTiming.bundled
+        try require(timing.panelFadeSeconds == 0.2 && timing.revealDelay(afterAnimation: 0) == 0 &&
+                    abs(timing.revealDelay(afterAnimation: 0.75) - 1.15) < 0.00001 &&
+                    timing.revealDelay(afterAnimation: 20) == 8,
+                    "results should fade in over 200 ms after a short, bounded hold on an animating board")
         try require(BattleFightSummary(frames: [first]) == nil, "a live fight showed final results")
         try require(summary.winner == last.winner && summary.laps == last.lap && summary.samples.count > 1,
                     "the report lost the outcome or casualty history")
@@ -2025,6 +2041,32 @@ struct SkirmishSmoke {
         try require(burst.stack.id == shielded.id && abs(age - playback.impactTime(for: shielded)) < 0.001 &&
                     burst.position == BattlefieldProjection.logicalCenter(shielded.cells),
                     "the water must burst at projectile contact and stay at the impact cell")
+        try require(playback.showsWaterShield(protected, elapsed: age - 0.01, reducedMotion: false, fallen: false) &&
+                    !playback.showsWaterShield(protected, elapsed: age + 0.01, reducedMotion: false, fallen: false),
+                    "the intact film changed before or survived the absorbed shot")
+        let handoff = BattlePlayback(previous: after, next: after, priorWaterShieldBreaks: playback.waterShieldBreaks)
+        try require(handoff.waterShieldBreaks.first?.started == burst.started &&
+                    handoff.waterShieldBreaks.first?.endsAt == burst.endsAt &&
+                    BattlePlayback(priorWaterShieldBreaks: handoff.waterShieldBreaks).waterShieldBreaks.isEmpty,
+                    "the dissolve restarted on the next turn or survived a board reset")
+
+        let actor = try before.activeStack.unwrap("no shooter for the shield contact sequence")
+        let contacts: [Moment.ChakramFlight.Contact] = [
+            .init(target: shielded.id, kind: .shield, route: [cell], delta: 0, casualties: 0),
+            .init(target: shielded.id, kind: .hit, route: [cell], delta: -1, casualties: 0),
+        ]
+        let disc = Moment(kind: .shot, actor: actor.id, target: shielded.id, aim: cell, aimSide: nil, spell: nil,
+                          chakramFlights: [.init(actor: actor.id, contacts: contacts)], route: [], hurt: [shielded.id],
+                          healthChanges: [.init(target: shielded.id, delta: -1, casualties: 0)], statusApplications: nil,
+                          waterShieldBreaks: [shielded.id])
+        let sequence = BattlePlayback(moments: [disc], previous: before, next: after)
+        let discImpacts = try (sequence.actions.first?.chakram?.impacts).unwrap("missing the disc impacts")
+        let firstImpact = try discImpacts.first.unwrap("no blocked pass")
+        let breaking = try sequence.waterShieldBreaks.first.unwrap("the disc missed the Water Shield dissolve")
+        try require(firstImpact.contact.kind == .shield &&
+                    abs(breaking.started.timeIntervalSince(sequence.started) - firstImpact.time) < 0.001 &&
+                    breaking.started < sequence.started.addingTimeInterval(sequence.impactTime(for: shielded)),
+                    "the dissolve followed the later damage instead of the disc's blocked pass")
     }
 
     static func checkRangedMovement(_ data: Data) throws {

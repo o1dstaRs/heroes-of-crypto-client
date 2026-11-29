@@ -39,6 +39,8 @@ export interface CreaturePortraitImageProps extends Omit<BoxProps, "children"> {
     artBaseScale?: number;
     /** Layout at the final CSS size instead of enlarging a smaller compositor layer. */
     highQualityArt?: boolean;
+    /** Keep the art at its displayed size while retaining normal image loading priorities. */
+    layoutArtAtSize?: boolean;
     /** Optional animation owns its still handoff inside the same decoded portrait composition. */
     renderArt?: (art: React.ReactElement<React.ImgHTMLAttributes<HTMLImageElement>>) => React.ReactNode;
     animatedArtSource?: string;
@@ -69,6 +71,7 @@ const CreaturePortraitImageBase = ({
     artFit,
     artBaseScale,
     highQualityArt = false,
+    layoutArtAtSize = false,
     renderArt,
     animatedArtSource,
     sx,
@@ -98,6 +101,7 @@ const CreaturePortraitImageBase = ({
     const mirrorSign = visual.mirrored ? -1 : 1;
     const creatureDirectionX = (artScaleX < 0 ? -1 : 1) * mirrorSign;
     const creatureOffsetX = artPlacement.offsetX * mirrorSign;
+    const creatureWidthScale = creatureScale * creatureScaleX;
 
     const portraitKey = JSON.stringify([
         creatureId,
@@ -125,12 +129,20 @@ const CreaturePortraitImageBase = ({
                           height: `${creatureScale * 100}%`,
                           transform: `translate(-50%, -50%) scaleX(${creatureDirectionX}) translateZ(0)`,
                       }
-                    : {
-                          inset: 0,
-                          width: "100%",
-                          height: "100%",
-                          transform: `translate(${creatureOffsetX}%, ${artPlacement.offsetY}%) scale(${creatureScale}) scaleX(${artScaleX * mirrorSign})`,
-                      }),
+                    : layoutArtAtSize
+                      ? {
+                            left: `${creatureOffsetX + (1 - creatureWidthScale) * 50}%`,
+                            top: `${artPlacement.offsetY + (1 - creatureScale) * 50}%`,
+                            width: `${creatureWidthScale * 100}%`,
+                            height: `${creatureScale * 100}%`,
+                            transform: creatureDirectionX < 0 ? "scaleX(-1)" : undefined,
+                        }
+                      : {
+                            inset: 0,
+                            width: "100%",
+                            height: "100%",
+                            transform: `translate(${creatureOffsetX}%, ${artPlacement.offsetY}%) scale(${creatureScale}) scaleX(${artScaleX * mirrorSign})`,
+                        }),
                 zIndex: 3,
                 display: "block",
                 objectFit: creatureFit,

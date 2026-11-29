@@ -78,6 +78,41 @@ pub const RangedKill = struct { actor: u8, target: u8 };
 pub const FuseHit = struct { target: u8, damage: f64, casualties: f64, lethal: bool };
 pub const CapturedFuse = struct { source: u8, hits: std.ArrayList(FuseHit) = .empty };
 
+pub const Gravechain = struct {
+    pub const Position = struct { x: f64, y: f64 };
+    pub const Link = struct {
+        target: u8,
+        parent: ?u8,
+        depth: usize,
+        position: Position,
+        applied: bool = false,
+    };
+
+    source: u8,
+    links: []const Link,
+};
+
+pub const GravechainRoute = struct {
+    links: [st.MAX_UNITS]Gravechain.Link = undefined,
+    count: usize = 0,
+    applied: bool = false,
+
+    pub fn link(route: *GravechainRoute, target: *const st.Unit, parent: ?u8, depth: usize) void {
+        route.links[route.count] = .{
+            .target = target.uid,
+            .parent = parent,
+            .depth = depth,
+            .position = .{ .x = (target.pos_x - engine.MIN_X) / engine.CELL, .y = (target.pos_y - engine.MIN_Y) / engine.CELL },
+        };
+        route.count += 1;
+    }
+
+    pub fn bind(route: *GravechainRoute, index: usize) void {
+        route.links[index].applied = true;
+        route.applied = true;
+    }
+};
+
 pub const Strike = struct {
     kind: Kind,
     target: ?u8,
@@ -91,6 +126,7 @@ pub const Strike = struct {
     reply: ?Reply = null,
     flight_start: usize,
     gaze_start: usize,
+    gravechain_start: usize,
     end: ?*const Snapshot = null,
 };
 
@@ -104,6 +140,7 @@ pub const Capture = struct {
     count: usize = 0,
     incomplete: bool = false,
     fuses: std.ArrayList(CapturedFuse) = .empty,
+    gravechains: std.ArrayList(Gravechain) = .empty,
 
     pub fn init(state: *const st.State, allocator: std.mem.Allocator) Capture {
         return .{ .state = state, .boundaries = std.heap.ArenaAllocator.init(allocator) };
@@ -113,6 +150,7 @@ pub const Capture = struct {
         self.count = 0;
         self.incomplete = false;
         self.fuses = .empty;
+        self.gravechains = .empty;
         _ = self.boundaries.reset(.retain_capacity);
     }
 
@@ -154,6 +192,7 @@ pub fn begin(state: *const st.State, kind: Kind, aim: Aim) void {
         .aim = aim,
         .flight_start = if (chakram.current) |trace| trace.flights.count else 0,
         .gaze_start = gaze.pending(state).len,
+        .gravechain_start = capture.gravechains.items.len,
     };
     capture.count += 1;
 }
@@ -220,4 +259,21 @@ pub fn fuseHit(state: *const st.State, explosion: ?*CapturedFuse, target: u8, da
     const capture = current orelse return;
     if (capture.state != state) return;
     fuse.hits.append(capture.boundaries.allocator(), .{ .target = target, .damage = damage, .casualties = casualties, .lethal = lethal }) catch return;
+}
+
+pub fn beginGravechain(state: *const st.State, root: *const st.Unit) ?GravechainRoute {
+    const capture = current orelse return null;
+    if (capture.state != state) return null;
+    var route: GravechainRoute = .{};
+    route.link(root, null, 0);
+    return route;
+}
+
+pub fn recordGravechain(state: *const st.State, route: *const GravechainRoute, source: u8) void {
+    if (!route.applied) return;
+    const capture = current orelse return;
+    if (capture.state != state) return;
+    const allocator = capture.boundaries.allocator();
+    const links = allocator.dupe(Gravechain.Link, route.links[0..route.count]) catch return;
+    capture.gravechains.append(allocator, .{ .source = source, .links = links }) catch return;
 }

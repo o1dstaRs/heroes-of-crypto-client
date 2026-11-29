@@ -8,6 +8,8 @@ private func resultTone(_ team: Team) -> Color {
 struct BattleResultsOverlay: View {
     let summary: BattleFightSummary
     let model: SkirmishModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var panelVisible = false
 
     private var title: String {
         switch summary.winner {
@@ -55,12 +57,18 @@ struct BattleResultsOverlay: View {
                     .accessibilityLabel("Close fight results")
                     .padding(6)
                 }
+                .opacity(panelVisible || reduceMotion ? 1 : 0)
+                .task {
+                    let fade = Animation.timingCurve(0, 0, 0.58, 1, duration: BattleResultsTiming.bundled.panelFadeSeconds)
+                    withAnimation(reduceMotion ? nil : fade) { panelVisible = true }
+                }
             }
             .frame(width: size.width, height: size.height)
         }
         .foregroundStyle(BattlePalette.parchment)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Fight results")
+        .transition(.identity)
     }
 
     private func resultsContent(compact: Bool, scrollDamage: Bool) -> some View {
