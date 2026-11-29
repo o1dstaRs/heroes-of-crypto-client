@@ -100,7 +100,7 @@ test.each([1, 3])("shows the Triumphant Roar buff's %i accumulated Attack points
     unit.applied_buffs_descriptions = ["Earned Attack for the rest of the fight.;;"];
     unit.applied_buffs_powers = [stacks];
     const impact = (Object.create(PixiScene.prototype) as PixiScene).getUnitVisibleImpact(unit);
-    expect(impact.buffs[0].stacks).toBe(stacks);
+    expect(impact.buffs[0]).toMatchObject({ smallTextureName: "triumphant_roar_256", stacks });
     expect(renderedUnit(unit, impact)).toContain('aria-label="Current stacks: ' + stacks + '"');
 });
 

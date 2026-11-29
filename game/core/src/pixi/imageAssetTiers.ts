@@ -791,6 +791,7 @@ const LAZY_ABILITY_ASSETS = new Set([
     "petrifying_gaze_256",
     "wardguard_256",
     "large_caliber_256",
+    "triumphant_roar_256",
     "area_throw_256",
     "chakram_256",
     "through_shot_256",

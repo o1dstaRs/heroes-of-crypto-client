@@ -117,7 +117,7 @@ const spellIconOverrides: Readonly<Record<string, string>> = {
     "System:Arrows Wingshield Blessing": "/assets/images/units/abilities/arrows_wingshield_aura_256.webp",
     "System:Rallying Volley Blessing": "/assets/images/units/abilities/rallying_volley_blessing_256.webp",
     "System:Sharpened Weapons Blessing": "/assets/images/units/abilities/sharpened_weapons_aura_256.webp",
-    "System:Triumphant Roar": "/assets/images/spells/riot_256.webp",
+    "System:Triumphant Roar": "/assets/images/units/abilities/triumphant_roar_256.webp",
 };
 
 const damageSpells = new Set([

@@ -463,6 +463,21 @@ const effectTileSize = (metrics: ISidebarMetrics): number => {
     return Math.max(24, Math.round(Math.min(fourAcrossSize, proportionalSize) * EFFECT_TILE_SCALE));
 };
 
+const INSPECTION_TILE_HOVER_INSET_PX = 3;
+const inspectionTileHighlightSx = { transform: "scale(1.05)", filter: "brightness(1.12)", zIndex: 2 } as const;
+const inspectionTileHoverSx = {
+    zIndex: 1,
+    transition: "transform 130ms ease-out, filter 130ms ease-out",
+    "&:focus-visible": inspectionTileHighlightSx,
+    "@media (hover: hover) and (pointer: fine)": {
+        "&:hover": inspectionTileHighlightSx,
+    },
+    "@media (prefers-reduced-motion: reduce)": {
+        transition: "none",
+        "&:hover, &:focus-visible": { transform: "none" },
+    },
+} as const;
+
 const AbilityCell: React.FC<{
     ability: IVisibleImpact;
     teamType: TeamType;
@@ -552,6 +567,7 @@ const AbilityCell: React.FC<{
                     // Handoff tile frame — bronze rim, gold hairline, drop shadow.
                     border: "2px solid #0d0906",
                     boxShadow: "inset 0 0 0 1px rgba(150,130,98,.22), 0 2px 6px rgba(0,0,0,.7)",
+                    ...inspectionTileHoverSx,
                     "&::before": {
                         content: '""',
                         position: "absolute",
@@ -862,7 +878,10 @@ const IconScrollWell: React.FC<{
                 // single row of buffs. The stable gutter keeps the icons from shifting when a rail appears.
                 overflowY: vertical ? "auto" : "hidden",
                 whiteSpace: vertical ? "normal" : "nowrap",
-                pr: vertical ? "5px" : 0,
+                // Reserve the extra pixels needed by a magnified tile along the scroll well's edges.
+                paddingTop: `${INSPECTION_TILE_HOVER_INSET_PX}px`,
+                paddingLeft: `${INSPECTION_TILE_HOVER_INSET_PX}px`,
+                paddingRight: vertical ? "5px" : `${INSPECTION_TILE_HOVER_INSET_PX}px`,
                 scrollbarGutter: vertical ? "stable" : "auto",
                 overscrollBehaviorY: vertical ? "contain" : "auto",
                 touchAction: vertical ? "pan-y" : "auto",
@@ -1149,6 +1168,7 @@ const EffectTiles: React.FC<{
                                 borderRadius: effect.isAura ? "50%" : "15%",
                                 border: `${EFFECT_TILE_BORDER_PX}px solid #0d0906`,
                                 boxShadow: "inset 0 0 0 1px rgba(150,130,98,.22), 0 2px 6px rgba(0,0,0,.7)",
+                                ...inspectionTileHoverSx,
                             }}
                         >
                             <Box
@@ -1717,12 +1737,12 @@ const UnitStatsLayout: React.FC<{
     const statRowHeight = Math.round(metrics.statIconPx + 12);
     const statWellHeight = statRowHeight * 3 + STAT_ROW_GAP * 2;
     // Abilities keep one row and scroll horizontally when more tiles are present.
-    const abilityWellHeight = abilityTileSize(metrics) + 6;
+    const abilityWellHeight = abilityTileSize(metrics) + INSPECTION_TILE_HOVER_INSET_PX * 2;
     // A viewport shows exactly one complete row, including its gap. Keep the fractional CSS pitch
     // so long lists never drift between wheel steps; the final padding lets the last row align too.
     const effectRowStep = effectTileSize(metrics) + metrics.gapPx * 0.6;
     const buffRowStep = effectRowStep + (shownSynergies.length ? SYNERGY_LEVEL_INDICATOR_HEIGHT_PX : 0);
-    const effectWellHeight = effectRowStep;
+    const effectWellHeight = effectRowStep + INSPECTION_TILE_HOVER_INSET_PX;
     // The Debuffs well sits below its lowered plaque; the offset matches the visible gap under Buffs.
     const debuffWellOffsetY = Math.round(metrics.gapPx * 0.5) + 2;
     const effectsRef = React.useRef<HTMLDivElement>(null);
@@ -1744,7 +1764,12 @@ const UnitStatsLayout: React.FC<{
             if (!(scale > 0)) return;
             const next = Math.max(0, Math.floor((footer.getBoundingClientRect().top - rect.top) / scale) - 2);
             effects.style.maxHeight = `${next}px`;
-            const twoRows = fitsTwoBuffRows(next, effectRowStep, buffRowStep, metrics.gapPx);
+            const twoRows = fitsTwoBuffRows(
+                next - INSPECTION_TILE_HOVER_INSET_PX * 2,
+                effectRowStep,
+                buffRowStep,
+                metrics.gapPx,
+            );
             setRoomForTwoBuffRows((current) => (current === twoRows ? current : twoRows));
             setEffectsWidth((current) => (current === effects.offsetWidth ? current : effects.offsetWidth));
         };
@@ -1762,16 +1787,19 @@ const UnitStatsLayout: React.FC<{
 
     const buffCount = orderedBuffs.length + shownSynergies.length;
     // The empty Buffs heading stays visible, but it must not reserve two rows above Debuffs.
-    // Icons per row in the vertical well: its 8px frame margin, 5px padding and 7px stable rail come off
-    // the width; each icon advances one tile plus the row gap. A second row opens only when one cannot hold
-    // them all. The old fixed "more than 4" rule reserved an empty row on wide sidebars, and that row
-    // pushed Debuffs past the card and put a scrollbar beside nothing.
+    // Each icon advances one tile plus the row gap. The well's frame margin, padding and scrollbar
+    // gutter come off the available width. A second row opens only when the first cannot hold them all.
     const buffsPerRow =
         effectsWidth === undefined
             ? 4
-            : Math.max(1, Math.floor((effectsWidth - 20 + metrics.gapPx * 0.6) / effectRowStep));
-    const buffWellHeight =
-        buffCount === 0 ? 0 : buffCount > buffsPerRow && (roomForTwoBuffRows ?? true) ? buffRowStep * 2 : buffRowStep;
+            : Math.max(
+                  1,
+                  Math.floor(
+                      (effectsWidth - 20 - INSPECTION_TILE_HOVER_INSET_PX + metrics.gapPx * 0.6) / effectRowStep,
+                  ),
+              );
+    const visibleBuffRows = buffCount > buffsPerRow && (roomForTwoBuffRows ?? true) ? 2 : 1;
+    const buffWellHeight = visibleBuffRows * buffRowStep + INSPECTION_TILE_HOVER_INSET_PX;
     React.useLayoutEffect(() => {
         // Start at the Buffs plaque instead of scrolling it underneath the ability row.
         if (effectsRef.current) effectsRef.current.scrollTop = 0;

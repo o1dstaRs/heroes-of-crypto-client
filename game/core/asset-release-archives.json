@@ -6264,6 +6264,12 @@
             "path": "blobs/d4f90410e7cbfc34c9dc7e94aea41351b6accb3ad065302cda82f91505f3804d",
             "archive": "resources-05.zip"
         },
+        "heroesofcrypto-assets/images/triumphant_roar_256.webp": {
+            "sha256": "ef89ce929ad495ef1d6a065b77a2fe361dd1311902cb0899b87c93f0004caaaa",
+            "bytes": 27874,
+            "source": "drive",
+            "path": "images/triumphant_roar_256.webp"
+        },
         "heroesofcrypto-assets/images/troglodyte_512.webp": {
             "sha256": "d33fec9f1d52c44cb9f5e7fc679ce073dee0601ceecf87ea399eaf869f053a25",
             "bytes": 84778,

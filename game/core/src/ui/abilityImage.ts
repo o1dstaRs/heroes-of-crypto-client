@@ -22,7 +22,6 @@ export const ABILITY_IMAGE_ALIASES: Readonly<Record<string, string>> = {
     arrows_wingshield_blessing_256: "arrows_wingshield_aura_256",
     angelic_host_blessing_256: "angelic_host_256",
     sharpened_weapons_blessing_256: "sharpened_weapons_aura_256",
-    triumphant_roar_256: "riot_256",
 };
 
 /**
