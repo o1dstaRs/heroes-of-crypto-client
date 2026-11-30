@@ -12,11 +12,11 @@ auto-logs-in as its player and lands directly in the match.
 ## Stack
 
 ```
-ArangoDB + Redis (Docker)  ->  server :3001  ->  game client :5174
+PostgreSQL + Redis (Docker)  ->  server :3001  ->  game client :5174
 ```
 
-- **ArangoDB** (`hoc-arangodb`, :8529, root/`ChangeMe`) — persistence. Server creates
-  the `cryptopulse` db + all `*Test1` collections on first boot.
+- **PostgreSQL** (`hoc-e2e-postgres`, :15432 on loopback) — persistence. The harness creates
+  the `heroes_e2e` database and installs the server's schema before booting the API.
 - **Redis** (`hoc-redis`, :6379) — started by the helper for configured session, queue, and
   SSE pub/sub features.
 - **server** — `bun index.ts` in `heroes-of-crypto-server`.
@@ -121,10 +121,10 @@ Each `match` run creates a fresh game + fresh players; re-run for a new match.
 
 ## Requirements / gotchas
 
-- Repos side by side under `"$HOME/Workplace"` (`heroes-of-crypto-client`, `heroes-of-crypto-server`).
-  Override with `HOC_CLIENT_DIR` / `HOC_SERVER_DIR`.
+- Check out `heroes-of-crypto-client` and `heroes-of-crypto-server` side by side, or set
+  `HOC_CLIENT_DIR` and `HOC_SERVER_DIR`.
 - A working Docker-compatible CLI and runtime, such as Docker Desktop, with host port forwarding
-  for ArangoDB (:8529) and Redis (:6379).
+  for PostgreSQL (:15432) and Redis (:6379).
 - `timeout` is not installed on macOS by default — don't rely on it in probes.
 - Team colors: **LEFT = Green (team 2)**, **RIGHT = Red (team 1)**.
 
