@@ -416,6 +416,11 @@ struct Moment: Decodable, Equatable {
         let target: Int
     }
 
+    struct Cleanse: Decodable, Equatable {
+        let actor, target: Int
+        let progress: Double
+    }
+
     struct RayContact: Decodable, Equatable {
         let target: Int
         let progress: Double
@@ -462,6 +467,19 @@ struct Moment: Decodable, Equatable {
     var spellArea: [Cell]? = nil
     var crossedFire: [Cell]? = nil
     var mirrorSources: [Int]? = nil
+    var mirrorHits: [MirrorHit]? = nil
+    var swordBurns: [SwordBurn]? = nil
+    struct MirrorHit: Decodable, Equatable {
+        let source, target: Int
+        let damage: Double
+        let casualties: Int
+        let lethal: Bool
+    }
+
+    struct SwordBurn: Decodable, Equatable {
+        let source, target: Int
+    }
+
     var counterattack: Counterattack? = nil
     var chakramFlights: [ChakramFlight]? = nil
     var gazeImpacts: [GazeImpact]? = nil
@@ -474,6 +492,7 @@ struct Moment: Decodable, Equatable {
     var covenantAbsorbs: [Int]? = nil
     var strikes: [Moment]? = nil
     var misses: [Miss]? = nil
+    var cleanses: [Cleanse]? = nil
     var rayContacts: [RayContact]? = nil
     var rangedKills: [RangedKill]? = nil
     var lastFuseExplosions: [LastFuseExplosion]? = nil

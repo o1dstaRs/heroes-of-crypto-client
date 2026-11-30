@@ -33,6 +33,14 @@ enum SidebarPortraits {
         let animation: SidebarPortraitClip?
     }
 
+    struct ReadyArtwork {
+        let layout: Artwork?
+        let animation: SidebarPortraitClip?
+        let cutout: CGImage?
+        let background: CGImage?
+        let card: CGImage?
+    }
+
     private struct Catalogue: Decodable {
         let aspect: CGFloat
         let creatures: [String: Artwork]
@@ -72,56 +80,71 @@ enum SidebarPortraits {
         return task
     }
 
-    static func frame(_ frame: SidebarPortraitClip.Frame) async -> CGImage? {
+    static func frame(_ frame: SidebarPortraitClip.Frame, priority: TaskPriority = .userInitiated) async -> CGImage? {
         let resource = frame.page.resource
         let page: BattlefieldAtlas.Sheet?
         if let cached = cache.object(forKey: resource as NSString) {
             page = cached
         } else {
-            page = await warm(resource, priority: .userInitiated)?.value
+            page = await warm(resource, priority: priority)?.value
         }
         return page?.frame(columns: frame.page.columns, rows: frame.page.rows, index: frame.index)
     }
 }
 
+struct SidebarPortraitHandoff {
+    struct Subject: Equatable {
+        let name: String
+        let team: Team?
+    }
+
+    struct Layer: Identifiable {
+        let id = UUID()
+        let subject: Subject
+        let artwork: SidebarPortraits.ReadyArtwork
+    }
+
+    private(set) var layers: [Layer] = []
+
+    mutating func show(_ layer: Layer, crossfade: Bool) {
+        if crossfade { layers.append(layer) }
+        else { layers = [layer] }
+    }
+
+    mutating func finishFade(to id: UUID) {
+        guard let index = layers.firstIndex(where: { $0.id == id }) else { return }
+        // Once this layer is opaque, every layer underneath it can be released.
+        layers.removeFirst(index)
+    }
+}
+
 struct SidebarAnimatedPortrait: View {
     let clip: SidebarPortraitClip
+    let poster: CGImage
     let playing: Bool
-    let fallback: Image?
 
     @Environment(\.appearsActive) private var appearsActive
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var bitmap: CGImage?
-    @State private var missing = false
+    @State private var frameIndex = 0
 
     var body: some View {
         let shouldPlay = playing && appearsActive && !reduceMotion
-        ZStack {
-            if let bitmap {
-                Image(decorative: bitmap, scale: 1).resizable().interpolation(.high).scaledToFit()
-            } else if missing, let fallback {
-                fallback.resizable().interpolation(.high).scaledToFit()
-            } else {
-                Color.clear
+        Image(decorative: bitmap ?? poster, scale: 1).resizable().interpolation(.high).scaledToFit()
+            .task(id: shouldPlay) {
+                if shouldPlay { await play() }
             }
-        }
-        .task(id: shouldPlay) { await showPortrait(playing: shouldPlay) }
     }
 
-    private func showPortrait(playing: Bool) async {
+    private func play() async {
         let forward = clip.frames
-        guard let first = forward.first else { return }
-        let poster = await SidebarPortraits.frame(first)
-        guard !Task.isCancelled else { return }
-        bitmap = poster
-        missing = poster == nil
-        guard poster != nil, playing, forward.count > 1 else { return }
+        guard forward.count > 1 else { return }
 
         let cycle = clip.reverse ? forward + Array(forward.reversed()) : forward
         let clock = ContinuousClock()
         var deadline = clock.now
         var prefetchedFrom: String?
-        var index = 0
+        var index = frameIndex
         while !Task.isCancelled {
             let frame = cycle[index]
             let resource = frame.page.resource
@@ -133,7 +156,10 @@ struct SidebarAnimatedPortrait: View {
             }
             let image = await SidebarPortraits.frame(frame)
             guard !Task.isCancelled else { return }
-            if let image { bitmap = image }
+            if let image {
+                bitmap = image
+                frameIndex = index
+            }
             let endpoint = index == forward.count - 1 || index == cycle.count - 1
             let hold = Duration.seconds(clip.frameSeconds + (endpoint ? clip.pauseSeconds : 0))
             deadline += hold

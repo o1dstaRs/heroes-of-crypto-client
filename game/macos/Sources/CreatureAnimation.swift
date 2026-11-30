@@ -92,6 +92,7 @@ private struct CreatureClip: Decodable {
         let introDistance: Double?
         let introHoldsMs: [Double]?
         let landing: [LandingFrame]?
+        let keepsPhaseAtRest: Bool?
 
         var landingDuration: TimeInterval { (landing ?? []).reduce(0) { $0 + $1.holdMs } / 1000 }
 
@@ -165,7 +166,7 @@ private struct CreatureClip: Decodable {
         let foot: CGFloat?
     }
 
-    struct BowRelease: Decodable {
+    struct ProjectileRelease: Decodable {
         let x: CGFloat
         let y: CGFloat
         let aspect: CGFloat
@@ -207,7 +208,7 @@ private struct CreatureClip: Decodable {
     let footAnchor: CGFloat
     let impactFrame: Int?
     let releaseFrame: Int?
-    let bowRelease: BowRelease?
+    let projectileRelease: ProjectileRelease?
     let pages: [Page]?
     let frameSources: [Source]?
     let registration: [Registration]?
@@ -438,10 +439,10 @@ enum CreatureAnimation {
                       lethalMeleeDuration: browserTiming.lethalMeleeHolds[creature]?[key].map { $0 / 1000 })
     }
 
-    static func bowRelease(for stack: Stack, at position: CGPoint, direction: String?, facing: CGFloat,
-                           projection: BattlefieldProjection) -> (point: CGPoint, length: CGFloat)? {
+    static func projectileRelease(for stack: Stack, at position: CGPoint, direction: String?, facing: CGFloat,
+                                  projection: BattlefieldProjection) -> (point: CGPoint, length: CGFloat)? {
         guard let key = clipKey(for: stack.name, action: .attack, direction: direction),
-              let clip = clips[stack.name]?[key], let pin = clip.bowRelease, let index = clip.releaseFrame,
+              let clip = clips[stack.name]?[key], let pin = clip.projectileRelease, let index = clip.releaseFrame,
               (0..<clip.frameCount).contains(index) else { return nil }
         // Match the release cel's drawing transform without waiting for its atlas to decode.
         let frame = registration(for: stack.name, key: key, clip: clip, index: index)
@@ -452,20 +453,32 @@ enum CreatureAnimation {
         return (point, size.width * pin.length)
     }
 
+    private static func sheets(for creature: String, clip: CreatureClip) -> [BattlefieldAtlas.Asset] {
+        let limit = creature == "Arbalester" ? nil : 2048
+        if let sources = clip.frameSources {
+            var seen = Set<BattlefieldAtlas.Asset>()
+            return sources.compactMap { source in
+                let asset = BattlefieldAtlas.Asset(resource: source.resource, maxDimension: limit == nil ? nil : source.boardPixelLimit)
+                return seen.insert(asset).inserted ? asset : nil
+            }
+        }
+        let resources = clip.pages?.map(\.resource) ?? [clip.resource].compactMap { $0 }
+        return resources.map { BattlefieldAtlas.Asset(resource: $0, maxDimension: limit) }
+    }
+
+    static func combatSheets(for creature: String, action: CreatureAction, direction: String? = nil) -> [BattlefieldAtlas.Asset] {
+        guard let key = clipKey(for: creature, action: action, direction: direction),
+              let clip = clips[creature]?[key] else { return [] }
+        return sheets(for: creature, clip: clip)
+    }
+
     static func prewarm(_ creature: String, action: CreatureAction, direction: String? = nil,
                         firstPageOnly: Bool = false) {
         guard let key = clipKey(for: creature, action: action, direction: direction),
               let clip = clips[creature]?[key] else { return }
-        let combat = action != .idle
-        if let sources = clip.frameSources {
-            var warmed: Set<String> = []
-            for source in sources where warmed.insert(source.resource).inserted {
-                BattlefieldAtlas.prefetch(source.resource, maxDimension: creature == "Arbalester" ? nil : source.boardPixelLimit,
-                                           combat: combat)
-                if firstPageOnly { break }
-            }
-        } else if let resource = clip.pages?.first?.resource ?? clip.resource {
-            BattlefieldAtlas.prefetch(resource, maxDimension: creature == "Arbalester" ? nil : 2048, combat: combat)
+        let assets = sheets(for: creature, clip: clip)
+        for asset in firstPageOnly || clip.pages != nil ? assets.prefix(1) : assets[...] {
+            BattlefieldAtlas.prefetch(asset.resource, maxDimension: asset.maxDimension, combat: action != .idle)
         }
         if action == .idle, let mask = framing?.creatures[creature]?.idleShadow?.frame {
             BattlefieldAtlas.prefetch(mask.resource, maxDimension: creature == "Arbalester" ? nil : mask.boardPixelLimit)
@@ -493,8 +506,12 @@ enum CreatureAnimation {
         clips[creature]?[CreatureAction.walk.rawValue]?.walk?.landingDuration ?? 0
     }
 
+    static func keepsWalkPhaseAtRest(for creature: String) -> Bool {
+        clips[creature]?[CreatureAction.walk.rawValue]?.walk?.keepsPhaseAtRest == true
+    }
+
     static func frame(_ creature: String, pose: CreaturePose, inBackground: Bool = false) -> Frame? {
-        let requested = pose.action
+        let requested: CreatureAction = pose.action == .idle && pose.walkDistance != nil ? .walk : pose.action
         guard let key = clipKey(for: creature, action: requested, direction: pose.verticalAttack),
               let clip = clips[creature]?[key] else { return nil }
         let webSamples = browserHolds(for: creature, key: key, clip: clip)
@@ -633,6 +650,11 @@ final class AtlasAvailability {
 
 @MainActor
 enum BattlefieldAtlas {
+    struct Asset: Hashable {
+        let resource: String
+        let maxDimension: Int?
+    }
+
     private struct Crop: Hashable {
         let columns: Int
         let rows: Int
@@ -667,7 +689,7 @@ enum BattlefieldAtlas {
     private static let combatDecodeQueue = DispatchQueue(label: "io.heroesofcrypto.atlases.combat", qos: .userInitiated)
     // Short impact cues must be drawable while full attack and reaction sheets are decoding.
     private static let statusDecodeQueue = DispatchQueue(label: "io.heroesofcrypto.atlases.status", qos: .userInitiated)
-    private static var loading: Set<String> = []
+    private static var loading: [String: Task<Void, Never>] = [:]
     private static var missing: Set<String> = []
     private static let sheets: NSCache<NSString, Sheet> = {
         let cache = NSCache<NSString, Sheet>()
@@ -688,33 +710,43 @@ enum BattlefieldAtlas {
     }
 
     static func prefetch(_ resource: String, maxDimension: Int? = nil, combat: Bool = false) {
-        prefetch(resource, maxDimension: maxDimension, on: combat ? combatDecodeQueue : decodeQueue)
+        _ = prefetch(resource, maxDimension: maxDimension, on: combat ? combatDecodeQueue : decodeQueue)
     }
 
     static func prefetchStatus(_ resource: String, maxDimension: Int) {
-        prefetch(resource, maxDimension: maxDimension, on: statusDecodeQueue)
+        _ = prefetch(resource, maxDimension: maxDimension, on: statusDecodeQueue)
     }
 
-    private static func prefetch(_ resource: String, maxDimension: Int?, on queue: DispatchQueue) {
+    static func prepareCombat(_ assets: [Asset]) -> [Task<Void, Never>] {
+        var seen = Set<Asset>()
+        return assets.compactMap { asset in
+            guard seen.insert(asset).inserted else { return nil }
+            return prefetch(asset.resource, maxDimension: asset.maxDimension, on: combatDecodeQueue)
+        }
+    }
+
+    private static func prefetch(_ resource: String, maxDimension: Int?, on queue: DispatchQueue) -> Task<Void, Never>? {
         let key = cacheKey(resource, maxDimension)
-        guard sheets.object(forKey: key as NSString) == nil, !loading.contains(key), !missing.contains(key) else { return }
+        guard sheets.object(forKey: key as NSString) == nil, !missing.contains(key) else { return nil }
+        if let task = loading[key] { return task }
         guard let url = Bundle.main.url(forResource: resource, withExtension: nil, subdirectory: "Atlases") else {
             missing.insert(key)
-            return
+            return nil
         }
-        loading.insert(key)
-        queue.async {
-            let image = decode(url, maxDimension: maxDimension)
-            Task { @MainActor in
-                loading.remove(key)
-                if let image {
-                    if sheets.object(forKey: key as NSString) == nil { _ = retain(image, key: key) }
-                    availability.revision += 1
-                } else {
-                    missing.insert(key)
-                }
+        let task = Task {
+            let image: CGImage? = await withCheckedContinuation { continuation in
+                queue.async { continuation.resume(returning: decode(url, maxDimension: maxDimension)) }
+            }
+            loading.removeValue(forKey: key)
+            if let image {
+                if sheets.object(forKey: key as NSString) == nil { _ = retain(image, key: key) }
+                availability.revision += 1
+            } else {
+                missing.insert(key)
             }
         }
+        loading[key] = task
+        return task
     }
 
     private static func cacheKey(_ resource: String, _ maxDimension: Int?) -> String {

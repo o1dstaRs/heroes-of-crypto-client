@@ -88,7 +88,7 @@ private struct SpellCard: View {
                         .frame(width: 244 * scale, height: 160 * scale)
                         .offset(x: 4.5 * scale, y: -13 * scale)
                 }
-                if let icon = BattleResources.image("spell-\(BattleResources.creature(spell.name))") {
+                if let icon = BattleResources.image(BattleResources.spellIconName(spell.name)) {
                     Image(nsImage: icon).resizable().interpolation(.high)
                         .frame(width: iconSide, height: iconSide)
                         .colorMultiply(BattlePalette.color(hovered && spell.available ? 0xfff7cc : 0xf4ead6))

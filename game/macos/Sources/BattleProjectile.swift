@@ -8,6 +8,11 @@ enum BattleAimArtwork {
     static let casing = "shot_trajectory_hammered_bronze_casing_sprite_v4.webp"
     static let helix = "magic_aim_dual_helix_default_atlas.webp"
 
+    static func magicHelixFrame(at elapsed: TimeInterval) -> (index: Int, opacity: Double) {
+        // The web converts its simulation delta to wall time, which TimelineView already provides.
+        (Int(elapsed * 18) % 16, 0.88 + 0.12 * sin(elapsed * 2 * .pi * 1.35))
+    }
+
     static func prewarm(ranged: Bool) {
         for resource in ranged ? [arrowhead, fletching, casing] : [helix] {
             BattlefieldAtlas.prefetch(resource, combat: true)
@@ -94,6 +99,7 @@ struct BattleProjectile: Decodable {
     }
 
     private var pixelLimit: Int { atlas == nil ? 384 : 1280 }
+    var flightSheet: BattlefieldAtlas.Asset { .init(resource: resource, maxDimension: pixelLimit) }
 
     func prewarm() {
         BattlefieldAtlas.prefetch(resource, maxDimension: pixelLimit, combat: true)

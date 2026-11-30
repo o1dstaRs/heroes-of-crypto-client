@@ -35,6 +35,8 @@ const Presentation = struct {
     strikes: ?[]const strikes.Strike = null,
     fuses: []const strikes.CapturedFuse = &.{},
     gravechains: []const strikes.Gravechain = &.{},
+    mirror_hits: []const strikes.MirrorHit = &.{},
+    sword_burns: []const strikes.SwordBurn = &.{},
 };
 const Moment = struct {
     kind: MomentKind,
@@ -48,6 +50,8 @@ const Moment = struct {
     crossed_fire: engine.Swept = .{},
     mirror_sources: [st.MAX_UNITS]u16 = undefined,
     mirror_count: usize = 0,
+    mirror_hits: []const strikes.MirrorHit = &.{},
+    sword_burns: []const strikes.SwordBurn = &.{},
     splash: ?tactics.Splash = null,
     counterattack: ?Counterattack = null,
     chakram_flights: chakram.Flights = .{},
@@ -70,6 +74,8 @@ const Moment = struct {
     strikes: []const Moment = &.{},
     misses: [st.MAX_UNITS]strikes.Miss = undefined,
     miss_count: usize = 0,
+    cleanses: [st.MAX_UNITS]strikes.Cleanse = undefined,
+    cleanse_count: usize = 0,
     ray_contacts: [st.MAX_UNITS]strikes.RayContact = undefined,
     ray_contact_count: usize = 0,
     ranged_kills: [st.MAX_UNITS]strikes.RangedKill = undefined,
@@ -189,6 +195,8 @@ const Battle = struct {
         @memcpy(moment.gaze_impacts[0..moment.gaze_len], presentation.gazes);
         moment.last_fuse_explosions = self.copyFuseExplosions(presentation.fuses);
         moment.gravechains = self.copyGravechains(presentation.gravechains);
+        moment.mirror_hits = self.strike_storage.allocator().dupe(strikes.MirrorHit, presentation.mirror_hits) catch &.{};
+        moment.sword_burns = self.strike_storage.allocator().dupe(strikes.SwordBurn, presentation.sword_burns) catch &.{};
         if (moment.kind == .shot and flights.count != 0) {
             const first = &flights.items[0];
             if (first.actor == moment.actor) moment.target = first.contacts[0].target;
@@ -223,7 +231,7 @@ const Battle = struct {
                 }
             }
         }
-        recordStatusApplications(&moment, before, after);
+        recordStatusApplications(&moment, before, after, presentation.strikes orelse &.{});
         if (path.len != 0) {
             if (before.find(moment.actor)) |actor| {
                 if (!ai.sameCell(path[0], actor.anchor)) {
@@ -268,8 +276,18 @@ const Battle = struct {
                 const wave_end = if (next) |later| later.gravechain_start else moment.gravechains.len;
                 phase.gravechains = moment.gravechains[wave_start..wave_end];
             }
+            if (moment.mirror_hits.len > 0) {
+                const start = if (index == 0) 0 else strike.mirror_start;
+                const end_index = if (next) |later| later.mirror_start else moment.mirror_hits.len;
+                phase.mirror_hits = moment.mirror_hits[start..end_index];
+            }
+            if (moment.sword_burns.len > 0) {
+                const start = if (index == 0) 0 else strike.sword_start;
+                const end_index = if (next) |later| later.sword_start else moment.sword_burns.len;
+                phase.sword_burns = moment.sword_burns[start..end_index];
+            }
             recordHealthChanges(phase, prior, end);
-            recordStatusApplications(phase, prior, end);
+            recordStatusApplications(phase, prior, end, recorded[index..][0..1]);
             if (next == null) phase.last_fuse_explosions = moment.last_fuse_explosions;
             prior = end;
         }
@@ -387,6 +405,8 @@ const Battle = struct {
             .strikes = strike_capture.slice(),
             .fuses = strike_capture.fuses.items,
             .gravechains = strike_capture.gravechains.items,
+            .mirror_hits = strike_capture.mirror_hits.items,
+            .sword_burns = strike_capture.sword_burns.items,
         });
         self.prepared_spell = null;
         self.recordEvents(events.slice());
@@ -431,6 +451,8 @@ fn applyStrike(phase: *Moment, moment: *const Moment, strike: strikes.Strike, bo
     phase.counterattack = if (strike.reply) |reply| recordedReply(kind, moment.actor, reply, board) else null;
     phase.miss_count = strike.miss_count;
     @memcpy(phase.misses[0..phase.miss_count], strike.misses[0..phase.miss_count]);
+    phase.cleanse_count = strike.cleanse_count;
+    @memcpy(phase.cleanses[0..phase.cleanse_count], strike.cleanses[0..phase.cleanse_count]);
     phase.ray_contact_count = strike.ray_contact_count;
     @memcpy(phase.ray_contacts[0..phase.ray_contact_count], strike.ray_contacts[0..phase.ray_contact_count]);
     phase.ranged_kill_count = strike.ranged_kill_count;
@@ -465,10 +487,7 @@ fn recordHealthChanges(moment: *Moment, before: *const HealthSnapshot, after: *c
     }
 }
 
-fn recordStatusApplications(moment: *Moment, before: *const HealthSnapshot, after: *const HealthSnapshot) void {
-    const actor = before.find(moment.actor);
-    const shot_target = if (moment.kind == .shot) before.find(moment.target orelse st.NO_UID) else null;
-    const replying = if (moment.counterattack) |reply| before.find(reply.actor) else null;
+fn recordStatusApplications(moment: *Moment, before: *const HealthSnapshot, after: *const HealthSnapshot, recorded: []const strikes.Strike) void {
     for (after.entries[0..after.count]) |*unit| {
         const previous = before.find(unit.id) orelse continue;
         if (previous.buffs.get(.water_shield) != null and unit.buffs.get(.water_shield) == null) {
@@ -479,20 +498,7 @@ fn recordStatusApplications(moment: *Moment, before: *const HealthSnapshot, afte
             moment.covenant_breaks[moment.covenant_break_len] = unit.id;
             moment.covenant_break_len += 1;
         }
-        const first_buff = moment.status_len;
         recordStatusList(moment, unit.id, .buff, &previous.buffs, &unit.buffs);
-        if (moment.kind == .shot and previous.borrowed_grace) {
-            const source = if (unit.id == moment.actor) shot_target else if (replying != null and unit.id == replying.?.id) actor else null;
-            if (source) |victim| {
-                for (moment.status_applications[first_buff..moment.status_len]) |*application| {
-                    const id = st.SpellId.fromName(application.name) orelse continue;
-                    const original = victim.buffs.get(id) orelse continue;
-                    const landed = unit.buffs.get(id) orelse continue;
-                    if (landed.power == original.power and landed.src_x == original.src_x and landed.src_y == original.src_y and
-                        @abs(landed.laps - original.laps) <= 1) application.borrowedFrom = victim.id;
-                }
-            }
-        }
         recordStatusList(moment, unit.id, .debuff, &previous.debuffs, &unit.debuffs);
         recordStatusList(moment, unit.id, .effect, &previous.effects, &unit.effects);
         if (moment.kind == .spell and std.mem.eql(u8, moment.spell orelse "", "Craft")) {
@@ -502,25 +508,30 @@ fn recordStatusApplications(moment: *Moment, before: *const HealthSnapshot, afte
                 }
             }
         }
-        if (moment.kind == .shot) {
-            const shooter = if (actor != null and actor.?.team == unit.team) actor else replying;
-            if (shooter) |source| {
-                if (source.absolving_arrow and source.team == unit.team and source.id != unit.id and
-                    (lostStatus(&previous.effects, &unit.effects) or lostStatus(&previous.debuffs, &unit.debuffs)))
+    }
+    // A successful copy can leave the displayed buff exactly as it was before the shot.
+    for (recorded) |*strike| {
+        copies: for (strike.borrowed_buffs[0..strike.borrowed_buff_count]) |copy| {
+            const name = copy.spell.name();
+            for (moment.status_applications[0..moment.status_len]) |*application| {
+                if (application.target == copy.receiver and application.kind == .buff and
+                    application.borrowedFrom == null and std.mem.eql(u8, application.name, name))
                 {
-                    addStatusApplication(moment, .{ .target = unit.id, .kind = .buff, .name = "Absolving Arrow" });
+                    application.borrowedFrom = copy.donor;
+                    continue :copies;
                 }
             }
+            const recipient = after.find(copy.receiver);
+            const applied = if (recipient) |stack| stack.buffs.get(copy.spell) else null;
+            addStatusApplication(moment, .{
+                .target = copy.receiver,
+                .kind = .buff,
+                .name = name,
+                .borrowedFrom = copy.donor,
+                .laps = if (applied) |buff| buff.shownLaps() else copy.laps,
+            });
         }
     }
-}
-
-fn lostStatus(before: anytype, after: anytype) bool {
-    for (before.items[0..before.len]) |status| {
-        if (status.laps > 0 and status.laps < st.LAPS_AURA and !status.id.isArtifact() and
-            status.id != .dismorale and status.id != .visible and after.get(status.id) == null) return true;
-    }
-    return false;
 }
 
 fn addStatusApplication(moment: *Moment, status: StatusApplication) void {
@@ -706,6 +717,8 @@ const MomentView = struct {
     spellArea: ?[]const st.Cell,
     crossedFire: []const st.Cell,
     mirrorSources: []const u16,
+    mirrorHits: []const strikes.MirrorHit,
+    swordBurns: []const strikes.SwordBurn,
     splash: ?tactics.Splash,
     counterattack: ?Counterattack,
     chakramFlights: ?*const chakram.Flights,
@@ -719,6 +732,7 @@ const MomentView = struct {
     covenantAbsorbs: []const u16,
     strikes: []const MomentView,
     misses: []const strikes.Miss,
+    cleanses: []const strikes.Cleanse,
     rayContacts: []const strikes.RayContact,
     rangedKills: []const strikes.RangedKill,
     lastFuseExplosions: []const FuseExplosion,
@@ -738,6 +752,8 @@ const MomentView = struct {
             .spellArea = if (moment.spell_area) |*area| area.slice() else null,
             .crossedFire = moment.crossed_fire.slice(),
             .mirrorSources = moment.mirror_sources[0..moment.mirror_count],
+            .mirrorHits = moment.mirror_hits,
+            .swordBurns = moment.sword_burns,
             .splash = moment.splash,
             .counterattack = moment.counterattack,
             .chakramFlights = if (moment.chakram_flights.count > 0) &moment.chakram_flights else null,
@@ -751,6 +767,7 @@ const MomentView = struct {
             .covenantAbsorbs = moment.covenant_absorbs[0..moment.covenant_absorb_len],
             .strikes = staged,
             .misses = moment.misses[0..moment.miss_count],
+            .cleanses = moment.cleanses[0..moment.cleanse_count],
             .rayContacts = moment.ray_contacts[0..moment.ray_contact_count],
             .rangedKills = moment.ranged_kills[0..moment.ranged_kill_count],
             .lastFuseExplosions = moment.last_fuse_explosions,
@@ -1342,6 +1359,8 @@ const OpponentTurn = struct {
             .strikes = turn.strike_capture.slice(),
             .fuses = turn.strike_capture.fuses.items,
             .gravechains = turn.strike_capture.gravechains.items,
+            .mirror_hits = turn.strike_capture.mirror_hits.items,
+            .sword_burns = turn.strike_capture.sword_burns.items,
         };
         const after = HealthSnapshot.capture(state);
         if (accepted and kind != .decide) turn.battle.journal.push(action, seed, state, events);

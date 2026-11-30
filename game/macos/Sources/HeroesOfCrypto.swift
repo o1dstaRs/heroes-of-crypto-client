@@ -178,7 +178,7 @@ struct HeroesOfCrypto: App {
                              openStatistics: showStatistics, openPremium: showPremium, closeSignIn: goBack)
                 }
             }
-            .background { SandboxCursorHost(controller: cursor).accessibilityHidden(true) }
+            .overlay { SandboxCursorHost(controller: cursor).allowsHitTesting(false).accessibilityHidden(true) }
             .environment(\.sandboxCursor, cursor)
         }
     }
@@ -556,11 +556,20 @@ enum BattlePalette {
     }
 
     static func clothColors(_ team: Team) -> (edge: UInt32, center: UInt32) {
-        switch team {
+        if let palette = BattleStackFlagStyle.bundled?.cloth.palette(for: team) {
+            return (palette.edge, palette.center)
+        }
+        return switch team {
         case .player: (0x176238, 0x0b3d20)
         case .opponent: (0x7b1928, 0x510c16)
         case .draw: (0x6a6260, 0x302b29)
         }
+    }
+
+    static func clothGradient(_ team: Team) -> LinearGradient {
+        let palette = clothColors(team)
+        let edge = color(palette.edge)
+        return LinearGradient(colors: [edge, color(palette.center), edge], startPoint: .leading, endPoint: .trailing)
     }
 
     static func color(_ rgb: UInt32) -> Color {

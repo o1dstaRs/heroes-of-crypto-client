@@ -87,7 +87,7 @@ import { syncUnicornBlindnessLight, UNICORN_BLINDNESS_FLASH_MS } from "./Unicorn
 import { syncUnicornLabWalk } from "./UnicornLabWalkVisuals";
 import { syncCannonWalkPalette, syncCannonWheelDust } from "./TsarCannonLabVisuals";
 import { syncCannonMaterial } from "./TsarCannonMaterial";
-import { syncCannonLabIdle } from "./TsarCannonLabIdle";
+import { CANNON_WHEEL_ATLAS_KEY, cannonWheelFrames, syncCannonLabIdle } from "./TsarCannonLabIdle";
 import {
     CANNON_REACTION_CANVAS_SCALE,
     cannonReactionAnchorY,
@@ -123,7 +123,6 @@ import {
     Rectangle,
     BlurFilter,
     ColorMatrixFilter,
-    FillGradient,
     Bounds,
     type Filter,
 } from "pixi.js";
@@ -300,14 +299,8 @@ import { ArbalesterIdlePager, arbalesterIdlePages } from "./ArbalesterIdlePager"
 import { abominationIdlePages } from "./AbominationIdlePages";
 import { abominationLabWalkScale, abominationLabWalkAnchorY } from "./AbominationLabRegistration";
 import { syncArbalesterAppearance } from "./ArbalesterAppearance";
-import { CAN_RENDER_FLAG_GRADIENT, personalArmyFlagGradient, personalArmyPresetFor } from "./personalArmyTint";
-import {
-    TEAM_COLOR_GREEN,
-    TEAM_COLOR_RED,
-    TEAM_FLAG_PALETTE_GREEN,
-    TEAM_FLAG_PALETTE_RED,
-    teamColor as resolveTeamColor,
-} from "./teamColors";
+import { battlefieldFlagGradient, personalArmyPresetFor } from "./personalArmyTint";
+import { teamColor as resolveTeamColor } from "./teamColors";
 import { HOC_NUMERIC_FONT_FAMILY } from "../fontFamilies";
 import { battlefieldStackFlag, stackFlagClearance, stackFlagPhase } from "./battlefieldStackFlag";
 import { projectBattlefieldPoint, projectedRectPoints } from "./sandbox/BattlefieldVisualGrid";
@@ -342,6 +335,7 @@ import {
     type CombatStatusFrame,
     type CombatStatusPresentation,
 } from "./sandbox/combatStatusPresentation";
+import { MISS_STEALTH, missStealthOpacity } from "./sandbox/missStealth";
 import { creatureHeadPriorityZone, type CreatureDepthSortCandidate } from "./battlefieldCreatureDepthSort";
 export type TexResolver = (name: string, options?: TextureLoadOptions) => Texture | undefined;
 
@@ -511,28 +505,6 @@ const battlefieldShadowSegmentTextures = (texture: Texture): readonly Texture[] 
     return segments;
 };
 
-const GREEN_ARMY_FLAG_GRADIENT = CAN_RENDER_FLAG_GRADIENT
-    ? new FillGradient({
-          end: { x: 1, y: 0 },
-          textureSpace: "local",
-          colorStops: [
-              { offset: 0, color: TEAM_FLAG_PALETTE_GREEN.edge },
-              { offset: 0.5, color: TEAM_FLAG_PALETTE_GREEN.center },
-              { offset: 1, color: TEAM_FLAG_PALETTE_GREEN.edge },
-          ],
-      })
-    : undefined;
-const RED_ARMY_FLAG_GRADIENT = CAN_RENDER_FLAG_GRADIENT
-    ? new FillGradient({
-          end: { x: 1, y: 0 },
-          textureSpace: "local",
-          colorStops: [
-              { offset: 0, color: TEAM_FLAG_PALETTE_RED.edge },
-              { offset: 0.5, color: TEAM_FLAG_PALETTE_RED.center },
-              { offset: 1, color: TEAM_FLAG_PALETTE_RED.edge },
-          ],
-      })
-    : undefined;
 export interface BattlefieldUnitPreview {
     texture: Texture;
     anchorX: number;
@@ -915,6 +887,9 @@ const satyrCastCanvasScale = (unitName: string, stateName?: string): number =>
 /** Sword arcs and death use 128px padding per side while retaining the idle pixel scale. */
 export const nomadReactionCanvasScale = (unitName: string, stateName?: string): number =>
     unitName === "Nomad" && /^(death|(?:melee_)?attack(?:_up|_down)?)$/.test(stateName ?? "") ? 1024 / 768 : 1;
+/** Medusa's authored actions keep the standing figure at its original pixel scale inside a larger cel. */
+export const medusaActionCanvasScale = (unitName: string, stateName?: string): number =>
+    unitName === "Medusa" && /^(hit|death|(?:melee_)?attack(?:_up|_down)?)$/.test(stateName ?? "") ? 1024 / 768 : 1;
 // Overhead sword clearance: the unchanged 768px figure occupies 576px of a 1024px cell.
 const BERSERKER_SWORD_IDLE_SCALE = 1024 / 576;
 const isBerserkerAuthoredAction = (unitName: string, state?: string): boolean =>
@@ -3291,6 +3266,7 @@ export class RenderableUnit extends Unit {
     private currentRecoilY = 0;
     private effectFlashStartMs = 0;
     private effectFlashColor = 0x2a0a3a;
+    private missStealthStartMs?: number;
     private dodgeAnim?: DodgeAnimState;
     private dodgeBlurFilter?: BlurFilter | null;
     private pixiSpells: PixiRenderableSpell[] = [];
@@ -3391,6 +3367,7 @@ export class RenderableUnit extends Unit {
         ru.currentRecoilY = 0;
         ru.effectFlashStartMs = 0;
         ru.effectFlashColor = 0x2a0a3a;
+        ru.missStealthStartMs = undefined;
         ru.dodgeAnim = undefined;
         ru.dodgeBlurFilter = undefined;
         ru.silhouetteShadow = undefined;
@@ -4221,7 +4198,12 @@ export class RenderableUnit extends Unit {
         // Units with the "Hidden" buff (e.g. White Tiger) are drawn semi-transparent as a cue.
         const isHidden = this.hasBuffActive("Hidden");
         const normalSpriteAlpha = isHidden && !frozen ? 0.4 : 1;
-        const spriteAlpha = this.visualMode === "ghost" ? 0.25 : normalSpriteAlpha;
+        const missAge = now - (this.missStealthStartMs ?? Number.NEGATIVE_INFINITY);
+        const missOpacity =
+            missAge < MISS_STEALTH.durationMs && !frozen && !this.isPlayingOneShotAnimation("death")
+                ? missStealthOpacity(missAge)
+                : 1;
+        const spriteAlpha = this.visualMode === "ghost" ? 0.25 : normalSpriteAlpha * missOpacity;
         if (this.sprite.alpha !== spriteAlpha) this.sprite.alpha = spriteAlpha;
         const spriteTint = frozen ? 0xffffff : this.currentEffectTint(now);
         if (this.sprite.tint !== spriteTint) this.sprite.tint = spriteTint;
@@ -5640,11 +5622,7 @@ export class RenderableUnit extends Unit {
             : 1;
     }
     private medusaLabCanvasScale(state = this.oneShotAnim?.stateName): number {
-        return this.creatureAnimationLabPreviewEnabled &&
-            this.getName() === "Medusa" &&
-            (state === "hit" || state === "death" || /^(?:melee_)?attack(?:_up|_down)?$/.test(state ?? ""))
-            ? 1024 / 768
-            : 1;
+        return this.creatureAnimationLabPreviewEnabled ? medusaActionCanvasScale(this.getName(), state) : 1;
     }
     private medusaLabAnimationConfig(state = "idle"): UnitAtlasConfig | null {
         if (!this.creatureAnimationLabPreviewEnabled || this.getName() !== "Medusa") return null;
@@ -7807,7 +7785,7 @@ export class RenderableUnit extends Unit {
                 this.walkAnim
                     ? ((this.walkAnim.gaitDistanceCells ?? 0) / CREATURE_WALK_CYCLE_DISTANCE_CELLS) * Math.PI * 2
                     : undefined,
-                enabled ? this.texResolver("tsar_cannon_bronze_v14_walk_atlas") : undefined,
+                enabled ? this.texResolver(CANNON_WHEEL_ATLAS_KEY) : undefined,
                 this.oneShotAnim
                     ? {
                           stateName: this.oneShotAnim.stateName,
@@ -10625,7 +10603,13 @@ export class RenderableUnit extends Unit {
               frames: readonly Texture[];
               holdsMs: readonly number[];
               footAnchorY: number;
-              walk?: { first: number; last: number; frameDistance: number; introDistance?: number };
+              walk?: {
+                  first: number;
+                  last: number;
+                  frameDistance: number;
+                  introDistance?: number;
+                  keepsPhaseAtRest?: boolean;
+              };
           }
         | undefined {
         if (kind === "action") {
@@ -10641,6 +10625,19 @@ export class RenderableUnit extends Unit {
         if (kind === "walk") {
             const walk = this.walkAnim;
             if (!walk) return undefined;
+            if (this.getName() === "Tsar Cannon" && this.creatureAnimationLabPreviewEnabled) {
+                const atlas = this.texResolver(CANNON_WHEEL_ATLAS_KEY);
+                if (atlas && atlas !== Texture.EMPTY && this.sprite?.texture.source === atlas.source) {
+                    const frames = cannonWheelFrames(atlas);
+                    const frameDistance = CREATURE_WALK_CYCLE_DISTANCE_CELLS / frames.length;
+                    return {
+                        frames,
+                        holdsMs: frames.map(() => (walk.durationPerFrameMs * walk.frames.length) / frames.length),
+                        footAnchorY: this.sprite.anchor.y,
+                        walk: { first: 0, last: frames.length - 1, frameDistance, keepsPhaseAtRest: true },
+                    };
+                }
+            }
             const first = walk.loopStartFrame;
             const last = walk.loopEndFrame;
             return {
@@ -12260,17 +12257,7 @@ export class RenderableUnit extends Unit {
 
         flag.clear();
         traceBadgeFlag(flag, g, xs, topY, bottomY, notchTipY);
-        // A personal tint brings its own three stops, so a chosen banner keeps the cloth shading the two
-        // authored ones have instead of falling back to the flat fill below.
-        const personalGradient = personalArmyFlagGradient(teamColor);
-        const teamGradient =
-            personalGradient ??
-            (teamColor === TEAM_COLOR_GREEN
-                ? GREEN_ARMY_FLAG_GRADIENT
-                : teamColor === TEAM_COLOR_RED
-                  ? RED_ARMY_FLAG_GRADIENT
-                  : undefined);
-        flag.fill(teamGradient ?? { color: teamColor, alpha: 1 });
+        flag.fill(battlefieldFlagGradient(teamColor) ?? { color: teamColor, alpha: 1 });
 
         // Ten-percent shade under the digits increases local contrast without looking like a separate badge
         // or changing the team's red/green identity. The inset is larger than the cloth-wave amplitude, so
@@ -13091,7 +13078,13 @@ export class RenderableUnit extends Unit {
         this.recoilWindup = false;
         this.recoilDurationMs = 220;
     }
-    public applyHitReaction(dx: number, dy: number): void {
+    public applyHitReaction(dx: number, dy: number, preserveAction = false): void {
+        if (preserveAction && this.hasUnfinishedCombatAnimation()) {
+            // A returning spell can hit during cast or attack recovery. Move the body without replacing
+            // the active clip, which still owns its release and completion callbacks.
+            this.startDamageRecoil(dx, dy);
+            return;
+        }
         const props = this.getUnitProperties();
         const unitName = props.name;
         if (
@@ -13106,15 +13099,14 @@ export class RenderableUnit extends Unit {
         ) {
             // Peasant's authored hit already contains the full recoil. Play it without adding the
             // generic world-space displacement/shake that would slide its floor-locked boots.
-            if (
+            const played =
                 this.hasAnimationState("hit") &&
                 !this.isPlayingOneShotAnimation("death") &&
                 !this.isPlayingOneShotAnimation("hit") &&
-                !this.isPlayingForegroundAttackAnimation()
-            ) {
+                !this.isPlayingForegroundAttackAnimation() &&
                 this.playOneShotAnimation("hit");
-            }
-            this.clearGenericCombatRecoil();
+            if (preserveAction && !played) this.startDamageRecoil(dx, dy);
+            else this.clearGenericCombatRecoil();
             return;
         }
         // Receiving damage preserves the last deliberate movement/attack facing.
@@ -13123,6 +13115,9 @@ export class RenderableUnit extends Unit {
         if (this.hasAnimationState("hit") && !this.isPlayingOneShotAnimation("death")) {
             this.playOneShotAnimation("hit");
         }
+        this.startDamageRecoil(dx, dy);
+    }
+    private startDamageRecoil(dx: number, dy: number): void {
         this.recoilStartMs = performance.now();
         this.recoilDx = dx * 0.5;
         this.recoilDy = dy * 0.5;
@@ -13131,12 +13126,14 @@ export class RenderableUnit extends Unit {
         this.recoilWindup = false;
         this.recoilDurationMs = 330;
     }
+    public playMissStealth(): void {
+        if (isAiSearchSimulating() || this.isDestroyed || this.isPlayingOneShotAnimation("death")) return;
+        this.missStealthStartMs = performance.now();
+    }
     public playDodgeAnimation(dx: number, dy: number): void {
         if (!this.sprite || this.isDestroyed) return;
         if (this.isPlayingOneShotAnimation("death")) return;
-        // A missed retaliation still shows MISS, but must not replace the outgoing attack/cast.
-        // Replacing its one-shot discards the completion callback and stalls the turn until timeout.
-        // Keep the full dodge for passive recipients and later strikes after recovery finishes.
+        // A dodge preview cannot interrupt an attack or cast that still has a completion callback.
         if (
             this.oneShotAnim &&
             !this.oneShotAnim.finished &&

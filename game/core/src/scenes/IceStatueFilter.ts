@@ -1,6 +1,6 @@
 import { Filter, GlProgram, Matrix, type Sprite } from "pixi.js";
 
-import { ICE_STATUE_MATERIAL } from "./iceStatueMaterial";
+import { ICE_RELIEF_SAMPLE_RADIUS, ICE_STATUE_MATERIAL } from "./iceStatueMaterial";
 
 const vertex = /* glsl */ `
 in vec2 aPosition;
@@ -25,27 +25,31 @@ in vec2 vTextureCoord;
 in vec2 vBodyCoord;
 out vec4 finalColor;
 uniform sampler2D uTexture;
-uniform highp vec4 uInputSize;
+uniform mat3 uBodyMatrix;
+uniform vec4 uInputPixel;
 uniform vec4 uInputClamp;
 uniform float uBroken;
 ${ICE_STATUE_MATERIAL}
 
-float iceAlpha(vec2 offset) {
-    vec2 sampleAt = vTextureCoord + offset * uInputSize.zw * 2.0;
-    return texture(uTexture, clamp(sampleAt, uInputClamp.xy, uInputClamp.zw)).a;
+vec4 iceNeighbor(vec2 offset) {
+    return texture(uTexture, clamp(vTextureCoord + offset, uInputClamp.xy, uInputClamp.zw));
 }
 void main(void) {
-    vec4 body = texture(uTexture, vTextureCoord);
-    float adjacent = min(min(iceAlpha(vec2(-1.0, 0.0)), iceAlpha(vec2(1.0, 0.0))),
-                         min(iceAlpha(vec2(0.0, -1.0)), iceAlpha(vec2(0.0, 1.0))));
-    finalColor = iceStatue(vBodyCoord, body, max(0.0, body.a - adjacent), uBroken);
+    const float radius = ${ICE_RELIEF_SAMPLE_RADIUS};
+    vec2 texel = uInputPixel.zw;
+    vec2 bodyStep = vec2(length(uBodyMatrix[0].xy), length(uBodyMatrix[1].xy)) * texel;
+    vec2 distance = texel * max(vec2(1.0), radius / max(vec2(0.00001), bodyStep));
+    vec2 x = vec2(distance.x, 0.0);
+    vec2 y = vec2(0.0, distance.y);
+    finalColor = iceStatue(vBodyCoord, texture(uTexture, vTextureCoord),
+                           iceNeighbor(-x), iceNeighbor(x), iceNeighbor(-y), iceNeighbor(y), 1.0, uBroken);
 }
 `;
 
 class IceStatueFilter extends Filter {
     public constructor(private readonly body: Sprite) {
         super({
-            glProgram: GlProgram.from({ vertex, fragment }),
+            glProgram: GlProgram.from({ vertex, fragment, preferredFragmentPrecision: "highp" }),
             resolution: "inherit",
             padding: 2,
             resources: {

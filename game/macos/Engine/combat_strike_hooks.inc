@@ -23,6 +23,17 @@ fn macTraceShot(s: *const State, ai: u8, target: ?u8, cell: Cell, aim: [2]f64, a
     });
 }
 
+fn macTraceCleanse(s: *const State, shooter: u8, target: u8, from: [2]f64, to: [2]f64) void {
+    if (!mac_strikes.active(s)) return;
+    const ally = &s.units[target];
+    const dx = to[0] - from[0];
+    const dy = to[1] - from[1];
+    const length_squared = dx * dx + dy * dy;
+    const distance = (ally.pos_x - from[0]) * dx + (ally.pos_y - from[1]) * dy;
+    const progress = if (length_squared > 0) std.math.clamp(distance / length_squared, 0, 1) else 1;
+    mac_strikes.cleanse(s, shooter, target, progress);
+}
+
 fn macTraceThroughShot(s: *const State, ai: u8, g: *const Groups, aim: [2]f64) void {
     if (!mac_strikes.active(s)) return;
     const actor = &s.units[ai];

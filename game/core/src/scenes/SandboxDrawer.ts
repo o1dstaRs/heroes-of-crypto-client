@@ -65,6 +65,7 @@ import { drawMovementPathPreview } from "./movementPathPreview";
 export { movementFillAlphaForPhase } from "./movementAreaVisual";
 
 export const ALLY_MOVEMENT_INSPECTION_COLOR = 0xc08a45;
+export const ATTACK_TARGET_COLOR = 0xff5a3f;
 /** Neutral cold-steel treatment selected for the active/shift-selected shooting range. */
 export const SHOT_RANGE_COLOR = 0xaeb9bd;
 export const ALLY_HOVERED_SHOT_RANGE_COLOR = 0x35df72;
@@ -308,6 +309,7 @@ export interface IGameplayDrawContext {
     currentActiveUnit?: RenderableUnit;
     hoverManager: HoverManager;
     hoveredUnitFootprint?: IHoveredUnitFootprint;
+    attackTargetFootprint?: { cells: readonly HoCMath.XY[]; strokeWidth: number };
     sidebarUnitRanges?: {
         xy: HoCMath.XY;
         shotRange?: ShotRangeOverlay;
@@ -698,6 +700,16 @@ export class SandboxDrawer {
             if (route?.length) drawMovementPathPreview(g, route, currentActiveUnit, gs, fightProps.getFireWalls());
         }
 
+        if (ctx.attackTargetFootprint) {
+            const { cells, strokeWidth } = ctx.attackTargetFootprint;
+            drawUnitFootprint(
+                g,
+                cells,
+                gs,
+                { color: ATTACK_TARGET_COLOR, alpha: 0.3, width: strokeWidth },
+                { color: ATTACK_TARGET_COLOR, alpha: 0.13 },
+            );
+        }
         SandboxDrawer.drawHoveredUnitFootprint(g, ctx.hoveredUnitFootprint, gs);
 
         // The silhouette shows the creature, while these cells show the exact board footprint it will
@@ -1235,7 +1247,7 @@ export class SandboxDrawer {
             const { left, bottom, right, top } = bounds;
             g.poly(projectedRectPoints(left, bottom, right, top, gs))
                 .fill({ color, alpha: 0.18 })
-                .stroke({ width, color, alpha: 0.55 });
+                .stroke({ width, color });
             SandboxDrawer.drawStackPowerPips(g, cells, gs, color, stackPower);
         }
     }
@@ -1249,7 +1261,7 @@ export class SandboxDrawer {
         for (const pip of stackPowerPipRects(cells, gs, stackPower)) {
             const points = projectedRectPoints(pip.x1, pip.y1, pip.x2, pip.y2, gs);
             if (pip.filled) {
-                g.poly(points).fill({ color, alpha: 0.95 });
+                g.poly(points).fill(color);
             } else {
                 g.poly(points).fill({ color: 0x000000, alpha: 0.38 }).stroke({ width: 1, color, alpha: 0.38 });
             }

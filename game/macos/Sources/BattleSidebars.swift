@@ -24,14 +24,13 @@ struct LeftBattleSidebar: View {
     let model: SkirmishModel
     let battle: BattleView
     let layout: SidebarLayout
-    @State private var inspection: (name: String, bitmap: CGImage)?
 
     var body: some View {
         let playback = model.sidebarPlayback
         let displayedTurn = playback?.battle ?? battle
         let focus = model.inspected ?? displayedTurn.active
         let rosterPreview = model.rosterInspectionStack
-        let preloadedNames = Array(Set(battle.stacks.map(\.name)).sorted().prefix(2))
+        let preloadedNames = (battle.started ? battle.turnOrder : battle.stacks).prefix(2).map(\.name)
         VStack(spacing: 0) {
             if let stack = rosterPreview ?? displayedTurn.stacks.first(where: { $0.id == focus })
                 ?? battle.stacks.first(where: { $0.id == focus }) {
@@ -51,7 +50,7 @@ struct LeftBattleSidebar: View {
                 if let active = displayedTurn.activeStack {
                     let window = playback == nil ? model.turnWindow : playback?.window
                     BattleTurnFooter(active: active, queue: displayedTurn.turnOrder, lap: displayedTurn.lap,
-                                     humanTurn: displayedTurn.playerTurn, window: window,
+                                     window: window,
                                      pausedAt: playback?.pausedAt, width: layout.portraitWidth,
                                      requestTime: model.canRequestTime ? { model.requestTime(for: window?.key) } : nil,
                                      queueScrollEnabled: !model.spellbookOpen && !model.showsFightResults,
@@ -67,11 +66,7 @@ struct LeftBattleSidebar: View {
         .task(id: preloadedNames) {
             for name in preloadedNames {
                 if Task.isCancelled { break }
-                if let page = SidebarPortraits.artwork(for: name)?.animation?.pages.first {
-                    SidebarPortraits.warm(page.resource)
-                } else {
-                    _ = await BattleResources.loadInspectorPortrait(for: name, priority: .utility)
-                }
+                _ = await BattleResources.loadSidebarPortrait(for: name, priority: .utility)
             }
         }
     }
@@ -81,10 +76,8 @@ struct LeftBattleSidebar: View {
         let flagWidth = width * 0.94
         let alive = CGFloat(stack.amount) / CGFloat(max(1, stack.amount + stack.losses))
         let plaqueColor = fromRoster ? BattlePalette.bronze : BattlePalette.cloth(stack.team)
-        let bitmap = inspection?.name == stack.name ? inspection?.bitmap : BattleResources.inspectorPortrait(for: stack.name)
         return ZStack(alignment: .bottom) {
-            CreaturePortrait(name: stack.name, team: fromRoster ? nil : stack.team, inspector: true,
-                             inspectionArt: bitmap, sidebarPlayback: animated)
+            SidebarTurnPortrait(subject: .init(name: stack.name, team: fromRoster ? nil : stack.team), playing: animated)
                 .frame(width: width, height: layout.portraitHeight)
             VStack(spacing: 0) {
                 Text(LocalizedStringKey(stack.name.uppercased()))
@@ -114,11 +107,6 @@ struct LeftBattleSidebar: View {
             }
         }
         .clipped()
-        .task(id: stack.name) {
-            guard SidebarPortraits.artwork(for: stack.name)?.animation == nil else { return }
-            let image = await BattleResources.loadInspectorPortrait(for: stack.name)
-            if !Task.isCancelled { inspection = image.map { (stack.name, $0) } }
-        }
     }
 
     private func stats(_ stack: Stack) -> some View {
@@ -163,6 +151,42 @@ struct LeftBattleSidebar: View {
 
 }
 
+private struct SidebarTurnPortrait: View {
+    let subject: SidebarPortraitHandoff.Subject
+    let playing: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var handoff = SidebarPortraitHandoff()
+
+    var body: some View {
+        let front = handoff.layers.last?.id
+        ZStack {
+            BattlePalette.color(0x090806)
+            ForEach(handoff.layers) { layer in
+                CreaturePortrait(name: layer.subject.name, team: layer.subject.team, inspector: true,
+                                 sidebarArtwork: layer.artwork, sidebarPlayback: playing && layer.id == front)
+                    .compositingGroup()
+                    .transition(.asymmetric(insertion: .opacity, removal: .identity))
+            }
+        }
+        .task(id: subject) {
+            guard handoff.layers.last?.subject != subject else { return }
+            let artwork = await BattleResources.loadSidebarPortrait(for: subject.name)
+            guard !Task.isCancelled else { return }
+            let layer = SidebarPortraitHandoff.Layer(subject: subject, artwork: artwork)
+            if reduceMotion || handoff.layers.isEmpty {
+                handoff.show(layer, crossfade: false)
+            } else {
+                withAnimation(.easeInOut(duration: 0.16), completionCriteria: .logicallyComplete) {
+                    handoff.show(layer, crossfade: true)
+                } completion: {
+                    handoff.finishFade(to: layer.id)
+                }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 struct RightBattleSidebar: View {
     let model: SkirmishModel
     let battle: BattleView
@@ -173,6 +197,8 @@ struct RightBattleSidebar: View {
     let inviteFriend: () -> Void
     let closeSandbox: () -> Void
     @State private var splitCount = 1
+    @State private var hourglassRotation = 0.0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var splitAmount: Binding<Int> {
         Binding {
@@ -236,6 +262,9 @@ struct RightBattleSidebar: View {
         .foregroundStyle(BattlePalette.parchment)
         .frame(maxHeight: .infinity)
         .onChange(of: battle.deploying) { splitCount = 1 }
+        .onChange(of: battle.started) { _, started in
+            if !started { hourglassRotation = 0 }
+        }
         .background {
             if shortcutsEnabled {
                 SandboxKeyboardShortcuts(perform: performShortcut).accessibilityHidden(true)
@@ -262,24 +291,32 @@ struct RightBattleSidebar: View {
     }
 
     private var controls: some View {
-        let mode = battle.mode ?? .none
+        let displayedTurn = model.sidebarPlayback?.battle ?? battle
+        let mode = displayedTurn.mode ?? .none
+        let selectedSpell = displayedTurn.spell
         return VStack(spacing: 8) {
-            medallion("hourglass", label: "Wait", symbol: "hourglass", disabled: !battle.canWait) { model.perform(.wait) }
-                .keyboardShortcut("w", modifiers: [])
+            medallion("hourglass", label: "Wait", symbol: "hourglass", disabled: !displayedTurn.canWait,
+                      rotation: hourglassRotation) {
+                withAnimation(reduceMotion ? nil : .timingCurve(0.25, 0.1, 0.25, 1, duration: 0.3)) {
+                    hourglassRotation += 180
+                }
+                model.perform(.wait)
+            }
+            .keyboardShortcut("w", modifiers: [])
             medallion("luck", label: "Defend", symbol: "shield", disabled: false) { model.perform(.defend) }
             medallion("next", label: "End turn", symbol: "forward.end", disabled: false) { model.perform(.endTurn) }
                 .keyboardShortcut("e", modifiers: [])
             medallion("ai", label: "Autoplay AI", symbol: "brain.head.profile", disabled: battle.winner != nil || battle.stalled,
                       duringAutomation: true, active: model.autoplay, action: model.toggleAutoplay)
                 .accessibilityValue(model.autoplay ? "On" : "Off")
-            medallion(mode.icon, label: "Attack type · \(mode.title)", symbol: "scope", disabled: !battle.canCycle) {
+            medallion(mode.icon, label: "Attack type · \(mode.title)", symbol: "scope", disabled: !displayedTurn.canCycle) {
                 model.perform(.cycleAttack)
             }
             .keyboardShortcut("a", modifiers: [])
             .overlay(alignment: .bottom) {
-                if battle.attackModes.count > 1 {
+                if displayedTurn.attackModes.count > 1 {
                     HStack(spacing: 2) {
-                        ForEach(Array(battle.attackModes.enumerated()), id: \.offset) { _, choice in
+                        ForEach(Array(displayedTurn.attackModes.enumerated()), id: \.offset) { _, choice in
                             SidebarIcon(asset: choice == mode ? "icon_active_option" : "icon_inactive_option",
                                         symbol: choice == mode ? "circle.fill" : "circle")
                                 .frame(width: 11, height: 11)
@@ -290,21 +327,24 @@ struct RightBattleSidebar: View {
                     .accessibilityHidden(true)
                 }
             }
-            medallion("spellbook", label: "Spellbook", symbol: "book", disabled: battle.spells.isEmpty,
-                      action: model.toggleSpellbook)
+            medallion("spellbook", label: "Spellbook", symbol: "book", disabled: displayedTurn.spells.isEmpty,
+                      selectedSpell: selectedSpell, action: model.toggleSpellbook)
                 .keyboardShortcut("b", modifiers: [])
+                .accessibilityValue(Text(LocalizedStringKey(selectedSpell?.name ?? "")))
         }
         .accessibilityIdentifier("CombatControls")
     }
 
     private func medallion(_ icon: String, label: String, symbol: String, disabled: Bool,
                            duringAutomation: Bool = false, active: Bool = false,
+                           rotation: Double = 0, selectedSpell: BattleSpell? = nil,
                            action: @escaping () -> Void) -> some View {
         let unavailable = disabled || (!duringAutomation && (!battle.playerTurn || model.isAnimating))
         return Button(action: action) {
             CombatMedallion(asset: "combat_toolbar_ember_\(icon)", symbol: symbol,
-                            side: max(1, layout.controlSize - 4), unavailable: unavailable)
-                .rotationEffect(.degrees(icon == "hourglass" ? 180 : 0))
+                            side: max(1, layout.controlSize - 4), unavailable: unavailable,
+                            selectedSpellIcon: selectedSpell.map { BattleResources.spellIconName($0.name) })
+                .rotationEffect(.degrees(rotation))
                 .frame(width: layout.controlSize, height: layout.controlSize)
                 .contentShape(Circle())
         }
@@ -322,7 +362,7 @@ struct RightBattleSidebar: View {
         }
         .disabled(unavailable)
         .accessibilityLabel(label)
-        .help(label)
+        .help(Text(LocalizedStringKey(selectedSpell?.name ?? label)))
     }
 
     private var damagePanel: some View {
@@ -602,25 +642,32 @@ struct CreaturePortrait: View {
     var team: Team? = nil
     var inspector = false
     var inspectionArt: CGImage? = nil
-    var sidebarPlayback: Bool? = nil
+    var sidebarArtwork: SidebarPortraits.ReadyArtwork? = nil
+    var sidebarPlayback = false
 
     var body: some View {
         let key = BattleResources.creature(name)
         let portrait = BattleResources.portraits[name]
-        let card = BattleResources.image("\(key)_portrait")
-        let art = inspectionArt.map { Image(decorative: $0, scale: 1) } ?? card.map { Image(nsImage: $0) }
-        let sidebar = sidebarPlayback == nil ? nil : SidebarPortraits.artwork(for: name)
+        let card = if let sidebarArtwork {
+            sidebarArtwork.card.map { Image(decorative: $0, scale: 1) }
+        } else { BattleResources.image("\(key)_portrait").map { Image(nsImage: $0) } }
+        let background = if let sidebarArtwork {
+            sidebarArtwork.background.map { Image(decorative: $0, scale: 1) }
+        } else { portrait?.background.flatMap(BattleResources.image).map { Image(nsImage: $0) } }
+        let cutout = sidebarArtwork?.cutout ?? inspectionArt
+        let art = cutout.map { Image(decorative: $0, scale: 1) } ?? card
+        let sidebar = sidebarArtwork?.layout
         let mirror: CGFloat = portrait?.mirrored == true ? -1 : 1
         let facing = team.map { ($0 == .player ? 1 : -1) * (portrait?.authoredFacing ?? 1) } ?? 1
         return GeometryReader { geometry in
             let size = geometry.size
             ZStack {
                 BattlePalette.color(0x090806)
-                if let portrait, let name = portrait.background, let background = BattleResources.image(name) {
+                if let portrait, let background {
                     let chaos = portrait.backgroundTone == "chaos"
                     Group {
-                        if inspector { Image(nsImage: background).resizable().interpolation(.high) }
-                        else { Image(nsImage: background).resizable().interpolation(.high).scaledToFill() }
+                        if inspector { background.resizable().interpolation(.high) }
+                        else { background.resizable().interpolation(.high).scaledToFill() }
                     }
                         .frame(width: size.width, height: size.height)
                         .contrast(chaos ? 0.76 : 1)
@@ -629,20 +676,19 @@ struct CreaturePortrait: View {
                     BattlePalette.color(portrait.backgroundShadeColor).opacity(portrait.backgroundShadeAlpha)
                 }
                 if let card, portrait?.framing.background == "soft" {
-                    Image(nsImage: card).resizable().scaledToFill()
+                    card.resizable().scaledToFill()
                         .frame(width: size.width, height: size.height)
                         .scaleEffect(1.2).blur(radius: 14).brightness(-0.32).saturation(0.78)
                 }
-                if let sidebar, let clip = sidebar.animation, let sidebarPlayback {
-                    SidebarAnimatedPortrait(clip: clip, playing: sidebarPlayback, fallback: art)
+                if let sidebar, let clip = sidebarArtwork?.animation, let cutout {
+                    SidebarAnimatedPortrait(clip: clip, poster: cutout, playing: sidebarPlayback)
                         .frame(width: size.width * sidebar.scale * sidebar.scaleX,
                                height: size.height * sidebar.scale)
                         .scaleEffect(x: mirror * facing, y: 1)
                         .offset(x: sidebar.offsetX * size.width / 100 * mirror,
                                 y: sidebar.offsetY * size.height / 100)
-                        .id(name)
                 } else if let art {
-                    let standalone = inspectionArt != nil
+                    let standalone = cutout != nil
                     let framing = portrait?.framing
                     let framingScale = (standalone ? 1 : framing?.scale ?? 1) * (sidebar?.scale ?? 1)
                     let insetX = sidebar?.scaleX ?? (inspector ? 0.96 : 1)
@@ -677,12 +723,7 @@ struct StackPortraitButton: View {
     var body: some View {
         let shape = Rectangle()
         let cloth = BattleStackFlagStyle.bundled?.cloth
-        let shade: UInt32? = switch stack.team {
-        case .player: cloth?.green.badge
-        case .opponent: cloth?.red.badge
-        case .draw: nil
-        }
-        let badge = shade.map(BattlePalette.color) ?? BattlePalette.cloth(stack.team)
+        let pip = BattlePalette.cloth(stack.team)
         Button(action: action) {
             CreaturePortrait(name: stack.name, team: stack.team)
                 .frame(width: width, height: height)
@@ -691,14 +732,25 @@ struct StackPortraitButton: View {
                         .font(.system(size: min(11, width * 0.19), weight: .semibold).monospacedDigit())
                         .foregroundStyle(BattlePalette.parchment)
                         .padding(.horizontal, 3).padding(.vertical, 1)
-                        .background(badge)
+                        .background {
+                            BattlePalette.clothGradient(stack.team)
+                                .overlay {
+                                    if let cloth {
+                                        RoundedRectangle(cornerRadius: cloth.panelRadius)
+                                            .fill(.black.opacity(cloth.panelAlpha))
+                                            .padding(.vertical, cloth.panelY)
+                                            .padding(.leading, cloth.panelLeft)
+                                            .padding(.trailing, cloth.panelRight)
+                                    }
+                                }
+                        }
                 }
                 .overlay(alignment: .bottom) {
                     if stack.stackPower > 0 {
                         HStack(spacing: 2) {
                             ForEach(0..<5) { index in
                                 RoundedRectangle(cornerRadius: 1)
-                                    .fill(Double(index) < stack.stackPower ? badge : .black.opacity(0.62))
+                                    .fill(Double(index) < stack.stackPower ? pip : .black.opacity(0.62))
                                     .overlay { RoundedRectangle(cornerRadius: 1).strokeBorder(.black.opacity(0.8)) }
                             }
                         }

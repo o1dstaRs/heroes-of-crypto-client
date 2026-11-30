@@ -13,12 +13,19 @@ struct BattleStackFlagStyle: Decodable {
     struct Cloth: Decodable {
         struct Palette: Decodable {
             let edge, center: UInt32
-            let badge: UInt32?
         }
         let green, red: Palette
         let border: UInt32
         let panelLeft, panelRight, panelY, panelRadius, panelAlpha: CGFloat
         let hemInset, minHemInset, hemWidth, hemAlpha: CGFloat
+
+        func palette(for team: Team) -> Palette? {
+            switch team {
+            case .player: green
+            case .opponent: red
+            case .draw: nil
+            }
+        }
     }
     struct Wave: Decodable {
         let frameMs: Double

@@ -7,6 +7,22 @@ extension SkirmishSmoke {
     @MainActor
     static func checkStatusEffects(_ setup: SandboxSetup, resources: URL) throws {
         let art = try BattleStatusEffects.load(resources.appendingPathComponent("status-effects.json"))
+        let brain = try art.aiTurnBrain.unwrap("missing the web AI turn animation")
+        try require(brain.durationMs == 650 && brain.cols == 4 && brain.rows == 2 && brain.durations.count == 8 &&
+                    brain.frame(at: 0, reducedMotion: false) == 0 && brain.frame(at: 0.33, reducedMotion: false) == 4 &&
+                    brain.frame(at: 0.64, reducedMotion: false) == 7 && brain.frame(at: 0.66, reducedMotion: false) == 0 &&
+                    brain.frame(at: 0.33, reducedMotion: true) == 0, "the AI turn brain lost its web loop or still frame")
+        let flag = CGPoint(x: 160, y: 150)
+        let brainBounds = brain.bounds(above: flag, cellWidth: 64, cellHeight: 48)
+        try require(brainBounds.midX == flag.x && brainBounds.height == brainBounds.width &&
+                    abs(brainBounds.width - 64 * 1.45 * 0.9 * 0.83) < 0.001 &&
+                    abs(brainBounds.minY + brainBounds.height * 0.82 + 48 * 0.07 - flag.y) < 0.001,
+                    "the AI turn animation drifted from the stack flag position")
+        var brainClock = BattleStatusEffects.AiTurnBrain.Clock()
+        let now = Date(timeIntervalSinceReferenceDate: 1)
+        try require(brainClock.age(for: 1, at: now) == 0 && brainClock.age(for: 1, at: now + 0.25) == 0.25 &&
+                    brainClock.age(for: 2, at: now + 0.5) == 0 && brainClock.age(for: nil, at: now + 1) == nil &&
+                    brainClock.age(for: 2, at: now + 2) == 0, "the AI turn loop should restart only on a new target")
         let teamBlessings = ["Arrows Wingshield Blessing", "Angelic Host Blessing", "Warding Mane Blessing",
                              "Arcane Ward Blessing", "Rallying Volley Blessing", "Ember Covenant Blessing"]
         try require(art.duration == 1.30 && art.appearanceSpeed == 1.25 && !art.passive.contains("Stun") &&
@@ -50,6 +66,11 @@ extension SkirmishSmoke {
                     art.clips["Quagmire"]?.registration?.count == 16 && art.icons["Morale"] == "morale_256",
                     "reduced-motion, Beholder registration, or morale art is missing")
         if Bundle.main.url(forResource: "animations", withExtension: "json") != nil {
+            for index in brain.durations.indices {
+                try require(BattlefieldAtlas.frame(brain.resource, columns: brain.cols, rows: brain.rows, index: index,
+                                                   maxDimension: brain.pixelLimit) != nil,
+                            "the AI turn atlas frame \(index) could not be drawn offline")
+            }
             for clip in art.clips.values {
                 let frame = try clip.sample(at: 0.49, appearanceSpeed: speed, reducedMotion: false).unwrap("missing a status cel")
                 try require(BattlefieldAtlas.frame(clip.resource, columns: clip.cols, rows: clip.rows, index: frame.frame,
@@ -77,6 +98,27 @@ extension SkirmishSmoke {
             return (battle, view)
         }
 
+        let (controllable, manual) = try encounter("Squire")
+        let player = try manual.activeStack.unwrap("missing the manually controlled Squire")
+        let idlePlayback = BattlePlayback()
+        try require(idlePlayback.aiTurnBrainTarget(in: manual, animating: false, elapsed: 0) == nil &&
+                    controllable.setAutomation([player.team]), "a manual turn showed the brain or did not pass to autoplay")
+        let automated = try controllable.view()
+        try require(idlePlayback.aiTurnBrainTarget(in: automated, animating: false, elapsed: 0) == player.id,
+                    "autoplay did not show the brain on the active stack")
+        let (mindless, driven) = try encounter("Berserker")
+        let berserker = try driven.activeStack.unwrap("missing the AI Driven Berserker")
+        try require(idlePlayback.aiTurnBrainTarget(in: driven, animating: false, elapsed: 0) == berserker.id &&
+                    mindless.playOpponent(), "AI Driven did not show the brain with team automation disabled")
+        let after = try mindless.view()
+        let action = BattlePlayback(moments: after.moments, previous: driven, next: after)
+        if action.duration > 0 {
+            try require(action.aiTurnBrainTarget(in: after, animating: true, elapsed: action.duration / 2) == berserker.id,
+                        "the brain left its owner before movement and combat finished")
+        }
+        try require(action.aiTurnBrainTarget(in: after, animating: false, elapsed: action.duration) == nil,
+                    "the brain stayed on the board after a manual turn began")
+
         let (_, wingshield) = try encounter("Angel")
         let angel = try wingshield.activeStack.unwrap("missing the Angel's turn")
         let ally = try wingshield.stacks.first { $0.name == "Squire" && $0.team == angel.team }.unwrap("missing the Angel's ally")
@@ -87,6 +129,70 @@ extension SkirmishSmoke {
         let refreshed = BattlePlayback(moments: [refresh], previous: wingshield, next: wingshield, replay: true)
         try require(refreshed.combatCues.isEmpty && refreshed.statusTints(at: refreshed.started).isEmpty,
                     "a recorded team blessing refresh popped or tinted the recipient")
+
+        let (_, archery) = try encounter("Monk")
+        let monk = try archery.activeStack.unwrap("missing the Monk's turn")
+        let cleanserTarget = try archery.stacks.first { $0.id != monk.id && $0.team == monk.team }
+            .unwrap("missing the Monk's ally")
+        let archerTarget = try archery.stacks.first { $0.team != monk.team }.unwrap("missing the arrow's target")
+        var arrow = Moment(kind: .shot, actor: monk.id, target: archerTarget.id, aim: nil, aimSide: nil, spell: nil,
+                           route: [], hurt: nil, healthChanges: nil,
+                           statusApplications: [.init(target: cleanserTarget.id, kind: .buff, name: "Absolving Arrow")])
+        let noLift = BattlePlayback(moments: [arrow], previous: archery, next: archery, replay: true)
+        try require(noLift.combatCues.isEmpty && art.clips["Absolving Arrow"] == nil,
+                    "the old Absolving Arrow badge appeared without a recorded cleanse")
+        let stealth = try art.missStealth.unwrap("missing the shared miss opacity timing")
+        var missedArrow = arrow
+        missedArrow.misses = [.init(actor: monk.id, target: archerTarget.id)]
+        let dodged = BattlePlayback(moments: [missedArrow], previous: archery, next: archery, replay: true)
+        let miss = try dodged.combatCues.first.unwrap("the missed arrow has no caption")
+        let missedImpact = try dodged.actions.first.unwrap("the missed arrow has no impact").impact
+        let peak = miss.started.addingTimeInterval(stealth.peakMs / 1000)
+        let opacities = dodged.missOpacities(at: peak)
+        try require(dodged.combatCues.count == 1 && miss.statusName == "Miss" && miss.statusClip == nil &&
+                    art.clips["Miss"] == nil && miss.stack.id == archerTarget.id &&
+                    miss.started == dodged.started.addingTimeInterval(missedImpact) &&
+                    dodged.missOpacities(at: miss.started - 0.001).isEmpty &&
+                    opacities.count == 1 && abs((opacities[archerTarget.id] ?? 1) - 0.72) < 0.0001 &&
+                    abs(stealth.opacity(at: 0.1825) - 0.86) < 0.0001 &&
+                    dodged.missOpacities(at: miss.started + 0.301).isEmpty && miss.endsAt > peak,
+                    "a miss must keep its caption and briefly fade only the target from contact")
+        arrow.cleanses = [.init(actor: monk.id, target: cleanserTarget.id, progress: 0.4)]
+        let cleanse = BattlePlayback(moments: [arrow], previous: archery, next: archery, replay: true)
+        let flight = try cleanse.actions.first.unwrap("missing the cleansing arrow flight")
+        let release = try flight.release.unwrap("missing the cleansing arrow's release")
+        let crossing = cleanse.started.addingTimeInterval(release + 0.4 * (flight.impact - release))
+        let cue = try cleanse.combatCues.first.unwrap("the confirmed cleanse was silent")
+        try require(cleanse.combatCues.count == 1 && cue.statusName == "Cleansed" && cue.statusClip == nil &&
+                    cue.stack.id == cleanserTarget.id && cue.started == crossing &&
+                    cleanse.statusTints(at: crossing)[cleanserTarget.id] != nil,
+                    "the cleanse feedback must start on the ally as the arrow passes")
+
+        let halo = try art.borrowedGraceHalo.unwrap("missing the browser's Borrowed Grace pulse")
+        try require(halo.sample(at: 0).opacity == 0 && halo.sample(at: 0.1).opacity > 0.5 &&
+                    halo.sample(at: 0.3).radius > halo.sample(at: 0.1).radius && halo.sample(at: 0.7).opacity == 0,
+                    "the receipt pulse must expand and fade after the buff lands")
+        try require(art.borrowedClips.isSuperset(of: ["Blessing", "Spiritual Armor", "Courage", "Helping Hand",
+                                                    "Fireforged Sword", "Wind Flow", "Armor Rune", "Weapon Rune"]),
+                    "a copy lost its authored buff animation")
+        for name in ["Blessing", "Wild Regeneration"] {
+            var copy = Moment(kind: .shot, actor: monk.id, target: archerTarget.id, aim: nil, aimSide: nil, spell: nil,
+                              route: [], hurt: nil, healthChanges: nil,
+                              statusApplications: [.init(target: monk.id, kind: .buff, name: name, borrowedFrom: archerTarget.id)])
+            copy.rayContacts = [.init(target: archerTarget.id, progress: 0.6)]
+            let timeline = BattlePlayback(moments: [copy], previous: archery, next: archery, replay: true)
+            let shot = try timeline.actions.first.unwrap("missing the Monk's shot")
+            let release = try shot.release.unwrap("missing the Monk's release")
+            let contact = timeline.started.addingTimeInterval(release + (shot.impact - release) * 0.6)
+            let hand = try timeline.combatCues.first { $0.statusName == "Borrowed Grace" }.unwrap("missing the copy hand")
+            let receipt = try timeline.combatCues.first { $0.statusName == name }.unwrap("missing the copy receipt")
+            let reveal = contact.addingTimeInterval(art.duration)
+            try require(timeline.combatCues.count == 2 && hand.stack.id == archerTarget.id && hand.started == contact &&
+                        !hand.flashes && receipt.stack.id == monk.id && abs(receipt.started.timeIntervalSince(reveal)) < 0.0001 &&
+                        receipt.flashes && receipt.borrowedIcon == (name == "Wild Regeneration") &&
+                        (name == "Wild Regeneration" ? receipt.statusClip == nil : receipt.statusClip?.resource == blessing.resource),
+                        "the buff gain must play on the Monk after the hand at the donor's contact")
+        }
 
         for (caster, name, cell, expectedKind) in [
             ("Healer", "Blessing", Cell(x: 3, y: 9), StackStatus.Kind.buff),
@@ -352,15 +458,23 @@ extension SkirmishSmoke {
         let figure = try source.makeImage().unwrap("missing test cutout")
         let statue = try BattleIceMaterial.image(figure, trim: nil, fractured: false).unwrap("missing the frozen statue material")
         let cracked = try BattleIceMaterial.image(figure, trim: nil, fractured: true).unwrap("missing the fractured statue material")
+        let reflected = try BattleIceMaterial.image(figure, trim: nil, fractured: false, facing: -1)
+            .unwrap("missing the frozen material for the opposite facing")
         let solidPixels = try (statue.dataProvider?.data).unwrap("missing statue pixels") as Data
         let crackPixels = try (cracked.dataProvider?.data).unwrap("missing fractured pixels") as Data
+        let reflectedPixels = try (reflected.dataProvider?.data).unwrap("missing oppositely facing statue pixels") as Data
         let alpha = stride(from: 3, to: solidPixels.count, by: 4)
-        try require(alpha.filter { solidPixels[$0] == 255 }.count == 31 * 57 &&
-                    alpha.allSatisfy { solidPixels[$0] == crackPixels[$0] } &&
-                    alpha.filter { solidPixels[$0] > 0 }.allSatisfy {
-                        solidPixels[$0 - 1] >= solidPixels[$0 - 2] && solidPixels[$0 - 2] >= solidPixels[$0 - 3]
-                    } && solidPixels != crackPixels,
-                    "the crystal material retained creature colors, lost silhouette opacity, or did not fracture")
+        let opaque = alpha.filter { solidPixels[$0] == 255 }
+        let blueBias = opaque.reduce(0) { $0 + Int(solidPixels[$1 - 1]) - Int(solidPixels[$1 - 3]) }
+        try require(opaque.count == 31 * 57 && blueBias > 0 && solidPixels != crackPixels &&
+                    alpha.allSatisfy { solidPixels[$0] == crackPixels[$0] && solidPixels[$0] == reflectedPixels[$0] },
+                    "the ice lost its cool tint, changed the silhouette, or did not fracture")
+        func edgeLight(_ pixels: Data, column: Int) -> Int {
+            (16..<48).reduce(0) { $0 + Int(pixels[$1 * statue.bytesPerRow + column * 4 + 1]) }
+        }
+        try require(edgeLight(solidPixels, column: 12) > edgeLight(solidPixels, column: 42) &&
+                    edgeLight(reflectedPixels, column: 42) > edgeLight(reflectedPixels, column: 12),
+                    "turning the sprite moved its reflected light to the other side of the board")
         let script = try Bundle.main.url(forResource: "damage-spells", withExtension: "js").unwrap("missing shared ice shards")
         let js = try JSContext().unwrap("could not load the ice shard motion")
         js.evaluateScript(try String(contentsOf: script, encoding: .utf8))

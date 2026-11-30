@@ -5,6 +5,7 @@ export const ORC_AXE_FLIGHT_SPEED = 52.2;
 export const CHAKRAM_FLIGHT_SPEED = 42;
 export const ARBALESTER_BOLT_SPEED_MULTIPLIER = 1.2;
 export const CANNON_PIERCING_FLIGHT_MULTIPLIER = 1.2;
+export const MEDUSA_SERPENT_ANCHOR = { x: 0.04, y: 0.5 } as const;
 
 export const RANGED_PROJECTILE_TEXTURE_KEYS = {
     bolt: "armor_piercing_bolt",

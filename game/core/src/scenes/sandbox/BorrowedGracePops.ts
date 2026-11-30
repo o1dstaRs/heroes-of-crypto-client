@@ -1,8 +1,9 @@
 import type { FlagOverlayAttach } from "./FlagOverlayLayout";
 import { overheadEffectElapsedMs } from "../../settings/statusEffectTiming";
-import { Assets, Container, Rectangle, Sprite, Texture } from "pixi.js";
+import { Assets, Container, Graphics, Rectangle, Sprite, Texture } from "pixi.js";
 import { animationAtlases } from "../../generated/animation_atlases";
 import { images } from "../../imageAssets";
+import { BORROWED_GRACE_HALO as HALO } from "./borrowedGraceTransfers";
 
 type Anchor = Readonly<{ x: number; y: number }>;
 const atlasUrl = images.vfx_borrowed_grace_pop_atlas;
@@ -20,11 +21,14 @@ export function borrowedGracePose(age: number) {
         return Math.max(0, age) < end;
     });
     const revealAge = age - AUTHORED_REVEAL_MS;
+    const haloProgress = clamp(revealAge / (AUTHORED_REVEAL_MS * HALO.duration));
     return {
         frame,
         reveal: age >= AUTHORED_REVEAL_MS,
         iconAlpha: clamp(revealAge / 120) * clamp((LIFE_MS - age) / 240),
         iconScale: 0.9 + 0.1 * clamp(revealAge / 160),
+        haloAlpha: clamp(haloProgress / HALO.fadeIn) * (1 - haloProgress) ** 2,
+        haloRadius: HALO.startRadius + (HALO.endRadius - HALO.startRadius) * (1 - (1 - haloProgress) ** 3),
         finished: age >= LIFE_MS,
     };
 }
@@ -39,6 +43,7 @@ export class BorrowedGracePops {
         monk: Container;
         hand: Sprite;
         icon?: Sprite;
+        halo?: Graphics;
         from: Anchor;
         cell: number;
         started: number;
@@ -81,7 +86,7 @@ export class BorrowedGracePops {
                 return this.frames;
             },
             () => {
-                if (generation === this.generation) this.clear();
+                if (generation === this.generation) this.load = undefined;
                 return undefined;
             },
         );
@@ -90,23 +95,35 @@ export class BorrowedGracePops {
     public async spawn(
         from: Anchor,
         cell: number,
-        texture: Texture | undefined,
+        texture: Texture | Promise<Texture | undefined> | undefined,
         source: () => Anchor | undefined,
         recipient: () => Anchor | undefined,
         onReveal?: () => void,
     ): Promise<void> {
+        if (!recipient()) return;
         const generation = this.generation;
-        const frames = await this.loadFrames();
-        if (!frames || generation !== this.generation || !recipient()) return;
+        const started = this.now();
+        const loading = this.loadFrames();
         const enemy = new Container(),
             monk = new Container();
-        const hand = new Sprite(frames[0]),
-            icon = texture ? new Sprite(texture) : undefined;
+        const hand = new Sprite(this.frames?.[0] ?? Texture.EMPTY);
+        const icon = texture ? new Sprite(texture instanceof Texture ? texture : Texture.EMPTY) : undefined;
+        const halo = icon ? new Graphics() : undefined;
         hand.anchor.set(0.5, 1);
         hand.width = hand.height = cell * 1.45 * 0.9;
-        icon?.anchor.set(0.5);
         enemy.addChild(hand);
-        if (icon) monk.addChild(icon);
+        if (icon && halo) {
+            icon.anchor.set(0.5);
+            monk.addChild(halo, icon);
+            if (texture && !(texture instanceof Texture)) {
+                void texture.then(
+                    (loaded) => {
+                        if (loaded && !icon.destroyed) icon.texture = loaded;
+                    },
+                    () => undefined,
+                );
+            }
+        }
         this.attach(enemy, 5520, () => source() ?? from);
         this.attach(monk, 5520, recipient);
         this.pops.push({
@@ -114,20 +131,23 @@ export class BorrowedGracePops {
             monk,
             hand,
             icon,
+            halo,
             from,
             cell,
-            started: this.now(),
+            started,
             source,
             recipient,
             onReveal,
             revealed: false,
         });
         this.update(0);
+        await loading;
+        if (generation === this.generation) this.update(0);
     }
     public update(_dt: number): void {
         for (let i = this.pops.length - 1; i >= 0; i--) {
             const pop = this.pops[i];
-            // Each head gets its own full 650 ms cue: victim first, recipient second.
+            // The donor's hand and the receipt each use one shared overhead cue.
             const age = overheadEffectElapsedMs(this.now() - pop.started, AUTHORED_REVEAL_MS),
                 pose = borrowedGracePose(age);
             const to = pop.recipient();
@@ -147,7 +167,17 @@ export class BorrowedGracePops {
             pop.monk.position.set(to.x, to.y + pop.cell * 0.72);
             pop.enemy.visible = !pose.reveal;
             pop.monk.visible = pose.reveal;
-            if (pose.frame >= 0) pop.hand.texture = this.frames![pose.frame];
+            if (pose.frame >= 0 && this.frames) pop.hand.texture = this.frames[pose.frame];
+            if (pop.halo) {
+                pop.halo.clear();
+                if (pose.haloAlpha > 0) {
+                    pop.halo
+                        .circle(0, 0, pop.cell * (pose.haloRadius + HALO.spread))
+                        .stroke({ color: HALO.green, width: pop.cell * HALO.stroke * 2, alpha: pose.haloAlpha * 0.45 })
+                        .circle(0, 0, pop.cell * pose.haloRadius)
+                        .stroke({ color: HALO.gold, width: pop.cell * HALO.stroke, alpha: pose.haloAlpha });
+                }
+            }
             if (pop.icon) {
                 pop.icon.alpha = pose.iconAlpha;
                 pop.icon.width = pop.icon.height = pop.cell * 0.65 * pose.iconScale;

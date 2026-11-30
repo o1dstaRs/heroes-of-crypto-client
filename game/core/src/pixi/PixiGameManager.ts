@@ -682,8 +682,12 @@ export class PixiGameManager {
         action: GameAction,
         events: GameEvent[],
         stateAfter?: AuthoritativeGameSnapshot,
+        recordSequence?: number,
     ): Promise<boolean> {
-        return this.m_scene?.playAuthoritativeActionRecord(action, events, stateAfter) ?? Promise.resolve(false);
+        return (
+            this.m_scene?.playAuthoritativeActionRecord(action, events, stateAfter, recordSequence) ??
+            Promise.resolve(false)
+        );
     }
     public SelectAuthoritativeUnit(unitId: string): void {
         this.m_scene?.selectAuthoritativeUnit(unitId);

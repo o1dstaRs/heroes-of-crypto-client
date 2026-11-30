@@ -45,6 +45,7 @@ import type {
     SceneGameActionTransport,
 } from "../game_action_transport";
 import { getAbilityDisplayMetadata } from "../abilityDisplay";
+import { lightningSpinImpactOn, withRecordedLightningSpinOutcome } from "../replay/lightningSpinOutcome";
 import type { SandboxReplay, SandboxReplayActionRecord, SandboxReplayPlaybackOptions } from "../replay/sandbox_replay";
 import { buildFightDamageEntries } from "./FightStatsTracker";
 import { fightResultSetupFromSnapshot } from "./fightResultSetup";
@@ -65,6 +66,7 @@ import {
     type SceneActionEngine,
 } from "./Sandbox";
 import { animatableEffectNames, diffUnitEffects } from "./effect_pops";
+import { MAGE_SPELL_FLAG_EFFECTS, mageSpellFlagApplications } from "./mageSpellFlagEffects";
 import { effectsAppliedSceneLogLines, sceneLogBoardEventLine, spellCastNarratedPairs } from "./sceneLogEvents";
 import { formatTurnLogHeader } from "./sceneLogTurnHeaders";
 import { PlayActionType, PlayPhase, PlayTransientCellKind } from "../api/play_protocol";
@@ -122,19 +124,9 @@ export const canMoveRankedArtifactBarrel = (snapshot: AuthoritativeGameSnapshot,
 
 export const isRankedAuthoritativeRecordAlreadyApplied = (
     lastAppliedSequence: number,
-    stateAfter: unknown,
-): boolean => {
-    if (!stateAfter || typeof stateAfter !== "object") {
-        return false;
-    }
-    const latestSequence = (stateAfter as { latestSequence?: unknown }).latestSequence;
-    return (
-        typeof latestSequence === "number" &&
-        Number.isSafeInteger(latestSequence) &&
-        latestSequence >= 0 &&
-        latestSequence <= lastAppliedSequence
-    );
-};
+    sequence: number | undefined,
+): boolean =>
+    sequence !== undefined && Number.isSafeInteger(sequence) && sequence >= 0 && sequence <= lastAppliedSequence;
 
 /**
  * Unit ids whose wire footprint has already been reported as disagreeing with the local creature config.
@@ -658,6 +650,18 @@ export const applyRankedUnitSnapshotStats = (unit: RenderableUnit, properties: U
     ) {
         liveProperties.max_hp = properties.max_hp;
         liveProperties.max_hp_authoritative = true;
+        changed = true;
+    }
+    // Preserve the server's effective luck on the live unit, including zero from Misfortune and Luck Blessing.
+    if (
+        properties.luck_authoritative &&
+        (!liveProperties.luck_authoritative ||
+            liveProperties.luck !== properties.luck ||
+            liveProperties.luck_mod !== properties.luck_mod)
+    ) {
+        liveProperties.luck = properties.luck;
+        liveProperties.luck_mod = properties.luck_mod;
+        liveProperties.luck_authoritative = true;
         changed = true;
     }
     const hp = Math.max(0, Math.floor(properties.hp));
@@ -1241,7 +1245,7 @@ interface RankedFightRosterEntry {
 }
 
 /**
- * One scene-log line per landed strike of a MULTI-HIT attack — Double Punch / Double Shot and the
+ * One scene-log line per strike of a MULTI-HIT attack — Double Punch / Double Shot and the
  * Crafted variants the Blacksmith grants. The engine pushes one `hits[]` entry per strike and folds
  * their sum into `damage.amount`, so the caller suppresses the single aggregate line and each strike
  * is reported here with its OWN damage and kills, including strikes fully absorbed by a shield.
@@ -1263,7 +1267,9 @@ export const multiHitSceneLogLines = (
     const lines: string[] = [];
     for (const hit of hits) {
         const kills = hit.unitsDied > 0 ? ` 💀 ${hit.unitsDied}` : "";
-        const text = `${attackerName} ${icon} ${targetName} (${hit.amount})${kills}`;
+        const text = hit.missed
+            ? `${attackerName} misses ${icon} on ${targetName}`
+            : `${attackerName} ${icon} ${targetName} (${hit.amount})${kills}`;
         lines.push(flag ? `${flag} ${text}` : text);
     }
     return lines;
@@ -1547,7 +1553,6 @@ export class RankedPlayScene extends Sandbox {
     /** Hold a Barrel Barricade drop while its terrain update is in flight. */
     private optimisticBarrelHoldUntil = 0;
     private readonly lastPlacementStateByUnitId = new Map<string, string>();
-    private readonly playedAuthoritativeActionSequences = new Set<number>();
     private authoritativePlaybackGameId = "";
     private readonly rankedStatsLeftRoster = new Map<string, RankedFightRosterEntry>();
     private readonly rankedStatsRightRoster = new Map<string, RankedFightRosterEntry>();
@@ -2005,7 +2010,6 @@ export class RankedPlayScene extends Sandbox {
         );
         if (snapshot.gameId !== this.authoritativePlaybackGameId) {
             this.authoritativePlaybackGameId = snapshot.gameId;
-            this.playedAuthoritativeActionSequences.clear();
             // unitDebuffs/unitBuffs are reset by processDebuffPops (which now runs first, keyed on gameId).
             // Restore a manual AI toggle the player left on for THIS game before a reload — otherwise a
             // refresh silently drops auto-play and their units start timing out.
@@ -2621,39 +2625,31 @@ export class RankedPlayScene extends Sandbox {
         action: GameAction,
         events: GameEvent[],
         stateAfter?: unknown,
+        recordSequence?: number,
     ): Promise<boolean> {
-        const authoritativeSequence = this.isAuthoritativeSnapshot(stateAfter) ? stateAfter.latestSequence : undefined;
-        // A fallback poll can hydrate a newer snapshot before a delayed SSE record arrives. This is
-        // especially visible for server-AI turns, whose move + end-turn records are emitted only a few
-        // milliseconds apart: replaying the older move would first reset the unit to event.from, making it
-        // appear to teleport backward and walk a turn the board has already incorporated. Treat an action
-        // at/below the scene's applied high-water mark as already represented. Returning true also tells the
-        // caller not to destructively rebuild for the redundant record's snapshot.
-        if (isRankedAuthoritativeRecordAlreadyApplied(this.lastAuthoritativeSequence, stateAfter)) {
+        const checkpoint = this.isAuthoritativeSnapshot(stateAfter) ? stateAfter : undefined;
+        const sequence = recordSequence ?? checkpoint?.latestSequence;
+        // A delayed record can lack its own checkpoint, particularly when a poll batches a move and
+        // end turn. Compare its journal sequence so it cannot rewind a board already at the destination.
+        if (isRankedAuthoritativeRecordAlreadyApplied(this.lastAuthoritativeSequence, sequence)) {
             return Promise.resolve(true);
-        }
-        if (authoritativeSequence !== undefined && this.playedAuthoritativeActionSequences.has(authoritativeSequence)) {
-            return Promise.resolve(true);
-        }
-        if (authoritativeSequence !== undefined) {
-            this.playedAuthoritativeActionSequences.add(authoritativeSequence);
         }
 
-        const replayStateAfter = this.isAuthoritativeSnapshot(stateAfter)
-            ? authoritativeSnapshotToSandboxSceneState(stateAfter, { hideOpponentPlacements: !this.sandboxCoop })
-            : undefined;
+        const replayStateAfter =
+            checkpoint && checkpoint.latestSequence === sequence
+                ? authoritativeSnapshotToSandboxSceneState(checkpoint, { hideOpponentPlacements: !this.sandboxCoop })
+                : undefined;
         return super.playAuthoritativeActionRecord(action, events, replayStateAfter).then((played) => {
-            // Several queued records can play before React applies any snapshot. Settle this record's
-            // counts now, or the next animation starts from pre-hit model stats and restores casualties.
             if (
                 played &&
-                replayStateAfter &&
-                authoritativeSequence !== undefined &&
-                authoritativeSequence >= this.lastAuthoritativeSequence &&
+                sequence !== undefined &&
+                sequence >= this.lastAuthoritativeSequence &&
                 !this.isSceneDestroyed()
             ) {
-                this.applyRankedUnitStats(replayStateAfter.units);
-                this.lastAuthoritativeSequence = authoritativeSequence;
+                // Several records can play before React applies a snapshot. Settle checkpoint stats
+                // before the next animation uses them, and mark even an intermediate record presented.
+                if (replayStateAfter) this.applyRankedUnitStats(replayStateAfter.units);
+                this.lastAuthoritativeSequence = sequence;
             }
             // The animation has finished but the turn-handoff snapshot is applied right after (await in
             // RankedGameView), with render frames in between. Suppress the finished unit's pulse aura
@@ -3398,7 +3394,7 @@ export class RankedPlayScene extends Sandbox {
         }
         try {
             const parsed = JSON.parse(entry.eventsJson) as unknown;
-            return Array.isArray(parsed) ? (parsed as GameEvent[]) : [];
+            return Array.isArray(parsed) ? (parsed as GameEvent[]).map(withRecordedLightningSpinOutcome) : [];
         } catch {
             return [];
         }
@@ -3451,6 +3447,13 @@ export class RankedPlayScene extends Sandbox {
                 // one line per affected unit via splashLogLines() and suppress the misleading single
                 // "(0)" primary line here.
                 if (event.damage.splash?.length) {
+                    return undefined;
+                }
+                if (
+                    !event.damage.render &&
+                    !event.damage.hits?.length &&
+                    lightningSpinImpactOn(event, event.targetId)
+                ) {
                     return undefined;
                 }
                 // Multi-hit attacks (Double Punch / Double Shot and their Crafted variants) fold BOTH
@@ -4667,9 +4670,26 @@ export class RankedPlayScene extends Sandbox {
                 for (const application of event.applications) recipients.add(application.unitId);
         }
         this.onReplayUnitImpact(recipients, record.events);
-        if (record.action.type !== "cast_spell" || record.action.spellName !== "Helping Hand") {
+        if (record.action.type !== "cast_spell") return;
+        if (record.action.spellName === "Misfortune") {
+            const afflictedIds = new Set(
+                mageSpellFlagApplications(record.events)
+                    .filter(({ kind }) => kind === MAGE_SPELL_FLAG_EFFECTS.Misfortune)
+                    .map(({ unitId }) => unitId),
+            );
+            // Replay without a checkpoint still has the board from before the cast. Apply luck at
+            // impact when the checkpoint confirms the debuff and includes the server's luck value.
+            this.applyRankedUnitStats(
+                record.stateAfter.units.filter(
+                    ({ properties }) =>
+                        afflictedIds.has(properties.id) &&
+                        properties.luck_authoritative &&
+                        properties.applied_debuffs.includes("Misfortune"),
+                ),
+            );
             return;
         }
+        if (record.action.spellName !== "Helping Hand") return;
         const affectedIds = new Set([record.action.casterId]);
         if (record.action.targetId) affectedIds.add(record.action.targetId);
         for (const event of record.events) {

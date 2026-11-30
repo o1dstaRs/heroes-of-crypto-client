@@ -5,13 +5,15 @@ struct CombatMedallion: View {
     let symbol: String
     let side: CGFloat
     let unavailable: Bool
+    var selectedSpellIcon: String? = nil
 
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         let pixels = max(1, Int((side * displayScale).rounded(.up)))
+        let spellBitmap = selectedSpellIcon.flatMap { BattleResources.scaledIcon($0, pixelSide: pixels) }
         let art = Group {
-            if let bitmap = BattleResources.scaledIcon(asset, pixelSide: pixels) {
+            if let bitmap = spellBitmap ?? BattleResources.scaledIcon(asset, pixelSide: pixels) {
                 Image(decorative: bitmap, scale: displayScale)
                     .resizable()
                     .interpolation(.high)
@@ -19,8 +21,9 @@ struct CombatMedallion: View {
                 SidebarIcon(asset: asset, symbol: symbol)
             }
         }
+        .frame(width: side, height: side)
+        .clipShape(.rect(cornerRadius: spellBitmap == nil ? 0 : side / 2))
         art
-            .frame(width: side, height: side)
             .overlay {
                 if unavailable {
                     Color.black.opacity(0.18).mask { face }

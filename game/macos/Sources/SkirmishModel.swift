@@ -39,6 +39,7 @@ final class SkirmishModel {
     @ObservationIgnored private var appliedAutoplay = false
     @ObservationIgnored private var barrelSeed: UInt32?
     @ObservationIgnored private var animationTask: Task<Void, Never>?
+    @ObservationIgnored private var exchangePreparationTask: Task<Void, Never>?
     @ObservationIgnored private var recordedFight: [BattleView] = []
     @ObservationIgnored private var replayTask: Task<Void, Never>?
     @ObservationIgnored private var finalLog: [String] = []
@@ -232,7 +233,7 @@ final class SkirmishModel {
         autoplay.toggle()
         // A detached AI decision owns the engine until it commits. Apply a changed preference before
         // the next activation, so switching back to manual remains responsive.
-        if opponentTask == nil {
+        if opponentTask == nil, exchangePreparationTask == nil {
             applyAutoplay(to: engine)
             queueOpponent()
         }
@@ -341,9 +342,10 @@ final class SkirmishModel {
             for frame in frames {
                 do { try await Task.sleep(for: .milliseconds(90)) }
                 catch { return }
-                guard let self, let previous = self.battle else { return }
-                self.battle = frame
-                self.report(frame, previous: previous)
+                guard let self, !Task.isCancelled else { return }
+                self.present(frame)
+                await self.exchangePreparationTask?.value
+                guard !Task.isCancelled else { return }
                 await self.animationTask?.value
             }
             self?.finishReplay()
@@ -355,6 +357,8 @@ final class SkirmishModel {
         replayTask?.cancel()
         replayTask = nil
         animationTask?.cancel()
+        exchangePreparationTask?.cancel()
+        exchangePreparationTask = nil
         sound.stopMovement()
         animationTask = nil
         battle = last
@@ -370,6 +374,8 @@ final class SkirmishModel {
     private func clearFightRecording() {
         replayTask?.cancel()
         replayTask = nil
+        exchangePreparationTask?.cancel()
+        exchangePreparationTask = nil
         recordedFight = []
         recordedLog = [:]
         finalLog = []
@@ -672,9 +678,41 @@ final class SkirmishModel {
 
     private func present(_ next: BattleView?) {
         let previous = battle
+        guard let next, let previous, previous.revision != next.revision else {
+            publish(next, previous: previous)
+            return
+        }
+        let prepared = makePlayback(next, previous: previous)
+        let loads = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? [] : prepared.prepareExchangeAssets()
+        guard !loads.isEmpty else {
+            publish(next, previous: previous, playback: prepared)
+            return
+        }
+
+        // Both combatants need their opening cels before the same clock starts their exchange.
+        isAnimating = true
+        turnTimeoutTask?.cancel()
+        if previous.activeStack != nil {
+            sidebarPlayback = SidebarPlayback(battle: previous, window: turnWindow, pausedAt: .now)
+        }
+        exchangePreparationTask = Task { [weak self] in
+            for load in loads { await load.value }
+            guard let self, !Task.isCancelled else { return }
+            exchangePreparationTask = nil
+            let ready = makePlayback(next, previous: previous)
+            publish(next, previous: previous, playback: ready)
+            if !isReplaying, opponentTask == nil, let engine {
+                applyAutoplay(to: engine)
+                queueOpponent()
+            }
+        }
+    }
+
+    private func publish(_ next: BattleView?, previous: BattleView?, playback prepared: BattlePlayback? = nil) {
         battle = next
-        if let next, let previous, previous.revision != next.revision {
-            report(next, previous: previous)
+        if let next, let previous, let prepared {
+            report(next, previous: previous, playback: prepared)
+            if isReplaying { return }
             if previous.active != next.active { inspected = nil }
             if let active = next.activeStack {
                 CreatureAnimation.prewarmCombatTurn(active)
@@ -771,7 +809,18 @@ final class SkirmishModel {
         queueOpponent(forced: true)
     }
 
-    private func report(_ next: BattleView, previous: BattleView) {
+    private func makePlayback(_ next: BattleView, previous: BattleView) -> BattlePlayback {
+        BattlePlayback(moments: next.moments, previous: previous, next: next,
+                       idleResumes: playback.idleResumes, priorResponseFeedback: playback.responseFeedback,
+                       priorFireTransitions: playback.fireTransitions, priorCombatCues: playback.combatCues,
+                       priorCovenantBreaks: playback.covenantBreaks, priorCovenantAbsorbs: playback.covenantAbsorbs,
+                       priorCyclopsDeaths: playback.cyclopsDeaths, priorIceDeaths: playback.iceDeaths,
+                       priorWaterShieldBreaks: playback.waterShieldBreaks, priorGravechains: playback.gravechains,
+                       priorLandings: playback.landings, priorMovementStates: playback.movementStates,
+                       replay: isReplaying)
+    }
+
+    private func report(_ next: BattleView, previous: BattleView, playback prepared: BattlePlayback) {
         if next.started {
             if isReplaying {
                 appendLog(recordedLog[next.revision] ?? [])
@@ -785,16 +834,7 @@ final class SkirmishModel {
                 appendLog(entries)
             }
         }
-        playback = BattlePlayback(moments: next.moments, previous: previous, next: next,
-                                  idleResumes: playback.idleResumes, priorResponseFeedback: playback.responseFeedback,
-                                  priorFireTransitions: playback.fireTransitions, priorCombatCues: playback.combatCues,
-                                  priorCovenantBreaks: playback.covenantBreaks, priorCovenantAbsorbs: playback.covenantAbsorbs,
-                                  priorCyclopsDeaths: playback.cyclopsDeaths,
-                                  priorIceDeaths: playback.iceDeaths,
-                                  priorWaterShieldBreaks: playback.waterShieldBreaks,
-                                  priorGravechains: playback.gravechains,
-                                  priorLandings: playback.landings,
-                                  replay: isReplaying)
+        playback = prepared
         for cue in playback.combatCues where cue.endsAt > playback.started {
             cue.statusClip?.prewarm()
         }
@@ -902,7 +942,8 @@ final class SkirmishModel {
     }
 
     private func queueOpponent(forced: Bool = false) {
-        guard opponentTask == nil, (forced || battle?.opponentTurn == true), let engine else { return }
+        guard opponentTask == nil, exchangePreparationTask == nil,
+              (forced || battle?.opponentTurn == true), let engine else { return }
         if forced { isAnimating = true }
         opponentTask = Task { [weak self] in
             var firstForcedTurn = forced
@@ -930,6 +971,8 @@ final class SkirmishModel {
                     }
                     firstForcedTurn = false
                     present(next)
+                    await exchangePreparationTask?.value
+                    guard !Task.isCancelled, self.engine === engine else { return }
                 } catch {
                     if !Task.isCancelled, self.engine === engine {
                         if firstForcedTurn { isAnimating = false }

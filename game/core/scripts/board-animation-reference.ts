@@ -190,14 +190,28 @@ function captureWalkReference(
         }
         return index;
     };
+    const travelSamples = Array.from({ length: ticks }, (_, tick) => ({
+        distance: (tick * speed) / 60,
+        timeMs: tick * tickMs,
+        advance: tick > 0,
+    }));
+    const gait = playback.walk;
+    if (gait && gait.first === 0 && gait.frameDistance < speed / 60) {
+        // Tsar Cannon's 64 wheel cels advance faster than the display. Sample the center of each
+        // registered cel as well, without advancing the timed render loop between display ticks.
+        for (let index = 0; index <= gait.last; index += 1) {
+            const distance = (index + 0.5) * gait.frameDistance;
+            travelSamples.push({ distance, timeMs: (distance / speed) * 1000, advance: false });
+        }
+        travelSamples.sort((left, right) => left.distance - right.distance);
+    }
     // The move manager supplies distance before the visual update advances any timed take-off frame.
-    for (let tick = 0; tick < ticks; tick += 1) {
-        const distance = (tick * speed) / 60;
+    for (const { distance, timeMs, advance } of travelSamples) {
         unit.setBoardWalkDistanceCells(distance);
-        if (tick > 0) unit.stepSpawnAnimation(step);
-        const index = sample(tick * tickMs);
-        if (index < 0) throw new Error(`Missing walking cel ${tick} for ${unit.getName()}.`);
-        travel.push({ index, timeMs: tick * tickMs, distance });
+        if (advance) unit.stepSpawnAnimation(step);
+        const index = sample(timeMs);
+        if (index < 0) throw new Error(`Missing walking cel at ${timeMs} ms for ${unit.getName()}.`);
+        travel.push({ index, timeMs, distance });
         if (index < introHoldsMs.length) introHoldsMs[index] += tickMs;
     }
     unit.setBoardWalkDistanceCells(8);
@@ -576,12 +590,13 @@ export function boardAnimationReferences(
                     }
                 }
 
-                unit.startBoardWalkAnimation(1, faction === "Chaos" ? 8 : undefined);
+                const verifyWalk = faction === "Chaos" || faction === "Life";
+                unit.startBoardWalkAnimation(1, verifyWalk ? 8 : undefined);
                 const walk = unit.getAnimationAtlasPlayback("walk");
                 if (walk) {
                     clips.walk = capture(walk);
                     const standing = clips.idle?.standingPlacement;
-                    if (standing && faction === "Chaos") {
+                    if (standing && verifyWalk) {
                         clips.walk.walkReference = captureWalkReference(unit, root, walk, standing);
                     }
                 }

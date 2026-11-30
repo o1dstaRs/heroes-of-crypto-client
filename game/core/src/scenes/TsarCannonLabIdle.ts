@@ -111,25 +111,39 @@ interface IdleState {
     wheelPhase: number;
     lastWalkPhase?: number;
 }
-export const CANNON_WHEEL_FRAME_COUNT = 64;
+const CANNON_WHEEL_ATLAS_SIDE = 8;
+const CANNON_WHEEL_CANVAS = 768;
+export const CANNON_WHEEL_ATLAS_KEY = "tsar_cannon_bronze_v14_walk_atlas";
+export const CANNON_WHEEL_FRAME_COUNT = CANNON_WHEEL_ATLAS_SIDE ** 2;
 const wheelFrames = new WeakMap<Texture, Texture[]>();
 export const cannonWheelFrameIndex = (phase: number): number =>
     Math.floor(((((phase / (Math.PI * 2)) % 1) + 1) % 1) * CANNON_WHEEL_FRAME_COUNT + 1e-7) % CANNON_WHEEL_FRAME_COUNT;
-function cannonWheelFrame(atlas: Texture, phase: number): Texture {
+export function cannonWheelFrames(atlas: Texture): readonly Texture[] {
     let frames = wheelFrames.get(atlas);
     if (!frames) {
+        const width = atlas.width / CANNON_WHEEL_ATLAS_SIDE;
+        const height = atlas.height / CANNON_WHEEL_ATLAS_SIDE;
         frames = Array.from(
             { length: CANNON_WHEEL_FRAME_COUNT },
             (_, i) =>
                 new Texture({
                     source: atlas.source,
-                    frame: new Rectangle((i % 8) * 768, Math.floor(i / 8) * 768, 768, 768),
+                    frame: new Rectangle(
+                        (i % CANNON_WHEEL_ATLAS_SIDE) * width,
+                        Math.floor(i / CANNON_WHEEL_ATLAS_SIDE) * height,
+                        width,
+                        height,
+                    ),
+                    orig: new Rectangle(0, 0, CANNON_WHEEL_CANVAS, CANNON_WHEEL_CANVAS),
                 }),
         );
         wheelFrames.set(atlas, frames);
     }
-    return frames[cannonWheelFrameIndex(phase)];
+    return frames;
 }
+
+const cannonWheelFrame = (atlas: Texture, phase: number): Texture =>
+    cannonWheelFrames(atlas)[cannonWheelFrameIndex(phase)];
 const states = new WeakMap<Sprite, IdleState>();
 export function syncCannonLabIdle(
     body: Sprite,

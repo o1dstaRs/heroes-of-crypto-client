@@ -16,6 +16,7 @@ import {
     CANNON_PIERCING_FLIGHT_MULTIPLIER,
     CENTAUR_SPEAR_RELEASE_FRAME,
     CHAKRAM_FLIGHT_SPEED,
+    MEDUSA_SERPENT_ANCHOR,
     ORC_AXE_FLIGHT_SPEED,
     ORC_AXE_RELEASE_FRAME,
     RANGED_FLIGHT_SPEED,
@@ -108,6 +109,7 @@ const shooters: Record<string, Projectile> = {
     Gargantuan: { resource: `${ART.gargantuan}.webp`, widthCells: 1, spin: 3, arcCells: 0.4, impact: rockImpact },
     Medusa: {
         ...dart(`${ART.medusa}_quarter`, 1.08),
+        anchor: MEDUSA_SERPENT_ANCHOR,
         atlas: {
             columns: medusa.layout.cols,
             rows: medusa.layout.rows,

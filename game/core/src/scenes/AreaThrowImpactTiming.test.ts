@@ -351,6 +351,10 @@ test.each(["targeted", "free"])(
 test.each(["targeted", "free"])("%s Water Shield absorption appears at the first rock impact", async (mode) => {
     const f = fixture();
     const shown: number[] = [];
+    const removed: string[] = [];
+    f.near.deleteBuff = (name: string) => {
+        removed.push(name);
+    };
     const secondary = [
         { source: "water_shield", unitId: "near", position: f.near.getPosition(), amount: 47, unitsDied: 0 },
     ];
@@ -362,13 +366,16 @@ test.each(["targeted", "free"])("%s Water Shield absorption appears at the first
     await flush();
     f.advance(0.99);
     expect(shown).toEqual([]);
+    expect(removed).toEqual([]);
     f.advance(0.02);
     expect(shown).toEqual([47]);
+    expect(removed).toEqual(["Water Shield"]);
     await flush();
     f.advance(1.01);
     await pending;
     f.scene.showShieldAbsorbs(secondary, { x: 0, y: 0 });
     expect(shown).toEqual([47]);
+    expect(removed).toEqual(["Water Shield"]);
 });
 
 test("live free throws resolve once and retain first-wave victims until their impact", async () => {

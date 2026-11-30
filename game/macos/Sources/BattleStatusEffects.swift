@@ -87,6 +87,61 @@ struct BattleFloatingResult: Decodable {
 }
 
 struct BattleStatusEffects: Decodable {
+    struct MissStealth: Decodable {
+        let durationMs, peakMs, minimumOpacity: Double
+
+        var duration: TimeInterval { durationMs / 1000 }
+
+        func opacity(at age: TimeInterval) -> Double {
+            let elapsed = age * 1000
+            let strength = max(0, min(elapsed / peakMs, (durationMs - elapsed) / (durationMs - peakMs)))
+            return 1 - (1 - minimumOpacity) * strength * strength * (3 - 2 * strength)
+        }
+    }
+
+    struct AiTurnBrain: Decodable {
+        struct Clock {
+            private var stackID: Int?
+            private var started = Date.distantPast
+
+            mutating func age(for id: Int?, at now: Date) -> TimeInterval? {
+                if stackID != id {
+                    stackID = id
+                    started = now
+                }
+                return id == nil ? nil : max(0, now.timeIntervalSince(started))
+            }
+        }
+
+        let resource: String
+        let cols, rows, pixelLimit: Int
+        let durationMs: Double
+        let durations: [Double]
+        let sizeCells, anchorY, gapCells: CGFloat
+
+        func frame(at age: TimeInterval, reducedMotion: Bool) -> Int {
+            guard !reducedMotion else { return 0 }
+            let progress = (max(0, age) * 1000).truncatingRemainder(dividingBy: durationMs) / durationMs
+            let frameTime = progress * durations.reduce(0, +)
+            var end = 0.0
+            return durations.firstIndex {
+                end += $0
+                return frameTime < end
+            } ?? 0
+        }
+
+        func bounds(above flag: CGPoint, cellWidth: CGFloat, cellHeight: CGFloat) -> CGRect {
+            let side = cellWidth * sizeCells
+            return CGRect(x: flag.x - side / 2, y: flag.y - side * anchorY - cellHeight * gapCells,
+                          width: side, height: side)
+        }
+
+        @MainActor
+        func prewarm() {
+            BattlefieldAtlas.prefetchStatus(resource, maxDimension: pixelLimit)
+        }
+    }
+
     struct Clip: Decodable {
         enum Style: String, Decodable { case common, roar, cut, beholder, procedural, borrow, petrifying }
 
@@ -142,15 +197,36 @@ struct BattleStatusEffects: Decodable {
         }
     }
 
+    struct BorrowedGraceHalo: Decodable {
+        let gold: UInt32
+        let green: UInt32
+        let startRadius: CGFloat
+        let endRadius: CGFloat
+        let spread: CGFloat
+        let stroke: CGFloat
+        let duration: Double
+        let fadeIn: Double
+
+        func sample(at progress: Double) -> (radius: CGFloat, opacity: Double) {
+            let age = max(0, min(1, progress / duration))
+            let easeOut = 1 - age
+            return (startRadius + (endRadius - startRadius) * (1 - easeOut * easeOut * easeOut),
+                    min(1, age / fadeIn) * easeOut * easeOut)
+        }
+    }
+
     let clips: [String: Clip]
+    let aiTurnBrain: AiTurnBrain?
     let passive: Set<String>
     let icons: [String: String]
     let colors: [String: String]
     let palette: [String: String]
     let borrowedClips: Set<String>
+    let borrowedGraceHalo: BorrowedGraceHalo?
     let duration: TimeInterval
     let appearanceSpeed: Double
     let floatingResult: BattleFloatingResult?
+    let missStealth: MissStealth?
 
     static let bundled: Self? = {
         guard let url = Bundle.main.url(forResource: "status-effects", withExtension: "json") else { return nil }
@@ -159,6 +235,7 @@ struct BattleStatusEffects: Decodable {
 
     static let overheadDuration = bundled?.duration ?? 1.30
     static let washDuration = 0.65
+    static let missStealthStyle = bundled?.missStealth ?? MissStealth(durationMs: 300, peakMs: 65, minimumOpacity: 0.72)
 
     static func load(_ url: URL) throws -> Self {
         try JSONDecoder().decode(Self.self, from: Data(contentsOf: url))

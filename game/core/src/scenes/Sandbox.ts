@@ -104,6 +104,7 @@ import { AtlasPrewarmSources } from "../pixi/atlasPrewarmSources";
 import {
     SandboxDrawer,
     ALLY_MOVEMENT_INSPECTION_COLOR,
+    ATTACK_TARGET_COLOR,
     hoveredShotRangeColor,
     movementCellsOutsideUnitFootprint,
     visibleAuraRanges,
@@ -204,7 +205,7 @@ import {
     type IAttackDamageProjectionInput,
     type ISceneLog,
 } from "@heroesofcrypto/common";
-import { clearPersonalArmyTint, personalArmyPresetFor } from "./personalArmyTint";
+import { clearPersonalArmyTint, teamFlagClothStops } from "./personalArmyTint";
 import { UnitsOverlay } from "./UnitsOverlay";
 import { projectRangedObstacles, type RangedObstaclePreview } from "./rangedObstaclePreview";
 import { PremiumTurnOverlay } from "./PremiumTurnOverlay";
@@ -320,6 +321,7 @@ import {
     resolveRangeProjectileImpactPlan,
 } from "./sandbox/range_projectile_impact";
 import { throughShotImpactProgress } from "./sandbox/throughShotImpact";
+import { throughShotTargetIds } from "./sandbox/throughShotTargets";
 import { createSummonedUnitProperties } from "./summonedUnitProperties";
 import { isMovementAreaEditorActive } from "./movementAreaTuning";
 import { drawMovementArea, ENEMY_MOVEMENT_HIGHLIGHT_COLOR, tunedCellFillPolygon } from "./movementAreaVisual";
@@ -903,15 +905,12 @@ export const splitAreaThrowWaves = (splash: IVisibleDamage["splash"]): NonNullab
  */
 export const fireBurnTargets = (
     damage: IVisibleDamage | undefined,
-): { unitId: string; position: HoCMath.XY; scale: number; source: string; repeat?: number }[] => {
+): { unitId: string; position: HoCMath.XY; scale: number; source: string }[] => {
     if (!damage) {
         return [];
     }
-    const burns: { unitId: string; position: HoCMath.XY; scale: number; source: string; repeat?: number }[] = [];
+    const burns: { unitId: string; position: HoCMath.XY; scale: number; source: string }[] = [];
     const burned = new Set<string>();
-    // Each blow of a double strike carries its own blade burn. Those repeat on the same unit (a later
-    // `repeat` index) instead of collapsing into the first crescent; mixed fire on one unit still burns once.
-    const swordBurns = new Map<string, number>();
     for (const entry of damage.secondary ?? []) {
         if (entry.source !== "fire_shield" && entry.source !== "fire_breath" && entry.source !== "fireforged_sword") {
             continue;
@@ -919,13 +918,10 @@ export const fireBurnTargets = (
         if (entry.amount <= 0 && entry.unitsDied <= 0) {
             continue;
         }
-        const previousSwords = swordBurns.get(entry.unitId) ?? 0;
-        const repeatedSword = entry.source === "fireforged_sword" && previousSwords > 0;
-        if (burned.has(entry.unitId) && !repeatedSword) {
+        if (burned.has(entry.unitId)) {
             continue;
         }
         burned.add(entry.unitId);
-        if (entry.source === "fireforged_sword") swordBurns.set(entry.unitId, previousSwords + 1);
         // A reflect is a lick of flame off a shield; a dragon's breath is the full burn. The sword brings
         // its own shape entirely (see spawnFireforgedSwordBurn), so its scale is left at 1.
         burns.push({
@@ -933,7 +929,6 @@ export const fireBurnTargets = (
             position: entry.position,
             scale: entry.source === "fire_shield" ? 0.85 : 1,
             source: entry.source,
-            ...(repeatedSword ? { repeat: previousSwords } : {}),
         });
     }
     return burns;
@@ -1021,6 +1016,8 @@ export class Sandbox extends PixiScene {
     private canAttackByMeleeTargets?: IAttackTargets;
     private canAttackMountainTargets?: IAttackTargets;
     private canAttackByRangeTargets?: Set<string>;
+    private attackTargetingUnit?: RenderableUnit;
+    private attackTargetCache?: { candidates: ReadonlySet<string>; mode: AttackType; targets: ReadonlySet<string> };
     protected readonly attackHandler: AttackHandler;
     private readonly moveHandler: MoveHandler;
     private hoverManager: HoverManager;
@@ -1079,11 +1076,13 @@ export class Sandbox extends PixiScene {
     private readonly replayRecorder = new SandboxReplayRecorder(() => this.captureSceneState());
     private replayRecordingSuspended = false;
     private replayPlaybackActive = false;
+    private replaySpellTrajectory?: { casterId: string; spellName: string };
     private readonly notedDeathBlowEvents = new WeakSet<object>();
     private readonly dyingVisualUnits = new Set<RenderableUnit>();
     private narrowingPresentation?: Promise<void>;
     private narrowingPlaybackEpoch = 0;
     private shownFireBreathHits?: WeakSet<object>;
+    private shownFireforgedHits?: WeakSet<object>;
     /** Units whose Lightning Spin / Skewer Strike hit already played its flinch at contact this exchange. */
     private reactedSweepHitUnitIds?: Set<string>;
     private pyreDeaths?: LastFuseDeaths<RenderableUnit>;
@@ -3701,6 +3700,14 @@ export class Sandbox extends PixiScene {
         };
 
         const priorPlaybackActive = this.replayPlaybackActive;
+        const spellTrajectory =
+            action.type === "cast_spell" &&
+            SpellHelper.isInterceptedThrownSpell(action.spellName) &&
+            this.currentActiveSpell?.getName() === action.spellName &&
+            this.currentActiveUnit?.getId() === action.casterId
+                ? { casterId: action.casterId, spellName: action.spellName }
+                : undefined;
+        if (spellTrajectory) this.replaySpellTrajectory = spellTrajectory;
         this.replayPlaybackActive = true;
         const hasNarrowing = events.some((event) => event.type === "narrowing_applied");
         // Safety valve against a hung replay. If any await inside the replay never resolves (a move
@@ -3765,6 +3772,10 @@ export class Sandbox extends PixiScene {
         } finally {
             if (hangTimer !== undefined) {
                 this.clearSceneTimeout(hangTimer);
+            }
+            if (spellTrajectory && this.replaySpellTrajectory === spellTrajectory) {
+                this.replaySpellTrajectory = undefined;
+                if (!this.isSceneDestroyed()) this.hoverManager.clearSpellTrajectory();
             }
             this.replayPlaybackActive = priorPlaybackActive;
         }
@@ -4494,7 +4505,9 @@ export class Sandbox extends PixiScene {
         const burns = fireBurnTargets(
             damage && {
                 ...damage,
-                secondary: damage.secondary?.filter((hit) => !this.shownFireBreathHits?.has(hit)),
+                secondary: damage.secondary?.filter(
+                    (hit) => !this.shownFireBreathHits?.has(hit) && !this.shownFireforgedHits?.has(hit),
+                ),
             },
         );
         if (!burns.length) {
@@ -4512,22 +4525,55 @@ export class Sandbox extends PixiScene {
                     unit && !unit.isDead() ? unit.getVisualCenter(gs) : projectBattlefieldPoint(burn.position, gs);
                 if (burn.source === "fireforged_sword") {
                     // The blade gets its own crescent, cut across the line the blow travelled.
-                    this.combatVisuals?.spawnFireforgedSwordBurn(position, cellSize, {
-                        x: position.x - attackerCenter.x,
-                        y: position.y - attackerCenter.y,
-                    });
+                    this.combatVisuals?.spawnFireforgedSwordBurn(
+                        position,
+                        cellSize,
+                        { x: position.x - attackerCenter.x, y: position.y - attackerCenter.y },
+                        burn.unitId,
+                    );
                     return;
                 }
                 this.combatVisuals?.spawnFireBurn(position, cellSize, burn.scale);
             };
-            // A second blow's crescent follows the first instead of drawing over it.
-            const delay = delayMs + (burn.repeat ?? 0) * FIREFORGED_SWORD_REPEAT_DELAY_MS;
-            if (delay > 0) {
-                this.scheduleSceneTimeout(spawn, delay);
+            if (delayMs > 0) {
+                this.scheduleSceneTimeout(spawn, delayMs);
             } else {
                 spawn();
             }
         }
+    }
+    private presentFireforgedImpact(
+        damage: IVisibleDamage | undefined,
+        unitId: string,
+        from: HoCMath.XY,
+        unit?: RenderableUnit,
+    ): number {
+        // Resolve successive records for this victim in the order the actual blows reach it.
+        const hit = damage?.secondary?.find(
+            (entry) =>
+                entry.source === "fireforged_sword" &&
+                entry.unitId === unitId &&
+                (entry.amount > 0 || entry.unitsDied > 0) &&
+                !this.shownFireforgedHits?.has(entry),
+        );
+        if (!hit) return 0;
+        (this.shownFireforgedHits ??= new WeakSet()).add(hit);
+        const gs = this.sc_sceneSettings.getGridSettings();
+        const center = unit?.getVisualCenter(gs) ?? projectBattlefieldPoint(hit.position, gs);
+        const direction = { x: center.x - from.x, y: center.y - from.y };
+        this.combatVisuals.spawnFireforgedSwordBurn(center, gs.getCellSize(), direction, unitId);
+        const { fill, stroke } = secondaryDamageTextStyle(hit.source);
+        this.combatVisuals.showFloatingDamage(
+            unit ? this.offsetReplayDamagePosition(center, unit, direction) : center,
+            hit.amount,
+            direction,
+            hit.unitsDied,
+            fill,
+            stroke,
+            unit?.getDamagePredictionAnchor(gs),
+        );
+        unit?.presentDamageCasualties(hit.unitsDied);
+        return hit.unitsDied;
     }
     protected spawnChainLightningVfx(attacker: RenderableUnit, _target: Unit, damage?: IVisibleDamage): void {
         if (!attacker.hasAbilityActive("Chain Lightning") || damage?.missed) return;
@@ -4615,8 +4661,11 @@ export class Sandbox extends PixiScene {
         damage: IVisibleDamage,
         thief: RenderableUnit,
         units: ReadonlyMap<string, Unit>,
+        hitIndex: number,
+        targetId?: string,
     ): void {
-        for (const transfer of borrowedGraceTransfers(damage, thief.getId())) {
+        for (const transfer of borrowedGraceTransfers(damage, thief.getId(), hitIndex)) {
+            if (targetId !== undefined && transfer.targetId !== targetId) continue;
             const victim = units.get(transfer.targetId) as RenderableUnit | undefined;
             if (!victim || victim.getTeam() === thief.getTeam()) continue;
             this.showBorrowedGraceTransfer(victim, thief, transfer.buffName);
@@ -4625,15 +4674,8 @@ export class Sandbox extends PixiScene {
     private showBorrowedGraceTransfer(victim: RenderableUnit, thief: RenderableUnit, buffName: string): void {
         const visuals = this.combatVisuals;
         if (!visuals || this.isSceneDestroyed()) return;
-        if (borrowedGraceFlagKind(buffName)) {
-            visuals.spawnBorrowedGrace(victim, thief, buffName);
-            return;
-        }
-        void this.waitForTexture(buffDebuffTextureName(buffName)).then((icon) => {
-            if (!icon || this.isSceneDestroyed() || this.combatVisuals !== visuals) return;
-            const current = this.unitsHolder.getAllUnits().get(thief.getId()) as RenderableUnit | undefined;
-            if (current && !current.isDead()) visuals.spawnBorrowedGrace(victim, current, buffName, icon);
-        });
+        const icon = borrowedGraceFlagKind(buffName) ? undefined : this.waitForTexture(buffDebuffTextureName(buffName));
+        visuals.spawnBorrowedGrace(victim, thief, buffName, icon);
     }
     private async playReplayAttackRecord(record: SandboxReplay["actions"][number]): Promise<boolean> {
         this.beginDullingDefensePresentation();
@@ -5204,7 +5246,7 @@ export class Sandbox extends PixiScene {
         event: Extract<GameEvent, { type: "unit_attacked" }>,
         amountsBefore: ReadonlyMap<string, number>,
         deadIds: ReadonlySet<string>,
-        responseDamage?: { amount: number; unitsDied: number },
+        inferredResponseDamage?: { amount: number; unitsDied: number },
     ): CombatExchangeStrike[] {
         const ranged = event.attackType === "range";
         const impacts = ranged
@@ -5275,8 +5317,10 @@ export class Sandbox extends PixiScene {
             !ranged &&
             event.damage.secondary?.some((hit) => hit.source === "lightning_spin" && hit.unitId === attacker.getId()) &&
             meleeRetaliationEverPossible(attacker, target);
+        const responseDamage = event.damage.meleeResponse ?? inferredResponseDamage;
         const response: CombatExchangeStrike | undefined =
             responseDamage ||
+            responseAnimation?.fromPosition ||
             responseFlight ||
             event.damage.missedResponse ||
             recordedSplashMiss ||
@@ -5489,6 +5533,7 @@ export class Sandbox extends PixiScene {
         attackLap = FightStateManager.getInstance().getFightProperties().getCurrentLap(),
     ): Promise<Set<string>> {
         this.shownFireBreathHits = new WeakSet();
+        this.shownFireforgedHits = new WeakSet();
         this.reactedSweepHitUnitIds = new Set();
         if ([attacker, target].some((unit) => unit.hasAbilityActive?.("Bitter Experience")))
             this.combatVisuals?.prepareCommonFlagPop?.("bitter_experience");
@@ -5553,7 +5598,6 @@ export class Sandbox extends PixiScene {
             attackLap,
         );
         let oneInTheFieldShown = false;
-        const theftsShown = new Set<string>();
         const blindnessShown = new Set<string>();
         const terrifyingGazeTargets = terrifyingGazeRecipients(dullingEvents);
         const terrifyingGazeShown = new Set<string>();
@@ -5918,10 +5962,8 @@ export class Sandbox extends PixiScene {
                             blindnessShown.add(victim.getId());
                             this.spawnUnicornBlindnessVfx(dullingEvents, source, victim);
                         }
-                        if (!theftsShown.has(source.getId())) {
-                            theftsShown.add(source.getId());
-                            this.spawnBorrowedGraceVfx(event.damage, source, units);
-                        }
+                        if (event.damage?.buffsStolen?.length)
+                            this.spawnBorrowedGraceVfx(event.damage, source, units, strike.hitIndex);
                         const waves = areaThrowWaves.get(source.getId());
                         // Breath is part of this contact, even when the physical hit misses. The engine
                         // records one wave per side, so consume it before a later double blow can replay it.
@@ -5990,7 +6032,7 @@ export class Sandbox extends PixiScene {
                         this.popRecordedShatterArmor(dullingEvents, new Set([strike.targetId]));
                         this.popRecordedTroglodyteEffects(dullingEvents, new Set([strike.targetId]));
                         if (!strike.missed) this.onReplayUnitImpact(new Set([strike.targetId]), dullingEvents);
-                        const remaining = consumeLoss(strike.targetId, strike.unitsDied);
+                        let remaining = consumeLoss(strike.targetId, strike.unitsDied);
                         renderedVictim?.presentDamageCasualties?.(strike.unitsDied);
                         const from = source.getVisualCenter(gs);
                         const to = renderedVictim
@@ -6031,6 +6073,15 @@ export class Sandbox extends PixiScene {
                                 undefined,
                                 strike.lethal ? undefined : renderedVictim,
                             );
+                        }
+                        if (!strike.missed) {
+                            const burnLoss = this.presentFireforgedImpact(
+                                event.damage,
+                                strike.targetId,
+                                from,
+                                renderedVictim,
+                            );
+                            if (burnLoss > 0) remaining = consumeLoss(strike.targetId, burnLoss);
                         }
                         if (receivedDamage) {
                             gazeReaction = this.presentGazeAtImpact(
@@ -6091,6 +6142,16 @@ export class Sandbox extends PixiScene {
                             : [];
                         for (const hit of sweep) {
                             pendingSweepHits.splice(pendingSweepHits.indexOf(hit), 1);
+                            if (hit.unitId !== strike.targetId) {
+                                const struck = units.get(hit.unitId) as RenderableUnit | undefined;
+                                const burnLoss = this.presentFireforgedImpact(event.damage, hit.unitId, from, struck);
+                                if (
+                                    burnLoss > 0 &&
+                                    consumeLoss(hit.unitId, burnLoss) === 0 &&
+                                    deathState?.deadIds.has(hit.unitId)
+                                )
+                                    presentDeath(hit.unitId);
+                            }
                             if (hit.amount <= 0 || (hit.unitId === strike.targetId && receivedDamage)) continue;
                             if (deathState?.deadIds.has(hit.unitId) || this.reactedSweepHitUnitIds?.has(hit.unitId))
                                 continue;
@@ -6165,8 +6226,6 @@ export class Sandbox extends PixiScene {
                                 unitId: strike.targetId,
                                 missed: true,
                             });
-                            if (renderedVictim?.hasAnimationState?.("dodge"))
-                                reaction = this.waitForProjectileHitReaction(renderedVictim).then(() => {});
                         }
                         if (isChakramFlight) {
                             const primaryMissed =
@@ -6219,7 +6278,15 @@ export class Sandbox extends PixiScene {
                                 (unitId, hit, direction) => {
                                     if (hit.amount > 0)
                                         presentDeepWounds?.(source, units.get(unitId) as RenderableUnit | undefined);
-                                    const remaining = flight ? consumeLoss(unitId, hit.unitsDied) : undefined;
+                                    const burnLoss = this.presentFireforgedImpact(
+                                        event.damage,
+                                        unitId,
+                                        from,
+                                        units.get(unitId) as RenderableUnit | undefined,
+                                    );
+                                    const remaining = flight
+                                        ? consumeLoss(unitId, hit.unitsDied + burnLoss)
+                                        : undefined;
                                     const legacyLoss = !flight
                                         ? (splash
                                               ?.filter((entry) => entry.unitId === unitId)
@@ -6235,7 +6302,7 @@ export class Sandbox extends PixiScene {
                                                 next.hitIndex > strike.hitIndex,
                                         );
                                     if (
-                                        hit.unitsDied > 0 &&
+                                        hit.unitsDied + burnLoss > 0 &&
                                         deathState?.deadIds.has(unitId) &&
                                         (remaining === 0 ||
                                             (lastLegacyFlight && before !== undefined && legacyLoss >= before))
@@ -6549,7 +6616,7 @@ export class Sandbox extends PixiScene {
             const unit = context.units.get(hit.unitId) as RenderableUnit | undefined;
             let primaryReaction = Promise.resolve();
             const before = context.remainingAmounts.get(hit.unitId) ?? unit?.getAmountAlive() ?? 0;
-            const remaining = Math.max(0, before - hit.unitsDied);
+            let remaining = Math.max(0, before - hit.unitsDied);
             context.remainingAmounts.set(hit.unitId, remaining);
             if (!hit.missed) {
                 unit?.presentCombatBuffsAtImpact?.();
@@ -6600,6 +6667,13 @@ export class Sandbox extends PixiScene {
                     undefined,
                     unit,
                 );
+            }
+            const burnLoss = hit.missed ? 0 : this.presentFireforgedImpact(context.damage, hit.unitId, from, unit);
+            if (burnLoss > 0) {
+                remaining = Math.max(0, remaining - burnLoss);
+                context.remainingAmounts.set(hit.unitId, remaining);
+            }
+            if (hit.amount > 0) {
                 reactions.push(
                     this.presentGazeAtImpact(
                         context.damage.secondary,
@@ -6614,7 +6688,7 @@ export class Sandbox extends PixiScene {
                     ),
                 );
             }
-            if (unit && hit.unitsDied > 0 && remaining === 0 && context.deadIds.has(hit.unitId)) {
+            if (unit && hit.unitsDied + burnLoss > 0 && remaining === 0 && context.deadIds.has(hit.unitId)) {
                 if (!hit.missed && hit.amount > 0 && context.cyclopsKills?.has(hit.unitId)) {
                     const center = unit.getVisualCenter(gs);
                     this.combatVisuals.noteCyclopsKill?.(attacker, unit, {
@@ -6753,7 +6827,7 @@ export class Sandbox extends PixiScene {
                                 missed: true,
                             });
                     }
-                    const amount = Math.max(0, (remaining.get(hit.unitId) ?? 0) - hit.unitsDied);
+                    let amount = Math.max(0, (remaining.get(hit.unitId) ?? 0) - hit.unitsDied);
                     remaining.set(hit.unitId, amount);
                     if (!hit.missed) {
                         unit?.presentCombatBuffsAtImpact?.();
@@ -6780,6 +6854,8 @@ export class Sandbox extends PixiScene {
                         units,
                         new Set([hit.unitId]),
                     );
+                    if (event.damage.buffsStolen?.length)
+                        this.spawnBorrowedGraceVfx(event.damage, attacker, units, hitIndex, hit.unitId);
                     if (hit.amount > 0) {
                         const center = unit?.getVisualCenter(gs) ?? projectBattlefieldPoint(hit.position, gs);
                         const direction = { x: center.x - from.x, y: center.y - from.y };
@@ -6801,6 +6877,15 @@ export class Sandbox extends PixiScene {
                             undefined,
                             unit,
                         );
+                    }
+                    const burnLoss = hit.missed
+                        ? 0
+                        : this.presentFireforgedImpact(event.damage, hit.unitId, from, unit);
+                    if (burnLoss > 0) {
+                        amount = Math.max(0, amount - burnLoss);
+                        remaining.set(hit.unitId, amount);
+                    }
+                    if (hit.amount > 0) {
                         reactions.push(
                             this.presentGazeAtImpact(
                                 event.damage?.secondary,
@@ -6821,7 +6906,7 @@ export class Sandbox extends PixiScene {
                             ),
                         );
                     }
-                    if (unit && hit.unitsDied > 0 && amount === 0 && deadIds.has(hit.unitId)) {
+                    if (unit && hit.unitsDied + burnLoss > 0 && amount === 0 && deadIds.has(hit.unitId)) {
                         if (!shownDeaths.has(hit.unitId)) {
                             shownDeaths.add(hit.unitId);
                             onDeath(unit);
@@ -7188,6 +7273,12 @@ export class Sandbox extends PixiScene {
             if (shown.has(entry)) continue;
             shown.add(entry);
             const unit = this.unitsHolder.getAllUnits().get(entry.unitId) as RenderableUnit | undefined;
+            if (entry.source === "water_shield" && unit instanceof RenderableUnit) {
+                // An authoritative absorb can play before the snapshot that removes the buff.
+                unit.markWaterShieldSpent();
+                unit.deleteBuff("Water Shield");
+                unit.presentCombatBuffsAtImpact("Water Shield");
+            }
             const pos = unit?.getVisualCenter(gs) ?? projectBattlefieldPoint(entry.position, gs);
             const direction = attackerCenter ? { x: pos.x - attackerCenter.x, y: pos.y - attackerCenter.y } : undefined;
             this.combatVisuals.showFloatingAbsorbed(
@@ -7365,9 +7456,7 @@ export class Sandbox extends PixiScene {
         );
         const hits = damage.hits ?? [];
 
-        // Fully-missed attack: "MISS" + bullet-time dodge instead of a damage number. Placed after the
-        // secondary rendering above (a missed primary can still land Skewer/Lightning-Spin
-        // side damage) and before the HP-diff fallback, which must not run for a dodge.
+        // Show a fully missed attack after its secondary damage and before the HP-diff fallback.
         if (damage.missed) {
             this.playSceneGameSound("miss", undefined, `miss:${attacker.getId()}`);
             this.showAttackMissedVfx(attacker, target, damage);
@@ -7534,6 +7623,7 @@ export class Sandbox extends PixiScene {
         source: HoCMath.XY,
         damageReceived: number,
         magnitudeScale = 0.22,
+        preserveAction = false,
     ): void {
         if (!(damageReceived > 0) || !(unit instanceof RenderableUnit) || unit.isDead()) {
             return;
@@ -7547,22 +7637,21 @@ export class Sandbox extends PixiScene {
             return;
         }
         const magnitude = gs.getCellSize() * magnitudeScale;
-        unit.applyHitReaction((dx / len) * magnitude, (dy / len) * magnitude);
+        unit.applyHitReaction((dx / len) * magnitude, (dy / len) * magnitude, preserveAction);
     }
     /**
      * Damage that arrives outside the blow itself (a spell, Chain Lightning, a reflection or a burn) plays the
      * creature's hit reaction too. The live sandbox's HP-diff pass always did this; replays (ranked, vs AI) and
-     * spells only drew the number (owner report 2026-11-25). A unit still busy with a clip (the hit of this very
-     * blow, a caster mid-cast, a death) keeps it. Without a source point, such as a strike from the sky, the
-     * creature recoils straight down.
+     * spells only drew the number (owner report 2026-11-25). A rebound also pushes a caster or striker
+     * still playing its action. Without a source point, the creature recoils straight down.
      */
-    protected reactToSecondaryDamage(unit: Unit | undefined, amount: number, from?: HoCMath.XY): void {
+    protected reactToSecondaryDamage(unit: Unit | undefined, amount: number, from?: HoCMath.XY, rebound = false): void {
         if (
             !(unit instanceof RenderableUnit) ||
             !(amount > 0) ||
             this.isSceneDestroyed() ||
             unit.isDead() ||
-            unit.hasUnfinishedCombatAnimation()
+            (!rebound && unit.hasUnfinishedCombatAnimation())
         )
             return;
         const gs = this.sc_sceneSettings.getGridSettings();
@@ -7571,7 +7660,7 @@ export class Sandbox extends PixiScene {
             from && Math.hypot(center.x - from.x, center.y - from.y) > 1
                 ? from
                 : { x: center.x, y: center.y + gs.getCellSize() };
-        this.applyHitReactionFromPoint(unit, source, amount, 0.2);
+        this.applyHitReactionFromPoint(unit, source, amount, 0.2, rebound);
     }
     /** Knock `unit` back along the vector pointing away from `source` — a brief defensive hit reaction. */
     private applyReplayHitKnockback(unit: RenderableUnit, source: RenderableUnit, damageReceived: number): void {
@@ -11323,7 +11412,6 @@ export class Sandbox extends PixiScene {
                     impact: HoCMath.XY;
                     hasCut: boolean;
                     cells: HoCMath.XY[];
-                    isSmall: boolean;
                     flagAnchor?: HoCMath.XY;
                     team?: TeamType;
                 }
@@ -11356,18 +11444,10 @@ export class Sandbox extends PixiScene {
                     },
                     hasCut: cutTargets?.has(unitId) ?? false,
                     cells: unit?.getCells?.() ?? (unit ? [unit.getBaseCell()] : []),
-                    isSmall: unit?.isSmallSize() ?? true,
                     flagAnchor: unit?.getDamagePredictionAnchor?.(gs),
                     team: unit?.getTeam?.(),
                 });
             }
-            const popChakramMiss = (center: HoCMath.XY, dir: HoCMath.XY, isSmall: boolean): void => {
-                this.combatVisuals?.showMissLabel(
-                    { x: center.x, y: center.y - cellSize * (isSmall ? 0.85 : 1.25) },
-                    dir,
-                );
-            };
-
             // This runs at the exact moment the thrown disc lands on the PRIMARY target (both call sites await
             // the throw first), so the primary's wound opens right here — then each ricochet victim bleeds AS
             // the disc reaches it, never all at once.
@@ -11451,7 +11531,12 @@ export class Sandbox extends PixiScene {
                     const dmg = splashByUnit.get(unitId);
                     if (dmg?.missed) {
                         this.playSceneGameSound("miss", undefined, `miss:${attacker.getId()}:chakram:${unitId}`);
-                        popChakramMiss(center, lastDir, unit?.isSmallSize() ?? captured?.isSmall ?? true);
+                        const dodger = (unit ?? capturedUnits?.get(unitId)) as RenderableUnit | undefined;
+                        this.combatVisuals?.showMissLabel(
+                            unit ? center : (captured?.flagAnchor ?? center),
+                            lastDir,
+                            dodger,
+                        );
                         continue;
                     }
                     if (hasShieldAbsorb(damage))
@@ -11532,7 +11617,6 @@ export class Sandbox extends PixiScene {
                 impact: HoCMath.XY;
                 hasCut: boolean;
                 cells: HoCMath.XY[];
-                isSmall: boolean;
                 flagAnchor?: HoCMath.XY;
                 team?: TeamType;
             }
@@ -11565,15 +11649,10 @@ export class Sandbox extends PixiScene {
                 },
                 hasCut: cutTargets?.has(unitId) ?? false,
                 cells: unit?.getCells?.() ?? (unit ? [unit.getBaseCell()] : []),
-                isSmall: unit?.isSmallSize() ?? true,
                 flagAnchor: unit?.getDamagePredictionAnchor?.(gs),
                 team: unit?.getTeam?.(),
             });
         }
-        const popChakramMiss = (unit: RenderableUnit | undefined, center: HoCMath.XY, dir: HoCMath.XY): void => {
-            this.combatVisuals?.showMissLabel(center, dir, unit);
-        };
-
         const attackerCenter = attacker.getVisualCenter(gs);
         const primaryDodged = !!(primaryTarget && splashByUnit.get(primaryTarget.getId())?.missed);
         const primaryPoint =
@@ -11657,7 +11736,12 @@ export class Sandbox extends PixiScene {
                     const dmg = splashByUnit.get(unitId);
                     if (dmg?.missed) {
                         this.playSceneGameSound("miss", undefined, `miss:${attacker.getId()}:chakram:${unitId}`);
-                        popChakramMiss(unit, center, direction);
+                        const dodger = (unit ?? capturedUnits?.get(unitId)) as RenderableUnit | undefined;
+                        this.combatVisuals?.showMissLabel(
+                            unit ? center : (captured?.flagAnchor ?? center),
+                            direction,
+                            dodger,
+                        );
                         continue;
                     }
                     if (hasShieldAbsorb(damage))
@@ -11851,6 +11935,14 @@ export class Sandbox extends PixiScene {
     ): boolean {
         if (event.spellName !== "Fire Strike" && event.spellName !== "Fireball") return false;
         const visuals = this.combatVisuals;
+        const onRelease = () => {
+            if (this.isSceneDestroyed() || visuals !== this.combatVisuals) return;
+            const trajectory = this.replaySpellTrajectory;
+            if (trajectory && (trajectory.casterId !== event.casterId || trajectory.spellName !== event.spellName))
+                return;
+            this.replaySpellTrajectory = undefined;
+            this.hoverManager.clearSpellTrajectory();
+        };
         const gs = this.sc_sceneSettings.getGridSettings();
         const units = this.unitsHolder.getAllUnits();
         const caster = (units.get(event.casterId) ?? capturedUnits?.get(event.casterId)) as RenderableUnit | undefined;
@@ -11897,7 +11989,10 @@ export class Sandbox extends PixiScene {
                   (flight?.toPosition ? projectBattlefieldPoint(flight.toPosition, gs) : undefined) ??
                   victim?.getProjectileImpactPoint?.(gs) ??
                   ground?.center);
-        if (!from || !to || !ground || ![from.x, from.y, to.x, to.y].every(Number.isFinite)) return false;
+        if (!from || !to || !ground || ![from.x, from.y, to.x, to.y].every(Number.isFinite)) {
+            onRelease();
+            return false;
+        }
         // Capture before cleanup/hydration can replace the presentation objects. One delivery owns all
         // AOE, reflected, absorbed and zero-damage entries; never launch one projectile per recipient.
         const casualties = new Map<object, () => void>();
@@ -11915,13 +12010,22 @@ export class Sandbox extends PixiScene {
         try {
             const duration =
                 event.spellName === "Fire Strike"
-                    ? visuals.spawnFireStrikeArrow(from, to, ground.center, gs.getCellSize(), source, present)
-                    : visuals.spawnFireballFlight(from, to, ground, gs.getCellSize(), present);
+                    ? visuals.spawnFireStrikeArrow(
+                          from,
+                          to,
+                          ground.center,
+                          gs.getCellSize(),
+                          source,
+                          present,
+                          onRelease,
+                      )
+                    : visuals.spawnFireballFlight(from, to, ground, gs.getCellSize(), present, onRelease);
             if (duration > 0) return true;
         } catch (error) {
             console.warn("[spell-delivery] visual unavailable; presenting recorded impact", error);
         }
         // Missing/invalid visual resources must not strand an already accepted mechanical action.
+        onRelease();
         present();
         return true;
     }
@@ -12050,24 +12154,37 @@ export class Sandbox extends PixiScene {
                     const holderPosition = hit.reboundedFromUnitId
                         ? this.reboundMirrorPosition(hit.reboundedFromUnitId, event.damaged ?? [])
                         : undefined;
+                    const presentCasualties =
+                        deliveredCasualties?.get(hit) ??
+                        audioUnit?.captureDamageCasualties?.(hit.unitsDied, hit.amount > 0 ? "damage" : "shield");
+                    const presentReturn = () => {
+                        if (this.isSceneDestroyed()) return;
+                        if (hit.amount > 0 || hit.unitsDied > 0) {
+                            const recipient = this.unitsHolder.getAllUnits().get(hit.unitId) as
+                                RenderableUnit | undefined;
+                            this.combatVisuals.showFloatingDamage(
+                                hitPosition,
+                                hit.amount,
+                                undefined,
+                                hit.unitsDied,
+                                MIRROR_DAMAGE_FILL,
+                                MIRROR_DAMAGE_STROKE,
+                                flagAnchor,
+                                recipient ?? audioUnit,
+                                undefined,
+                                presentCasualties,
+                            );
+                            this.reactToSecondaryDamage(recipient, hit.amount, holderPosition, true);
+                        } else presentCasualties?.();
+                    };
                     if (holderPosition) {
-                        this.combatVisuals.spawnMagicMirrorRebound(holderPosition, hitPosition, cellSize);
-                    }
-                    if (hit.amount > 0) {
-                        this.combatVisuals.showFloatingDamage(
+                        this.combatVisuals.spawnMagicMirrorRebound(
+                            holderPosition,
                             hitPosition,
-                            hit.amount,
-                            undefined,
-                            hit.unitsDied,
-                            MIRROR_DAMAGE_FILL,
-                            MIRROR_DAMAGE_STROKE,
-                            flagAnchor,
-                            audioUnit,
-                            undefined,
-                            deliveredCasualties?.get(hit),
+                            cellSize,
+                            presentReturn,
                         );
-                        this.reactToSecondaryDamage(hitUnit, hit.amount, holderPosition);
-                    } else deliveredCasualties?.get(hit)?.();
+                    } else presentReturn();
                     continue;
                 }
                 const hasImpactDamage = hit.amount > 0 || hit.unitsDied > 0;
@@ -13510,6 +13627,7 @@ export class Sandbox extends PixiScene {
                 captured.continueDamagePresentation(remainingAmounts.get(id));
                 if (!this.unitsHolder.getAllUnits().has(id)) this.dyingVisualUnits.add(captured);
             }
+            this.shownFireforgedHits = new WeakSet();
             const waves = splitAreaThrowWaves(areaEvent?.damage.splash);
             const presentDeepWounds = this.prepareDeepWoundsImpacts(areaEvent?.damage.deepWounds, events);
             const cyclopsKills = cyclopsRangedKillTargets(unit, waves, remainingAmounts, deadIds, unitSnapshot);
@@ -13764,7 +13882,11 @@ export class Sandbox extends PixiScene {
         const friendlyTeam = this.getViewerTeam() ?? this.currentActiveUnit?.getTeam() ?? TeamVals.LEFT;
         return hoveredShotRangeColor(unit.getTeam() !== friendlyTeam);
     }
-    private rangeTargetEdgeVisuals(attacker: RenderableUnit, target: Unit): RangeTargetEdgeVisual[] {
+    private rangeTargetEdgeVisuals(
+        attacker: RenderableUnit,
+        target: Unit,
+        attackTargetsOnly = false,
+    ): RangeTargetEdgeVisual[] {
         const gs = this.sc_sceneSettings.getGridSettings();
         const half = gs.getHalfStep();
         const throughShot = attacker.hasAbilityActive("Through Shot");
@@ -13832,14 +13954,46 @@ export class Sandbox extends PixiScene {
                 throughShot,
                 aoeShot,
             );
-            const shootable = aimable && !evaluation.attackObstacle && reachesTarget;
+            let shootable = aimable && !evaluation.attackObstacle && reachesTarget;
+            if (attackTargetsOnly && aimable) {
+                let hits = evaluation.affectedUnits[0];
+                if (
+                    evaluation.attackObstacle &&
+                    !aoeShot &&
+                    AbilityHelper.hasDoubleShotAbility(attacker) &&
+                    this.grid.hasScatteredMountains()
+                ) {
+                    const obstacles = this.rangedObstaclePreview(attacker, aim, evaluation);
+                    if (obstacles.hits.length === 1 && !obstacles.blocker) {
+                        // Shot one clears the only tombstone; check whom shot two can hit on the same ray.
+                        hits = this.attackHandler.evaluateRangeAttack(
+                            this.unitsHolder.getAllUnits(),
+                            attacker,
+                            attacker.getPosition(),
+                            aim,
+                            false,
+                            true,
+                        ).affectedUnits[0];
+                        shootable = true;
+                    }
+                }
+                const primary = hits?.[0];
+                shootable =
+                    shootable &&
+                    !!primary &&
+                    !primary.hasBuffActive("Hidden") &&
+                    this.isAttackableUnderForcedTarget(primary) &&
+                    !this.isCowardiceBlockedTarget(primary) &&
+                    hits.some((hit) => hit.getId() === target.getId());
+            }
             // A Double Shot may aim past a screen on purpose: shot one hits whatever stands in the way —
             // a unit or a barrel — and when that dies shot two carries on to the unit this edge belongs to
             // (attack_handler's switchTargetUnit walks the ray). So keep the edge selectable for a
             // two-shot attacker, still flagged unshootable: the hover keeps predicting the damage on the
             // interceptor, and a clean edge always wins the aim. A single shot would simply be eaten, so
             // nothing changes for one-shot attackers.
-            if (!shootable && !(aimable && AbilityHelper.hasDoubleShotAbility(attacker))) continue;
+            if (!shootable && (attackTargetsOnly || !(aimable && AbilityHelper.hasDoubleShotAbility(attacker))))
+                continue;
             const logicalCenter = {
                 x: (logicalFrom.x + logicalTo.x) * 0.5,
                 y: (logicalFrom.y + logicalTo.y) * 0.5,
@@ -14050,7 +14204,7 @@ export class Sandbox extends PixiScene {
             damageForAnimation.unitIsSmall = attackEvent.damage.unitIsSmall;
             damageForAnimation.unitId = attackEvent.damage.unitId;
             // A fully-dodged attack (Dodge / Small Specie / Boar Saliva / Broken Aegis) — drives the
-            // "MISS" pop + bullet-time dodge below instead of a damage number.
+            // The miss caption and target fade play below.
             damageForAnimation.missed = attackEvent.damage.missed;
             damageForAnimation.missedResponse = attackEvent.damage.missedResponse
                 ? { ...attackEvent.damage.missedResponse, position: { ...attackEvent.damage.missedResponse.position } }
@@ -14438,8 +14592,7 @@ export class Sandbox extends PixiScene {
             180,
         );
 
-        // Fully-missed attack: no damage number to draw — pop "MISS" under the dodging unit and play
-        // its bullet-time dodge instead (no-op unless damageForAnimation.missed).
+        // Present the miss here when the exchange has not already presented it at contact.
         if (!exchangeAnimated) {
             if (damageForAnimation.missed) this.playSceneGameSound("miss", undefined, `miss:${attacker.getId()}`);
             this.showAttackMissedVfx(attacker, target, damageForAnimation);
@@ -14860,7 +15013,12 @@ export class Sandbox extends PixiScene {
             alreadyDied += gazeDamageByUnit.get(uId)?.unitsDied ?? 0;
             if (exchangeAnimated) {
                 for (const hit of damageForAnimation.secondary ?? []) {
-                    if (hit.unitId !== uId || (hit.source !== "fire_shield" && !this.shownFireBreathHits?.has(hit)))
+                    if (
+                        hit.unitId !== uId ||
+                        (hit.source !== "fire_shield" &&
+                            !this.shownFireBreathHits?.has(hit) &&
+                            !this.shownFireforgedHits?.has(hit))
+                    )
                         continue;
                     alreadyShown += hit.amount;
                     alreadyDied += hit.unitsDied;
@@ -16991,7 +17149,8 @@ export class Sandbox extends PixiScene {
             this.hoverManager.clearAttackVisuals();
             this.hoverManager.clearHoverSilhouette();
             this.hoverManager.clearAOEArea();
-            this.hoverManager.clearSpellPreview();
+            // Ranked playback owns a committed trajectory through its cast windup.
+            this.hoverManager.clearSpellPreview(this.replaySpellTrajectory !== undefined);
             this.hoverManager.hoverAttackFromCell = undefined;
             this.hoverManager.hoveredUnitHighlight = undefined;
             this.hoverRangeAttackObstacle = undefined;
@@ -17006,7 +17165,13 @@ export class Sandbox extends PixiScene {
                 this.hoverManager.clearHoverSilhouette();
                 return;
             }
-            if (this.isAnimating() || this.isActiveUnitMoving || this.sc_moveBlocked || !this.sc_mouseWorld) {
+            if (
+                this.isAnimating() ||
+                this.isActiveUnitMoving ||
+                this.sc_moveBlocked ||
+                this.combatVisuals?.hasPendingSpellImpacts?.() ||
+                !this.sc_mouseWorld
+            ) {
                 this.clearBlockedActionHint(true);
                 // While a projectile is in flight / the unit is landing an attack, it can't move —
                 // don't draw the move-preview silhouette.
@@ -19787,7 +19952,75 @@ export class Sandbox extends PixiScene {
             this.spellBookOverlay.render(this.currentActiveUnit);
         }
     }
-    private hoveredUnitFootprint(fightProps: FightProperties): IHoveredUnitFootprint | undefined {
+    private possibleAttackTargetIds(fight: FightProperties): ReadonlySet<string> | undefined {
+        const unit = this.currentActiveUnit;
+        if (
+            !fight.hasFightStarted() ||
+            fight.hasFightFinished() ||
+            !unit ||
+            unit !== this.attackTargetingUnit ||
+            unit.isDead() ||
+            this.currentActiveSpell ||
+            this.sc_renderSpellBookOverlay ||
+            this.sc_moveBlocked ||
+            this.isPlayingActionAnimation() ||
+            this.isAwaitingAuthoritativeTurnHandoff() ||
+            !this.canShowHoverForActiveUnit() ||
+            this.isBoardInputLockedByAI()
+        )
+            return undefined;
+
+        const mode = unit.getAttackTypeSelection();
+        const ranged = mode === AttackVals.RANGE;
+        if (ranged && unit.hasMovedThisTurn()) return undefined;
+        const melee =
+            (mode === AttackVals.MELEE || mode === AttackVals.MELEE_MAGIC) && !unit.hasAbilityActive("No Melee");
+        const candidates = ranged
+            ? this.canAttackByRangeTargets
+            : melee
+              ? this.canAttackByMeleeTargets?.unitIds
+              : undefined;
+        if (!candidates) return undefined;
+        if (this.attackTargetCache?.candidates === candidates && this.attackTargetCache.mode === mode) {
+            return this.attackTargetCache.targets;
+        }
+
+        let targets = new Set<string>();
+        if (ranged && this.isFreeThroughShotAiming()) {
+            const origin = unit.getPosition();
+            const units = this.unitsHolder.getAllUnits();
+            targets = throughShotTargetIds(
+                this.sc_sceneSettings.getGridSettings(),
+                origin,
+                this.unitsHolder
+                    .getAllEnemyUnits(unit.getTeam())
+                    .filter((enemy) => !enemy.isDead() && !enemy.hasBuffActive("Hidden")),
+                (aim) => this.attackHandler.evaluateRangeAttack(units, unit, origin, aim, true).affectedUnits,
+                (primary) => this.isAttackableUnderForcedTarget(primary),
+            );
+        } else {
+            const units = this.unitsHolder.getAllUnits();
+            for (const id of candidates) {
+                const target = units.get(id);
+                if (
+                    !target ||
+                    target.isDead() ||
+                    target.hasBuffActive("Hidden") ||
+                    target.getTeam() === unit.getTeam() ||
+                    !this.isAttackableUnderForcedTarget(target) ||
+                    this.isCowardiceBlockedTarget(target)
+                )
+                    continue;
+                if (!ranged || this.rangeTargetEdgeVisuals(unit, target, true).length) targets.add(id);
+            }
+        }
+        this.attackTargetCache = { candidates, mode, targets };
+        return targets;
+    }
+    private hoveredUnitFootprint(
+        fightProps: FightProperties,
+        attackTargets?: ReadonlySet<string>,
+    ): IHoveredUnitFootprint | undefined {
         const point = this.unitHoverPosition;
         if (
             !point ||
@@ -19817,8 +20050,9 @@ export class Sandbox extends PixiScene {
         const color =
             unit === this.currentShiftedUnit
                 ? 0xdcb158
-                : !this.isEnemyActiveTurn() && this.hoverManager.hasTargetHighlight(unit)
-                  ? 0xff5a3f
+                : !this.isEnemyActiveTurn() &&
+                    (attackTargets?.has(unit.getId()) || this.hoverManager.hasTargetHighlight(unit))
+                  ? ATTACK_TARGET_COLOR
                   : unit === this.currentActiveUnit
                     ? 0xffffff
                     : 0xdcb158;
@@ -19827,7 +20061,17 @@ export class Sandbox extends PixiScene {
     }
     private drawGameplayVisuals(g: Graphics): void {
         const fightProps = FightStateManager.getInstance().getFightProperties();
-        const hoveredUnitFootprint = fightProps.hasFightStarted() ? this.hoveredUnitFootprint(fightProps) : undefined;
+        const inCombat = fightProps.hasFightStarted();
+        const attackTargets = inCombat ? this.possibleAttackTargetIds(fightProps) : undefined;
+        const hoveredUnitFootprint = inCombat ? this.hoveredUnitFootprint(fightProps, attackTargets) : undefined;
+        const attackTargetCells: HoCMath.XY[] = [];
+        for (const id of attackTargets ?? []) {
+            for (const cell of this.grid.getRegisteredCells(id)) {
+                // The hovered footprint uses the stronger wash on its own, just like the Mac board.
+                if (!hoveredUnitFootprint?.cells.some(({ x, y }) => x === cell.x && y === cell.y))
+                    attackTargetCells.push(cell);
+            }
+        }
         this.auraFloorGraphics?.clear();
         resetWhiteTigerPawAuras(this.arachnaWebAuraContainer);
         resetArachnaQueenWebAuras(this.arachnaWebAuraContainer);
@@ -19846,7 +20090,7 @@ export class Sandbox extends PixiScene {
         resetAbominationSandAuras(this.abominationGustContainer);
         // Lava destinations live on their own layer and are rebuilt with the rest of the dynamic overlay.
         this.lavaMovementGraphics?.clear();
-        if (!hoveredUnitFootprint && !this.hasGameplayVisuals()) {
+        if (!hoveredUnitFootprint && !attackTargetCells.length && !this.hasGameplayVisuals()) {
             if (this.movementGraphicsHasGeometry) {
                 this.movementGraphics?.clear();
                 this.movementGraphicsHasGeometry = false;
@@ -19968,6 +20212,12 @@ export class Sandbox extends PixiScene {
             currentActiveUnit: this.currentActiveUnit,
             hoverManager: this.hoverManager,
             hoveredUnitFootprint,
+            attackTargetFootprint: attackTargetCells.length
+                ? {
+                      cells: attackTargetCells,
+                      strokeWidth: 1 / (Math.abs(this.pixiApp.getCamera().scale.x) || 1),
+                  }
+                : undefined,
             sidebarUnitRanges,
             hoveredAuraRanges: this.sc_hoveredAuraRanges,
             lingeringTracks: this.moveAnimManager.getLingeringTracks(),
@@ -22118,6 +22368,8 @@ export class Sandbox extends PixiScene {
         this.currentActivePath = undefined;
         this.currentActiveKnownPaths = undefined;
         this.currentActivePathHashes = undefined;
+        this.attackTargetingUnit = undefined;
+        this.attackTargetCache = undefined;
     }
     public override onSupplementaryTexturesLoaded(): void {
         // A sheet that finished downloading after the quiet period still needs its upload off the action.
@@ -22186,6 +22438,8 @@ export class Sandbox extends PixiScene {
         if (!this.currentActiveUnit || this.moveAnimManager.isMoving()) {
             return;
         }
+        this.attackTargetingUnit = undefined;
+        this.attackTargetCache = undefined;
         if (
             // A web-locked flyer (Arachna Queen's Web Aura), exactly like a Paralyzed unit, cannot move but
             // CAN still strike from where it stands — so it must run this attack-targeting pass too (the else
@@ -22399,6 +22653,7 @@ export class Sandbox extends PixiScene {
                         }
                     }
                 }
+                this.attackTargetingUnit = this.currentActiveUnit;
             }
         } else {
             this.cleanActivePaths();
@@ -22993,7 +23248,6 @@ export class Sandbox extends PixiScene {
         const center = renderable?.getVisualCenter(gs) ?? projectBattlefieldPoint(entry.position, gs);
         renderable?.flashBuffApplied();
         this.combatVisuals.showCleanse(center);
-        if (renderable && !renderable.isDead()) this.combatVisuals.spawnCommonFlagPop(renderable, "absolving_arrow");
     }
     protected showAbsolvingArrowVfx(damage?: IVisibleDamage): void {
         for (const entry of damage?.absolutions ?? []) this.showAbsolvingArrowCleanse(entry);
@@ -23112,6 +23366,7 @@ export class Sandbox extends PixiScene {
                     entry.source !== "devour_essence" &&
                     // Contact-time breath numbers/casualties must not repeat after attack recovery.
                     !this.shownFireBreathHits?.has(entry) &&
+                    !this.shownFireforgedHits?.has(entry) &&
                     // Full absorbs get a labelled pop, never a red damage number.
                     entry.source !== "water_shield" &&
                     entry.source !== "ember_covenant",
@@ -23155,7 +23410,12 @@ export class Sandbox extends PixiScene {
                             entry.source !== "skewer_strike" &&
                             entry.source !== "fire_breath"
                         )
-                            this.reactToSecondaryDamage(sUnit, entry.amount, attackerCenter);
+                            this.reactToSecondaryDamage(
+                                sUnit,
+                                entry.amount,
+                                attackerCenter,
+                                entry.source === "magic_mirror",
+                            );
                     },
                     220 + index * 180,
                 );
@@ -24034,9 +24294,7 @@ export class Sandbox extends PixiScene {
             const team = unit.getTeam();
             inspected.push({
                 cells,
-                color:
-                    personalArmyPresetFor(team)?.color ??
-                    (team === TeamVals.LEFT ? 0x46d160 : team === TeamVals.RIGHT ? 0xff5a3f : 0xd8c29c),
+                color: teamFlagClothStops(team)?.[0] ?? 0xd8c29c,
                 stackPower: unit.getStackPower(),
             });
         }
@@ -24118,6 +24376,5 @@ registerScene("Heroes", "Sandbox", Sandbox);
 
 const CHAKRAM_FLIGHTLESS_HOP_MS = 150;
 /** Gap between the blade crescents of one double strike on the same unit. */
-const FIREFORGED_SWORD_REPEAT_DELAY_MS = 260;
 /** Pause between a contact's response (or the unanswered blow) and its Fire Shield burn. */
 const FIRE_SHIELD_REFLECTION_DELAY_MS = 280;

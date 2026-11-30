@@ -4,7 +4,6 @@ struct BattleTurnFooter: View {
     let active: Stack
     let queue: [Stack]
     let lap: Int
-    let humanTurn: Bool
     let window: SandboxTurnClock.Window?
     let pausedAt: ContinuousClock.Instant?
     let width: CGFloat
@@ -130,13 +129,11 @@ struct BattleTurnFooter: View {
     }
 
     private func gauge(fraction: Double, critical: Bool, time: TimeInterval) -> some View {
-        let colors: [UInt32] = humanTurn ? [0xff8a73, 0xf4593f, 0xc2351f] :
-            critical ? [0xffb36b, 0xef6c3a, 0xb83a17] : [0xffe6ab, 0xe8b558, 0xa87526]
         let pulse = critical && !reduceMotion ? (1 + cos(time * 2 * .pi / 0.9)) / 2 : 0
         return GeometryReader { geometry in
             Capsule().fill(.black.opacity(0.68))
                 .overlay(alignment: .leading) {
-                    Capsule().fill(LinearGradient(colors: colors.map(BattlePalette.color), startPoint: .top, endPoint: .bottom))
+                    Capsule().fill(BattlePalette.clothGradient(active.team))
                         .frame(width: max(0, geometry.size.width - 4) * fraction)
                         .padding(2)
                         .animation(reduceMotion ? nil : .linear(duration: 0.25), value: fraction)

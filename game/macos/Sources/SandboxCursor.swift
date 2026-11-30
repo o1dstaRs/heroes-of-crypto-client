@@ -74,52 +74,84 @@ struct SandboxCursorHost: NSViewRepresentable {
     func updateNSView(_ view: Surface, context: Context) {
         guard view.controller !== controller else { return }
         if view.controller?.surface === view { view.controller?.surface = nil }
+        controller.surface?.releaseCursor()
         view.controller = controller
         controller.surface = view
         view.cursorModeChanged()
     }
 
     static func dismantleNSView(_ view: Surface, coordinator: ()) {
-        view.releaseCursor()
+        view.stopMonitoring()
         if view.controller?.surface === view { view.controller?.surface = nil }
         view.controller = nil
     }
 
     final class Surface: NSView {
         weak var controller: SandboxCursorController?
+        private let cursorLayer = CALayer()
         private var tracking: NSTrackingArea?
-        private weak var cursorWindow: NSWindow?
-        private var restoresCursorRects = false
-        private var installed: NSCursor?
+        private var dragMonitor: Any?
+        private var tracksPointer = false
+        private var menuIsTracking = false
+        private var displayedMode: SandboxCursorMode?
+        private var artwork: SandboxCursorArtwork?
+
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            wantsLayer = true
+            cursorLayer.anchorPoint = .zero
+            cursorLayer.isHidden = true
+            layer?.addSublayer(cursorLayer)
+        }
+
+        required init?(coder: NSCoder) { nil }
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
         override func viewWillMove(toWindow newWindow: NSWindow?) {
-            if window !== newWindow {
-                releaseCursor()
-                NotificationCenter.default.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: window)
-                NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: window)
-            }
+            if window !== newWindow { stopMonitoring() }
             super.viewWillMove(toWindow: newWindow)
         }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            guard let window else { return }
+            guard let window, dragMonitor == nil else { return }
             let center = NotificationCenter.default
-            center.addObserver(self, selector: #selector(windowBecameKey(_:)),
-                               name: NSWindow.didBecomeKeyNotification, object: window)
-            center.addObserver(self, selector: #selector(windowResignedKey(_:)),
-                               name: NSWindow.didResignKeyNotification, object: window)
+            for name in [NSWindow.didBecomeKeyNotification, NSWindow.didEndSheetNotification] {
+                center.addObserver(self, selector: #selector(windowAvailable(_:)), name: name, object: window)
+            }
+            for name in [NSWindow.didResignKeyNotification, NSWindow.willBeginSheetNotification, NSWindow.willCloseNotification] {
+                center.addObserver(self, selector: #selector(windowUnavailable(_:)), name: name, object: window)
+            }
+            center.addObserver(self, selector: #selector(menuOpened(_:)), name: NSMenu.didBeginTrackingNotification, object: nil)
+            center.addObserver(self, selector: #selector(menuClosed(_:)), name: NSMenu.didEndTrackingNotification, object: nil)
+
+            // The tracking area follows ordinary movement. Drag events still go to the control that started the drag.
+            dragMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self, weak window] event in
+                if let window, event.window === window { self?.trackPointer(at: event.locationInWindow) }
+                return event
+            }
             cursorModeChanged()
         }
 
-        @objc private func windowBecameKey(_ notification: Notification) {
-            cursorModeChanged()
-        }
-
-        @objc private func windowResignedKey(_ notification: Notification) {
+        func stopMonitoring() {
+            if let dragMonitor { NSEvent.removeMonitor(dragMonitor) }
+            dragMonitor = nil
+            NotificationCenter.default.removeObserver(self)
+            tracksPointer = false
+            menuIsTracking = false
             releaseCursor()
+        }
+
+        @objc private func windowAvailable(_ notification: Notification) { cursorModeChanged() }
+        @objc private func windowUnavailable(_ notification: Notification) { releaseCursor() }
+        @objc private func menuOpened(_ notification: Notification) {
+            menuIsTracking = true
+            releaseCursor()
+        }
+        @objc private func menuClosed(_ notification: Notification) {
+            menuIsTracking = false
+            cursorModeChanged()
         }
 
         override func updateTrackingAreas() {
@@ -134,40 +166,63 @@ struct SandboxCursorHost: NSViewRepresentable {
         }
 
         override func mouseEntered(with event: NSEvent) {
-            refreshCursor(at: event.locationInWindow)
+            trackPointer(at: event.locationInWindow)
         }
 
         override func mouseExited(with event: NSEvent) {
-            cursorModeChanged()
+            tracksPointer = false
+            releaseCursor()
         }
 
         override func mouseMoved(with event: NSEvent) {
-            refreshCursor(at: event.locationInWindow)
+            trackPointer(at: event.locationInWindow)
         }
 
         func cursorModeChanged() {
-            guard let window else { return }
+            // Mode changes and layouts alone must never steal the cursor back from a native popover.
+            guard tracksPointer, let window else { return }
             refreshCursor(at: window.mouseLocationOutsideOfEventStream)
+        }
+
+        private func trackPointer(at point: NSPoint) {
+            tracksPointer = true
+            refreshCursor(at: point)
         }
 
         private func refreshCursor(at point: NSPoint) {
             guard let controller, controller.surface === self, let window, window.isKeyWindow,
-                  window.attachedSheet == nil, window.contentLayoutRect.contains(point),
-                  visibleRect.contains(convert(point, from: nil)) else {
+                  !menuIsTracking, window.attachedSheet == nil, window.contentLayoutRect.contains(point),
+                  !isOverEditableText(at: point, in: window) else {
                 releaseCursor()
                 return
             }
-            if cursorWindow !== window {
-                // A custom cursor and the hosting view's default rectangles would otherwise keep
-                // replacing one another as SwiftUI redraws the battlefield under a stationary pointer.
-                restoresCursorRects = window.areCursorRectsEnabled
-                if restoresCursorRects { window.disableCursorRects() }
-                cursorWindow = window
+            let local = convert(point, from: nil)
+            guard visibleRect.contains(local) else {
+                releaseCursor()
+                return
             }
-            let cursor = isOverEditableText(at: point, in: window) ? NSCursor.iBeam
-                : SandboxCursorArtwork.cursor(for: controller.mode)
-            if NSCursor.current !== cursor { cursor.set() }
-            installed = cursor
+            let mode = controller.mode
+            let newArt = mode != displayedMode
+            if newArt { artwork = SandboxCursorArtwork.art(for: mode) }
+            displayedMode = mode
+            guard let artwork else {
+                releaseCursor()
+                return
+            }
+
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            if newArt {
+                cursorLayer.contents = artwork.image
+                cursorLayer.bounds = CGRect(origin: .zero, size: artwork.size)
+            }
+            cursorLayer.position = CGPoint(x: local.x - artwork.hotSpot.x, y: local.y + artwork.hotSpot.y - artwork.size.height)
+            if cursorLayer.isHidden {
+                // AppKit can still set its current cursor underneath the overlay. Keep it hidden until we hand control back.
+                NSCursor.hide()
+                cursorLayer.isHidden = false
+            }
+            CATransaction.commit()
         }
 
         private func isOverEditableText(at point: NSPoint, in window: NSWindow) -> Bool {
@@ -182,24 +237,26 @@ struct SandboxCursorHost: NSViewRepresentable {
         }
 
         func releaseCursor() {
-            guard let window = cursorWindow else { return }
-            cursorWindow = nil
-            if restoresCursorRects { window.enableCursorRects() }
-            restoresCursorRects = false
-            if let installed, window.isKeyWindow, NSCursor.current === installed {
-                NSCursor.arrow.set()
-            }
-            installed = nil
+            guard !cursorLayer.isHidden else { return }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            cursorLayer.isHidden = true
+            CATransaction.commit()
+            NSCursor.unhide()
         }
     }
 }
 
 @MainActor
-enum SandboxCursorArtwork {
-    private static var cache: [SandboxCursorMode: NSCursor] = [:]
+private struct SandboxCursorArtwork {
+    let image: CGImage
+    let size: CGSize
+    let hotSpot: CGPoint
 
-    static func cursor(for mode: SandboxCursorMode) -> NSCursor {
-        if let cursor = cache[mode] { return cursor }
+    private static var cache: [SandboxCursorMode: Self] = [:]
+
+    static func art(for mode: SandboxCursorMode) -> Self? {
+        if let artwork = cache[mode] { return artwork }
         let (asset, fallback): (String, NSCursor) = switch mode {
         case .standard: ("cursor_default", .arrow)
         case .interactive: ("cursor_interactive_point_x", .pointingHand)
@@ -207,19 +264,26 @@ enum SandboxCursorArtwork {
         case .ranged: ("cursor_ranged", .crosshair)
         case .magic: ("cursor_magic", .crosshair)
         }
-        guard let bitmap = BattleResources.cgImage(asset) else { return fallback }
-        let size = CGSize(width: bitmap.width, height: bitmap.height)
-        let cursor = if case let .melee(direction) = mode {
-            sword(bitmap, size: size, direction: direction) ?? fallback
+        let authored: Self? = if let bitmap = BattleResources.cgImage(asset) {
+            if case let .melee(direction) = mode { sword(bitmap, direction: direction) }
+            else { Self(image: bitmap, size: CGSize(width: bitmap.width, height: bitmap.height), hotSpot: .zero) }
         } else {
-            NSCursor(image: NSImage(cgImage: bitmap, size: size), hotSpot: .zero)
+            nil
         }
-        cache[mode] = cursor
-        return cursor
+        if let authored {
+            cache[mode] = authored
+            return authored
+        }
+        var rect = CGRect(origin: .zero, size: fallback.image.size)
+        guard let image = fallback.image.cgImage(forProposedRect: &rect, context: nil, hints: nil) else { return nil }
+        let artwork = Self(image: image, size: rect.size, hotSpot: fallback.hotSpot)
+        cache[mode] = artwork
+        return artwork
     }
 
-    private static func sword(_ bitmap: CGImage, size: CGSize, direction: SandboxCursorMode.MeleeDirection) -> NSCursor? {
+    private static func sword(_ bitmap: CGImage, direction: SandboxCursorMode.MeleeDirection) -> Self? {
         // The source points from the lower right to the upper left. Keep its blade tip on the click point.
+        let size = CGSize(width: bitmap.width, height: bitmap.height)
         let rotation = CGAffineTransform(rotationAngle: direction.angle - atan2(23, -18))
         let source = CGRect(origin: .zero, size: size)
         let bounds = source.applying(rotation).integral
@@ -233,6 +297,6 @@ enum SandboxCursorArtwork {
         canvas.concatenate(rotation)
         canvas.draw(bitmap, in: source)
         guard let rotated = canvas.makeImage() else { return nil }
-        return NSCursor(image: NSImage(cgImage: rotated, size: bounds.size), hotSpot: hotspot)
+        return Self(image: rotated, size: bounds.size, hotSpot: hotspot)
     }
 }

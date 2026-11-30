@@ -42,6 +42,7 @@ type Cast = {
     size: number;
     from?: Point;
     to?: Point;
+    targetUnitId?: string;
     hand?: Point[];
     handDuration?: number;
     ground?: Footprint;
@@ -142,6 +143,9 @@ function begin(cast: Cast): Promise<void> | void {
     time = cast.start;
     try {
         const { kind, from, to, size, ground, area } = cast;
+        if (kind === "Fireforged Sword Impact" && from && to) {
+            particles.swordImpact(to, size, { x: to.x - from.x, y: to.y - from.y }, cast.targetUnitId);
+        }
         if (kind === "Lightning Strike" && to) lightning.spawn([to], size, "natural");
         if (kind === "Ring of Fire" && ground && area) return sprites.ring(ground, area, true, cast.start);
         if (kind === "Meteor Shower" && cast.cells) return sprites.meteors(cast.cells, cast.start);

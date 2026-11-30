@@ -16,6 +16,7 @@ import { Container, Graphics } from "pixi.js";
 import { Sandbox } from "./Sandbox";
 import { stackPowerPipRects } from "./SandboxDrawer";
 import { projectedRectPoints } from "./sandbox/BattlefieldVisualGrid";
+import { TEAM_FLAG_PALETTE_GREEN, TEAM_FLAG_PALETTE_RED } from "./teamColors";
 
 const gridSettings = new GridSettings(
     GridConstants.GRID_SIZE,
@@ -164,7 +165,13 @@ test("Alt paints each live stack's full registered footprint and clears when com
         const colors = artwork.context.instructions.flatMap(({ action, data }) =>
             action === "fill" && data.style.alpha === 0.18 ? [data.style.color] : [],
         );
-        expect(colors).toEqual([0x46d160, 0xff5a3f]);
+        const green = TEAM_FLAG_PALETTE_GREEN.edge;
+        const red = TEAM_FLAG_PALETTE_RED.edge;
+        expect(colors).toEqual([green, red]);
+        const pipColors = artwork.context.instructions.flatMap(({ action, data }) =>
+            action === "fill" && data.style.alpha === 1 ? [data.style.color] : [],
+        );
+        expect(pipColors).toEqual([green, green, green, red, red, red, red]);
 
         scene.drawAltInspectOverlay();
         expect(polygons).toHaveBeenCalledTimes(12);

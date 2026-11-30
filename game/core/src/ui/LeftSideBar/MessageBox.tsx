@@ -850,7 +850,7 @@ export const MessageBox = ({ gameStarted, windowSize }: { gameStarted: boolean; 
                         lapNumber={visibleState.lapNumber}
                         secondsRemaining={visibleState.secondsRemaining}
                         secondsMax={visibleState.secondsMax}
-                        enemyTurn={cannotAct}
+                        teamType={turnTeam}
                         // No heading means no heading ROW: an empty Typography still reserved its line,
                         // which is exactly the height this card was asked to give back.
                         heading={
@@ -861,7 +861,7 @@ export const MessageBox = ({ gameStarted, windowSize }: { gameStarted: boolean; 
                                         // A further 20% increase requested for the active-turn callout.
                                         fontSize: `${1.0368 * metrics.fontScale}rem`,
                                         lineHeight: 1.05,
-                                        ...(cannotAct ? {} : { color: hocColors.danger }),
+                                        color: hocColors.parchment,
                                     }}
                                 >
                                     {messageBoxTitle}

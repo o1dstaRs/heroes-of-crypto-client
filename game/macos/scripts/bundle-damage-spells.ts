@@ -3,11 +3,15 @@ import { join } from "node:path";
 
 import { resolveAnimationsOutputLocation } from "../../core/src/assetLocations";
 import { animationAtlases } from "../../core/src/generated/animation_atlases";
-import { ICE_STATUE_MATERIAL } from "../../core/src/scenes/iceStatueMaterial";
+import { ICE_RELIEF_SAMPLE_RADIUS, ICE_STATUE_MATERIAL } from "../../core/src/scenes/iceStatueMaterial";
 import { ICE_FRACTURE_SECONDS, ICE_SHATTER_SECONDS } from "../../core/src/scenes/sandbox/IceShatter";
 import { FIRE_WALL_AFTERBURN_SEC } from "../../core/src/scenes/sandbox/FireWallCrossingEffect";
 import { FIRE_RING_LIFE_MS, METEOR_FALL_MS, METEOR_IMPACT_MS } from "../../core/src/scenes/sandbox/SpellFireSprites";
-import { FIRE_STRIKE_BURN_MS, FIRE_STRIKE_EXPLOSION_SPEED } from "../../core/src/scenes/sandbox/SpellFireParticles";
+import {
+    FIREFORGED_SWORD_BURN_MS,
+    FIRE_STRIKE_BURN_MS,
+    FIRE_STRIKE_EXPLOSION_SPEED,
+} from "../../core/src/scenes/sandbox/SpellFireParticles";
 import { LIGHTNING_LEAD_MS, LIGHTNING_LIFE_MS } from "../../core/src/scenes/sandbox/ThunderbirdLightningTiming";
 import {
     FIREBALL_FLIGHT,
@@ -48,6 +52,7 @@ writeFileSync(
         strikeFlight: FIRE_STRIKE_FLIGHT,
         ballFlight: FIREBALL_FLIGHT,
         strikeBurn: FIRE_STRIKE_BURN_MS / FIRE_STRIKE_EXPLOSION_SPEED,
+        swordBurn: FIREFORGED_SWORD_BURN_MS,
         ringLife: FIRE_RING_LIFE_MS,
         meteorLife: METEOR_FALL_MS + METEOR_IMPACT_MS,
         lightningLead: LIGHTNING_LEAD_MS,
@@ -73,16 +78,18 @@ vertex Raster iceVertex(uint id [[vertex_id]], const device Vertex *vertices [[b
 
 ${iceMaterial}
 
-fragment float4 iceFragment(Raster in [[stage_in]], constant float4 &crop [[buffer(0)]],
+struct IceSurface { float4 crop; float lightFacing; };
+fragment float4 iceFragment(Raster in [[stage_in]], constant IceSurface &surface [[buffer(0)]],
                             constant float &broken [[buffer(1)]], texture2d<float> body [[texture(0)]]) {
     constexpr sampler image(coord::normalized, address::clamp_to_zero, filter::linear);
-    const float2 texel = 2.0f / float2(body.get_width(), body.get_height());
-    const float4 pixel = body.sample(image, in.uv);
-    const float edgeX = min(body.sample(image, in.uv - float2(texel.x, 0)).a,
-                            body.sample(image, in.uv + float2(texel.x, 0)).a);
-    const float edgeY = min(body.sample(image, in.uv - float2(0, texel.y)).a,
-                            body.sample(image, in.uv + float2(0, texel.y)).a);
-    return iceStatue(crop.xy + in.uv * crop.zw, pixel, max(0.0f, pixel.a - min(edgeX, edgeY)), broken);
+    const float4 crop = surface.crop;
+    const float2 texel = 1.0f / float2(body.get_width(), body.get_height());
+    const float2 radius = max(texel, ${ICE_RELIEF_SAMPLE_RADIUS}f / max(crop.zw, float2(0.00001f)));
+    const float2 x = float2(radius.x, 0);
+    const float2 y = float2(0, radius.y);
+    return iceStatue(crop.xy + in.uv * crop.zw, body.sample(image, in.uv),
+                     body.sample(image, in.uv - x), body.sample(image, in.uv + x),
+                     body.sample(image, in.uv - y), body.sample(image, in.uv + y), surface.lightFacing, broken);
 }
 `,
 );

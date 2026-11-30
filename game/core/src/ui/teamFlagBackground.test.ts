@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { TeamVals } from "@heroesofcrypto/common";
 
-import { getTeamFlagBackground } from "./TeamAmountFlag";
+import { getTeamFlagBackground, getTeamFlagCloth } from "./TeamAmountFlag";
 import { clearPersonalArmyTint, setPersonalArmyTint } from "../scenes/personalArmyTint";
 import { ARMY_COLOR_PRESETS, TEAM_DEFAULT_ARMY_COLOR_ID, writePlayerArmyColorId } from "../settings/playerArmyColor";
 
@@ -21,8 +21,8 @@ const store = new Map<string, string>();
 };
 
 const AMETHYST = ARMY_COLOR_PRESETS[0];
-const GREEN = "#197443";
-const RED = "#971d31";
+const GREEN = "#176238";
+const RED = "#7b1928";
 const AMETHYST_CLOTH = `#${AMETHYST.gradient[0].toString(16)}`;
 
 afterEach(() => {
@@ -51,8 +51,10 @@ describe("the chrome's team colour follows the player's own choice", () => {
         setPersonalArmyTint(TeamVals.RIGHT, true);
 
         expect(getTeamFlagBackground(TeamVals.RIGHT)).toBe(AMETHYST_CLOTH);
+        expect(getTeamFlagCloth(TeamVals.RIGHT)).toBe("linear-gradient(90deg, #5b2a86, #36194f, #5b2a86)");
         // The queue has to stay readable: whoever is opposite this player reads red, LEFT included.
         expect(getTeamFlagBackground(TeamVals.LEFT)).toBe(RED);
+        expect(getTeamFlagCloth(TeamVals.LEFT)).toBe("linear-gradient(90deg, #7b1928, #510c16, #7b1928)");
     });
 
     test("a RIGHT seat can fly green, and then faces a red LEFT army", () => {

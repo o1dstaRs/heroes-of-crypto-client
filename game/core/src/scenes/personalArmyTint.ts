@@ -19,6 +19,13 @@ import {
     readPlayerArmyColorId,
     resolvePlayerArmyColor,
 } from "../settings/playerArmyColor";
+import {
+    TEAM_COLOR_GREEN,
+    TEAM_COLOR_RED,
+    TEAM_FLAG_PALETTE_GREEN,
+    TEAM_FLAG_PALETTE_RED,
+    teamColor,
+} from "./teamColors";
 
 /**
  * Scene-side access to the player's PERSONAL army colours.
@@ -65,9 +72,7 @@ const resolveTintState = (
  * `document is not defined` from inside Pixi. The check has to be the canvas, not `typeof FillGradient`:
  * the class is importable in any environment, so that test passes headless and the crash lands anyway.
  *
- * Exported because the authored green/red banners need exactly the same answer. This used to be two
- * expressions in two files that only claimed to agree; they drifted the moment GREEN became a pickable
- * preset, because that made this path reachable for every plain green unit rather than only a tinted one.
+ * The default and personalized flags both use the same guard.
  */
 export const CAN_RENDER_FLAG_GRADIENT =
     typeof document !== "undefined" && document.createElement("canvas").getContext("2d") !== null;
@@ -117,41 +122,46 @@ export const personalArmyPresetFor = (team: TeamType): IArmyColorPreset | undefi
     return undefined;
 };
 
-/**
- * A Pixi gradient for a personally-tinted banner, cached per preset.
- *
- * Built lazily and kept, because a FillGradient is a GPU resource and the flag is redrawn every frame the
- * stack's count changes. Returns undefined when the team is not tinted, so the caller falls through to the
- * authored green/red banners.
- */
-const gradientCache = new Map<string, FillGradient>();
+const flagStopsByColor = new Map<number, readonly [number, number, number]>(
+    ARMY_COLOR_PRESETS.map(({ color, gradient }) => [color, gradient]),
+);
+// The painted opponent flies the regular red banner. Its preset's center stop is for deployment.
+for (const [color, { edge, center }] of [
+    [TEAM_COLOR_GREEN, TEAM_FLAG_PALETTE_GREEN],
+    [TEAM_COLOR_RED, TEAM_FLAG_PALETTE_RED],
+] as const) {
+    flagStopsByColor.set(color, [edge, center, edge]);
+}
 
-export const personalArmyFlagGradient = (color: number): FillGradient | undefined => {
+/** Board flag cloth shared by the count flags, turn queue and inspection overlays. */
+export const teamFlagClothStops = (team: TeamType | undefined): readonly [number, number, number] | undefined =>
+    team === TeamVals.LEFT || team === TeamVals.RIGHT
+        ? flagStopsByColor.get(personalArmyPresetFor(team)?.color ?? teamColor(team))
+        : undefined;
+
+const gradientCache = new Map<number, FillGradient>();
+
+/** Keep a single Pixi gradient per flag color for the board's per-frame drawing. */
+export const battlefieldFlagGradient = (color: number): FillGradient | undefined => {
     if (!CAN_RENDER_FLAG_GRADIENT) {
         return undefined;
     }
-    // Keyed by the resolved COLOUR rather than the team: by the time the banner is drawn the caller has
-    // already decided whose colour this is, and drawBadgeFlag is handed the colour alone. Only the PICKABLE
-    // presets are searched, so a repainted opponent misses here and falls through to the authored red
-    // banner — which is the point, that army should look exactly like the red side always has.
-    const preset = ARMY_COLOR_PRESETS.find((candidate) => candidate.color === color);
-    if (!preset) {
-        return undefined;
-    }
-    const cached = gradientCache.get(preset.id);
+    const cached = gradientCache.get(color);
     if (cached) {
         return cached;
     }
+    const stops = flagStopsByColor.get(color);
+    if (!stops) return undefined;
     const gradient = new FillGradient({
         end: { x: 1, y: 0 },
         textureSpace: "local",
         colorStops: [
-            { offset: 0, color: preset.gradient[0] },
-            { offset: 0.5, color: preset.gradient[1] },
-            { offset: 1, color: preset.gradient[2] },
+            { offset: 0, color: stops[0] },
+            { offset: 0.5, color: stops[1] },
+            { offset: 1, color: stops[2] },
         ],
     });
-    gradientCache.set(preset.id, gradient);
+    gradientCache.set(color, gradient);
 
     return gradient;
 };

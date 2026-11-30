@@ -1,8 +1,10 @@
+import type { TeamType } from "@heroesofcrypto/common";
 import Box from "@mui/joy/Box";
 import Typography from "@mui/joy/Typography";
 import React from "react";
 
 import { hocColors } from "../hocTheme";
+import { getTeamFlagBackground, getTeamFlagCloth } from "../TeamAmountFlag";
 import { useSidebarMetrics } from "./sidebarMetrics";
 import { t } from "../../i18n/i18n";
 
@@ -17,8 +19,7 @@ interface TurnTimerBarProps {
     secondsRemaining: number;
     secondsMax: number;
     heading?: React.ReactNode;
-    // Ranked only: whose clock is running. Your own gets the red fill; theirs gets the calm amber one.
-    enemyTurn?: boolean;
+    teamType?: TeamType;
     footer?: React.ReactNode;
     footerIndicator?: React.ReactNode;
 }
@@ -28,7 +29,7 @@ export const TurnTimerBar: React.FC<TurnTimerBarProps> = ({
     secondsRemaining,
     secondsMax,
     heading,
-    enemyTurn = false,
+    teamType,
     footer,
     footerIndicator,
 }) => {
@@ -42,17 +43,9 @@ export const TurnTimerBar: React.FC<TurnTimerBarProps> = ({
     const medallion = Math.round(Math.max(26, Math.min(40, metrics.contentWidth * 0.22)));
     const grooveHeight = Math.round(Math.max(12, medallion * 0.45));
 
-    // The fill carries the state rather than just filling space. The two sides are the other way round from
-    // how this started: RED is now your own clock — the one you have to act on, and the one worth making
-    // urgent — while the opponent's runs warm amber, deepening under CRITICAL_SECONDS, because nothing is
-    // being asked of you while it drains. The old fill was a grey-white gradient, the same colour whether
-    // you had fifty seconds or four, which left the number doing all the work.
-    const palette = !enemyTurn
-        ? { light: "#ff8a73", base: "#f4593f", dark: "#c2351f", glow: "rgba(255,90,63,0.34)" }
-        : critical
-          ? { light: "#ffb36b", base: "#ef6c3a", dark: "#b83a17", glow: "rgba(239,108,58,0.38)" }
-          : { light: "#ffe6ab", base: "#e8b558", dark: "#a87526", glow: "rgba(232,181,88,0.28)" };
-    const { light: fillLight, base: fillBase, dark: fillDark, glow: fillGlow } = palette;
+    const cloth = getTeamFlagCloth(teamType);
+    const fill = cloth ?? "linear-gradient(180deg, #ffe6ab, #e8b558 52%, #a87526)";
+    const glow = cloth && teamType !== undefined ? getTeamFlagBackground(teamType) : hocColors.gold;
 
     const gapPx = Math.round(metrics.gapPx * 0.7);
     const secondsWidth = Math.round(24 * metrics.fontScale);
@@ -161,18 +154,8 @@ export const TurnTimerBar: React.FC<TurnTimerBarProps> = ({
                             width: `${remainingPct}%`,
                             borderRadius: "7px",
                             transition: TICK_TRANSITION,
-                            background: `linear-gradient(180deg, ${fillLight} 0%, ${fillBase} 52%, ${fillDark} 100%)`,
-                            boxShadow: `0 0 5px ${fillGlow}`,
-                            // Glossy top sheen so the fill looks like a polished gauge, not a flat block.
-                            "&::after": {
-                                content: '""',
-                                position: "absolute",
-                                inset: 0,
-                                borderRadius: "7px",
-                                background:
-                                    "linear-gradient(180deg, rgba(255,255,255,0.26) 0%, rgba(255,255,255,0.04) 46%, rgba(255,255,255,0) 62%)",
-                                pointerEvents: "none",
-                            },
+                            background: fill,
+                            boxShadow: `0 0 5px ${glow}55`,
                         }}
                     />
                 </Box>

@@ -2,6 +2,7 @@ import { Filter, GlProgram, Matrix, type Sprite } from "pixi.js";
 
 // Registered by skull/shoulder size, not by changing wing or tail bounds.
 export const MANTICORE_WALK_BODY_SCALE = 0.88;
+export const MANTICORE_WALK_REGISTRATION = [600, 690, MANTICORE_WALK_BODY_SCALE, 0] as const;
 export const MANTICORE_DEATH_BODY_SCALE = 0.9;
 const deathBronze = [
     [1, 1, 1],
@@ -82,7 +83,7 @@ class PoseFilter extends Filter {
     }
     public update(walk: boolean, deathFrame: number): void {
         this.resources.pose.uniforms.uRegistration.set(
-            walk ? [600, 690, MANTICORE_WALK_BODY_SCALE, 0] : [600, 730, MANTICORE_DEATH_BODY_SCALE, 0],
+            walk ? MANTICORE_WALK_REGISTRATION : [600, 730, MANTICORE_DEATH_BODY_SCALE, 0],
         );
         this.resources.pose.uniforms.uBronze.set([...(deathBronze[deathFrame] ?? [1, 1, 1]), 0]);
         this.resources.pose.uniforms.uRed.set([...(deathRed[deathFrame] ?? [1, 1, 1]), 0]);
@@ -96,9 +97,11 @@ class PoseFilter extends Filter {
 }
 const filters = new WeakMap<Sprite, PoseFilter>();
 
+export const manticoreWalkUsesBodyCalibration = (frame: number): boolean => frame > 0 && frame < 17;
+
 /** Calibrate redrawn poses only; original idle and both flight bookends stay byte-identical. */
 export function syncManticoreLabPoseCalibration(sprite: Sprite, walkFrame: number, deathFrame: number): void {
-    const walk = walkFrame > 0 && walkFrame < 17;
+    const walk = manticoreWalkUsesBodyCalibration(walkFrame);
     const enabled = walk || deathFrame > 0;
     let filter = filters.get(sprite);
     if (enabled && !filter) {

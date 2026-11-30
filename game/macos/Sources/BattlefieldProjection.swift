@@ -398,6 +398,31 @@ struct BattleShotRange: Equatable {
     }
 }
 
+enum BattlefieldTurnPresentation {
+    case ready
+    case playing(activeID: Int?)
+
+    var allowsPreviews: Bool {
+        if case .ready = self { return true }
+        return false
+    }
+
+    func activeID(in battle: BattleView) -> Int? {
+        switch self {
+        case .ready: battle.active
+        case let .playing(activeID): activeID
+        }
+    }
+
+    func attackTargets(in battle: BattleView) -> Set<Int> {
+        allowsPreviews ? battle.attackHighlightTargets : []
+    }
+
+    func obstacleTargets(in battle: BattleView) -> [Cell] {
+        allowsPreviews && battle.playerTurn ? battle.obstacleTargets : []
+    }
+}
+
 struct BattlefieldAura: Equatable {
     let owner: Stack
     let effect: BattleAura
@@ -413,13 +438,15 @@ struct BattlefieldAura: Equatable {
         return CGRect(x: center.x - x, y: center.y - y, width: 2 * x, height: 2 * y)
     }
 
-    static func visible(in battle: BattleView, selectedID: Int?, hoveredID: Int?, draggedID: Int?) -> [Self] {
+    static func visible(in battle: BattleView, selectedID: Int?, hoveredID: Int?, draggedID: Int?,
+                        turn: BattlefieldTurnPresentation = .ready) -> [Self] {
         guard battle.winner == nil, !battle.stalled else { return [] }
-        let focused = [selectedID ?? battle.deploying, hoveredID].compactMap { $0 }
+        let focused = turn.allowsPreviews ? [selectedID ?? battle.deploying, hoveredID].compactMap { $0 } : []
+        let activeID = turn.activeID(in: battle)
         return battle.stacks.flatMap { stack -> [Self] in
             guard stack.id != draggedID, !stack.cells.isEmpty, let effects = stack.auras, !effects.isEmpty else { return [] }
             let highlighted = focused.contains(stack.id)
-            let active = stack.id == battle.active
+            let active = stack.id == activeID
             guard highlighted || active else { return [] }
             return effects.map { effect in
                 let revealed = effect.name == "Disguise Aura" && battle.stacks.contains { enemy in

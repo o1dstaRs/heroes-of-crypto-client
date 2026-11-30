@@ -335,8 +335,8 @@ test("scene teardown cancels an unfinished common flag pop texture load", async 
     }
 });
 
-test("all five effects have equal canvas, timing and an authored nine-frame lifecycle", () => {
-    for (const name of ["Lucky", "Miss", "Resist", "Heal", "Absorb"]) {
+test("the common result atlases have equal canvas, timing and an authored nine-frame lifecycle", () => {
+    for (const name of ["Lucky", "Resist", "Heal", "Absorb"]) {
         const atlas = animationAtlases[`Vfx Common ${name}`].pop;
         expect(atlas.frameWidth).toBe(384);
         expect(atlas.frameHeight).toBe(384);

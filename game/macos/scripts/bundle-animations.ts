@@ -75,6 +75,7 @@ import {
     ashMothActionScaleMultiplier,
     battlefieldCreatureScaleMultiplier,
     battlefieldFootLineOffsetCells,
+    medusaActionCanvasScale,
     nomadReactionCanvasScale,
     ogreMageDeathAnchorY,
     peasantActionScaleMultiplier,
@@ -107,6 +108,7 @@ import {
 } from "../../core/src/ui/battlefieldCreatureFraming";
 import { resolveBattlefieldShadowTuningForBuild } from "../../core/src/ui/battlefieldShadowTuning";
 import { idleTimeline } from "./idle-timeline";
+import { walkShaders } from "./walk-shaders";
 
 const atlasIndex: Record<string, Record<string, IAtlasAnimationMeta>> = generatedAtlases;
 const actions = [
@@ -155,8 +157,8 @@ function hasRegistration({ x, y, foot, anchorX }: ClipRegistration): boolean {
 
 const leprechaunIdleInset = { x: 0.125, y: 0.125, width: 0.75, height: 0.75 };
 
-function bowRelease(creature: string, action: string, meta?: IAtlasAnimationMeta) {
-    if ((creature !== "Dryad" && creature !== "Elf") || !action.startsWith("attack") || !meta) return undefined;
+export function projectileRelease(creature: string, action: string, meta?: IAtlasAnimationMeta) {
+    if (!["Dryad", "Elf", "Medusa"].includes(creature) || !action.startsWith("attack") || !meta) return undefined;
     const origin = meta.projectileOrigin as { x: number; y: number } | undefined;
     if (!origin || typeof meta.projectileLength !== "number") return undefined;
     // These coordinates are authored against the whole cel, before atlas packing or downsampling.
@@ -231,6 +233,10 @@ function actionRegistration(
         const y = squireActionCanvasScale(action);
         return { x: y * (action === "death" ? SQUIRE_DEATH_HORIZONTAL_SCALE_MULTIPLIER : 1), y };
     }
+    if (name === "Medusa" && (action === "hit" || action === "death")) {
+        const y = medusaActionCanvasScale(name, action);
+        return { x: y, y };
+    }
     const scale = name === "Wandering Mage" ? ashMothActionScaleMultiplier(action, frame) : 1;
     const y = scale * nomadReactionCanvasScale(name, action) * trentActionCanvasScale(name, action);
     return { x: y, y };
@@ -271,11 +277,11 @@ async function bakeShaderAtlas(
     target: string,
     renderer: string,
     fragmentSource: string,
-    uniforms: BoardProceduralIdle["uniforms"],
+    uniforms: readonly Record<string, number | readonly number[]>[],
     tile = 256,
     samplers?: BoardProceduralIdle["samplers"],
+    columns = 8,
 ) {
-    const columns = 8;
     const frameCount = uniforms.length;
     const rows = Math.ceil(frameCount / columns);
     const scratch = mkdtempSync(join(tmpdir(), "hoc-macos-shader-"));
@@ -467,9 +473,6 @@ export async function bundleAnimations(
                 files.set(name, live);
                 bundled = live;
             }
-            // Wheels are always cut as an 8×8 page of 768px cels. The installed
-            // copy can be half-size without changing that authored grid.
-            if (key === "tsar_cannon_bronze_v14_walk_atlas") return { width: 6144, height: 6144 };
             return registeredAtlasSize(name) ?? bundled;
         },
         Boolean(placementAudit),
@@ -755,16 +758,43 @@ export async function bundleAnimations(
                         !authoredRegistration.some(hasRegistration)
                       ? board.frames.map(() => canvasRegistration)
                       : authoredRegistration;
-                const frameSources =
-                    creature === "Wolf" && shaderRenderer && (action === "hit" || action === "death")
-                        ? await bakeWolfReaction(
-                              action,
-                              board.frames,
-                              files.get(board.frames[0].resource)!.path,
-                              atlases,
-                              shaderRenderer,
-                          )
-                        : board.frames;
+                const walkShader = action === "walk" ? walkShaders[creature] : undefined;
+                let frameSources = board.frames;
+                if (shaderRenderer && walkShader) {
+                    frameSources = board.frames.slice();
+                    const pages = Map.groupBy(board.frames.keys(), (index) => board.frames[index].resource);
+                    for (const [source, indices] of pages) {
+                        const resource = source.replace(/\.webp$/, "_native_walk.webp");
+                        const input = files.get(source)!;
+                        const frame = board.frames[indices[0]];
+                        const tile = Math.min(768, input.width / frame.columns, input.height / frame.rows);
+                        const uniforms = indices.map((index) => ({
+                            ...walkShader.uniforms(index),
+                            uInputMatrix: atlasFrameMatrix(board.frames[index]),
+                        }));
+                        const { columns, rows } = await bakeShaderAtlas(
+                            input.path,
+                            join(atlases, resource),
+                            shaderRenderer,
+                            walkShader.fragment,
+                            uniforms,
+                            tile,
+                            undefined,
+                            frame.columns,
+                        );
+                        indices.forEach((index, pageIndex) => {
+                            frameSources[index] = { ...board.frames[index], resource, columns, rows, index: pageIndex };
+                        });
+                    }
+                } else if (creature === "Wolf" && shaderRenderer && (action === "hit" || action === "death")) {
+                    frameSources = await bakeWolfReaction(
+                        action,
+                        board.frames,
+                        files.get(board.frames[0].resource)!.path,
+                        atlases,
+                        shaderRenderer,
+                    );
+                }
                 animations[action] = {
                     frameSources,
                     frameCount: board.frames.length,
@@ -779,7 +809,7 @@ export async function bundleAnimations(
                     },
                     impactFrame: sourceMeta?.impactFrameIndex,
                     releaseFrame: sourceMeta?.releaseFrameIndex,
-                    bowRelease: bowRelease(creature, action, sourceMeta),
+                    projectileRelease: projectileRelease(creature, action, sourceMeta),
                     browserIdleFraming: idleRegistration ? true : undefined,
                     registration,
                 };
@@ -862,7 +892,7 @@ export async function bundleAnimations(
                 browserIdleFraming: idleRegistration ? true : undefined,
                 impactFrame: typeof meta.impactFrameIndex === "number" ? meta.impactFrameIndex : undefined,
                 releaseFrame: typeof meta.releaseFrameIndex === "number" ? meta.releaseFrameIndex : undefined,
-                bowRelease: bowRelease(creature, action, meta),
+                projectileRelease: projectileRelease(creature, action, meta),
                 registration: registration.some(hasRegistration) ? registration : undefined,
                 pages: pages?.map(({ imageKey, firstFrame, frameCount, cols, rows }) => ({
                     resource: `${imageKey}.webp`,

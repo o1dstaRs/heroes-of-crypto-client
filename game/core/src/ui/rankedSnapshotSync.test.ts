@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { isOlderRankedSnapshot, playMissingRankedSnapshotRecords, waitForRankedPlayback } from "./rankedSnapshotSync";
+import {
+    enqueueRankedRecordPlayback,
+    isOlderRankedSnapshot,
+    playMissingRankedSnapshotRecords,
+    waitForRankedPlayback,
+    type RankedRecordPlayback,
+} from "./rankedSnapshotSync";
 import { PlayActionType, type PlayJournalEntry, type PlaySnapshot } from "../api/play_protocol";
 
 const snapshot = (latestSequence: number, serverTimeMs = 1000, gameId = "game-1") => ({
@@ -41,6 +47,62 @@ describe("ranked snapshot ordering", () => {
 });
 
 describe("ranked snapshot reconciliation during combat", () => {
+    test("an action response waits for the move already playing from the stream", async () => {
+        const walk = deferred();
+        const playback: RankedRecordPlayback = { tail: Promise.resolve(), records: new Map() };
+        const timeline: string[] = [];
+        const stream = enqueueRankedRecordPlayback(playback, 42, async () => {
+            timeline.push("walk");
+            await walk.promise;
+            timeline.push("land");
+            return true;
+        });
+        const response = enqueueRankedRecordPlayback(playback, 42, async () => {
+            timeline.push("repeat walk");
+            return true;
+        }).then((presented) => {
+            timeline.push("response settled");
+            return presented;
+        });
+
+        await flush();
+        expect(timeline).toEqual(["walk"]);
+        walk.resolve();
+        expect(await stream).toBe(true);
+        expect(await response).toBe(true);
+        expect(timeline).toEqual(["walk", "land", "response settled"]);
+        expect(playback.recoverySequence).toBeUndefined();
+    });
+
+    test.each([false, true])(
+        "an interrupted move recovers at its snapshot without a second walk (throw=%p)",
+        async (throws) => {
+            const playback: RankedRecordPlayback = { tail: Promise.resolve(), records: new Map() };
+            const played: number[] = [];
+            expect(
+                await enqueueRankedRecordPlayback(playback, 42, async () => {
+                    played.push(42);
+                    if (throws) throw new Error("movement presentation interrupted after landing");
+                    return false;
+                }),
+            ).toBe(false);
+            expect(
+                await enqueueRankedRecordPlayback(playback, 42, async () => {
+                    played.push(42);
+                    return true;
+                }),
+            ).toBe(false);
+            expect(
+                await enqueueRankedRecordPlayback(playback, 43, async () => {
+                    played.push(43);
+                    return true;
+                }),
+            ).toBe(true);
+            expect(played).toEqual([42, 43]);
+            expect(playback.recoverySequence).toBe(42);
+        },
+    );
+
     test("a poll winning the Fire Arrow race presents the journal before its narrowed snapshot", async () => {
         const delivery = deferred();
         const next = { ...snapshot(42), journalTail: [{ sequence: 42 }] } as PlaySnapshot;

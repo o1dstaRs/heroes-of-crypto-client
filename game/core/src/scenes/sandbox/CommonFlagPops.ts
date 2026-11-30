@@ -19,15 +19,7 @@ import { InterpolatedFlagCel } from "./InterpolatedFlagCel";
 import type { BlacksmithFlagKind } from "../blacksmithFlagEffects";
 
 type Anchor = Readonly<{ x: number; y: number }>;
-export const COMMON_FLAG_POP_KINDS = [
-    "lucky",
-    "miss",
-    "resist",
-    "heal",
-    "absorb",
-    "enchanted_skin",
-    "made_of_fire",
-] as const;
+export const COMMON_FLAG_POP_KINDS = ["lucky", "resist", "heal", "absorb", "enchanted_skin", "made_of_fire"] as const;
 export type CommonFlagPopKind = (typeof COMMON_FLAG_POP_KINDS)[number];
 export type FlagPopKind =
     | BlacksmithFlagKind
@@ -146,7 +138,6 @@ export const commonFlagPopArt = {
     made_of_fire: { url: images.vfx_made_of_fire_pop_atlas, meta: animationAtlases["Vfx Made Of Fire"].pop },
     enchanted_skin: { url: images.vfx_enchanted_skin_pop_atlas, meta: animationAtlases["Vfx Enchanted Skin"].pop },
     lucky: { url: images.vfx_common_lucky_pop_atlas, meta: animationAtlases["Vfx Common Lucky"].pop },
-    miss: { url: images.vfx_common_miss_pop_atlas, meta: animationAtlases["Vfx Common Miss"].pop },
     resist: { url: images.vfx_common_resist_pop_atlas, meta: animationAtlases["Vfx Common Resist"].pop },
     heal: { url: images.vfx_common_heal_pop_atlas, meta: animationAtlases["Vfx Common Heal"].pop },
     absorb: { url: images.vfx_common_absorb_pop_atlas, meta: animationAtlases["Vfx Common Absorb"].pop },
@@ -286,8 +277,9 @@ export class CommonFlagPops {
         anchor: Anchor,
         cellSize: number,
         follow?: () => Anchor | undefined,
+        restart = false,
     ): Promise<void> {
-        const restartable = commonFlagRestarts(this.kind);
+        const restartable = restart || commonFlagRestarts(this.kind);
         const existing = this.pops.find((pop) => pop.unitId === unitId);
         if (existing) {
             // Another strike or buff refresh can land while the preceding pop is dissolving.
@@ -342,7 +334,7 @@ export class CommonFlagPops {
             const ageMs = Math.max(0, now - pop.startedAtMs);
             const authoredDuration = authoredDurations.get(this.kind)!;
             const originalElapsed = overheadEffectElapsedMs(ageMs, authoredDuration);
-            const combatResult = ["lucky", "miss", "resist", "heal", "absorb"].includes(this.kind);
+            const combatResult = ["lucky", "resist", "heal", "absorb"].includes(this.kind);
             const elapsed = combatResult
                 ? originalElapsed
                 : statusEffectAppearanceElapsedMs(originalElapsed, authoredDuration);

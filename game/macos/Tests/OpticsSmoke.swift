@@ -4,6 +4,17 @@ import SwiftUI
 extension SkirmishSmoke {
     @MainActor
     static func checkBattlefieldOptics() throws {
+        try checkSidebarPortraitHandoff()
+
+        let first = BattleAimArtwork.magicHelixFrame(at: 1.0 / 60)
+        let next = BattleAimArtwork.magicHelixFrame(at: 1.01 / 18)
+        let last = BattleAimArtwork.magicHelixFrame(at: 15.01 / 18)
+        let looped = BattleAimArtwork.magicHelixFrame(at: 16.01 / 18)
+        try require(first.index == 0 && next.index == 1 && last.index == 15 && looped.index == 0,
+                    "the magic aim guide should loop 16 frames at the web's 18 frames per second")
+        let peak = BattleAimArtwork.magicHelixFrame(at: 1 / (4 * 1.35))
+        try require(abs(peak.opacity - 1) < 0.0001, "the magic aim guide should pulse at 1.35 Hz")
+
         let size = CGSize(width: 144, height: 96)
         let renderer = ImageRenderer(content: Canvas { context, _ in
             for column in 0..<144 {
@@ -109,5 +120,25 @@ extension SkirmishSmoke {
                     "the shared film, tearing, or settling phases did not produce distinct frames")
         try require(pose.center.x > pose.origin.x && abs(pose.radii.width - 50 * 0.475) < 0.001 &&
                     pose.groundY > 0.97, "the shield did not follow the mirrored sprite anchor and world floor")
+    }
+
+    private static func checkSidebarPortraitHandoff() throws {
+        let artwork = SidebarPortraits.ReadyArtwork(layout: nil, animation: nil, cutout: nil, background: nil, card: nil)
+        let outgoing = SidebarPortraitHandoff.Layer(subject: .init(name: "Wolf", team: .player), artwork: artwork)
+        let incoming = SidebarPortraitHandoff.Layer(subject: .init(name: "Arbalester", team: .opponent), artwork: artwork)
+        let following = SidebarPortraitHandoff.Layer(subject: .init(name: "Fairy", team: .player), artwork: artwork)
+        var handoff = SidebarPortraitHandoff()
+        handoff.show(outgoing, crossfade: false)
+        handoff.show(incoming, crossfade: true)
+        try require(handoff.layers.map(\.id) == [outgoing.id, incoming.id],
+                    "the outgoing portrait must still cover the sidebar while the new portrait fades in")
+
+        handoff.show(following, crossfade: true)
+        handoff.finishFade(to: incoming.id)
+        try require(handoff.layers.map(\.id) == [incoming.id, following.id],
+                    "finishing an older fade removed the next incoming portrait")
+        handoff.show(outgoing, crossfade: false)
+        handoff.finishFade(to: following.id)
+        try require(handoff.layers.map(\.id) == [outgoing.id], "an old fade completion interfered with an instant swap")
     }
 }

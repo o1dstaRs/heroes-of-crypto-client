@@ -13,7 +13,7 @@ struct BattlefieldSprites<Ground: View>: View {
     let auras: [BattlefieldAura]
     let staggerDuplicateIdle: Bool
     let viewport: CGSize
-    @ViewBuilder let underlay: () -> Ground
+    @ViewBuilder let underlay: (TimeInterval) -> Ground
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.appearsActive) private var appearsActive
@@ -37,8 +37,8 @@ struct BattlefieldSprites<Ground: View>: View {
         let frame: CreatureAnimation.Frame?
         let facing: CGFloat
         let source: CGImage
-        lazy var ice = BattleIceMaterial.image(source, trim: frame?.trim, fractured: false) ?? source
-        lazy var fractured = BattleIceMaterial.image(source, trim: frame?.trim, fractured: true) ?? ice
+        lazy var ice = BattleIceMaterial.image(source, trim: frame?.trim, fractured: false, facing: facing) ?? source
+        lazy var fractured = BattleIceMaterial.image(source, trim: frame?.trim, fractured: true, facing: facing) ?? ice
 
         init(frame: CreatureAnimation.Frame?, facing: CGFloat, source: CGImage) {
             self.frame = frame
@@ -58,6 +58,7 @@ struct BattlefieldSprites<Ground: View>: View {
         var frozenBodies: [Int: FrozenBody] = [:]
         var idleStarts: [Int: (creature: String, started: Date, phase: TimeInterval)] = [:]
         var flagClocks: [Int: BattleStackFlagLayout.Clock] = [:]
+        var aiTurnBrain = BattleStatusEffects.AiTurnBrain.Clock()
         var covenantStarts: [Int: Date] = [:]
         let abominationAura = BattlefieldAbominationAura()
         let valkyrieAura = BattlefieldValkyrieAura()
@@ -162,7 +163,7 @@ struct BattlefieldSprites<Ground: View>: View {
             )
             let optics = captureShield ? ShieldFields() : nil
             let scene = ZStack(alignment: .topLeading) {
-                underlay()
+                underlay(elapsed)
                 Canvas { context, _ in
                     draw(context, at: timeline.date, elapsed: elapsed, idle: idle, effects: effects, shieldBreaks: breaks,
                          shieldFields: optics)
@@ -200,6 +201,7 @@ struct BattlefieldSprites<Ground: View>: View {
         .task {
             BattleIceMaterial.prewarm()
             BattleWaterShield.prewarm()
+            BattleStatusEffects.bundled?.aiTurnBrain?.prewarm()
             if !reduceMotion {
                 spellRenderer.prewarm()
                 BattleCyclopsDeath.prewarm()
@@ -249,10 +251,14 @@ struct BattlefieldSprites<Ground: View>: View {
         let foregroundAuras = drawAuras(in: context, at: now, elapsed: elapsed, time: idle)
         if animating && !reduceMotion { drawActionGuides(elapsed: elapsed, in: context) }
         let washes = reduceMotion ? [:] : playback.statusTints(at: now)
+        let missOpacities = playback.missOpacities(at: now)
         let wounds = playback.combatCues.reduce(into: [Int: BattleCombatCue]()) { visible, cue in
             if cue.isDeepWoundsImpact && now >= cue.started && now < cue.endsAt { visible[cue.stack.id] = cue }
         }
         var highlights: [TargetHighlight] = []
+        let brainTarget = playback.aiTurnBrainTarget(in: battle, animating: animating, elapsed: elapsed)
+        let brainAge = lastFrames.aiTurnBrain.age(for: brainTarget, at: now)
+        var brainAnchor: CGPoint?
         let fragments = reduceMotion ? [] : playback.cyclopsDeaths.compactMap { death in
             cyclopsDeath(death, at: now).map { (id: death.stack.id, draw: $0) }
         }
@@ -276,9 +282,11 @@ struct BattlefieldSprites<Ground: View>: View {
             let status = playback.flagStatus(for: stack, elapsed: elapsed, now: now, reducedMotion: reduceMotion)
             let frozen = playback.isFrozen(stack, elapsed: elapsed, reducedMotion: reduceMotion)
             return Item(depth: projection.point(x: origin.x, y: origin.y).y) { context in
-                draw(stack, at: origin, in: context, elapsed: elapsed, idleTiming: timing, flagTime: idle,
-                     fallen: fallen, frozen: frozen, shielded: shielded, status: status, statusTint: washes[stack.id],
-                     wound: wounds[stack.id], now: now, shieldFields: shieldFields, highlights: &highlights)
+                let flag = draw(stack, at: origin, in: context, elapsed: elapsed, idleTiming: timing, flagTime: idle,
+                                fallen: fallen, frozen: frozen, shielded: shielded, status: status, statusTint: washes[stack.id],
+                                missOpacity: missOpacities[stack.id] ?? 1, wound: wounds[stack.id], now: now,
+                                shieldFields: shieldFields, highlights: &highlights)
+                if stack.id == brainTarget, let flag { brainAnchor = flag.top }
             }
         }
         let stones = battle.stones.map { cell in
@@ -351,6 +359,14 @@ struct BattlefieldSprites<Ground: View>: View {
         if !reduceMotion { drawActionEffects(elapsed: elapsed, in: context) }
         spellRenderer.endStunFrame()
         for highlight in highlights { highlight(context) }
+        if let brainAnchor, let brainAge, let brain = BattleStatusEffects.bundled?.aiTurnBrain,
+           let image = BattlefieldAtlas.frame(brain.resource, columns: brain.cols, rows: brain.rows,
+                                              index: brain.frame(at: brainAge, reducedMotion: reduceMotion),
+                                              maxDimension: brain.pixelLimit, inBackground: true) {
+            let bounds = brain.bounds(above: brainAnchor, cellWidth: projection.screenCellWidth,
+                                      cellHeight: projection.screenCellHeight)
+            context.draw(Image(decorative: image, scale: 1).interpolation(.high), in: bounds)
+        }
     }
 
     private func drawAuras(in context: GraphicsContext, at now: Date, elapsed: TimeInterval, time: TimeInterval) -> [Item] {
@@ -465,8 +481,8 @@ struct BattlefieldSprites<Ground: View>: View {
     private func draw(_ stack: Stack, at position: CGPoint, in canvas: GraphicsContext, elapsed: TimeInterval,
                       idleTiming: (time: TimeInterval, age: TimeInterval), flagTime: TimeInterval, fallen: Bool,
                       frozen: Bool, shielded: Bool, status: BattleFlagStatus, statusTint: UInt32?,
-                      wound: BattleCombatCue?, now: Date,
-                      shieldFields: ShieldFields?, highlights: inout [TargetHighlight]) {
+                      missOpacity: Double, wound: BattleCombatCue?, now: Date,
+                      shieldFields: ShieldFields?, highlights: inout [TargetHighlight]) -> BattleStackFlagLayout? {
         let aimTint = targetTints[stack.id]
         if !frozen { lastFrames.frozenBodies[stack.id] = nil }
         let savedIce = lastFrames.frozenBodies[stack.id]
@@ -509,6 +525,11 @@ struct BattlefieldSprites<Ground: View>: View {
         var figure = context
         if hidden { figure.opacity *= 0.4 }
         var body = figure
+        if !frozen, pose.action != .death { body.opacity *= missOpacity }
+        if !reduceMotion, !frozen, pose.action == .hit, sprite?.action != .hit {
+            let recoil = playback.reflectedHitOffset(for: stack, at: elapsed, position: position, projection: projection)
+            body.translateBy(x: recoil.width, y: recoil.height)
+        }
         let stun: BattleSpellRenderer.StunFeedback? = if !frozen, status.stunned, pose.action != .death, !reduceMotion,
                                                            context.opacity > 0, let flag {
             spellRenderer.stunFeedback(for: stack, flag: flag, cell: projection.screenCellWidth,
@@ -589,6 +610,7 @@ struct BattlefieldSprites<Ground: View>: View {
                                  pixelWidth: 1 / displayScale, layout: flag, in: context)
             if let stun { spellRenderer.draw(stun.stars, in: context) }
         }
+        return aimTint == nil && context.opacity > 0 ? flag : nil
     }
 
     private func shieldPose(position: CGPoint, board: CreatureBoardPresentation, facing: CGFloat,
@@ -719,10 +741,11 @@ struct BattlefieldSprites<Ground: View>: View {
                 let rect = CGRect(x: ground.x - width / 2, y: ground.y - width / 2, width: width, height: width)
                 context.draw(Image(decorative: image, scale: 1).interpolation(.high), in: rect)
             }
-            guard let release = action.release, (release..<action.impact).contains(elapsed),
+            guard let flight = action.shotFlight, flight.contains(elapsed),
                   let from = action.attackPosition, let to = action.target else { continue }
+            let release = flight.lowerBound
             let flightTime = elapsed - release
-            let phase = CGFloat(flightTime / (action.impact - release))
+            let phase = CGFloat(flightTime / (flight.upperBound - release))
             let cellSize = projection.spriteCellSize
             let floorOrigin = projection.point(x: from.x, y: from.y)
             let floorTarget = projection.point(x: to.x, y: to.y)
@@ -732,19 +755,19 @@ struct BattlefieldSprites<Ground: View>: View {
             } else {
                 nil
             }
-            let bow = shooter.flatMap { stack in
-                CreatureAnimation.bowRelease(for: stack, at: from, direction: action.direction,
+            let authoredRelease = shooter.flatMap { stack in
+                CreatureAnimation.projectileRelease(for: stack, at: from, direction: action.direction,
                     facing: playback.facing(for: stack, elapsed: release, reducedMotion: false), projection: projection)
             }
-            let origin = bow?.point ?? CGPoint(x: floorOrigin.x, y: floorOrigin.y - lift)
+            let origin = authoredRelease?.point ?? CGPoint(x: floorOrigin.x, y: floorOrigin.y - lift)
             let destination = CGPoint(x: floorTarget.x, y: floorTarget.y - (action.moment.splash == nil ? lift : 0))
             let dx = destination.x - origin.x
             let dy = destination.y - origin.y
             let arc = (action.projectile?.arcCells ?? 0) * 4 * phase * (1 - phase)
             let point = CGPoint(x: origin.x + dx * phase, y: origin.y + dy * phase - cellSize * arc)
-            let headingY = bow != nil ? dy : floorTarget.y - floorOrigin.y
+            let headingY = authoredRelease != nil ? dy : floorTarget.y - floorOrigin.y
             if let projectile = action.projectile, let image = projectile.image(at: flightTime, inBackground: true) {
-                let width = bow?.length ?? cellSize * projectile.widthCells
+                let width = authoredRelease?.length ?? cellSize * projectile.widthCells
                 let height = width * CGFloat(image.height) / CGFloat(image.width)
                 let heading = projectile.directional == true ? Double(atan2(headingY, dx)) : 0
                 let spin = (projectile.spin ?? 0) * flightTime * (dx < 0 ? -1 : 1)

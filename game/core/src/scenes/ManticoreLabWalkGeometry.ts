@@ -87,13 +87,7 @@ void main() {
     vTextureCoord = aPosition * uOutputFrame.zw * uInputSize.zw;
     vBodyCoord = (uBodyMatrix * vec3(vTextureCoord, 1.0)).xy;
 }`;
-const fragment = /* glsl */ `
-in vec2 vTextureCoord;
-in vec2 vBodyCoord;
-out vec4 finalColor;
-uniform sampler2D uTexture;
-uniform mat3 uInputMatrix;
-uniform vec4 uInputClamp;
+export const MANTICORE_WALK_LIMBS_GLSL = /* glsl */ `
 ${[0, 1, 2, 3].map((i) => `uniform vec4 uBone${i};\nuniform vec4 uPaw${i};`).join("\n")}
 void narrow(vec2 p, vec4 bone, float radius, float width, inout vec2 delta, inout float total) {
     vec2 axis = bone.zw - bone.xy;
@@ -116,13 +110,24 @@ float pawShift(vec2 p, vec4 bounds) {
         * (1.0 - smoothstep(bounds.w, bounds.w + 12.0, p.y));
     return (p.x - (bounds.x + bounds.z) * 0.5) * (1.0 / ${PAW_WIDTH} - 1.0) * weight;
 }
-void main() {
-    vec2 p = vBodyCoord * 768.0;
+vec2 manticoreWalkLimbSource(vec2 p) {
     vec2 delta = vec2(0.0);
     float total = 0.0;
     ${widths.map((w, i) => `narrow(p, uBone${i}, ${radii[i]}.0, ${w}, delta, total);`).join("\n")}
     vec2 source = p + delta / max(1.0, total);
     source.x += ${[0, 1, 2, 3].map((i) => `pawShift(p, uPaw${i})`).join(" + ")};
+    return source;
+}`;
+const fragment = /* glsl */ `
+in vec2 vTextureCoord;
+in vec2 vBodyCoord;
+out vec4 finalColor;
+uniform sampler2D uTexture;
+uniform mat3 uInputMatrix;
+uniform vec4 uInputClamp;
+${MANTICORE_WALK_LIMBS_GLSL}
+void main() {
+    vec2 source = manticoreWalkLimbSource(vBodyCoord * 768.0);
     vec2 uv = (uInputMatrix * vec3(source / 768.0, 1.0)).xy;
     finalColor = texture(uTexture, clamp(uv, uInputClamp.xy, uInputClamp.zw));
 }`;

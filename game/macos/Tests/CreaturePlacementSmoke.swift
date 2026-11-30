@@ -243,17 +243,28 @@ private func checkWalk(_ creature: String, walk: WebCreaturePlacement.Walk, foot
     let body = CreatureAnimation.boardPresentation(creature, footprint: footprint, position: position,
                                                     projection: projection, facing: 1)
     var checked = Set<Int>()
+    let holdsAtRest = CreatureAnimation.keepsWalkPhaseAtRest(for: creature)
     func check(_ index: Int, pose: CreaturePose) throws {
-        guard let frame = CreatureAnimation.frame(creature, pose: pose), frame.index == index else {
-            throw EngineError(message: "\(creature) walk did not reach web cel \(index) at \(pose.time) s.")
+        let frame = CreatureAnimation.frame(creature, pose: pose)
+        guard let frame, frame.index == index else {
+            throw EngineError(message: "\(creature) selected cel \(frame?.index.description ?? "none") instead of \(index) at \(pose.time) s.")
         }
-        guard checked.insert(index).inserted, let reference = walk.framing[index] else { return }
+        guard checked.insert(index).inserted else { return }
+        guard walk.framing.indices.contains(index), let reference = walk.framing[index] else {
+            throw EngineError(message: "\(creature) walk cel \(index) is missing its web framing.")
+        }
         let size = body.canvasSize(for: frame)
         let aspect = CGFloat(frame.image.width) / CGFloat(frame.image.height) * (frame.trim.map { $0.height / $0.width } ?? 1)
         let error = max(abs(size.width / aspect - reference.xCells), abs(size.height - reference.yCells),
                         abs(frame.anchorX - reference.anchorX), abs(frame.foot - reference.foot))
         guard error < 0.0001 else {
             throw EngineError(message: "\(creature) walk cel \(index) differs in size or anchoring from the web.")
+        }
+        if holdsAtRest {
+            let stopped = CreaturePose(action: .idle, time: 2, walkDistance: pose.walkDistance)
+            guard CreatureAnimation.frame(creature, pose: stopped)?.index == index else {
+                throw EngineError(message: "\(creature) does not keep wheel cel \(index) at rest.")
+            }
         }
     }
     for sample in walk.travel {
@@ -263,7 +274,8 @@ private func checkWalk(_ creature: String, walk: WebCreaturePlacement.Walk, foot
     var time: TimeInterval = 0
     for sample in walk.landing {
         let hold = sample.holdMs / 1000
-        try check(sample.index, pose: CreaturePose(action: .walk, time: time + hold / 2, landing: true))
+        try check(sample.index, pose: CreaturePose(action: .walk, time: time + 0.000_001, landing: true))
+        try check(sample.index, pose: CreaturePose(action: .walk, time: time + hold - 0.000_001, landing: true))
         time += hold
     }
     guard abs(time - CreatureAnimation.landingDuration(for: creature)) < 0.0001,

@@ -7903,6 +7903,35 @@ describe("RenderableUnit dodge animation", () => {
         expect(unit.isDodging()).toBe(false);
     });
 
+    test("a miss briefly fades only the target's body and keeps the stack flag in place", () => {
+        const started = 10_000;
+        const clock = spyOn(performance, "now").mockReturnValue(started);
+        const target = createVisualUnit();
+        try {
+            const { unit, worldRoot } = target;
+            const sprite = worldRoot.children.find((child) => child.zIndex === 4000 - pos.y)!;
+            const anchor = unit.getFlagEffectAnchor(gridSettings);
+            const position = { x: sprite.x, y: sprite.y };
+            unit.playMissStealth();
+            for (const [elapsed, alpha] of [
+                [0, 1],
+                [65, 0.72],
+                [182.5, 0.86],
+                [300, 1],
+            ]) {
+                unit.ensureVisual(worldRoot, gridSettings, started + elapsed);
+                expect(sprite.alpha).toBeCloseTo(alpha, 5);
+                expect({ x: sprite.x, y: sprite.y }).toEqual(position);
+                expect(unit.getFlagEffectAnchor(gridSettings)).toEqual(anchor);
+                expect(unit.isDodging()).toBe(false);
+            }
+        } finally {
+            clock.mockRestore();
+            target.unit.destroyVisuals();
+            target.worldRoot.destroy({ children: true });
+        }
+    });
+
     test("keeps an authored figure stationary without dodge ghosts during and after the old envelope", () => {
         let now = 10_000;
         const clock = spyOn(performance, "now").mockImplementation(() => now);

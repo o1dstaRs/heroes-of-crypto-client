@@ -6,6 +6,35 @@ type RankedSnapshotOrder = {
     serverTimeMs: number;
 };
 
+export interface RankedRecordPlayback {
+    tail: Promise<void>;
+    records: Map<number, Promise<boolean>>;
+    recoverySequence?: number;
+}
+
+/** A live action may arrive over several channels. All deliveries share one presentation result. */
+export function enqueueRankedRecordPlayback(
+    playback: RankedRecordPlayback,
+    sequence: number,
+    present: () => Promise<boolean>,
+): Promise<boolean> {
+    const existing = playback.records.get(sequence);
+    if (existing) return existing;
+
+    const result = playback.tail
+        .then(present)
+        .catch(() => false)
+        .then((presented) => {
+            // A failed presentation may already have walked the unit. Recover from a checkpoint
+            // that includes this action so a later delivery cannot restart the route.
+            if (!presented) playback.recoverySequence = Math.max(playback.recoverySequence ?? sequence, sequence);
+            return presented;
+        });
+    playback.records.set(sequence, result);
+    playback.tail = result.then(() => undefined);
+    return result;
+}
+
 /** Present the journal in order, including the entry delivered alongside an SSE or action response. */
 export async function playMissingRankedSnapshotRecords(
     next: PlaySnapshot,

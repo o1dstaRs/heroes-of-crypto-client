@@ -126,13 +126,9 @@ test.each<AuthoredExchangeCase>([
                 const deaths: RenderableUnit[] = [];
                 const damage: number[] = [];
                 const misses: RenderableUnit[] = [];
-                // Exercise the real MISS → authored dodge path; floating text does not need a renderer.
+                // Run the real miss presentation alongside the exchange without drawing its caption.
                 const missVisuals = Object.assign(Object.create(CombatVisuals.prototype), {
-                    context: { getGridSettings: () => gs },
-                    getMissStyle: () => ({}),
-                    flagOverlayAnchor: () => ({ x: 0, y: 0 }),
-                    enqueueFloatingContainer: (container: Container) => container.destroy({ children: true }),
-                    spawnCommonFlagPop: () => {},
+                    spawnDebuffPop: () => {},
                 });
                 let prepareCount = 0;
                 let loadCounterProjectile!: () => void;
@@ -243,6 +239,7 @@ test.each<AuthoredExchangeCase>([
                     expect(projectiles).toHaveLength(attackType === "range" ? 2 : 0);
                     expect(projectiles.some((shot) => shot.signal?.aborted)).toBe(false);
                     expect(starts.filter((entry) => entry.state.includes("attack"))).toHaveLength(2);
+                    expect(starts.some((entry) => entry.state === "dodge")).toBe(false);
                     expect(
                         new Set(starts.filter((entry) => entry.state === "hit").map((entry) => entry.actor.getName())),
                     ).toEqual(new Set());

@@ -136,7 +136,13 @@ import { ButtonProvider } from "./context/ButtonContext";
 import { GameCornerExitButton, GameCornerSlot } from "./GameCornerExit";
 import { registerBattleSystemControls } from "./social/systemControlsMode";
 import { startVisibleInterval } from "./visibleInterval";
-import { isOlderRankedSnapshot, playMissingRankedSnapshotRecords, waitForRankedPlayback } from "./rankedSnapshotSync";
+import {
+    enqueueRankedRecordPlayback,
+    isOlderRankedSnapshot,
+    playMissingRankedSnapshotRecords,
+    waitForRankedPlayback,
+    type RankedRecordPlayback,
+} from "./rankedSnapshotSync";
 import { eventStreamRetryDelayMs } from "./eventStreamRetry";
 import { RankedActionQueue, submitRankedHeartbeat } from "./rankedActionQueue";
 import { dragObserverPanelOffset, type PanelOffset } from "./observerPanelDrag";
@@ -446,9 +452,8 @@ export const RankedGameView: React.FC<Props> = ({
     const rejectionStreakRef = useRef<{ key: string; count: number }>({ key: "", count: 0 });
     // Timestamp (ms) when pendingTurnResolutionRef was last raised — used to auto-expire a stuck gate.
     const pendingTurnResolutionSinceRef = useRef(0);
-    const pendingAuthoritativeRecordsRef = useRef(new Map<number, PendingAuthoritativePlayback>());
-    const playedAuthoritativeSequencesRef = useRef(new Set<number>());
-    const authoritativePlaybackQueueRef = useRef<Promise<void>>(Promise.resolve());
+    const pendingAuthoritativeRecords = useRef(new Map<number, PendingAuthoritativePlayback>()).current;
+    const authoritativePlayback = useRef<RankedRecordPlayback>({ tail: Promise.resolve(), records: new Map() }).current;
     // True when the current snapshot's board changes were already animated by playing the
     // matching authoritative action record — tells the scene to skip the full rebuild.
     const skipBoardRebuildRef = useRef(false);
@@ -494,7 +499,7 @@ export const RankedGameView: React.FC<Props> = ({
             entry: PlaySnapshot["journalTail"][number] | undefined,
             options: { stateAfterSnapshot?: PlaySnapshot } = {},
         ) => {
-            if (!entry || playedAuthoritativeSequencesRef.current.has(entry.sequence)) {
+            if (!entry || authoritativePlayback.records.has(entry.sequence)) {
                 return;
             }
             const record = parseRankedReplayAction(entry);
@@ -507,17 +512,17 @@ export const RankedGameView: React.FC<Props> = ({
             ) {
                 return;
             }
-            pendingAuthoritativeRecordsRef.current.set(record.sequence, {
+            pendingAuthoritativeRecords.set(record.sequence, {
                 record,
                 stateAfterSnapshot: options.stateAfterSnapshot,
             });
         },
-        [],
+        [authoritativePlayback, pendingAuthoritativeRecords],
     );
 
     const waitForAuthoritativePlayback = useCallback(async (): Promise<void> => {
-        await waitForRankedPlayback(() => authoritativePlaybackQueueRef.current);
-    }, []);
+        await waitForRankedPlayback(() => authoritativePlayback.tail);
+    }, [authoritativePlayback]);
 
     const playAuthoritativeRecordData = useCallback(
         async (record: RankedReplayActionRecord, stateAfterSnapshot?: PlaySnapshot): Promise<boolean> => {
@@ -527,15 +532,8 @@ export const RankedGameView: React.FC<Props> = ({
             if (!shouldPlayAuthoritativeAction(record.action)) {
                 return false;
             }
-            // Already animated by the other delivery channel. An own action is delivered TWICE — once
-            // via the SSE stream (which plays the walk first) and once on the submit HTTP response. The
-            // response must treat this as PLAYED (return true), otherwise its caller applies the snapshot
-            // with skipBoardRebuild=false and the resulting full board rebuild teleports the just-walked
-            // unit onto its destination — the "no move animation, then it appears there" bug, seen only
-            // for the local (attacking) team because the opponent's moves arrive on SSE alone.
-            if (playedAuthoritativeSequencesRef.current.has(record.sequence)) {
-                return true;
-            }
+            const existingPlayback = authoritativePlayback.records.get(record.sequence);
+            if (existingPlayback) return existingPlayback;
             if (
                 !record.events.length ||
                 (!canPlayAuthoritativeRecord(record.action, snapshotRef.current) &&
@@ -544,30 +542,17 @@ export const RankedGameView: React.FC<Props> = ({
                 return false;
             }
 
-            playedAuthoritativeSequencesRef.current.add(record.sequence);
-            pendingAuthoritativeRecordsRef.current.delete(record.sequence);
-            let didPlay = false;
-            authoritativePlaybackQueueRef.current = authoritativePlaybackQueueRef.current
-                .catch(() => undefined)
-                .then(async () => {
-                    didPlay = await manager.PlayAuthoritativeActionRecord(
-                        record.action,
-                        record.events,
-                        stateAfterSnapshot ? toSceneSnapshot(stateAfterSnapshot) : undefined,
-                    );
-                });
-            try {
-                await authoritativePlaybackQueueRef.current;
-            } catch {
-                playedAuthoritativeSequencesRef.current.delete(record.sequence);
-                return false;
-            }
-            if (!didPlay) {
-                playedAuthoritativeSequencesRef.current.delete(record.sequence);
-            }
-            return didPlay;
+            pendingAuthoritativeRecords.delete(record.sequence);
+            return enqueueRankedRecordPlayback(authoritativePlayback, record.sequence, () =>
+                manager.PlayAuthoritativeActionRecord(
+                    record.action,
+                    record.events,
+                    stateAfterSnapshot ? toSceneSnapshot(stateAfterSnapshot) : undefined,
+                    record.sequence,
+                ),
+            );
         },
-        [manager, pixiReady, toSceneSnapshot],
+        [authoritativePlayback, manager, pendingAuthoritativeRecords, pixiReady, toSceneSnapshot],
     );
     const playAuthoritativeRecord = useCallback(
         async (
@@ -587,7 +572,7 @@ export const RankedGameView: React.FC<Props> = ({
     );
     const drainPendingAuthoritativeRecords = useCallback(
         async (stateAfterSnapshot: PlaySnapshot): Promise<boolean> => {
-            const pending = [...pendingAuthoritativeRecordsRef.current.entries()]
+            const pending = [...pendingAuthoritativeRecords.entries()]
                 .filter(([sequence]) => sequence <= stateAfterSnapshot.latestSequence)
                 .sort(([a], [b]) => a - b);
             let playedAny = false;
@@ -597,12 +582,12 @@ export const RankedGameView: React.FC<Props> = ({
                     pendingRecord.stateAfterSnapshot ??
                         (sequence === stateAfterSnapshot.latestSequence ? stateAfterSnapshot : undefined),
                 );
-                pendingAuthoritativeRecordsRef.current.delete(sequence);
+                pendingAuthoritativeRecords.delete(sequence);
                 playedAny ||= played;
             }
             return playedAny;
         },
-        [playAuthoritativeRecordData],
+        [pendingAuthoritativeRecords, playAuthoritativeRecordData],
     );
 
     const reconcileLiveSnapshot = useCallback(
@@ -613,7 +598,7 @@ export const RankedGameView: React.FC<Props> = ({
             // An attached action can arrive ahead of its predecessors. Queue it with the missing
             // journal entries so a lap transition cannot run before the action that ended the lap.
             await waitForAuthoritativePlayback();
-            if (isOlderRankedSnapshot(nextSnapshot, snapshotRef.current)) return;
+            if (nextSnapshot.gameId !== gameId || isOlderRankedSnapshot(nextSnapshot, snapshotRef.current)) return;
             const presented = await playMissingRankedSnapshotRecords(
                 nextSnapshot,
                 snapshotRef.current,
@@ -626,7 +611,7 @@ export const RankedGameView: React.FC<Props> = ({
             await waitForAuthoritativePlayback();
             applySnapshot(nextSnapshot, { forceBoardRebuild: options?.forceBoardRebuild, skipBoardRebuild: presented });
         },
-        [applySnapshot, playAuthoritativeRecord, rememberAuthoritativeRecord, waitForAuthoritativePlayback],
+        [applySnapshot, gameId, playAuthoritativeRecord, rememberAuthoritativeRecord, waitForAuthoritativePlayback],
     );
     const refreshSnapshot = useCallback(async () => {
         const nextSnapshot = await fetchRankedPlaySnapshot(gameId);
@@ -690,8 +675,12 @@ export const RankedGameView: React.FC<Props> = ({
             if (cancelled || snapshotRef.current !== snapshot) {
                 return;
             }
-            const forceBoardRebuild = forceBoardRebuildRef.current;
+            const recoverPlayback =
+                authoritativePlayback.recoverySequence !== undefined &&
+                snapshot.latestSequence >= authoritativePlayback.recoverySequence;
+            const forceBoardRebuild = forceBoardRebuildRef.current || recoverPlayback;
             forceBoardRebuildRef.current = false;
+            if (recoverPlayback) authoritativePlayback.recoverySequence = undefined;
             // The scene restores placement selection, including its drag origin, if it rebuilds.
             // Re-selecting from the sidebar after every poll restarted a drag under the cursor.
             manager.ApplyAuthoritativeSnapshot(toSceneSnapshot(snapshot), {
@@ -704,6 +693,7 @@ export const RankedGameView: React.FC<Props> = ({
             cancelled = true;
         };
     }, [
+        authoritativePlayback,
         drainPendingAuthoritativeRecords,
         manager,
         pixiReady,

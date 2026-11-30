@@ -57,12 +57,19 @@ fn instrumentedSource(b: *std.Build, file: []const u8, hooks: []const Hook) []co
 }
 
 fn nativeAbilities(b: *std.Build) []const u8 {
-    return instrumentedSource(b, "abilities.zig", &.{.{
-        .seam = "const dealt = engine.applyDamageBreak(s, to_i, dmg, 0, false);",
-        .replacement = "const gaze_amount_before = to.amount_alive;\n" ++
-            "        const dealt = engine.applyDamageBreak(s, to_i, dmg, 0, false);\n" ++
-            "        @import(\"petrification_trace.zig\").record(s, from_i, to_i, dealt, gaze_amount_before - to.amount_alive);",
-    }});
+    return instrumentedSource(b, "abilities.zig", &.{
+        .{
+            .seam = "const dealt = engine.applyDamageBreak(s, to_i, dmg, 0, false);",
+            .replacement = "const gaze_amount_before = to.amount_alive;\n" ++
+                "        const dealt = engine.applyDamageBreak(s, to_i, dmg, 0, false);\n" ++
+                "        @import(\"petrification_trace.zig\").record(s, from_i, to_i, dealt, gaze_amount_before - to.amount_alive);",
+        },
+        after("    copy.laps = laps;\n    thief.buffs.delete(id);",
+            \\    defer if (thief.buffs.get(id)) |borrowed| {
+            \\        @import("strike_trace.zig").recordBorrowedBuff(s, thief.uid, target.uid, borrowed.*);
+            \\    };
+        ),
+    });
 }
 
 fn nativeArtifacts(b: *std.Build) []const u8 {
@@ -146,6 +153,21 @@ fn nativeCombat(b: *std.Build) []const u8 {
             .seam = "artifacts.explode(s, anchor, fw, fh, team, fuse, &chain);\n        if (killer.infest",
             .replacement = "artifacts.explode(s, u.uid, anchor, fw, fh, team, fuse, &chain);\n        if (killer.infest",
         },
+        before("    const back = engine.applyDamageFrom(s, att_i, landed, 0, false, element, att_i);",
+            \\    const amount_before_mirror = att.amount_alive;
+        ),
+        after("    const back = engine.applyDamageFrom(s, att_i, landed, 0, false, element, att_i);",
+            \\    mac_strikes.recordMirrorHit(s, s.units[holder_i].uid, att.uid, back, amount_before_mirror - att.amount_alive, att.isDead());
+        ),
+        before("            const back = engine.applyDamageElement(s, from_i, landed, 0, false, st.Element.FIRE);",
+            \\            const amount_before_mirror = from.amount_alive;
+        ),
+        after("            const back = engine.applyDamageElement(s, from_i, landed, 0, false, st.Element.FIRE);",
+            \\            mac_strikes.recordMirrorHit(s, to.uid, from.uid, back, amount_before_mirror - from.amount_alive, from.isDead());
+        ),
+        after("    const dealt = engine.applyDamageElement(s, to_i, burn, 0, false, st.Element.FIRE);",
+            \\    if (dealt > 0) mac_strikes.recordSwordBurn(s, s.units[from_i].uid, to.uid);
+        ),
     } ++ strike_hooks));
     // Keep previews on the same bounce selection, terrain checks and falloff as an accepted shot.
     return std.mem.concat(b.allocator, u8, &.{
@@ -228,10 +250,22 @@ const strike_hooks = [_]Hook{
         \\    }
         ,
     },
-    after("    const missed = missRoll(s, att, tgt); // attack_handler.ts:1343",
+    before("    absolvingArrow(s, ai, att.pos_x, att.pos_y, to[0], to[1]);",
         \\    macTraceShot(s, ai, target_ui, g.entry[0], to, is_aoe);
+    ),
+    after("    const missed = missRoll(s, att, tgt); // attack_handler.ts:1343",
         \\    if (missed and aoeAbility(att) == null) mac_strikes.miss(s, ai, target_ui);
     ),
+    .{
+        .seam = "        abilities.absolveAlly(s, ally, first);",
+        .replacement =
+        \\        const before_lift = @as(usize, ally.effects.len) + ally.debuffs.len;
+        \\        abilities.absolveAlly(s, ally, first);
+        \\        if (@as(usize, ally.effects.len) + ally.debuffs.len < before_lift) {
+        \\            macTraceCleanse(s, shooter_i, slot, .{ fx, fy }, .{ tx, ty });
+        \\        }
+        ,
+    },
     after("        out.response_thrown = true;",
         \\        mac_strikes.reply(s, target_ui, r, response_missed and aoeAbility(tgt) == null);
     ),

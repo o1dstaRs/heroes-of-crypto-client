@@ -397,6 +397,7 @@ export abstract class PixiScene {
         _action: GameAction,
         _events: GameEvent[],
         _stateAfter?: unknown,
+        _recordSequence?: number,
     ): Promise<boolean> {
         return Promise.resolve(false);
     }

@@ -42,6 +42,7 @@ struct BattleDamageSpellRules: Decodable {
     let strikeFlight: Flight
     let ballFlight: Flight
     let strikeBurn: Double
+    let swordBurn: Double
     let ringLife: Double
     let meteorLife: Double
     let lightningLead: Double
@@ -58,6 +59,10 @@ struct BattleDamageSpellRules: Decodable {
 }
 
 struct BattleDamageCast {
+    static let mirrorWindup = 0.1
+    static let mirrorTravel = 0.34
+    static let mirrorDuration = mirrorWindup + mirrorTravel
+
     let spell: BattleDamageSpell
     let actor: Stack
     let target: Stack?
@@ -117,7 +122,7 @@ struct BattleDamageCast {
             (rules.meteorLife + Double(max(0, area.count + min(3, area.count) - 1)) * 95 + 55) / scale
         case .fireWall: 0
         }
-        ends = impact + max(lingering, mirrors.isEmpty ? 0 : 0.44)
+        ends = impact + max(lingering, mirrors.isEmpty ? 0 : Self.mirrorDuration)
     }
 }
 
@@ -137,4 +142,13 @@ struct BattleFireTraversal {
         }
         return length / (arrival - start)
     }
+}
+
+struct BattleSwordImpact {
+    let target: Stack
+    let origin: CGPoint
+    let position: CGPoint
+    let start: TimeInterval
+
+    var ends: TimeInterval { start + (BattleDamageSpellRules.bundled?.swordBurn ?? 0) / 1000 }
 }

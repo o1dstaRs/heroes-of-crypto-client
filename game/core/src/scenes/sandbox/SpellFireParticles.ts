@@ -9,6 +9,7 @@ import {
     METEOR_FLIGHT_SCALE,
 } from "../../settings/fireSpellTiming";
 import { FIRE_RING_LIFE_MS, METEOR_FALL_MS, METEOR_IMPACT_MS, meteorImpactPlan } from "./SpellFireSprites";
+import { SpellImpactQueue } from "./SpellImpactQueue";
 import type { WhirlpoolFootprint as Footprint } from "./WhirlpoolSprites";
 
 type Material = "flame" | "smoke" | "glow" | "rock" | "tongue";
@@ -27,10 +28,12 @@ type Cast = {
     source?: () => { x: number; y: number };
     flight?: number;
     released?: boolean;
+    onRelease?: () => void;
     onImpact?: () => void;
     cancelImpact?: () => void;
+    swordTargetId?: string;
+    superseded?: boolean;
 };
-type PendingImpact = { finished: Promise<boolean>; present: () => void; cancel: () => void };
 export { FIRE_STRIKE_RELEASE_MS } from "../../settings/fireSpellTiming";
 export const FIRE_STRIKE_BURN_MS = 1000;
 /** Only contact-to-fade accelerates; book release, travel and hit notification are unchanged. */
@@ -155,7 +158,6 @@ export function createFireParticleMaterials(): Materials {
 /** World-space pooled particles: ground illumination, turbulent flame, smoke and ballistic embers. */
 export class SpellFireParticles {
     private casts: Cast[] = [];
-    private readonly pendingImpacts = new Set<PendingImpact>();
     private updateQueue?: Cast[];
     private updating = false;
     private generation = 0;
@@ -175,66 +177,47 @@ export class SpellFireParticles {
         private readonly now: () => number = () => performance.now(),
         private readonly makeMaterials: () => Materials = createFireParticleMaterials,
         private readonly emitAtmosphere?: SpellAtmosphereEmitter,
+        private readonly impacts = new SpellImpactQueue(),
     ) {}
     public get active(): boolean {
         return this.casts.length > 0;
     }
     /** Only recorded contact callbacks block actions; ambient fire and post-impact smoke never do. */
     public get hasPendingImpacts(): boolean {
-        return this.pendingImpacts.size > 0;
+        return this.impacts.active;
     }
     public waitForPendingImpacts(): Promise<boolean> {
-        return Promise.all([...this.pendingImpacts].map((impact) => impact.finished)).then((results) =>
-            results.every(Boolean),
-        );
-    }
-    private ownImpact(callback: () => void): PendingImpact {
-        let resolve!: (completed: boolean) => void;
-        let pending = true;
-        const finished = new Promise<boolean>((done) => {
-            resolve = done;
-        });
-        const settle = (completed: boolean) => {
-            if (!pending) return;
-            pending = false;
-            this.pendingImpacts.delete(impact);
-            resolve(completed);
-        };
-        const impact: PendingImpact = {
-            finished,
-            present: () => {
-                if (!pending) return;
-                try {
-                    // Keep ownership through the callback itself, including casualty/status presentation.
-                    callback();
-                    settle(true);
-                } catch (error) {
-                    settle(false);
-                    throw error;
-                }
-            },
-            cancel: () => settle(false),
-        };
-        this.pendingImpacts.add(impact);
-        return impact;
+        return this.impacts.wait();
     }
     public cancelPendingImpacts(): void {
         this.generation++;
-        for (const impact of this.pendingImpacts) impact.cancel();
+        this.impacts.cancel();
         const casts = new Set([...(this.updateQueue ?? []), ...this.casts]);
         this.casts = [...casts].filter((cast) => !cast.onImpact);
         this.updateQueue = undefined;
     }
     /** A confirmed blade burn: no delivery callback and no ownership of the next action. */
-    public swordImpact(center: { x: number; y: number }, cellSize: number, direction?: { x: number; y: number }): void {
+    public swordImpact(
+        center: { x: number; y: number },
+        cellSize: number,
+        direction?: { x: number; y: number },
+        targetUnitId?: string,
+    ): void {
         const target = { center, width: cellSize, height: cellSize };
         if (!valid(target)) return;
+        if (targetUnitId !== undefined) {
+            // A fresh contact replaces that creature's old blade flare. Other victims keep their own fire.
+            for (const cast of this.updateQueue ?? this.casts) {
+                if (cast.swordTargetId === targetUnitId) cast.superseded = true;
+            }
+        }
         this.add([
             {
                 kind: "sword",
                 target: copy(target),
                 area: copy(target),
                 direction: direction ? { ...direction } : undefined,
+                swordTargetId: targetUnitId,
                 start: this.now(),
                 delay: 0,
                 seed: Math.floor(Math.random() * 200),
@@ -402,9 +385,10 @@ export class SpellFireParticles {
         source?: () => { x: number; y: number },
         onImpact?: () => void,
         flight = fireStrikeFlightMs(from, target.center, target.width),
+        onRelease?: () => void,
     ): number {
         if (!valid(target) || !valid(ground) || ![from.x, from.y].every(Number.isFinite)) return 0;
-        this.addFlight("strike", from, target, ground, flight, onImpact, source);
+        this.addFlight("strike", from, target, ground, flight, onImpact, onRelease, source);
         return (FIRE_STRIKE_RELEASE_MS + flight) / FIRE_SPELL_PLAYBACK_SPEED;
     }
     public fireball(
@@ -413,9 +397,10 @@ export class SpellFireParticles {
         ground: Footprint,
         onImpact?: () => void,
         flight = fireballFlightMs(from, target.center, target.width),
+        onRelease?: () => void,
     ): number {
         if (!valid(target) || !valid(ground) || ![from.x, from.y].every(Number.isFinite)) return 0;
-        this.addFlight("fireball", from, target, ground, flight, onImpact);
+        this.addFlight("fireball", from, target, ground, flight, onImpact, onRelease);
         return flight / FIRE_SPELL_PLAYBACK_SPEED;
     }
     private addFlight(
@@ -425,9 +410,10 @@ export class SpellFireParticles {
         ground: Footprint,
         flight: number,
         onImpact?: () => void,
+        onRelease?: () => void,
         source?: () => { x: number; y: number },
     ): void {
-        const impact = onImpact ? this.ownImpact(onImpact) : undefined;
+        const impact = onImpact ? this.impacts.add(onImpact) : undefined;
         try {
             this.add([
                 {
@@ -440,6 +426,7 @@ export class SpellFireParticles {
                     delay: 0,
                     seed: Math.floor(Math.random() * 200),
                     flight,
+                    onRelease,
                     onImpact: impact?.present,
                     cancelImpact: impact?.cancel,
                 },
@@ -1017,9 +1004,17 @@ export class SpellFireParticles {
             // Impact can enqueue the explosion into this same frame; it must not overwrite or lose it.
             for (let index = 0; index < queue.length && generation === this.generation; index++) {
                 const cast = queue[index];
+                if (cast.superseded) continue;
                 // Blade damage keeps its readable duration independent of spell-flight speed settings.
                 const age = (now - cast.start) * (cast.kind === "sword" ? 1 : FIRE_SPELL_PLAYBACK_SPEED) - cast.delay;
-                const contact = cast.kind === "strike" ? FIRE_STRIKE_RELEASE_MS + cast.flight! : cast.flight!;
+                const release = cast.kind === "strike" ? FIRE_STRIKE_RELEASE_MS : 0;
+                if (cast.onRelease && age >= release) {
+                    const onRelease = cast.onRelease;
+                    cast.onRelease = undefined;
+                    onRelease();
+                    if (generation !== this.generation) break;
+                }
+                const contact = release + cast.flight!;
                 if ((cast.kind === "strike" || cast.kind === "fireball") && age >= contact && cast.onImpact) {
                     const impact = cast.onImpact;
                     cast.onImpact = cast.cancelImpact = undefined;
@@ -1070,7 +1065,7 @@ export class SpellFireParticles {
     }
     public clear(): void {
         this.generation++;
-        for (const impact of this.pendingImpacts) impact.cancel();
+        this.impacts.cancel();
         this.updateQueue = undefined;
         this.casts = [];
         this.air?.destroy({ children: true });

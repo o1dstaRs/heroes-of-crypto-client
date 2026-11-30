@@ -1,12 +1,6 @@
-import { TeamVals, type TeamType } from "@heroesofcrypto/common";
-import { personalArmyPresetFor } from "../scenes/personalArmyTint";
-import {
-    TEAM_COLOR_GREEN,
-    TEAM_COLOR_RED,
-    TEAM_FLAG_PALETTE_GREEN,
-    TEAM_FLAG_PALETTE_RED,
-    teamFlagPalette,
-} from "../scenes/teamColors";
+import type { TeamType } from "@heroesofcrypto/common";
+import { battlefieldStackFlag } from "../scenes/battlefieldStackFlag";
+import { teamFlagClothStops } from "../scenes/personalArmyTint";
 import Box from "@mui/joy/Box";
 import React from "react";
 
@@ -18,23 +12,21 @@ type TeamAmountFlagProps = {
     scale?: number;
 };
 
-/** Portrait flags and stack-power pips use the brighter accents of the battlefield palette. */
-export const getTeamFlagBackground = (teamType: TeamType): string => {
-    if (teamType !== TeamVals.LEFT && teamType !== TeamVals.RIGHT) return "#8b94a6";
-    const preset = personalArmyPresetFor(teamType);
-    const shade =
-        preset?.color === TEAM_COLOR_RED
-            ? TEAM_FLAG_PALETTE_RED.badge
-            : preset?.color === TEAM_COLOR_GREEN
-              ? TEAM_FLAG_PALETTE_GREEN.badge
-              : (preset?.gradient[0] ?? teamFlagPalette(teamType).badge);
-    return `#${shade.toString(16).padStart(6, "0")}`;
+const hex = (color: number): string => `#${color.toString(16).padStart(6, "0")}`;
+
+/** Compact pips use the edge shade of the flag cloth. */
+export const getTeamFlagBackground = (teamType: TeamType): string => hex(teamFlagClothStops(teamType)?.[0] ?? 0x8b94a6);
+
+export const getTeamFlagCloth = (teamType: TeamType | undefined): string | undefined => {
+    const stops = teamFlagClothStops(teamType);
+    return stops && `linear-gradient(90deg, ${stops.map(hex).join(", ")})`;
 };
 
 export const TeamAmountFlag = ({ amount, teamType, top = "0px", right = "-5px", scale = 1 }: TeamAmountFlagProps) => {
     const label = String(amount);
     const width = Math.max(26, label.length * 8 + 16);
     const height = 20;
+    const cloth = battlefieldStackFlag.cloth;
 
     return (
         <Box
@@ -76,7 +68,7 @@ export const TeamAmountFlag = ({ amount, teamType, top = "0px", right = "-5px", 
                     pr: "7px",
                     boxSizing: "border-box",
                     clipPath: "polygon(0 0, 100% 0, calc(100% - 4px) 50%, 100% 100%, 0 100%)",
-                    background: getTeamFlagBackground(teamType),
+                    background: getTeamFlagCloth(teamType) ?? getTeamFlagBackground(teamType),
                     color: "#ffffff",
                     fontSize: "0.9rem",
                     lineHeight: 1,
@@ -85,6 +77,13 @@ export const TeamAmountFlag = ({ amount, teamType, top = "0px", right = "-5px", 
                     textShadow:
                         "0 1px 1px rgba(0, 0, 0, 0.95), 1px 0 1px rgba(0, 0, 0, 0.95), -1px 0 1px rgba(0, 0, 0, 0.95), 0 -1px 1px rgba(0, 0, 0, 0.95)",
                     filter: "drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6))",
+                    "&::before": {
+                        content: '""',
+                        position: "absolute",
+                        inset: `${cloth.panelY}px ${4 + cloth.panelRight}px ${cloth.panelY}px ${cloth.panelLeft}px`,
+                        borderRadius: `${cloth.panelRadius}px`,
+                        backgroundColor: `rgba(0, 0, 0, ${cloth.panelAlpha})`,
+                    },
                     "&::after": {
                         content: '""',
                         position: "absolute",
@@ -92,11 +91,13 @@ export const TeamAmountFlag = ({ amount, teamType, top = "0px", right = "-5px", 
                         left: "3px",
                         right: "5px",
                         height: "1px",
-                        backgroundColor: "rgba(255, 255, 255, 0.32)",
+                        backgroundColor: `rgba(255, 255, 255, ${cloth.hemAlpha})`,
                     },
                 }}
             >
-                {label}
+                <Box component="span" sx={{ position: "relative", zIndex: 1 }}>
+                    {label}
+                </Box>
             </Box>
         </Box>
     );

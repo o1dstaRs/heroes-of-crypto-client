@@ -73,6 +73,7 @@ const native: Record<string, string> = {
     "Rotate Fire Wall %lld times": "Повороты Огненной стены: %lld",
     "Wait this turn": "Подождите в этом ходу",
     "Defend this turn": "Защищайтесь в этом ходу",
+    Cleansed: "Очищено",
     "End this turn": "Завершите ход",
     "Attack the obstacle": "Атакуйте препятствие",
     "Invite a Friend": "Пригласить друга",

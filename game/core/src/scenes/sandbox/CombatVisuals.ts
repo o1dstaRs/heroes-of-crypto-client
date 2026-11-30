@@ -65,6 +65,7 @@ import { ThunderbirdLightningProcedural } from "./ThunderbirdLightningProcedural
 import { WhirlpoolSprites, type WhirlpoolFootprint } from "./WhirlpoolSprites";
 import { SpellFireSprites } from "./SpellFireSprites";
 import { SpellFireParticles } from "./SpellFireParticles";
+import { SpellImpactQueue, type PendingSpellImpact } from "./SpellImpactQueue";
 import {
     readFireSpellRenderMode,
     saveFireSpellRenderMode,
@@ -348,6 +349,7 @@ interface IMirrorRebound {
     to: HoCMath.XY; // the caster taking it back
     cellSize: number;
     age: number; // seconds
+    impact?: PendingSpellImpact;
 }
 
 interface ISlashDrop {
@@ -708,6 +710,7 @@ export class CombatVisuals {
     private spellAtmosphere?: SpellAtmosphere;
     private spellFireSprites?: SpellFireSprites;
     private spellFireParticles?: SpellFireParticles;
+    private readonly spellImpacts = new SpellImpactQueue();
     private fireSpellRenderMode: FireSpellRenderMode = readFireSpellRenderMode();
     private mirrorRebounds: IMirrorRebound[] = [];
     private skewerSpears?: SkewerSpears;
@@ -775,7 +778,6 @@ export class CombatVisuals {
     private craftForgePrepared = false;
     private enchants: IEnchant[] = [];
     private abilitySteals: IAbilitySteal[] = [];
-    private missStyle?: TextStyle;
     private absorbedLabelStyle?: TextStyle;
     private stolenLabelStyle?: TextStyle;
     private stolenAbilityNameStyle?: TextStyle;
@@ -817,24 +819,6 @@ export class CombatVisuals {
             });
         }
         return this.countStyle;
-    }
-    private getMissStyle(): TextStyle {
-        if (!this.missStyle) {
-            this.missStyle = new TextStyle({
-                fontFamily: HOC_NUMERIC_ARIAL_FONT_FAMILY,
-                fontSize: 34,
-                fontWeight: "900",
-                fill: "#ff333b", // Approved red MISS label above the count flag.
-                stroke: { color: "#270507", width: 5 },
-                dropShadow: {
-                    color: "#000000",
-                    blur: 4,
-                    angle: Math.PI / 6,
-                    distance: 2,
-                },
-            });
-        }
-        return this.missStyle;
     }
     private getAbsorbedLabelStyle(): TextStyle {
         if (!this.absorbedLabelStyle) {
@@ -1013,19 +997,8 @@ export class CombatVisuals {
         this.layoutFlagOverlays();
     }
     public showMissLabel(pos: HoCMath.XY, _direction?: HoCMath.XY, unit?: RenderableUnit): void {
-        if (unit?.hasAnimationState?.("dodge")) unit.playDodgeAnimation(0, 0);
-        // The authored miss cue over the dodger's flag, captioned "Miss"; the plain text stays for the lab and
-        // for a miss without a unit to anchor it.
-        if (unit) {
-            this.spawnCommonFlagPop(unit, "miss");
-            if (!this.context.legacyEffectsEnabled) return;
-        }
-        const container = new Container();
-        const label = new PixiText({ text: "MISS", style: this.getMissStyle() });
-        label.anchor.set(0.5);
-        container.addChild(label);
-        const flagTop = unit ? this.flagOverlayAnchor(unit, this.context.getGridSettings()) : pos;
-        this.enqueueFloatingContainer(container, pos, undefined, flagTop, 22);
+        unit?.playMissStealth?.();
+        this.spawnDebuffPop(pos, undefined, "Miss", 0, "debuff", unit);
     }
     public showResistLabel(pos: HoCMath.XY, direction?: HoCMath.XY, unit?: RenderableUnit): void {
         if (unit) this.spawnCommonFlagPop(unit, "resist");
@@ -1229,16 +1202,23 @@ export class CombatVisuals {
         presentation: FlagPopPresentation = "combat",
         sourceFaction?: EffectFaction,
         captionName?: string,
+        restart = false,
     ): void {
         if (!shouldShowStatusFlagPop(kind, presentation)) return;
         if (kind === "resist" && showsEnchantedSkinShield(unit)) kind = "enchanted_skin";
         const gs = this.context.getGridSettings();
         const id = unit.getId();
         const layer = this.getCommonFlagPopLayer(kind, sourceFaction, captionName);
-        void layer.spawn(id, unit.getFlagEffectAnchor(gs), gs.getCellSize(), () => {
-            const current = this.context.getUnitsHolder().getAllUnits().get(id) as RenderableUnit | undefined;
-            return current && !current.isDead() ? this.flagOverlayAnchor(current, gs) : undefined;
-        });
+        void layer.spawn(
+            id,
+            unit.getFlagEffectAnchor(gs),
+            gs.getCellSize(),
+            () => {
+                const current = this.context.getUnitsHolder().getAllUnits().get(id) as RenderableUnit | undefined;
+                return current && !current.isDead() ? this.flagOverlayAnchor(current, gs) : undefined;
+            },
+            restart,
+        );
     }
     public spawnBattleRoarPop(unit: RenderableUnit, durationMs: BattleRoarDurationMs = 1000, stackIndex = 0): void {
         const gs = this.context.getGridSettings();
@@ -1404,7 +1384,7 @@ export class CombatVisuals {
     }
     public spawnDebuffPop(
         pos: HoCMath.XY,
-        iconTexture: Texture,
+        iconTexture: Texture | undefined,
         name: string,
         stackIndex = 0,
         kind: "debuff" | "buff" = "debuff",
@@ -1413,7 +1393,7 @@ export class CombatVisuals {
         _immediatePreview = false,
     ): void {
         const cell = this.context.getGridSettings().getCellSize();
-        if (kind === "debuff" && isBeholderDebuff(name)) {
+        if (iconTexture && kind === "debuff" && isBeholderDebuff(name)) {
             const gs = this.context.getGridSettings();
             const id = unit?.getId();
             this.beholderDebuffPops ??= new BeholderDebuffPops(this.attachFlagOverlay);
@@ -1438,7 +1418,7 @@ export class CombatVisuals {
 
         const iconSize = cell * 0.72;
         // Generic buffs show their sidebar icon below the caption. Debuffs use icons for the listed lap effects.
-        if (this.context.legacyEffectsEnabled || kind === "buff" || ICON_STATUS_EFFECTS.has(name)) {
+        if (iconTexture && (this.context.legacyEffectsEnabled || kind === "buff" || ICON_STATUS_EFFECTS.has(name))) {
             const icon = new Sprite(iconTexture);
             icon.label = `effect-icon:${name}`;
             icon.anchor.set(0.5);
@@ -1451,10 +1431,15 @@ export class CombatVisuals {
 
         const gs = this.context.getGridSettings();
         const id = unit?.getId();
+        // A caption-only result remains readable if a later strike removes the target in the same exchange.
+        let lastAnchor = !iconTexture && unit?.getFlagEffectAnchor ? this.flagOverlayAnchor(unit, gs) : undefined;
         const follow = id
             ? () => {
                   const current = this.context.getUnitsHolder().getAllUnits().get(id) as RenderableUnit | undefined;
-                  return current && !current.isDead() ? this.flagOverlayAnchor(current, gs) : undefined;
+                  if (!current || current.isDead()) return lastAnchor;
+                  const anchor = this.flagOverlayAnchor(current, gs);
+                  if (!iconTexture) lastAnchor = anchor;
+                  return anchor;
               }
             : undefined;
         const anchor = follow?.() ?? pos;
@@ -1524,8 +1509,15 @@ export class CombatVisuals {
             () => !corpse?.isPlayingOneShotAnimation("death"),
         );
     }
-    public spawnBorrowedGrace(victim: RenderableUnit, thief: RenderableUnit, buffName: string, icon?: Texture): void {
+    public spawnBorrowedGrace(
+        victim: RenderableUnit,
+        thief: RenderableUnit,
+        buffName: string,
+        icon?: Texture | Promise<Texture | undefined>,
+    ): void {
         const kind = borrowedGraceFlagKind(buffName);
+        const caption = ogreSpellFlagKind(buffName) ? buffName : undefined;
+        if (kind && kind !== "battle_roar") this.getCommonFlagPopLayer(kind, undefined, caption).preload();
         const gs = this.context.getGridSettings();
         const victimId = victim.getId(),
             thiefId = thief.getId();
@@ -1539,7 +1531,7 @@ export class CombatVisuals {
         void this.borrowedGracePops.spawn(
             victim.getFlagEffectAnchor(gs),
             gs.getCellSize(),
-            kind ? undefined : icon,
+            kind ? undefined : (icon ?? Texture.EMPTY),
             () => flag(victimId),
             () => flag(thiefId),
             () => {
@@ -1547,9 +1539,7 @@ export class CombatVisuals {
                 if (!unit || unit.isDead()) return;
                 unit.flashBuffApplied();
                 if (kind === "battle_roar") this.spawnBattleRoarPop(unit);
-                else if (kind && ogreSpellFlagKind(buffName))
-                    this.spawnCommonFlagPop(unit, kind, "combat", undefined, buffName);
-                else if (kind) this.spawnCommonFlagPop(unit, kind);
+                else if (kind) this.spawnCommonFlagPop(unit, kind, "combat", undefined, caption, true);
             },
         );
     }
@@ -1896,9 +1886,6 @@ export class CombatVisuals {
         const count = new PixiText({ text: "0", style: this.getCountStyle() });
         count.anchor.set(0.5);
         count.position.set(0, 55);
-        const miss = new PixiText({ text: "MISS", style: this.getMissStyle() });
-        miss.anchor.set(0.5);
-        miss.position.set(0, 110);
         const absorbedLabel = new PixiText({ text: "ABSORBED", style: this.getAbsorbedLabelStyle() });
         absorbedLabel.anchor.set(0.5);
         absorbedLabel.position.set(0, 165);
@@ -1914,7 +1901,7 @@ export class CombatVisuals {
         const stolenName = new PixiText({ text: "Ability", style: this.getStolenAbilityNameStyle() });
         stolenName.anchor.set(0.5);
         stolenName.position.set(0, 300);
-        container.addChild(dmg, count, miss, absorbedLabel, absorbedValue, stolenLabel, stolenName);
+        container.addChild(dmg, count, absorbedLabel, absorbedValue, stolenLabel, stolenName);
         // Far off-screen + barely visible: renders once (compiling the shader / uploading glyphs)
         // without any visible flash, then update() destroys it on the next tick.
         container.position.set(-100000, -100000);
@@ -1948,6 +1935,7 @@ export class CombatVisuals {
         if (!options?.keepDetachedOverlays) this.gravechains.clear();
         const keepDetachedOverlays = options?.keepDetachedOverlays ?? false;
         if (!keepDetachedOverlays) this.spellImpactGeneration += 1;
+        if (!keepDetachedOverlays) this.spellImpacts.cancel();
         if (!keepDetachedOverlays) this.flagOverlayLayout.clear();
         if (!keepDetachedOverlays) this.effectCaptions.length = 0;
         if (!keepDetachedOverlays) this.terrifyingGazePops?.clear();
@@ -3140,6 +3128,7 @@ export class CombatVisuals {
             undefined,
             undefined,
             (sample) => this.emitSpellAtmosphere(sample),
+            this.spellImpacts,
         ));
     }
     public spawnFireRing(target: WhirlpoolFootprint, area: WhirlpoolFootprint, hollow = true): void {
@@ -3159,12 +3148,13 @@ export class CombatVisuals {
         return this.spellImpactGeneration;
     }
     public hasPendingSpellImpacts(): boolean {
-        return this.spellFireParticles?.hasPendingImpacts ?? false;
+        return this.spellImpacts.active;
     }
     public waitForSpellImpacts(): Promise<boolean> {
-        return this.spellFireParticles?.waitForPendingImpacts() ?? Promise.resolve(true);
+        return this.spellImpacts.wait();
     }
     public cancelPendingSpellImpacts(): void {
+        this.spellImpacts.cancel();
         this.spellFireParticles?.cancelPendingImpacts();
     }
     public spawnFireballFlight(
@@ -3173,12 +3163,15 @@ export class CombatVisuals {
         ground: WhirlpoolFootprint,
         cellSize: number,
         onImpact: () => void,
+        onRelease?: () => void,
     ): number {
         return this.fireParticleLayer().fireball(
             from,
             { center: to, width: cellSize, height: cellSize },
             ground,
             onImpact,
+            undefined,
+            onRelease,
         );
     }
     public spawnFireStrikeArrow(
@@ -3188,6 +3181,7 @@ export class CombatVisuals {
         cellSize: number,
         source?: () => HoCMath.XY,
         onImpact?: () => void,
+        onRelease?: () => void,
     ): number {
         return this.fireParticleLayer().strike(
             from,
@@ -3195,6 +3189,8 @@ export class CombatVisuals {
             { center: ground, width: cellSize, height: cellSize * 0.65 },
             source,
             onImpact,
+            undefined,
+            onRelease,
         );
     }
     public spawnMeteorShower(
@@ -3798,7 +3794,7 @@ export class CombatVisuals {
         );
         void this.whirlpoolSprites.spawn(footprint);
     }
-    public spawnMagicMirrorRebound(from: HoCMath.XY, to: HoCMath.XY, cellSize: number): void {
+    public spawnMagicMirrorRebound(from: HoCMath.XY, to: HoCMath.XY, cellSize: number, onImpact?: () => void): void {
         // INTENDED main parity: show whose mirror returned the spell without enabling other archived VFX.
         const container = new Container();
         this.attachEffect(container, MIRROR_Z);
@@ -3816,9 +3812,12 @@ export class CombatVisuals {
             to: { x: to.x, y: to.y },
             cellSize,
             age: 0,
+            impact: onImpact ? this.spellImpacts.add(onImpact) : undefined,
         });
     }
     private stepMirrorRebounds(dt: number): void {
+        if (!this.mirrorRebounds.length) return;
+        const arrivals: PendingSpellImpact[] = [];
         for (let i = this.mirrorRebounds.length - 1; i >= 0; i--) {
             const rebound = this.mirrorRebounds[i];
             rebound.age += dt;
@@ -3883,7 +3882,14 @@ export class CombatVisuals {
             if (rebound.age >= Math.max(MIRROR_PANE_LIFE, MIRROR_BEAM_DELAY + MIRROR_BEAM_LIFE)) {
                 rebound.container.destroy({ children: true });
                 this.mirrorRebounds.splice(i, 1);
+                if (rebound.impact) arrivals.push(rebound.impact);
             }
+        }
+        try {
+            for (const impact of arrivals.reverse()) impact.present();
+        } catch (error) {
+            for (const impact of arrivals) impact.cancel();
+            throw error;
         }
     }
     public spawnWindSpear(points: readonly HoCMath.XY[], cellSize: number): void {
@@ -4437,8 +4443,13 @@ export class CombatVisuals {
         this.boardStretchCache = scale ? boardVerticalStretch(scale.x, scale.y) : 1;
         return this.boardStretchCache;
     }
-    public spawnFireforgedSwordBurn(center: HoCMath.XY, cellSize: number, dir?: HoCMath.XY): void {
-        this.fireParticleLayer().swordImpact(center, cellSize, dir);
+    public spawnFireforgedSwordBurn(
+        center: HoCMath.XY,
+        cellSize: number,
+        dir?: HoCMath.XY,
+        targetUnitId?: string,
+    ): void {
+        this.fireParticleLayer().swordImpact(center, cellSize, dir, targetUnitId);
     }
     public spawnFireWallCrossing(
         center: HoCMath.XY,

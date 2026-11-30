@@ -8,10 +8,11 @@ import { images } from "../../core/src/imageAssets";
 import { buffDebuffTextureName } from "../../core/src/pixi/PixiScene";
 import { effectCaption, EFFECT_FACTION_COLORS } from "../../core/src/scenes/effectCaptions";
 import { isPassiveEffectName } from "../../core/src/scenes/effect_pops";
+import { AI_TURN_BRAIN_STYLE } from "../../core/src/scenes/sandbox/AiTurnBrainLoop";
 import { BEHOLDER_DEBUFFS, beholderDebuffTextureName } from "../../core/src/scenes/sandbox/BeholderDebuffPops";
 import { BOAR_SALIVA_EFFECT } from "../../core/src/scenes/sandbox/BoarSalivaPops";
 import { beholderDebuffFramePose } from "../../core/src/scenes/sandbox/beholderDebuffRegistration";
-import { borrowedGraceFlagKind } from "../../core/src/scenes/sandbox/borrowedGraceTransfers";
+import { BORROWED_GRACE_HALO, borrowedGraceFlagKind } from "../../core/src/scenes/sandbox/borrowedGraceTransfers";
 import { statusFlagName, shouldShowStatusFlagPop } from "../../core/src/scenes/sandbox/combatStatusPopups";
 import { FLOATING_RESULT } from "../../core/src/scenes/sandbox/floatingCombatResult";
 import {
@@ -21,6 +22,7 @@ import {
     type FlagPopKind,
 } from "../../core/src/scenes/sandbox/CommonFlagPops";
 import { MAGIC_REFLECTION_EFFECT } from "../../core/src/scenes/sandbox/MagicReflectionPops";
+import { MISS_STEALTH } from "../../core/src/scenes/sandbox/missStealth";
 import { terrifyingGazeFragment } from "../../core/src/scenes/sandbox/TerrifyingGazePops";
 import {
     OVERHEAD_EFFECT_DURATION_MS,
@@ -87,7 +89,6 @@ for (const [kind, { url, meta }] of Object.entries(commonFlagPopArt)) {
 }
 clips["Mass Riot"] = clips.Riot;
 clips["Mass Magic Mirror"] = clips["Magic Mirror"];
-delete clips.Miss;
 addClip("Battle Roar", images.vfx_battle_roar_short_atlas, animationAtlases["Vfx Battle Roar"].short, "roar");
 addClip("Boar Saliva", BOAR_SALIVA_EFFECT.url, BOAR_SALIVA_EFFECT.meta);
 addClip("Magic Reflection", MAGIC_REFLECTION_EFFECT.url, MAGIC_REFLECTION_EFFECT.meta);
@@ -147,6 +148,18 @@ if (packaged) {
     await Promise.all([Bun.file(shader).delete(), Bun.file(texture).delete()]);
 }
 
+const brainMeta = animationAtlases["Vfx Ai Turn Brain"].loop;
+const brainUrl = images.vfx_ai_turn_brain_loop_atlas;
+const brainResource = basename(localImage(brainUrl));
+copyArt(brainUrl, join(atlasDir, brainResource));
+const aiTurnBrain = {
+    ...AI_TURN_BRAIN_STYLE,
+    ...brainMeta.layout,
+    resource: brainResource,
+    durations: brainMeta.frameDurationsMs,
+    pixelLimit: Math.max(brainMeta.atlasWidth, brainMeta.atlasHeight),
+};
+
 const statusNames = new Set([
     ...Object.keys(effects),
     ...Object.values(spells).flatMap((faction) => (typeof faction === "object" ? Object.keys(faction) : [])),
@@ -172,13 +185,16 @@ writeFileSync(
     join(output, "status-effects.json"),
     JSON.stringify({
         clips,
+        aiTurnBrain,
         passive,
         icons,
         colors,
         palette: EFFECT_FACTION_COLORS,
-        borrowedClips: [...statusNames].filter((name) => borrowedGraceFlagKind(name)),
+        borrowedClips: [...statusNames].filter((name) => clips[name] && borrowedGraceFlagKind(name)),
+        borrowedGraceHalo: BORROWED_GRACE_HALO,
         duration: OVERHEAD_EFFECT_DURATION_MS / 1000,
         appearanceSpeed: STATUS_EFFECT_APPEARANCE_SPEED,
         floatingResult: FLOATING_RESULT,
+        missStealth: MISS_STEALTH,
     }),
 );

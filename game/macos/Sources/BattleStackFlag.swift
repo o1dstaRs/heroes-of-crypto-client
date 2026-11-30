@@ -29,14 +29,13 @@ enum BattleStackFlag {
             upright.draw(Image(decorative: art, scale: 1),
                          in: CGRect(x: -width / 2, y: -height / 2, width: width, height: height))
         }
-        if team == .draw {
-            flag.fill(banner, with: .color(BattlePalette.color(0xd0d0d0)))
-        } else {
-            let palette = team == .player ? cloth.green : cloth.red
+        if let palette = cloth.palette(for: team) {
             let edge = BattlePalette.color(palette.edge)
             let tones = Gradient(colors: [edge, BattlePalette.color(palette.center), edge])
             flag.fill(banner, with: .linearGradient(tones, startPoint: CGPoint(x: left, y: 0),
                                                    endPoint: CGPoint(x: width / 2, y: 0)))
+        } else {
+            flag.fill(banner, with: .color(BattlePalette.color(0xd0d0d0)))
         }
 
         let panel = CGRect(x: left + cloth.panelLeft, y: -height / 2 + cloth.panelY,

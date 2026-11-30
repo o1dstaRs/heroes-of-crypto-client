@@ -4,6 +4,7 @@ import {
     ARBALESTER_BOLT_SPEED_MULTIPLIER,
     CANNON_PIERCING_FLIGHT_MULTIPLIER,
     CHAKRAM_FLIGHT_SPEED,
+    MEDUSA_SERPENT_ANCHOR,
     ORC_AXE_FLIGHT_SPEED,
     RANGED_FLIGHT_SPEED,
     RANGED_PROJECTILE_TEXTURE_KEYS as ART,
@@ -633,7 +634,7 @@ export class RangedProjectiles {
                     this.medusaArmSerpentFrames[0],
                     opts.serpentLength ?? cell * 0.65,
                 );
-                projectile.sprite.anchor.set(0.04, 0.5);
+                projectile.sprite.anchor.set(MEDUSA_SERPENT_ANCHOR.x, MEDUSA_SERPENT_ANCHOR.y);
             }
             // The shaft is subpixel at board scale. Keep its held length while giving the
             // flying arrow enough thickness to survive minification against the floor.

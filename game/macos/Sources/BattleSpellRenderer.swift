@@ -33,6 +33,7 @@ final class BattleSpellRenderer {
         enum Effect {
             case cast(BattleDamageCast)
             case crossing(BattleFireTraversal)
+            case sword(BattleSwordImpact)
         }
 
         let effect: Effect
@@ -43,6 +44,7 @@ final class BattleSpellRenderer {
             switch effect {
             case let .cast(cast): playbackStart.addingTimeInterval(cast.start)
             case let .crossing(move): playbackStart.addingTimeInterval(move.start)
+            case let .sword(impact): playbackStart.addingTimeInterval(impact.start)
             }
         }
 
@@ -50,6 +52,7 @@ final class BattleSpellRenderer {
             switch effect {
             case let .cast(cast): playbackStart.addingTimeInterval(cast.ends)
             case let .crossing(move): playbackStart.addingTimeInterval(move.ends)
+            case let .sword(impact): playbackStart.addingTimeInterval(impact.ends)
             }
         }
     }
@@ -125,6 +128,7 @@ final class BattleSpellRenderer {
         if playbackStart != playback.started {
             playbackStart = playback.started
             if playback.resetsCombatCues { clear() }
+            scheduled += playback.swordImpacts.map { Scheduled(effect: .sword($0), playbackStart: playback.started) }
             for action in playback.actions {
                 if let cast = action.damageCast, cast.spell != .fireWall {
                     scheduled.append(Scheduled(effect: .cast(cast), playbackStart: playback.started))
@@ -194,7 +198,7 @@ final class BattleSpellRenderer {
         let mirrors = scheduled.flatMap { event -> [Mirror] in
             guard case let .cast(cast) = event.effect, !cast.mirrors.isEmpty else { return [] }
             let age = now.timeIntervalSince(event.playbackStart) - cast.impact
-            guard age >= 0 && age < 0.44 else { return [] }
+            guard age >= 0 && age < BattleDamageCast.mirrorDuration else { return [] }
             @MainActor func body(_ stack: Stack) -> CGPoint {
                 spriteAnchor(stack, position: BattlefieldProjection.logicalCenter(stack.cells),
                              facing: stack.team == .player ? 1 : -1, projection: projection,
@@ -275,6 +279,14 @@ final class BattleSpellRenderer {
         let size = projection.spriteCellSize
         func coords(_ point: CGPoint) -> [String: CGFloat] { ["x": point.x, "y": -point.y] }
         let start = event.starts.timeIntervalSince1970 * 1000
+        if case let .sword(impact) = event.effect {
+            let origin = projection.point(x: impact.origin.x, y: impact.origin.y)
+            let target = spriteAnchor(impact.target, position: impact.position,
+                                      facing: impact.target.team == .player ? 1 : -1, projection: projection,
+                                      pose: CreaturePose(action: .idle, time: 0), x: 0.5, y: 0.5)
+            return ["kind": "Fireforged Sword Impact", "start": start, "size": size,
+                    "from": coords(origin), "to": coords(target), "targetUnitId": String(impact.target.id)]
+        }
         if case let .crossing(move) = event.effect {
             let cells = move.cells.map { cell in
                 ["cell": ["x": CGFloat(cell.x), "y": CGFloat(cell.y)], "center": coords(projection.center([cell]))]
@@ -439,8 +451,8 @@ final class BattleSpellRenderer {
             }
             pane.stroke(streak, with: .color(rim.opacity(0.75 * fade)), lineWidth: size * 0.03)
         }
-        guard mirror.age >= 0.1 else { return }
-        let progress = (mirror.age - 0.1) / 0.34
+        guard mirror.age >= BattleDamageCast.mirrorWindup else { return }
+        let progress = (mirror.age - BattleDamageCast.mirrorWindup) / BattleDamageCast.mirrorTravel
         let travel = 1 - (1 - progress) * (1 - progress)
         let fade = min(1, (1 - progress) / 0.3)
         let head = CGPoint(x: mirror.from.x + dx * travel, y: mirror.from.y + dy * travel)

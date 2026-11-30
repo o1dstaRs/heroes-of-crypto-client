@@ -54,7 +54,9 @@ struct BattleCombatOverlay {
         for id in statusRows.keys.sorted() {
             guard let row = statusRows[id], let first = row.first else { continue }
             let live = battle.stacks.first { $0.id == id }
-            let captured = row.first { $0.statusName == "Borrowed Grace" || $0.statusName == "Magic Reflection" }
+            let captured = row.first {
+                $0.statusName == "Borrowed Grace" || $0.statusName == "Magic Reflection" || $0.statusName == "Miss"
+            }
             guard let stack = live ?? captured?.stack else { continue }
             let position = live != nil && !reduceMotion ? playback.logicalPosition(stack, at: elapsed) :
                 live.map { BattlefieldProjection.logicalCenter($0.cells) } ?? captured?.position ?? first.position
@@ -199,7 +201,7 @@ struct BattleCombatOverlay {
         let progress: Double
 
         var compact: Bool { clip?.style == .beholder }
-        var hasCaption: Bool { !cue.borrowedIcon }
+        var hasCaption: Bool { !cue.borrowedIcon && clip?.style != .borrow }
         var captionSize: CGFloat { cell * (compact ? 0.20 : 0.25) }
         var captionWidth: CGFloat { cell * (compact ? 1 : 1.9) }
         var captionHeight: CGFloat { hasCaption ? captionSize * 2.4 + cell * 0.055 : 0 }
@@ -228,7 +230,7 @@ struct BattleCombatOverlay {
                 width = cell * 1.45 * 0.9
                 height = width
             case nil:
-                width = icon == nil ? 0 : cell * (cue.borrowedIcon ? 0.65 : 0.72)
+                width = cue.borrowedIcon ? cell * 0.65 : icon == nil ? 0 : cell * 0.72
                 height = width
             }
             return StatusTile(cue: cue, name: name, clip: clip, icon: icon, size: CGSize(width: width, height: height),
@@ -285,6 +287,20 @@ struct BattleCombatOverlay {
                 draw(art, at: artCenter, size: dimensions, in: context)
             }
         } else {
+            if tile.cue.borrowedIcon, let halo = BattleStatusEffects.bundled?.borrowedGraceHalo {
+                let pose = halo.sample(at: reduceMotion ? 0.16 : tile.progress)
+                if pose.opacity > 0 {
+                    for (radius, color, opacity, width) in [
+                        (pose.radius + halo.spread, halo.green, pose.opacity * 0.45, halo.stroke * 2),
+                        (pose.radius, halo.gold, pose.opacity, halo.stroke),
+                    ] {
+                        let r = tile.cell * radius
+                        let outline = Path(ellipseIn: CGRect(x: artCenter.x - r, y: artCenter.y - r, width: r * 2, height: r * 2))
+                        canvas.stroke(outline, with: .color(BattlePalette.color(color).opacity(opacity)),
+                                      lineWidth: tile.cell * width)
+                    }
+                }
+            }
             let alpha = if tile.cue.borrowedIcon { min(1, tile.progress / 0.12, (1 - tile.progress) / 0.24) }
                 else { min(1, tile.progress / (0.16 / 1.8 / 1.25), (1 - tile.progress) / 0.30) }
             context.opacity *= reduceMotion ? 1 : alpha

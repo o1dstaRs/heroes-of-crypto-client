@@ -69,7 +69,8 @@ struct SkirmishSmoke {
         try checkBattleLog(setup, resources: resources)
         try checkShotRange(setup, resources: resources)
         try checkInspectionDescriptions(opening.stacks)
-        try checkCounterattacks(setup, resources: resources)
+        try await checkCounterattacks(setup, resources: resources)
+        try checkRetaliationAfterMiss(setup, resources: resources)
         try checkRepeatedStrikes(setup, resources: resources)
         try checkTriumphantRoar(setup, resources: resources)
         try checkGargantuanSplash(setup, resources: resources)
@@ -92,7 +93,7 @@ struct SkirmishSmoke {
                 try checkCreatureBoardPlacement(URL(fileURLWithPath: path), artwork: artwork)
             }
             try checkProjectileAssets(url.deletingLastPathComponent())
-            try checkBowReleases(setup, resources: resources, artwork: artwork)
+            try checkProjectileReleases(setup, resources: resources, artwork: artwork)
             try require(BattlefieldAtlas.frame("vfx_pegasus_feather_atlas_v7.webp", columns: 2, rows: 2, index: 3) != nil &&
                         BattlefieldAtlas.frame("vfx_griffin_tornado_silver_v2.webp", columns: 3, rows: 1, index: 2) != nil,
                         "missing the Pegasus feather or Griffin debris atlas")
@@ -816,7 +817,7 @@ struct SkirmishSmoke {
                         "per-strike damage must add up to the engine's total")
             for (index, swing) in swings.enumerated() {
                 if kind == .shot {
-                    try require(swing.projectile != nil && swing.release.map { $0 < swing.impact } == true,
+                    try require(swing.projectile != nil && swing.shotFlight?.upperBound == swing.impact,
                                 "a committed shot had no flight")
                 }
                 if index > 0 {
@@ -937,12 +938,16 @@ struct SkirmishSmoke {
         try require(blocked.ready(), "could not start the two-obstacle shot fixture")
         let beforeObstacles = try turn(elf.name, in: blocked)
         try require(beforeObstacles.attackHighlightTargets.isEmpty, "a shot spent on two obstacles highlighted the enemy behind them")
-        try require(beforeObstacles.obstacleTargets.contains(farStone) && blocked.choose(farStone),
+        let playing = BattlefieldTurnPresentation.playing(activeID: nil)
+        try require(playing.obstacleTargets(in: beforeObstacles).isEmpty &&
+                    BattlefieldTurnPresentation.ready.obstacleTargets(in: beforeObstacles).contains(farStone),
+                    "an obstacle target should only be previewed after the turn handoff")
+        try require(blocked.choose(farStone),
                     "could not shoot at the two obstacles")
         let afterObstacles = try blocked.view()
         let byStone = BattlePlayback(moments: afterObstacles.moments, previous: beforeObstacles, next: afterObstacles)
         try require(byStone.actions.map(\.moment.aim) == [nearStone, farStone] &&
-                    byStone.actions.allSatisfy { $0.moment.kind == .obstacle && $0.release != nil } &&
+                    byStone.actions.allSatisfy { $0.moment.kind == .obstacle && $0.shotFlight != nil } &&
                     !afterObstacles.stones.contains(nearStone) && !afterObstacles.stones.contains(farStone),
                     "the obstacle projectiles must each fly to the stone they actually hit")
     }
@@ -987,15 +992,19 @@ struct SkirmishSmoke {
     }
 
     @MainActor
-    private static func checkCounterattacks(_ setup: SandboxSetup, resources: URL) throws {
+    private static func checkCounterattacks(_ setup: SandboxSetup, resources: URL) async throws {
         let configurator = try SandboxLoadoutEngine(resources: resources)
         let artwork = try BattlefieldArtwork.load(resources.appendingPathComponent("battlefield.json"))
         let placement = SandboxAugment.placement.rawValue
         let loadout = SandboxLoadout(augments: [placement: configurator.options.augmentLevels[placement, default: 0]])
-        for (creature, ranged) in [("Squire", false), ("Griffin", false), ("Arbalester", true)] {
+        let hasArtwork = Bundle.main.url(forResource: "animations", withExtension: "json") != nil
+        for (creature, opponent, ranged) in [("Squire", "Squire", false), ("Griffin", "Griffin", false),
+                                             ("Arbalester", "Arbalester", true), ("Arbalester", "Orc", true)] {
             let species = try setup.creatures.first { $0.name == creature }.unwrap("missing \(creature)")
+            let defendingSpecies = try setup.creatures.first { $0.name == opponent }.unwrap("missing \(opponent)")
             let stacks = [SandboxStack(creature: species.id, team: .player, amount: 70, x: 5, y: 8),
-                          SandboxStack(creature: species.id, team: .opponent, amount: 70, x: creature == "Griffin" ? 11 : 10, y: 8)]
+                          SandboxStack(creature: defendingSpecies.id, team: .opponent, amount: 70,
+                                       x: creature == "Griffin" || opponent == "Orc" ? 11 : 10, y: opponent == "Orc" ? 9 : 8)]
             let (duel, _) = try configurator.prepare(map: .normal, stacks: stacks, catalogue: setup.creatures,
                                                      loadouts: [.player: loadout, .opponent: loadout], automated: [])
             try require(duel.ready(), "could not start the \(creature) exchange")
@@ -1025,17 +1034,33 @@ struct SkirmishSmoke {
                 .unwrap("missing the responding animation")
             let pose: CreatureAction = ranged ? .attack : .meleeAttack
             try require(abs(reply.start - attack.moveEnd) < 0.001 && reply.pose == pose && attack.pose == pose &&
+                        playback.pose(for: attacker, elapsed: reply.start + 0.01, idleTime: 0, fallen: false).action == pose &&
                         playback.pose(for: target, elapsed: reply.start + 0.01, idleTime: 0, fallen: false).action == pose,
                         "the \(creature) response did not start with the attack")
+            for load in playback.prepareExchangeAssets() { await load.value }
+            if hasArtwork {
+                for stack in [attacker, target] {
+                    let opening = playback.pose(for: stack, elapsed: reply.start, idleTime: 0, fallen: false)
+                    try require(CreatureAnimation.frame(stack.name, pose: opening, inBackground: true)?.index == 0,
+                                "\(stack.name) has no drawable opening cel at the start of the exchange")
+                }
+            }
             if ranged {
                 try require(attack.projectile != nil && reply.projectile != nil &&
                             reply.release.map { $0 < reply.impact } == true, "the response lost its projectile")
-                for strike in [attack, reply] {
+                for (strike, shooter) in [(attack, attacker), (reply, target)] {
                     let origin = try strike.attackPosition.unwrap("missing the shot's origin")
                     let destination = try strike.target.unwrap("missing the shot's destination")
                     let release = try strike.release.unwrap("missing the shot's release")
-                    let flight = hypot(destination.x - origin.x, destination.y - origin.y) / 19.2
-                    try require(abs(strike.impact - release - flight) < 0.001, "Arbalester used the generic bolt speed")
+                    let speed = shooter.name == "Orc" ? 13.05 : 19.2
+                    let flight = hypot(destination.x - origin.x, destination.y - origin.y) / speed
+                    try require(abs(strike.impact - release - flight) < 0.001, "\(shooter.name) used the generic projectile speed")
+                    if hasArtwork {
+                        let windup = shooter.name == "Orc" ? 0.285 : 0.315
+                        try require(abs(release - strike.moveEnd - windup) < 0.001 &&
+                                    strike.projectile?.image(at: 0, inBackground: true) != nil,
+                                    "\(shooter.name) cannot draw its projectile at the web's release frame")
+                    }
                 }
             } else {
                 try require(attack.impact == attack.moveEnd && reply.impact == attack.moveEnd,
@@ -1082,6 +1107,54 @@ struct SkirmishSmoke {
             let flag = playback.flagStatus(for: defender, elapsed: reply.start + 0.01,
                                            now: playback.started.addingTimeInterval(reply.start + 0.01), reducedMotion: false)
             try require(flag.responded && !flag.immobilized, "the responder’s stack flag was missing its swords")
+        }
+    }
+
+    @MainActor
+    private static func checkRetaliationAfterMiss(_ setup: SandboxSetup, resources: URL) throws {
+        let configurator = try SandboxLoadoutEngine(resources: resources)
+        let scavenger = try setup.creatures.first { $0.name == "Scavenger" }.unwrap("missing Scavenger")
+        for (name, shielded) in [("Squire", false), ("Mermaid", true)] {
+            let creature = try setup.creatures.first { $0.name == name }.unwrap("missing \(name)")
+            let stacks = [SandboxStack(creature: creature.id, team: .player, amount: creature.amount, x: 3, y: 8),
+                          SandboxStack(creature: scavenger.id, team: .opponent, amount: scavenger.amount, x: 12, y: 8)]
+            let (battle, _) = try configurator.prepare(map: .normal, stacks: stacks, catalogue: setup.creatures,
+                                                       loadouts: [:], automated: [], boardSeed: 152)
+            try require(battle.ready(), "could not start the \(name) dodge fixture")
+            var before = try battle.view()
+            for _ in 0..<6 {
+                let active = try before.activeStack.unwrap("missing the active stack before the dodge")
+                let opponent = try before.stacks.first { $0.team != active.team }.unwrap("missing the opposing stack")
+                if before.attacks.contains(opponent.id) {
+                    if active.name == name { break }
+                    try require(battle.perform(.endTurn), "could not pass Scavenger's turn")
+                } else {
+                    let approach = try before.moves.min {
+                        distance(from: [$0], to: opponent.cells) < distance(from: [$1], to: opponent.cells)
+                    }.unwrap("missing a move toward the dodge exchange")
+                    try require(battle.choose(approach), "could not close for the dodge exchange")
+                }
+                before = try battle.view()
+            }
+            let attacker = try before.activeStack.unwrap("missing the dodged attacker")
+            let defender = try before.stacks.first { $0.name == scavenger.name }.unwrap("missing the dodging Scavenger")
+            let angle = try before.attackOptions.first { $0.target == defender.id }?.angles.first
+                .unwrap("missing the attack angle for the dodge")
+            try require(attacker.name == name && angle.map { battle.attack(defender.id, from: $0) } == true,
+                        "the attack on Scavenger was refused")
+            let after = try battle.view()
+            let swing = try after.moments.first { $0.kind == .melee }.unwrap("missing the dodged swing")
+            try require(swing.misses?.contains(.init(actor: attacker.id, target: defender.id)) == true &&
+                        swing.counterattack?.actor == defender.id && swing.counterattack?.spent == true,
+                        "Scavenger's dodge did not preserve the legal retaliation")
+            let damage = swing.healthChanges?.first { $0.target == attacker.id }?.delta ?? 0
+            try require(shielded ? damage == 0 : damage < 0, "the reply did not reach the attacking stack")
+            let playback = BattlePlayback(moments: after.moments, previous: before, next: after)
+            let opening = try playback.actions.first { $0.counterattack == nil }.unwrap("missing the opening pose")
+            let reply = try playback.actions.first { $0.counterattack?.actor == defender.id }.unwrap("missing the reply pose")
+            try require(reply.start == opening.moveEnd &&
+                        playback.pose(for: defender, elapsed: reply.start + 0.01, idleTime: 0, fallen: false).action == .meleeAttack,
+                        "Scavenger's retaliation stopped animating when the incoming attack missed")
         }
     }
 
@@ -1205,6 +1278,13 @@ struct SkirmishSmoke {
         let flight = try playback.actions.first { $0.moment.actor == wyvern.id }.unwrap("missing the Wyvern's flight")
         try require(playback.isMoving(wyvern, at: flight.start) && !playback.isMoving(wyvern, at: flight.moveEnd),
                     "the floor aura should clear during movement and return at the landing")
+        let playing = BattlefieldTurnPresentation.playing(activeID: playback.previousActive)
+        let outgoing = BattlefieldAura.visible(in: moved, selectedID: moved.active, hoveredID: tiger.id,
+                                               draggedID: nil, turn: playing)
+        let incoming = BattlefieldAura.visible(in: moved, selectedID: nil, hoveredID: nil, draggedID: nil)
+        try require(moved.active != turn.active && outgoing.map(\.owner.id) == [wyvern.id] &&
+                    incoming.allSatisfy { $0.owner.id == moved.active },
+                    "the incoming snapshot changed the active aura during the Wyvern's flight")
         try require(BattlefieldAura.visible(in: moved, selectedID: nil, hoveredID: tiger.id, draggedID: nil)
             .contains { $0.owner.id == tiger.id && $0.revealed }, "the White Tiger stayed disguised with an enemy in range")
     }
@@ -1526,12 +1606,16 @@ struct SkirmishSmoke {
                         abs(frame.foot - riderIdle.foot) < 0.001 && abs(frame.heightScale - riderIdle.heightScale) < 0.001,
                         "Wolf Rider \(pose.action.rawValue) changed the mount, facing or grounding on its first cel")
         }
-        for (creature, expectedScale) in [("Battle Mage", CGFloat(1152.0 / 768)), ("Griffin", 1024.0 / 768)] {
+        for (creature, expectedScale) in [("Battle Mage", CGFloat(1152.0 / 768)), ("Griffin", 1024.0 / 768),
+                                          ("Medusa", 1024.0 / 768)] {
             let standing = try CreatureAnimation.frame(creature, pose: CreaturePose(action: .idle, time: 0))
                 .unwrap("missing \(creature)'s standing frame")
             let directions: [String?] = [nil, "up", "down"]
             var poses = directions.map { CreaturePose(action: .meleeAttack, time: 0, verticalAttack: $0) }
             if creature == "Battle Mage" { poses.append(CreaturePose(action: .cast, time: 0)) }
+            if creature == "Medusa" {
+                poses += [CreaturePose(action: .hit, time: 0), CreaturePose(action: .death, time: 0)]
+            }
             for pose in poses {
                 let frame = try CreatureAnimation.frame(creature, pose: pose)
                     .unwrap("missing \(creature)'s \(pose.action.rawValue) frame")
@@ -2107,7 +2191,7 @@ struct SkirmishSmoke {
     }
 
     @MainActor
-    private static func checkBowReleases(_ setup: SandboxSetup, resources: URL, artwork: BattlefieldArtwork) throws {
+    private static func checkProjectileReleases(_ setup: SandboxSetup, resources: URL, artwork: BattlefieldArtwork) throws {
         let fixtures: [(String, Int, CGSize, [(String?, CGPoint, CGFloat)])] = [
             ("Dryad", 3, CGSize(width: 768, height: 768), [
                 (nil, CGPoint(x: 465.63, y: 224.16), 297.46),
@@ -2119,7 +2203,14 @@ struct SkirmishSmoke {
                 ("up", CGPoint(x: 953.212798, y: 399.118784), 350),
                 ("down", CGPoint(x: 1021.896009, y: 531.968296), 350),
             ]),
+            ("Medusa", 5, CGSize(width: 1024, height: 1024), [
+                (nil, CGPoint(x: 814, y: 328), 480),
+                ("up", CGPoint(x: 775, y: 243), 480),
+                ("down", CGPoint(x: 771, y: 463), 480),
+            ]),
         ]
+        let tail = try (BattleProjectile.forShooter("Medusa")?.anchor).unwrap("missing the serpent's tail anchor")
+        try require(tail.x == 0.04 && tail.y == 0.5, "anchor the serpent at its tail so it extends away from the palm")
         let projection = BattlefieldProjection(data: artwork, width: 932, height: 900, legacySize: 900)
         for (name, index, canvas, aim) in fixtures {
             let creature = try setup.creatures.first { $0.name == name }.unwrap("missing \(name)")
@@ -2129,10 +2220,10 @@ struct SkirmishSmoke {
                     .unwrap("missing \(name)'s release timing")
                 let pose = CreaturePose(action: .attack, time: release + 0.000_001, verticalAttack: direction)
                 let frame = try CreatureAnimation.frame(name, pose: pose).unwrap("missing \(name)'s release cel")
-                try require(frame.index == index, "\(name) released before the bowstring moved")
+                try require(frame.index == index, "\(name) launched on a different frame from the web")
                 for (position, facing) in [(CGPoint(x: 3.5, y: 6.5), 1.0), (CGPoint(x: 12.5, y: 10.5), -1.0)] {
-                    let flight = try CreatureAnimation.bowRelease(for: stack, at: position, direction: direction,
-                        facing: facing, projection: projection).unwrap("missing \(name)'s authored bow anchor")
+                    let flight = try CreatureAnimation.projectileRelease(for: stack, at: position, direction: direction,
+                        facing: facing, projection: projection).unwrap("missing \(name)'s authored launch point")
                     let body = CreatureAnimation.boardPresentation(stack, position: position, projection: projection, facing: facing)
                     let height = body.height * frame.heightScale
                     let width = height * CGFloat(frame.image.width) / CGFloat(frame.image.height) * body.widthScale * frame.widthRatio
@@ -2140,7 +2231,7 @@ struct SkirmishSmoke {
                     let y = body.ground.y + height * (pin.y / canvas.height - frame.foot)
                     try require(hypot(flight.point.x - x, flight.point.y - y) < 0.25 &&
                                 abs(flight.length - length * width / canvas.width) < 0.25,
-                                "\(name)'s arrow failed to line up with its \(direction ?? "straight") release cel")
+                                "\(name)'s projectile failed to line up with its \(direction ?? "straight") release cel")
                 }
             }
         }
@@ -2500,7 +2591,10 @@ struct SkirmishSmoke {
         let ray = try ranged.previewThrough(aim).unwrap("Through Shot did not offer an empty-tile ray")
         try require(before.canAimThrough == true && before.moves.isEmpty && ray.valid && ray.hits.map(\.target) == enemyIDs &&
                     abs(ray.end.x - 16) < 0.01, "the free ray missed a screened stack or stopped before the board edge")
-        try require(before.attackHighlightTargets == Set(enemyIDs), "Through Shot did not highlight both reachable enemies")
+        let playing = BattlefieldTurnPresentation.playing(activeID: nil)
+        try require(playing.attackTargets(in: before).isEmpty &&
+                    BattlefieldTurnPresentation.ready.attackTargets(in: before) == Set(enemyIDs),
+                    "Through Shot targets should appear when the shooter takes its turn")
         try require(ranged.previewThrough(CGPoint(x: -1, y: 0)) == nil && !ranged.fireThrough(CGPoint(x: -1, y: 0)),
                     "Through Shot accepted a pointer outside the grid")
         try require(ranged.fireThrough(aim), "the previewed Through Shot was refused")
@@ -2548,6 +2642,13 @@ struct SkirmishSmoke {
         let delivery = try (timing.actions.first?.damageCast).unwrap("Fire Strike lost its cast sequence")
         try require(delivery.release.map { $0 > delivery.start && $0 < delivery.impact } == true &&
                     timing.reactions[blocker.id]?.first?.start == delivery.impact, "Fire Strike damaged the target before its projectile arrived")
+        try require(timing.actions.allSatisfy { $0.shotFlight == nil }, "Fire Strike also drew a weapon projectile")
+        let strikeRelease = try delivery.release.unwrap("missing Fire Strike release")
+        let windupAim = timing.spellAimBeforeRelease(at: strikeRelease - 0.000_001)
+        try require(windupAim?.actor.id == armed.active && windupAim?.end == spell?.end?.point &&
+                    timing.spellAimBeforeRelease(at: strikeRelease) == nil &&
+                    timing.spellAimBeforeRelease(at: delivery.impact) == nil,
+                    "Fire Strike must retain the intercepted aim through windup and clear it at release")
 
         let neighbor = SandboxStack(creature: peasant.id, team: .opponent, amount: peasant.amount, x: 12, y: 9)
         let (blast, beforeBlast) = try start(fireballMage, extra: [neighbor])
@@ -2559,8 +2660,18 @@ struct SkirmishSmoke {
         let blastAim = armedBlast.spellTargets?.first { $0.target == blastTarget.id }
         try require(blastAim?.splash == screen.anchor && blastAim?.secondary.contains { $0.target == splashTarget.id && $0.damage > 0 } == true,
                     "the Fireball preview missed a stack next to the intercepted impact")
-        try require(blast.choose(rear.anchor) && (try blast.view()).moments.contains { $0.hurt?.contains(splashTarget.id) == true },
+        try require(blast.choose(rear.anchor), "the previewed Fireball was refused")
+        let afterBlast = try blast.view()
+        try require(afterBlast.moments.contains { $0.hurt?.contains(splashTarget.id) == true },
                     "the Fireball blast failed to hit its previewed splash target")
+        let blastPlayback = BattlePlayback(moments: afterBlast.moments, previous: armedBlast, next: afterBlast)
+        let flights = blastPlayback.actions.compactMap(\.damageCast).filter { $0.spell == .fireball }
+        try require(flights.count == 1 && flights[0].release.map { $0 < flights[0].impact } == true &&
+                    blastPlayback.actions.allSatisfy { $0.shotFlight == nil },
+                    "Fireball must use one spell flight without drawing a fallback weapon projectile")
+        let ballRelease = try flights[0].release.unwrap("missing Fireball release")
+        try require(blastPlayback.spellAimBeforeRelease(at: ballRelease) == nil,
+                    "the Fireball guide must be gone on its first flight frame")
     }
 
     static func distance(from: [Cell], to: [Cell]) -> Int {

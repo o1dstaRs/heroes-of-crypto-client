@@ -74,7 +74,7 @@ struct BattlefieldProjectileGuide: View {
     }
 
     private func drawMagic(in context: GraphicsContext, length: CGFloat, scale: CGFloat, positive: Bool, elapsed: TimeInterval) {
-        let index = Int(elapsed * 4 * 18) % 16
+        let (index, opacity) = BattleAimArtwork.magicHelixFrame(at: elapsed)
         guard let frame = BattlefieldAtlas.frame(BattleAimArtwork.helix, columns: 4, rows: 4, index: index,
                                                  inBackground: true, combat: true) else {
             let color = BattlePalette.color(positive ? 0x18e875 : 0xff3b12)
@@ -86,7 +86,7 @@ struct BattlefieldProjectileGuide: View {
         var beam = context
         beam.clip(to: Path(CGRect(x: 0, y: -height / 2, width: length, height: height)))
         beam.blendMode = .plusLighter
-        beam.opacity = 0.88 + 0.12 * sin(elapsed * 4 * 2 * .pi * 1.35)
+        beam.opacity = opacity
         for x in stride(from: 0, to: length, by: width) {
             beam.draw(Image(decorative: frame, scale: 1), in: CGRect(x: x, y: -height / 2, width: width, height: height))
         }

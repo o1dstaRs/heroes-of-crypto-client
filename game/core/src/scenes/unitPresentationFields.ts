@@ -77,6 +77,7 @@ const PRESENTATION_FIELDS = [
     "isShowingOrcBattleCryFrame",
     "isShowingScavengerFlourishFrame",
     "loadingPlaceholder",
+    "missStealthStartMs",
     "motionBlurFilter",
     "movementBadgeOffsetY",
     "oneShotAnim",

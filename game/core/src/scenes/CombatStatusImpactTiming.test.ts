@@ -393,6 +393,48 @@ test("Water Shield stays whole during the axe windup and flight and dissolves at
     await pending;
 });
 
+test.each([
+    { name: "Fairy", faction: "Nature", radial: false },
+    { name: "Harpy", faction: "Might", radial: false },
+    { name: "Hydra", faction: "Chaos", radial: true },
+])("$name's recorded absorb spends Water Shield before the next snapshot", async ({ name, faction, radial }) => {
+    const f = fixture(() => {}, "Mermaid", "Might");
+    const attacker = f.make(name, faction, TeamVals.LEFT, f.orc.getPosition().x);
+    const target = radial
+        ? f.make("Squire", "Life", TeamVals.RIGHT, f.victim.getPosition().x + gs.getStep())
+        : f.victim;
+    f.units.set(attacker.getId(), attacker);
+    f.units.set(target.getId(), target);
+    f.victim.trySeedWaterShield();
+    Object.assign(f.event, { attackerId: attacker.getId(), targetId: target.getId(), attackType: "melee" });
+    f.event.damage.hits = radial ? [] : [{ amount: 0, unitsDied: 0 }];
+    f.event.damage.secondary = [
+        {
+            source: "water_shield",
+            unitId: f.victim.getId(),
+            position: f.victim.getPosition(),
+            amount: 20,
+            unitsDied: 0,
+        },
+    ];
+    const held = f.scene.beginCombatStatusPresentation({ type: "melee_attack" });
+    f.scene.deferConsumedShieldsUntilImpact([f.event], held);
+    f.scene.combatVisuals.showFloatingAbsorbed = (
+        _position: unknown,
+        _amount: number,
+        _direction: unknown,
+        _loss: unknown,
+        unit: RenderableUnit,
+    ) => unit.presentCombatBuffsAtImpact();
+    const plan = f.scene.buildCombatExchange(attacker, target, f.event, new Map(), new Set());
+    expect(f.victim.hasPresentedBuff("Water Shield")).toBe(true);
+    await f.scene.playCombatExchange(attacker, target, f.event, plan, () => {});
+    expect(f.victim.hasPresentedBuff("Water Shield")).toBe(false);
+    f.victim.trySeedWaterShield();
+    expect(f.victim.hasStatusBuff("Water Shield")).toBe(false);
+    expect(f.victim.getDisplayedAmount()).toBe(10);
+});
+
 test.each(["miss", "water shield"])("a first %s cannot reveal the second axe's Stun", async (first) => {
     const f = fixture((unit) => unit.applyEffect(new EffectFactory().makeEffect("Stun")!));
     Object.assign(f.plan[0], { amount: 0, missed: first === "miss" });

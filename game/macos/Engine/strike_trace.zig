@@ -11,8 +11,6 @@ pub const Health = struct {
     hp: f64,
     amount: f64,
     anchor: st.Cell,
-    borrowed_grace: bool,
-    absolving_arrow: bool,
     abilities: st.AbilityMask,
     buffs: st.SpellList,
     debuffs: st.SpellListN(st.MAX_DEBUFFS),
@@ -41,8 +39,6 @@ pub const Snapshot = struct {
                 .hp = engine.cumulativeHp(unit),
                 .amount = unit.amount_alive,
                 .anchor = engine.baseCell(unit),
-                .borrowed_grace = unit.has(.borrowed_grace),
-                .absolving_arrow = unit.has(.absolving_arrow),
                 .abilities = unit.ability_mask,
                 .buffs = unit.buffs,
                 .debuffs = unit.debuffs,
@@ -73,8 +69,12 @@ pub const Aim = struct {
 };
 pub const Reply = struct { actor: u8, target: u8, spent: bool };
 pub const Miss = struct { actor: u8, target: u8 };
+pub const Cleanse = struct { actor: u8, target: u8, progress: f64 };
+pub const BorrowedBuff = struct { receiver: u8, donor: u8, spell: st.SpellId, laps: f64 };
 pub const RayContact = struct { target: u8, progress: f64 };
 pub const RangedKill = struct { actor: u8, target: u8 };
+pub const MirrorHit = struct { source: u8, target: u8, damage: f64, casualties: f64, lethal: bool };
+pub const SwordBurn = struct { source: u8, target: u8 };
 pub const FuseHit = struct { target: u8, damage: f64, casualties: f64, lethal: bool };
 pub const CapturedFuse = struct { source: u8, hits: std.ArrayList(FuseHit) = .empty };
 
@@ -119,6 +119,10 @@ pub const Strike = struct {
     aim: Aim,
     misses: [st.MAX_UNITS]Miss = undefined,
     miss_count: usize = 0,
+    cleanses: [st.MAX_UNITS]Cleanse = undefined,
+    cleanse_count: usize = 0,
+    borrowed_buffs: [st.MAX_UNITS]BorrowedBuff = undefined,
+    borrowed_buff_count: usize = 0,
     ray_contacts: [st.MAX_UNITS]RayContact = undefined,
     ray_contact_count: usize = 0,
     ranged_kills: [st.MAX_UNITS]RangedKill = undefined,
@@ -127,6 +131,8 @@ pub const Strike = struct {
     flight_start: usize,
     gaze_start: usize,
     gravechain_start: usize,
+    mirror_start: usize,
+    sword_start: usize,
     end: ?*const Snapshot = null,
 };
 
@@ -141,6 +147,8 @@ pub const Capture = struct {
     incomplete: bool = false,
     fuses: std.ArrayList(CapturedFuse) = .empty,
     gravechains: std.ArrayList(Gravechain) = .empty,
+    mirror_hits: std.ArrayList(MirrorHit) = .empty,
+    sword_burns: std.ArrayList(SwordBurn) = .empty,
 
     pub fn init(state: *const st.State, allocator: std.mem.Allocator) Capture {
         return .{ .state = state, .boundaries = std.heap.ArenaAllocator.init(allocator) };
@@ -151,6 +159,8 @@ pub const Capture = struct {
         self.incomplete = false;
         self.fuses = .empty;
         self.gravechains = .empty;
+        self.mirror_hits = .empty;
+        self.sword_burns = .empty;
         _ = self.boundaries.reset(.retain_capacity);
     }
 
@@ -193,6 +203,8 @@ pub fn begin(state: *const st.State, kind: Kind, aim: Aim) void {
         .flight_start = if (chakram.current) |trace| trace.flights.count else 0,
         .gaze_start = gaze.pending(state).len,
         .gravechain_start = capture.gravechains.items.len,
+        .mirror_start = capture.mirror_hits.items.len,
+        .sword_start = capture.sword_burns.items.len,
     };
     capture.count += 1;
 }
@@ -225,6 +237,29 @@ pub fn miss(state: *const st.State, actor: u8, target: u8) void {
     strike.miss_count += 1;
 }
 
+pub fn cleanse(state: *const st.State, actor: u8, target: u8, progress: f64) void {
+    const capture = captureFor(state) orelse return;
+    if (capture.count == 0) return;
+    const strike = &capture.strikes[capture.count - 1];
+    if (strike.cleanse_count == strike.cleanses.len) return;
+    strike.cleanses[strike.cleanse_count] = .{ .actor = state.units[actor].uid, .target = state.units[target].uid, .progress = progress };
+    strike.cleanse_count += 1;
+}
+
+pub fn recordBorrowedBuff(state: *const st.State, receiver: u8, donor: u8, buff: st.AppliedSpell) void {
+    const capture = captureFor(state) orelse return;
+    if (capture.count == 0) return;
+    const strike = &capture.strikes[capture.count - 1];
+    if (strike.borrowed_buff_count == strike.borrowed_buffs.len) return;
+    strike.borrowed_buffs[strike.borrowed_buff_count] = .{
+        .receiver = receiver,
+        .donor = donor,
+        .spell = buff.id,
+        .laps = buff.shownLaps(),
+    };
+    strike.borrowed_buff_count += 1;
+}
+
 pub fn rayContact(state: *const st.State, target: u8, progress: f64) void {
     const capture = captureFor(state) orelse return;
     if (capture.count == 0) return;
@@ -245,6 +280,23 @@ pub fn rangedKill(state: *const st.State, actor: u8, target: u8, damage: f64) vo
     if (strike.kind != .shot or strike.ranged_kill_count == strike.ranged_kills.len) return;
     strike.ranged_kills[strike.ranged_kill_count] = .{ .actor = source.uid, .target = victim.uid };
     strike.ranged_kill_count += 1;
+}
+
+pub fn recordMirrorHit(state: *const st.State, source: u8, target: u8, damage: f64, casualties: f64, lethal: bool) void {
+    const capture = captureFor(state) orelse return;
+    if (damage <= 0) return;
+    capture.mirror_hits.append(capture.boundaries.allocator(), .{
+        .source = source,
+        .target = target,
+        .damage = damage,
+        .casualties = casualties,
+        .lethal = lethal,
+    }) catch return;
+}
+
+pub fn recordSwordBurn(state: *const st.State, source: u8, target: u8) void {
+    const capture = captureFor(state) orelse return;
+    capture.sword_burns.append(capture.boundaries.allocator(), .{ .source = source, .target = target }) catch return;
 }
 
 pub fn beginFuse(state: *const st.State, source: u8) ?*CapturedFuse {

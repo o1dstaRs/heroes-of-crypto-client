@@ -2944,9 +2944,12 @@ export class HoverManager {
         }
         this.paintSpellBadge(this.localSpellBadge, opts);
     }
-    public clearSpellPreview(): void {
+    public clearSpellTrajectory(): void {
         if (this.spellBeam) this.safeClearGraphics(this.spellBeam);
         this.hideMagicAimDualHelix();
+    }
+    public clearSpellPreview(keepTrajectory = false): void {
+        if (!keepTrajectory) this.clearSpellTrajectory();
         if (this.localSpellBadge.badge) this.localSpellBadge.badge.visible = false;
     }
     public updateHoverSilhouette(boundsCenter: HoCMath.XY): void {

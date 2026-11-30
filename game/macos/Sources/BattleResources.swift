@@ -33,12 +33,12 @@ enum BattleResources {
         cache.totalCostLimit = 8 * 1024 * 1024
         return cache
     }()
-    private static let inspectorPortraits: NSCache<NSString, CGImage> = {
+    private static let portraitBitmaps: NSCache<NSString, CGImage> = {
         let cache = NSCache<NSString, CGImage>()
         cache.totalCostLimit = 64 * 1024 * 1024
         return cache
     }()
-    private static var inspectorLoads: [String: Task<CGImage?, Never>] = [:]
+    private static var portraitLoads: [String: Task<CGImage?, Never>] = [:]
     static let portraits: [String: Portrait] = {
         guard let url = Bundle.main.url(forResource: "portraits", withExtension: "json"),
               let data = try? Data(contentsOf: url) else { return [:] }
@@ -131,23 +131,43 @@ enum BattleResources {
     }
 
     static func inspectorPortrait(for name: String) -> CGImage? {
-        inspectorPortraits.object(forKey: name as NSString)
+        portraitBitmaps.object(forKey: "\(creature(name))_inspect" as NSString)
     }
 
     static func loadInspectorPortrait(for name: String, priority: TaskPriority = .userInitiated) async -> CGImage? {
-        if let cached = inspectorPortrait(for: name) { return cached }
-        if let load = inspectorLoads[name] { return await load.value }
-        guard let url = Bundle.main.url(forResource: "\(creature(name))_inspect", withExtension: "webp") else { return nil }
+        await loadPortraitBitmap("\(creature(name))_inspect", priority: priority)
+    }
 
+    static func loadSidebarPortrait(for name: String, priority: TaskPriority = .userInitiated) async -> SidebarPortraits.ReadyArtwork {
+        let layout = SidebarPortraits.artwork(for: name)
+        let portrait = portraits[name]
+        async let background = loadPortraitBitmap(portrait?.background, priority: priority)
+        let poster: CGImage? = if let page = layout?.animation?.pages.first {
+            await SidebarPortraits.frame(.init(page: page, index: 0), priority: priority)
+        } else { nil }
+        let cutout: CGImage? = if let poster { poster } else { await loadInspectorPortrait(for: name, priority: priority) }
+        let card: CGImage? = if cutout == nil || portrait?.framing.background == "soft" {
+            await loadPortraitBitmap("\(creature(name))_portrait", priority: priority)
+        } else { nil }
+        return .init(layout: layout, animation: poster == nil ? nil : layout?.animation,
+                     cutout: cutout, background: await background, card: card)
+    }
+
+    private static func loadPortraitBitmap(_ resource: String?, priority: TaskPriority) async -> CGImage? {
+        guard let resource else { return nil }
+        let key = resource as NSString
+        if let cached = portraitBitmaps.object(forKey: key) { return cached }
+        if let load = portraitLoads[resource] { return await load.value }
+        guard let url = Bundle.main.url(forResource: resource, withExtension: "webp") else { return nil }
         let load = Task {
             let bitmap = await Task.detached(priority: priority) { decodeBitmap(at: url) }.value
             if let bitmap {
-                inspectorPortraits.setObject(bitmap, forKey: name as NSString, cost: bitmap.bytesPerRow * bitmap.height)
+                portraitBitmaps.setObject(bitmap, forKey: key, cost: bitmap.bytesPerRow * bitmap.height)
             }
-            inspectorLoads.removeValue(forKey: name)
+            portraitLoads.removeValue(forKey: resource)
             return bitmap
         }
-        inspectorLoads[name] = load
+        portraitLoads[resource] = load
         return await load.value
     }
 
@@ -205,6 +225,10 @@ enum BattleResources {
 
     static func creature(_ name: String) -> String {
         name.lowercased().replacingOccurrences(of: " ", with: "_")
+    }
+
+    static func spellIconName(_ name: String) -> String {
+        "spell-\(creature(name))"
     }
 
     private static let stoneFrames = slicedStones("stones")

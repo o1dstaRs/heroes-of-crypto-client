@@ -118,7 +118,7 @@ if [[ "${1:-}" == "--test" ]]; then
         Sources/ElfIdleAppearance.swift Sources/NightmareIdleAppearance.swift Sources/GoblinKnightIdleAppearance.swift \
         Sources/LeprechaunAppearance.swift \
         Sources/FirePitRegistration.swift Sources/SandboxTurnClock.swift Sources/SandboxSetup.swift Sources/SandboxLoadouts.swift \
-        Sources/BattleFightSummary.swift Sources/UnitInspectionDescriptions.swift \
+        Sources/BattleFightSummary.swift Sources/UnitInspectionDescriptions.swift Sources/SidebarPortraitPlayback.swift \
         Tests/SkirmishSmoke.swift Tests/CreaturePlacementSmoke.swift Tests/DamageSpellSmoke.swift Tests/StatusEffectSmoke.swift \
         Tests/BattleLogSmoke.swift "$archive" -o "$smoke"
     "$smoke" "$contents/Resources/skirmish.json" "$placement_audit"
