@@ -183,7 +183,8 @@ struct BattlefieldSprites<Ground: View>: View {
                 if !playback.combatCues.isEmpty {
                     Canvas { context, size in
                         BattleCombatOverlay(playback: playback, projection: projection, battle: battle,
-                                            reduceMotion: reduceMotion, locale: locale, layout: combatOverlayLayout)
+                                            reduceMotion: reduceMotion, locale: locale, layout: combatOverlayLayout,
+                                            spellRenderer: spellRenderer)
                             .draw(at: timeline.date, size: size, in: context)
                     }
                 }
@@ -202,8 +203,8 @@ struct BattlefieldSprites<Ground: View>: View {
             BattleIceMaterial.prewarm()
             BattleWaterShield.prewarm()
             BattleStatusEffects.bundled?.aiTurnBrain?.prewarm()
+            spellRenderer.prewarm()
             if !reduceMotion {
-                spellRenderer.prewarm()
                 BattleCyclopsDeath.prewarm()
             }
         }

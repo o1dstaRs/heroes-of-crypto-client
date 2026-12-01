@@ -16,7 +16,6 @@ const kinds: FlagPopKind[] = [
     "ogre_riot",
     "ogre_magic_mirror",
     "paralysis",
-    "stun",
     "penetrating_bite",
     "piercing_spear",
     "empower",

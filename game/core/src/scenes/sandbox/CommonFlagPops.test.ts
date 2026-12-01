@@ -3,9 +3,92 @@ import { expect, spyOn, test } from "bun:test";
 import { Assets, Container, Sprite, Texture, TextureSource } from "pixi.js";
 import { animationAtlases } from "../../generated/animation_atlases";
 import { CommonFlagPops, commonFlagFrameAt } from "./CommonFlagPops";
+import { FlagMotionCel } from "./FlagMotionCel";
 import { isLazyCombatEffectAssetKey, isProductionOmittedAssetKey } from "../../pixi/imageAssetTiers";
 
 const meta = animationAtlases["Vfx Common Lucky"].pop;
+
+test("Dazed Halo keeps orbiting after the mace has faded, follows the flag and expires at 2950 ms", async () => {
+    const atlas = new Texture({ source: new TextureSource({ width: 1536, height: 1536 }) });
+    const load = spyOn(Assets, "load").mockResolvedValue(atlas as unknown as Record<string, unknown>);
+    const unload = spyOn(Assets, "unload").mockResolvedValue();
+    const root = new Container();
+    const anchor = { x: 20, y: 30 };
+    let now = 0;
+    const layer = new CommonFlagPops(
+        "stun",
+        (container) => root.addChild(container),
+        () => now,
+    );
+    try {
+        await layer.spawn("victim", anchor, 64, () => anchor);
+        const art = root.children[0].children[0] as FlagMotionCel;
+        expect(art).toBeInstanceOf(FlagMotionCel);
+        const mace = art.children[0].children.find((node): node is Sprite => node instanceof Sprite)!;
+        const orbitingStar = art.children[0].children.find((node) => node.zIndex === 1 || node.zIndex === 4)!;
+        now = 1500;
+        layer.update(0);
+        expect(mace.texture.frame.x).toBe(0);
+        expect(mace.texture.frame.y).toBe(0);
+        expect(mace.alpha).toBe(1);
+        const x = orbitingStar.x;
+        now = 2400;
+        anchor.x = 55;
+        layer.update(0);
+        expect(root.children[0].x).toBe(55);
+        expect(mace.alpha).toBe(0);
+        expect(orbitingStar.x).not.toBe(x);
+        expect(orbitingStar.alpha).toBeGreaterThan(0.5);
+        expect(art.captionOpacity).toBe(1);
+        now = 2950;
+        layer.update(0);
+        expect(layer.active).toBe(false);
+        expect(root.children).toHaveLength(0);
+    } finally {
+        layer.clear();
+        await Promise.resolve();
+        load.mockRestore();
+        unload.mockRestore();
+        root.destroy({ children: true });
+        atlas.destroy(true);
+    }
+});
+
+test("Triumphant Roar draws its own shockwaves and restarts on a later rally", async () => {
+    const load = spyOn(Assets, "load");
+    const root = new Container();
+    const anchor = { x: 20, y: 30 };
+    let now = 0;
+    const layer = new CommonFlagPops(
+        "triumphant_roar",
+        (container) => root.addChild(container),
+        () => now,
+    );
+    try {
+        await layer.spawn("ally", anchor, 64);
+        const art = root.children[0].children[0] as FlagMotionCel;
+        expect(art).toBeInstanceOf(FlagMotionCel);
+        expect(load).not.toHaveBeenCalled();
+        const waves = art.children[0].children.slice(0, 3);
+        now = 420;
+        layer.update(0);
+        expect(waves.every((wave) => wave.alpha > 0)).toBe(true);
+        expect(waves[0].scale.x).toBeGreaterThan(waves[2].scale.x);
+        await layer.spawn("ally", anchor, 64);
+        expect(waves.every((wave) => wave.alpha === 0)).toBe(true);
+        expect(root.children).toHaveLength(1);
+        now = 1719;
+        layer.update(0);
+        expect(layer.active).toBe(true);
+        now++;
+        layer.update(0);
+        expect(layer.active).toBe(false);
+    } finally {
+        layer.clear();
+        load.mockRestore();
+        root.destroy({ children: true });
+    }
+});
 
 test("a cold Shadow Touch atlas cannot replay the suppression cue after the hit is over", async () => {
     let resolve!: (texture: Texture) => void;

@@ -2,6 +2,7 @@ import type { Container as PixiContainer } from "pixi.js";
 
 import { animationAtlases } from "../../core/src/generated/animation_atlases";
 import { images } from "../../core/src/generated/image_imports";
+import { FLAG_MOTION_WIDTH, FlagMotionCel, type FlagMotionKind } from "../../core/src/scenes/sandbox/FlagMotionCel";
 import { FireWallLayer } from "../../core/src/scenes/sandbox/FireWallLayer";
 import {
     ABLAZE_EMBERS_PER_SECOND,
@@ -29,6 +30,7 @@ import {
     Filter,
     Graphics,
     materialPixels,
+    Rectangle,
     recordLayer,
     Sprite,
     Texture,
@@ -85,8 +87,34 @@ for (const [id, key, meta] of [
     [-1, images.vfx_ring_fire_hollow_burst_atlas, animationAtlases["Vfx Ring Fire Hollow"].burst],
     [-2, images.vfx_ring_fire_burst_atlas, animationAtlases["Vfx Ring Fire"].burst],
     [-3, images.vfx_meteor_shower_impact_atlas, animationAtlases["Vfx Meteor Shower"].impact],
+    [-4, images.vfx_stun_pop_atlas, animationAtlases["Vfx Stun"].pop],
 ] as const) {
     atlasSources.set(key, { id, width: meta.atlasWidth, height: meta.atlasHeight });
+}
+
+const stunMeta = animationAtlases["Vfx Stun"].pop;
+const maceFrame = new Texture({
+    source: atlasSources.get(images.vfx_stun_pop_atlas)!,
+    frame: new Rectangle(0, 0, stunMeta.frameWidth, stunMeta.frameHeight),
+});
+const flagMotions = {
+    stun: new FlagMotionCel(
+        "stun",
+        FLAG_MOTION_WIDTH,
+        maceFrame as unknown as ConstructorParameters<typeof FlagMotionCel>[2],
+    ),
+    triumphant_roar: new FlagMotionCel("triumphant_roar", FLAG_MOTION_WIDTH),
+};
+
+function sampleFlagMotion(kind: FlagMotionKind, ageMs: number, reducedMotion: boolean) {
+    const art = flagMotions[kind];
+    if (!art || !(ageMs >= 0 && ageMs < art.durationMs)) return undefined;
+    art.setAge(ageMs, reducedMotion);
+    const scale = 1 / FLAG_MOTION_WIDTH;
+    return {
+        commands: recordLayer(art as unknown as Container, [scale, 0, 0, scale, 0, 0]),
+        captionOpacity: art.captionOpacity,
+    };
 }
 
 const materials = createFireParticleMaterials();
@@ -361,6 +389,7 @@ Object.assign(globalThis, {
         materialPixels,
         begin,
         render,
+        sampleFlagMotion,
         sampleStunFeedback,
         endStunFrame,
         sampleIceShatter,

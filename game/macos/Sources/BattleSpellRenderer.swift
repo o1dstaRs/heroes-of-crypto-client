@@ -29,6 +29,11 @@ final class BattleSpellRenderer {
         let stars: Layer
     }
 
+    struct FlagMotionFrame {
+        let art: Layer
+        let captionOpacity: Double
+    }
+
     private struct Scheduled {
         enum Effect {
             case cast(BattleDamageCast)
@@ -110,6 +115,14 @@ final class BattleSpellRenderer {
               let commands = sample.forProperty("commands"), commands.isObject else { return nil }
         hasStunFeedback = true
         return StunFeedback(bodyX: CGFloat(bodyX), stars: Layer(depth: 0, commands: copyBuffer(commands)))
+    }
+
+    func flagMotion(_ kind: String, elapsed: TimeInterval, reduceMotion: Bool) -> FlagMotionFrame? {
+        if case .unprepared = runtimeState { prewarm() }
+        guard let sample = api?.invokeMethod("sampleFlagMotion", withArguments: [kind, elapsed * 1000, reduceMotion]),
+              let commands = sample.forProperty("commands"), commands.isObject,
+              let caption = sample.forProperty("captionOpacity")?.toDouble(), caption.isFinite else { return nil }
+        return FlagMotionFrame(art: Layer(depth: 0, commands: copyBuffer(commands)), captionOpacity: caption)
     }
 
     func endStunFrame() {

@@ -26,11 +26,13 @@ const artwork = [
     { id: -1, key: "vfx_ring_fire_hollow_burst_atlas", name: "Vfx Ring Fire Hollow", clip: "burst" },
     { id: -2, key: "vfx_ring_fire_burst_atlas", name: "Vfx Ring Fire", clip: "burst" },
     { id: -3, key: "vfx_meteor_shower_impact_atlas", name: "Vfx Meteor Shower", clip: "impact" },
+    { id: -4, key: "vfx_stun_pop_atlas", name: "Vfx Stun", clip: "pop" },
 ] as const;
 const atlases = [
     animationAtlases["Vfx Ring Fire Hollow"].burst,
     animationAtlases["Vfx Ring Fire"].burst,
     animationAtlases["Vfx Meteor Shower"].impact,
+    animationAtlases["Vfx Stun"].pop,
 ];
 const assets = Object.fromEntries(artwork.map(({ key }) => [key, key]));
 const metadata = Object.fromEntries(artwork.map(({ name, clip }, index) => [name, { [clip]: atlases[index] }]));
@@ -39,6 +41,8 @@ if (process.env.HOC_ANIMATIONS_LOC) {
     const directory = join(output, "Atlases");
     mkdirSync(directory, { recursive: true });
     for (const { key } of artwork) {
+        // The status bundler copies the existing mace atlas from the web's asset set.
+        if (key === "vfx_stun_pop_atlas") continue;
         copyFileSync(join(releases, key, "atlas", `${key}.webp`), join(directory, `${key}.webp`));
     }
 }

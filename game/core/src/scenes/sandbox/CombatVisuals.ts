@@ -77,6 +77,7 @@ import { CrusadePops } from "./CrusadePops";
 import { UnyieldingPowerPops } from "./UnyieldingPowerPops";
 import { showsEnchantedSkinShield } from "../enchantedSkinVisual";
 import { CommonFlagPops, type FlagPopKind } from "./CommonFlagPops";
+import { FlagMotionCel } from "./FlagMotionCel";
 import { shouldShowStatusFlagPop, statusFlagName, type FlagPopPresentation } from "./combatStatusPopups";
 import { ogreSpellFlagKind } from "../ogreSpellFlagEffects";
 import { addEffectCaption, updateEffectCaption, type EffectCaptionView } from "./EffectCaption";
@@ -750,7 +751,7 @@ export class CombatVisuals {
         for (const caption of this.effectCaptions) {
             updateEffectCaption(caption);
             const art = caption.owner.children.find((child) => child !== caption.root);
-            caption.root.alpha = art?.alpha ?? 1;
+            caption.root.alpha = art instanceof FlagMotionCel ? art.captionOpacity : (art?.alpha ?? 1);
         }
         const grid = this.context.getGridSettings?.();
         const minX = grid?.getMinX?.(),

@@ -2,10 +2,16 @@ import SwiftUI
 
 @MainActor
 struct BattleCombatOverlay {
+    fileprivate struct MotionKey: Hashable {
+        let kind: String
+        let elapsed: TimeInterval
+    }
+
     @MainActor
     final class Layout {
         fileprivate var flanks = [UUID: CGPoint]()
         fileprivate var numberShifts = [UUID: CGFloat]()
+        fileprivate var motionFrames = [MotionKey: BattleSpellRenderer.FlagMotionFrame]()
 
         fileprivate func retain(_ ids: Set<UUID>) {
             flanks = flanks.filter { ids.contains($0.key) }
@@ -19,6 +25,7 @@ struct BattleCombatOverlay {
     let reduceMotion: Bool
     let locale: Locale
     let layout: Layout
+    let spellRenderer: BattleSpellRenderer
 
     private static let resultStyle = BattleFloatingResult.style
     private static let damageFont = BattleGlyphFont(size: resultStyle.damage.fontSize, shadowDistance: resultStyle.damage.shadow.distance)
@@ -30,6 +37,7 @@ struct BattleCombatOverlay {
     }
 
     func draw(at now: Date, size: CGSize, in canvas: GraphicsContext) {
+        layout.motionFrames.removeAll(keepingCapacity: true)
         let visible = playback.combatCues.filter { now >= $0.started && now < $0.endsAt }
         layout.retain(Set(visible.map(\.id)))
         var numbers = [Int: [BattleCombatCue]]()
@@ -195,6 +203,7 @@ struct BattleCombatOverlay {
         let cue: BattleCombatCue
         let name: String
         let clip: BattleStatusEffects.Clip?
+        let motion: BattleStatusEffects.FlagMotion?
         let icon: String?
         let size: CGSize
         let cell: CGFloat
@@ -216,24 +225,28 @@ struct BattleCombatOverlay {
         return row.compactMap { cue in
             guard case let .status(name, kind) = cue.kind else { return nil }
             let clip = cue.statusClip
-            let icon = clip == nil && (cue.borrowedIcon || kind == .buff || name == "Dismorale") ? art?.icons[name] : nil
-            let width: CGFloat
-            let height: CGFloat
-            switch clip?.style {
-            case .beholder:
-                width = cell
-                height = cell
-            case .procedural:
-                width = cell * 1.45
-                height = width * 0.82
-            case .some:
-                width = cell * 1.45 * 0.9
-                height = width
-            case nil:
-                width = cue.borrowedIcon ? cell * 0.65 : icon == nil ? 0 : cell * 0.72
-                height = width
+            let motion = cue.statusMotion
+            let icon = motion == nil && clip == nil && (cue.borrowedIcon || kind == .buff || name == "Dismorale") ? art?.icons[name] : nil
+            let size: CGSize
+            if let motion {
+                let width = cell * 1.45 * 0.9
+                size = CGSize(width: width, height: width * motion.heightRatio)
+            } else {
+                switch clip?.style {
+                case .beholder:
+                    size = CGSize(width: cell, height: cell)
+                case .procedural:
+                    let width = cell * 1.45
+                    size = CGSize(width: width, height: width * 0.82)
+                case .some:
+                    let width = cell * 1.45 * 0.9
+                    size = CGSize(width: width, height: width)
+                case nil:
+                    let width = cue.borrowedIcon ? cell * 0.65 : icon == nil ? 0 : cell * 0.72
+                    size = CGSize(width: width, height: width)
+                }
             }
-            return StatusTile(cue: cue, name: name, clip: clip, icon: icon, size: CGSize(width: width, height: height),
+            return StatusTile(cue: cue, name: name, clip: clip, motion: motion, icon: icon, size: size,
                               cell: cell, progress: now.timeIntervalSince(cue.started) / cue.duration)
         }
     }
@@ -270,7 +283,18 @@ struct BattleCombatOverlay {
         var context = canvas
         var artCenter = CGPoint(x: center, y: bottom - tile.captionHeight - tile.size.height / 2)
         var dimensions = tile.size
-        if let clip = tile.clip,
+        if let motion = tile.motion {
+            let key = MotionKey(kind: motion.kind, elapsed: tile.progress * tile.cue.duration)
+            guard let frame = layout.motionFrames[key] ??
+                spellRenderer.flagMotion(key.kind, elapsed: key.elapsed, reduceMotion: reduceMotion) else { return }
+            // All allies rallied by one kill can share the same display list.
+            layout.motionFrames[key] = frame
+            var artContext = canvas
+            artContext.translateBy(x: artCenter.x, y: artCenter.y)
+            artContext.scaleBy(x: tile.size.width, y: tile.size.width)
+            spellRenderer.draw(frame.art, in: artContext)
+            context.opacity *= frame.captionOpacity
+        } else if let clip = tile.clip,
            let pose = clip.sample(at: tile.progress, appearanceSpeed: BattleStatusEffects.bundled?.appearanceSpeed ?? 1.25,
                                   reducedMotion: reduceMotion) {
             context.opacity *= pose.opacity

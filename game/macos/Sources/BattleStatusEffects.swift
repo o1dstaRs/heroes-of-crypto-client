@@ -87,6 +87,13 @@ struct BattleFloatingResult: Decodable {
 }
 
 struct BattleStatusEffects: Decodable {
+    struct FlagMotion: Decodable {
+        let kind: String
+        let duration: TimeInterval
+        let heightRatio: CGFloat
+        let restarts: Bool
+    }
+
     struct MissStealth: Decodable {
         let durationMs, peakMs, minimumOpacity: Double
 
@@ -216,6 +223,7 @@ struct BattleStatusEffects: Decodable {
     }
 
     let clips: [String: Clip]
+    let flagMotions: [String: FlagMotion]?
     let aiTurnBrain: AiTurnBrain?
     let passive: Set<String>
     let icons: [String: String]

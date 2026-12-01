@@ -49,7 +49,8 @@ struct BattleCombatCue {
     var duration: TimeInterval {
         switch kind {
         case .health: BattleFloatingResult.style.displayDuration
-        case .status: isDeepWoundsImpact ? BattleFloatingResult.style.duration : BattleStatusEffects.overheadDuration
+        case .status:
+            isDeepWoundsImpact ? BattleFloatingResult.style.duration : statusMotion?.duration ?? BattleStatusEffects.overheadDuration
         }
     }
 
@@ -65,6 +66,11 @@ struct BattleCombatCue {
     var statusClip: BattleStatusEffects.Clip? {
         guard !borrowedIcon, statusName != "Miss", let name = statusArt ?? statusName else { return nil }
         return BattleStatusEffects.bundled?.clips[name]
+    }
+
+    var statusMotion: BattleStatusEffects.FlagMotion? {
+        guard !borrowedIcon, let name = statusArt ?? statusName else { return nil }
+        return BattleStatusEffects.bundled?.flagMotions?[name]
     }
 }
 
@@ -288,11 +294,12 @@ struct BattlePlayback {
             let date = started.addingTimeInterval(time)
             let position = positions[stack.id] ?? BattlefieldProjection.logicalCenter(stack.cells)
             let clip = BattleStatusEffects.bundled?.clips[art ?? name]
-            if restart || (!borrowedIcon && clip != nil), let active = cues.lastIndex(where: {
+            let motion = BattleStatusEffects.bundled?.flagMotions?[art ?? name]
+            if restart || (!borrowedIcon && (clip != nil || motion != nil)), let active = cues.lastIndex(where: {
                 guard case let .status(visibleName, _) = $0.kind else { return false }
                 return $0.stack.id == stack.id && visibleName == name && $0.started <= date && $0.endsAt > date
             }) {
-                if restart || clip?.restarts == true { cues[active].replacedAt = date }
+                if restart || clip?.restarts == true || motion?.restarts == true { cues[active].replacedAt = date }
                 else { return }
             }
             cues.append(BattleCombatCue(stack: stack, position: position, kind: .status(name: name, kind: kind),

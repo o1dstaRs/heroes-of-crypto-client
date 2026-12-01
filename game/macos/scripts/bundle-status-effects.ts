@@ -16,6 +16,11 @@ import { BORROWED_GRACE_HALO, borrowedGraceFlagKind } from "../../core/src/scene
 import { statusFlagName, shouldShowStatusFlagPop } from "../../core/src/scenes/sandbox/combatStatusPopups";
 import { FLOATING_RESULT } from "../../core/src/scenes/sandbox/floatingCombatResult";
 import {
+    FLAG_MOTION_HEIGHT_RATIO,
+    FLAG_MOTIONS,
+    type FlagMotionKind,
+} from "../../core/src/scenes/sandbox/FlagMotionCel";
+import {
     commonFlagFades,
     commonFlagPopArt,
     commonFlagRestarts,
@@ -83,6 +88,11 @@ function addClip(name: string, url: string, meta: IAtlasAnimationMeta | undefine
 
 for (const [kind, { url, meta }] of Object.entries(commonFlagPopArt)) {
     if (!shouldShowStatusFlagPop(kind as FlagPopKind, "combat")) continue;
+    if (kind === "stun") {
+        // The shared renderer uses only the painted mace from the first cel.
+        copyArt(url, join(atlasDir, basename(localImage(url))));
+        continue;
+    }
     const clip = addClip(statusFlagName(kind as FlagPopKind), url, meta);
     clip.fades = commonFlagFades(kind as FlagPopKind);
     clip.restarts = commonFlagRestarts(kind as FlagPopKind);
@@ -160,12 +170,29 @@ const aiTurnBrain = {
     pixelLimit: Math.max(brainMeta.atlasWidth, brainMeta.atlasHeight),
 };
 
+const flagMotions = Object.fromEntries(
+    Object.entries(FLAG_MOTIONS).map(([key, motion]) => {
+        const kind = key as FlagMotionKind;
+        return [
+            statusFlagName(kind),
+            {
+                kind,
+                duration: motion.durationMs / 1000,
+                heightRatio: FLAG_MOTION_HEIGHT_RATIO,
+                restarts: commonFlagRestarts(kind),
+            },
+        ];
+    }),
+);
 const statusNames = new Set([
     ...Object.keys(effects),
     ...Object.values(spells).flatMap((faction) => (typeof faction === "object" ? Object.keys(faction) : [])),
     ...Object.keys(clips),
+    ...Object.keys(flagMotions),
 ]);
-const passive = [...statusNames, ...Object.keys(abilities)].filter((name) => !clips[name] && isPassiveEffectName(name));
+const passive = [...statusNames, ...Object.keys(abilities)].filter(
+    (name) => !clips[name] && !flagMotions[name] && isPassiveEffectName(name),
+);
 const colors = Object.fromEntries(
     Array.from(
         new Set([...statusNames, ...Object.keys(abilities)]),
@@ -185,6 +212,7 @@ writeFileSync(
     join(output, "status-effects.json"),
     JSON.stringify({
         clips,
+        flagMotions,
         aiTurnBrain,
         passive,
         icons,

@@ -987,7 +987,8 @@ struct SkirmishSmoke {
         let playback = BattlePlayback(moments: after.moments, previous: before, next: after)
         let cues = playback.combatCues.filter { $0.statusName == "Triumphant Roar" }
         try require(Set(cues.map(\.stack.id)) == Set(allies.map(\.id)) &&
-                    cues.allSatisfy { abs($0.started.timeIntervalSince(playback.started) - playback.impactTime) < 0.001 },
+                    cues.allSatisfy { $0.statusMotion?.kind == "triumphant_roar" &&
+                        abs($0.started.timeIntervalSince(playback.started) - playback.impactTime) < 0.001 },
                     "an ally missed its rally animation at impact")
     }
 

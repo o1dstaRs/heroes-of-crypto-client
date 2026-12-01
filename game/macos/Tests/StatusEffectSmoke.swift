@@ -7,6 +7,11 @@ extension SkirmishSmoke {
     @MainActor
     static func checkStatusEffects(_ setup: SandboxSetup, resources: URL) throws {
         let art = try BattleStatusEffects.load(resources.appendingPathComponent("status-effects.json"))
+        let motions = try art.flagMotions.unwrap("missing the web flag animations")
+        try require(motions["Stun"]?.kind == "stun" && motions["Stun"]?.duration == 2.95 &&
+                    motions["Triumphant Roar"]?.kind == "triumphant_roar" && motions["Triumphant Roar"]?.restarts == true &&
+                    art.clips["Stun"] == nil && art.clips["Triumphant Roar"] == nil,
+                    "Stun and Triumphant Roar must route to the shared flag animations")
         let brain = try art.aiTurnBrain.unwrap("missing the web AI turn animation")
         try require(brain.durationMs == 650 && brain.cols == 4 && brain.rows == 2 && brain.durations.count == 8 &&
                     brain.frame(at: 0, reducedMotion: false) == 0 && brain.frame(at: 0.33, reducedMotion: false) == 4 &&
@@ -66,6 +71,11 @@ extension SkirmishSmoke {
                     art.clips["Quagmire"]?.registration?.count == 16 && art.icons["Morale"] == "morale_256",
                     "reduced-motion, Beholder registration, or morale art is missing")
         if Bundle.main.url(forResource: "animations", withExtension: "json") != nil {
+            let spellArt = try BattleDamageSpellRules.bundled.unwrap("missing shared combat artwork")
+            let mace = try spellArt.atlases.first { $0.resource == "vfx_stun_pop_atlas.webp" }
+                .unwrap("missing the Dazed Halo mace atlas")
+            try require(BattlefieldAtlas.frame(mace.resource, columns: mace.cols, rows: mace.rows, index: 0) != nil,
+                        "the Dazed Halo mace cel could not be drawn offline")
             for index in brain.durations.indices {
                 try require(BattlefieldAtlas.frame(brain.resource, columns: brain.cols, rows: brain.rows, index: index,
                                                    maxDimension: brain.pixelLimit) != nil,
@@ -294,6 +304,23 @@ extension SkirmishSmoke {
 
         let js = try JSContext().unwrap("the status renderer had no JavaScript context")
         js.evaluateScript(try String(contentsOf: resources.appendingPathComponent("damage-spells.js"), encoding: .utf8))
+        let motionResult = js.evaluateScript("""
+            (() => {
+                const {sampleFlagMotion: sample} = hocSpellEffects;
+                const start = sample('stun', 0, false);
+                const held = sample('stun', 1500, false);
+                const tail = sample('stun', 2500, false);
+                if (start.commands.length || !held.commands.includes(-4) || !tail.commands.length ||
+                    tail.commands.includes(-4) || tail.captionOpacity !== 1 || sample('stun', 2950, false)) return false;
+                const still = sample('stun', 800, true);
+                if (String(still.commands) !== String(sample('stun', 1300, true).commands)) return false;
+                const roar = sample('triumphant_roar', 420, false);
+                return roar.commands.length > 0 && roar.captionOpacity === 1 &&
+                    String(roar.commands) !== String(sample('triumphant_roar', 550, false).commands) &&
+                    !sample('triumphant_roar', 1300, false);
+            })();
+            """)?.toBool()
+        try require(motionResult == true, "the native flag renderer lost the shared mace, orbits or roar waves")
         let starResult = js.evaluateScript("""
             (() => {
                 const {sampleStunFeedback: sample, endStunFrame: finish} = hocSpellEffects;
@@ -349,6 +376,12 @@ extension SkirmishSmoke {
             else { continue }
             let playback = BattlePlayback(moments: after.moments, previous: before, next: after)
             let impact = playback.impactTime(for: victim)
+            let halo = try playback.combatCues.first {
+                $0.statusName == "Stun" && $0.stack.id == victim.id
+            }.unwrap("the Orc's arrow did not cue Dazed Halo")
+            try require(halo.statusMotion?.kind == "stun" && halo.duration == 2.95 &&
+                        abs(halo.started.timeIntervalSince(playback.started) - impact) < 0.001,
+                        "Dazed Halo must start on arrow contact and use the longer visual timer")
             func stunned(at elapsed: TimeInterval) -> Bool {
                 playback.flagStatus(for: victim, elapsed: elapsed, now: playback.started.addingTimeInterval(elapsed),
                                     reducedMotion: false).stunned
