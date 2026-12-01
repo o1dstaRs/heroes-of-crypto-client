@@ -106,11 +106,21 @@ private struct WebCreaturePlacement: Decodable {
         let landing: [Landing]
     }
 
+    struct Death: Decodable {
+        struct Frame: Decodable {
+            let xCells, yCells, anchorX, foot: CGFloat
+            let pixelWidth, pixelHeight: Int
+        }
+        let holdsMs: [Double]
+        let framing: [Frame]
+    }
+
     let standing: Standing
     let cases: [Sample]
     let canvasInset: CanvasInset?
     let flagAnimation: FlagAnimation
     let walk: Walk?
+    let death: Death
 
     struct CanvasInset: Decodable {
         let x: CGFloat
@@ -135,6 +145,7 @@ func checkCreatureBoardPlacement(_ reference: URL, artwork: BattlefieldArtwork) 
         throw EngineError(message: "The web placement audit must include every bundled creature, including summons.")
     }
     var failures = [String]()
+    var deathCels = 0
     func coordinates(_ lhs: CGPoint, _ rhs: CGPoint) -> CGFloat { max(abs(lhs.x - rhs.x), abs(lhs.y - rhs.y)) }
     func bodyRect(_ origin: CGPoint, canvas: CGSize, anchorX: CGFloat, foot: CGFloat, facing: CGFloat) -> CGRect {
         CGRect(x: origin.x - canvas.width * (facing > 0 ? anchorX : 1 - anchorX),
@@ -147,6 +158,7 @@ func checkCreatureBoardPlacement(_ reference: URL, artwork: BattlefieldArtwork) 
             continue
         }
         let footprint = Footprint(width: web.standing.width, height: web.standing.height)
+        deathCels += try checkDeath(name, death: web.death, footprint: footprint, artwork: artwork)
         if let walk = web.walk { try checkWalk(name, walk: walk, footprint: footprint, artwork: artwork) }
         var bodyError: CGFloat = 0
         var castError: CGFloat = 0
@@ -233,6 +245,50 @@ func checkCreatureBoardPlacement(_ reference: URL, artwork: BattlefieldArtwork) 
     guard failures.isEmpty else {
         throw EngineError(message: "\(failures.count) creatures differ from the web: \(failures.joined(separator: "; "))")
     }
+    print("Death parity checked \(deathCels) cels across \(roster.count) units.")
+}
+
+@MainActor
+private func checkDeath(_ creature: String, death: WebCreaturePlacement.Death, footprint: Footprint,
+                        artwork: BattlefieldArtwork) throws -> Int {
+    let projection = BattlefieldProjection(data: artwork, width: 16, height: 16, legacySize: 16)
+    let position = CGPoint(x: 8, y: 1 + CGFloat(footprint.height) / 2)
+    let body = CreatureAnimation.boardPresentation(creature, footprint: footprint, position: position,
+                                                    projection: projection, facing: 1)
+    let duration = death.holdsMs.reduce(0, +) / 1000
+    guard !death.framing.isEmpty, death.framing.count == death.holdsMs.count,
+          let timing = CreatureAnimation.timing(for: creature, action: .death, direction: nil),
+          abs(timing.duration - duration) < 0.000001 else {
+        throw EngineError(message: "\(creature) has different death timing from the web.")
+    }
+    var start = 0.0
+    for (index, reference) in death.framing.enumerated() {
+        let hold = death.holdsMs[index] / 1000
+        let opening = CreaturePose(action: .death, time: start + 0.000001, playbackDuration: duration)
+        let closing = CreaturePose(action: .death, time: start + hold - 0.000001, playbackDuration: duration)
+        guard let frame = CreatureAnimation.frame(creature, pose: opening),
+              frame.action == .death, frame.index == index,
+              CreatureAnimation.frame(creature, pose: closing, inBackground: true)?.index == index else {
+            throw EngineError(message: "\(creature) missed death cel \(index) or its authored hold.")
+        }
+        guard frame.image.width == reference.pixelWidth, frame.image.height == reference.pixelHeight else {
+            throw EngineError(message: "\(creature) death cel \(index) decoded at \(frame.image.width)×\(frame.image.height), expected \(reference.pixelWidth)×\(reference.pixelHeight).")
+        }
+        let size = body.canvasSize(for: frame)
+        let aspect = CGFloat(frame.image.width) / CGFloat(frame.image.height) * (frame.trim.map { $0.height / $0.width } ?? 1)
+        let cell = projection.spriteCellSize
+        let error = max(abs(size.width / (aspect * cell) - reference.xCells), abs(size.height / cell - reference.yCells),
+                        abs(frame.anchorX - reference.anchorX), abs(frame.foot - reference.foot))
+        guard error < 0.0001 else {
+            throw EngineError(message: "\(creature) death cel \(index) differs in board size or anchoring from the web (\(error)).")
+        }
+        start += hold
+    }
+    let expired = CreaturePose(action: .death, time: duration + 0.000001)
+    guard CreatureAnimation.frame(creature, pose: expired) == nil else {
+        throw EngineError(message: "\(creature)'s death outlasted its final web hold.")
+    }
+    return death.framing.count
 }
 
 @MainActor

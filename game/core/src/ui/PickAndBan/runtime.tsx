@@ -2,7 +2,8 @@ import { useGameLayout } from "../mobile/GameViewport";
 import { readGameViewport } from "../../viewport/gameViewport";
 import { registerBattleSystemControls } from "../social/systemControlsMode";
 import { useReportPremiumSearchMatch } from "../premium/PremiumSearchMatchContext";
-import { PremiumContext, PremiumDraftBanner, PremiumMark, usePremiumAdvisor } from "../premium/PremiumAdvisor";
+import { PremiumContext, PremiumDraftGuide, PremiumMark, usePremiumAdvisor } from "../premium/PremiumAdvisor";
+import { PremiumSearchSlot, usePremiumSearchVisible } from "../premium/PremiumSearch";
 import { usePremiumCapability } from "../premium/usePremiumPreference";
 import {
     AllAbilities,
@@ -2859,6 +2860,8 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
     } = usePickBanEvents();
     const { doctrine: sendDoctrine, pickPair, pick, artifact } = useAuthContext();
     const premiumDraftEnabled = usePremiumCapability("draft");
+    const premiumChatEnabled = usePremiumCapability("chat");
+    const premiumGuideVisible = usePremiumSearchVisible();
     const premium = usePremiumAdvisor(gameId, phaseIdentity, premiumDraftEnabled);
     useReportPremiumSearchMatch(
         gameId,
@@ -3212,6 +3215,23 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
         : isCommitPhase && userTeam && commitWaiting
           ? COMMIT_WAITING_LABEL
           : title(pickPhase, requiredLevel);
+    const adviceKind =
+        pickPhase === PickPhaseVals.PICK
+            ? "creature"
+            : pickPhase === PickPhaseVals.INITIAL_PICK
+              ? "bundle"
+              : pickPhase === PickPhaseVals.ARTIFACT_2
+                ? "artifact"
+                : undefined;
+    const draftAdvice = adviceKind && !commitWaiting && premium.advice?.entitlement.active ? premium.advice : undefined;
+    const focusedChoice =
+        adviceKind === "creature"
+            ? inspectedId || pendingPick
+            : adviceKind === "artifact"
+              ? inspectedArtifact?.tier === 2
+                  ? inspectedArtifact.id
+                  : pendingArtifact
+              : pendingBundle;
 
     let panel: React.ReactNode = <CircularProgress />;
     if (pickPhase < 0) {
@@ -3302,7 +3322,7 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
     }
 
     return (
-        <PremiumContext.Provider value={premium.advice}>
+        <PremiumContext.Provider value={draftAdvice}>
             <Sheet variant="solid" sx={draftShellSx} data-touch-draft-shell={touch || undefined}>
                 {!touch && <PickLanternFire slot={0} />}
                 {!touch && <PickLanternFire slot={1} />}
@@ -3522,7 +3542,35 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
                                 overflow: "visible",
                             }}
                         >
-                            {userTeam ? panel : null}
+                            {!userTeam ? null : adviceKind ? (
+                                <PremiumDraftGuide
+                                    advice={draftAdvice}
+                                    retainedAdvice={premium.retainedAdvice}
+                                    kind={adviceKind}
+                                    phaseKey={phaseIdentity}
+                                    focusedValue={focusedChoice}
+                                    touch={touch}
+                                    guideControl={
+                                        premiumChatEnabled && premiumGuideVisible ? (
+                                            <PremiumSearchSlot draft />
+                                        ) : undefined
+                                    }
+                                    draft={{
+                                        gameId,
+                                        doctrine,
+                                        revealedMap: mapType,
+                                        picked,
+                                        opponentPicked,
+                                        artifactTier1,
+                                        artifactTier2,
+                                        isYourTurn: !commitWaiting,
+                                    }}
+                                >
+                                    {panel}
+                                </PremiumDraftGuide>
+                            ) : (
+                                panel
+                            )}
                         </Box>
 
                         {userTeam && isCommitPhase && pickPhase >= 0 && (
@@ -3627,20 +3675,6 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
                 {/* The corner the Rules link used to own: the draft's only destructive action, kept small and
                 far away from the cards it would otherwise sit under. */}
                 {systemControl && <GameCornerSlot>{systemControl}</GameCornerSlot>}
-                <PremiumDraftBanner
-                    advice={premium.advice}
-                    retainedAdvice={premium.retainedAdvice}
-                    draft={{
-                        gameId,
-                        doctrine,
-                        revealedMap: mapType,
-                        picked,
-                        opponentPicked,
-                        artifactTier1,
-                        artifactTier2,
-                        isYourTurn,
-                    }}
-                />
             </Sheet>
         </PremiumContext.Provider>
     );

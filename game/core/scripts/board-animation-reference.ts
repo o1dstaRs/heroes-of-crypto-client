@@ -27,17 +27,23 @@ export interface BoardAtlasFrame {
     rows: number;
     index: number;
     trim?: { x: number; y: number; width: number; height: number };
+    maxDimension?: number;
 }
 
 type BoardCanvasScale = { xCells: number; yCells: number; square: boolean };
 
-interface BoardWalkFrame extends BoardCanvasScale {
+interface BoardFramePlacement extends BoardCanvasScale {
     anchorX: number;
     foot: number;
 }
 
+interface BoardDeathFrame extends BoardFramePlacement {
+    pixelWidth: number;
+    pixelHeight: number;
+}
+
 interface BoardWalkReference {
-    framing: (BoardWalkFrame | null)[];
+    framing: (BoardFramePlacement | null)[];
     introHoldsMs: number[];
     landing: { index: number; holdMs: number }[];
     travel: { index: number; timeMs: number; distance: number }[];
@@ -116,6 +122,7 @@ interface BoardAtlasClip {
     footAnchorY: number;
     walk?: AtlasPlayback["walk"];
     walkReference?: BoardWalkReference;
+    deathFraming?: BoardDeathFrame[];
     idleFraming?: BoardCanvasScale & {
         anchorX: number;
         foot: number;
@@ -158,7 +165,7 @@ function captureWalkReference(
     playback: AtlasPlayback,
     standing: BoardStandingPlacement,
 ): BoardWalkReference {
-    const framing = Array<BoardWalkFrame | null>(playback.frames.length).fill(null);
+    const framing = Array<BoardFramePlacement | null>(playback.frames.length).fill(null);
     const introHoldsMs = Array<number>(playback.walk?.first ?? 0).fill(0);
     const landing: BoardWalkReference["landing"] = [];
     const travel: BoardWalkReference["travel"] = [];
@@ -608,7 +615,39 @@ export function boardAnimationReferences(
                         const playback = unit.getAnimationAtlasPlayback("action");
                         if (playback) {
                             const clip = capture(playback);
-                            if (action.includes("attack") || action === "cast") {
+                            if (action === "death") {
+                                const standing = clips.idle?.standingPlacement;
+                                if (!standing) throw new Error(`Missing standing reference for ${name}.`);
+                                const ground = unit.getProjectileGroundPoint(grid);
+                                const originX = ground.x + standing.offsetXCells * size;
+                                const originY = ground.y - standing.offsetYCells * size;
+                                let elapsed = 0;
+                                let previousSample = 0;
+                                clip.deathFraming = playback.frames.map((texture, index) => {
+                                    const hold = playback.holdsMs[index];
+                                    const sample = elapsed + hold / 2;
+                                    // The board's 60 Hz loop passes the legacy 1/240 step to the sprite.
+                                    unit.stepSpawnAnimation((sample - previousSample) / 4000);
+                                    unit.ensureVisual(root, grid, sample);
+                                    const pose = unit.getBattlefieldPreviewAt(unit.getPosition(), grid);
+                                    if (pose?.texture !== texture) {
+                                        throw new Error(
+                                            `Could not sample ${name}'s death cel ${index} at ${sample} ms.`,
+                                        );
+                                    }
+                                    elapsed += hold;
+                                    previousSample = sample;
+                                    return {
+                                        ...canvasScale(pose),
+                                        anchorX: pose.anchorX + (originX - pose.x) / (pose.scaleX * texture.width),
+                                        foot:
+                                            pose.anchorY +
+                                            (pose.y - originY) / (Math.abs(pose.scaleY) * texture.height),
+                                        pixelWidth: texture.frame.width,
+                                        pixelHeight: texture.frame.height,
+                                    };
+                                });
+                            } else if (action.includes("attack") || action === "cast") {
                                 // Keep the browser's padded canvas at its authored size around the standing figure.
                                 unit.ensureVisual(root, grid, 0);
                                 const pose = unit.getBattlefieldPreviewAt(unit.getPosition(), grid);

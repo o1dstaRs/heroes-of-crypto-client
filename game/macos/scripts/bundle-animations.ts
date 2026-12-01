@@ -28,7 +28,13 @@ import {
 import { resolveAnimationsOutputLocation } from "../../core/src/assetLocations";
 import { animationAtlases as generatedAtlases } from "../../core/src/generated/animation_atlases";
 import { approvedAnimationAssetKeysForUnit } from "../../core/src/pixi/creatureAnimationSettings";
+import halfBodyAtlases from "../../core/src/pixi/halfBodyAtlases.json";
 import q93Atlases from "../../core/src/pixi/q93Atlases.json";
+import {
+    halfTransportCandidateKeys,
+    isPrebuiltHalfAtlasKey,
+    isRuntimeHalvedAtlasKey,
+} from "../../core/src/pixi/runtimeAtlasScale";
 import { ANGEL_LAB_FLIGHT_ANCHOR_X, ANGEL_LAB_FLIGHT_CANVAS_SCALE } from "../../core/src/scenes/AngelLabFlight";
 import { BEHEMOTH_LAB_WALK_SCALE_X, BEHEMOTH_LAB_WALK_SCALE_Y } from "../../core/src/scenes/BehemothLabWalkCalibration";
 import {
@@ -126,6 +132,24 @@ const actions = [
 ] as const;
 
 const fileStem = (name: string, state: string) => `${name.toLowerCase().replaceAll(" ", "_")}_${state}`;
+type AtlasSize = { width: number; height: number };
+type AtlasRelease = AtlasSize & { releasePath: string };
+const halfReleases: Record<string, AtlasRelease> = halfBodyAtlases.atlases;
+const q93Releases: Record<string, AtlasRelease> = q93Atlases.atlases;
+const isDeathAtlas = (key: string): boolean => /_death_atlas(?:_|$)/.test(key);
+
+function webDeathAtlasSize(key: string, authored: AtlasSize): AtlasSize {
+    const half = halfReleases[key];
+    if (half && isPrebuiltHalfAtlasKey(key)) return half;
+    // These sheets are shipped at half size and restored by the web loader for fixed-pixel slicing.
+    if (half && halfTransportCandidateKeys().has(key)) return { width: half.width * 2, height: half.height * 2 };
+    return isRuntimeHalvedAtlasKey(key)
+        ? { width: Math.round(authored.width / 2), height: Math.round(authored.height / 2) }
+        : authored;
+}
+
+const sameAtlasSize = (left: AtlasSize, right: AtlasSize): boolean =>
+    left.width === right.width && left.height === right.height;
 const atlasMetadata = new Map<string, { state: string; meta: IAtlasAnimationMeta }>();
 const atlasPages = new Map<string, { width: number; height: number }>();
 for (const registry of [atlasIndex, approvedAtlases]) {
@@ -351,6 +375,7 @@ async function bakeWolfReaction(
     source: string,
     atlases: string,
     renderer: string,
+    tile = 384,
 ) {
     const painted = frames.flatMap((frame, index) => {
         const pose = wolfReactionPoseIndex(action, index);
@@ -372,7 +397,7 @@ async function bakeWolfReaction(
         renderer,
         WOLF_REACTION_FRAGMENT,
         painted.map(({ uniforms }) => uniforms),
-        384,
+        tile,
     );
     const corrected = frames.slice();
     painted.forEach(({ index }, cel) => {
@@ -392,7 +417,8 @@ export async function bundleAnimations(
     const images = process.env.HOC_IMAGES_LOC;
     const atlases = join(output, "Atlases");
     mkdirSync(atlases, { recursive: true });
-    const files = new Map<string, { path: string; width: number; height: number }>();
+    const files = new Map<string, AtlasSize & { path: string }>();
+    const deathAtlasSizes = new Map<string, AtlasSize>();
     if (creatures.includes("Wolf Rider")) {
         // Older sheets share these filenames and dimensions but depict a different mount and facing.
         for (const action of ["hit", "death", "attack", "attack_up", "attack_down"] as const) {
@@ -432,13 +458,24 @@ export async function bundleAnimations(
         const cached = files.get(name);
         if (cached) return cached;
         const expected = registeredAtlasSize(name);
-        const candidates = [join(atlases, name), images && join(images, name), join(directory, name)];
+        const key = name.replace(/\.webp$/, "");
+        const release = isDeathAtlas(key)
+            ? ((isPrebuiltHalfAtlasKey(key) ? halfReleases[key] : undefined) ?? q93Releases[key])
+            : undefined;
+        const installed = isDeathAtlas(key) && fileURLToPath(new URL(`../../core/images/${name}`, import.meta.url));
+        const candidates = [
+            join(atlases, name),
+            release && join(location, release.releasePath.replace(/^animations\/output\//, "")),
+            images && join(images, name),
+            join(directory, name),
+            installed,
+        ];
         for (const path of candidates) {
             if (!path || !existsSync(path)) continue;
             try {
                 const size = webpDimensions(path);
                 // A shared image can have the right filename while belonging to an older frame layout.
-                if (expected && (size.width !== expected.width || size.height !== expected.height)) continue;
+                if (expected && !sameAtlasSize(size, expected) && !(release && sameAtlasSize(size, release))) continue;
                 const found = { path, ...size };
                 files.set(name, found);
                 return found;
@@ -460,6 +497,22 @@ export async function bundleAnimations(
         copyFileSync(source.path, target);
         return true;
     }
+    async function copyDeathAtlas(name: string): Promise<void> {
+        const source = files.get(name)!;
+        const size = deathAtlasSizes.get(name) ?? source;
+        const target = join(atlases, name);
+        if (sameAtlasSize(source, size)) {
+            if (source.path !== target) copyFileSync(source.path, target);
+        } else {
+            // The browser resamples some masters during decoding. Do that once in the Mac bundle.
+            const resized = await sharp(source.path)
+                .resize(size.width, size.height, { fit: "fill" })
+                .webp({ lossless: true })
+                .toBuffer();
+            writeFileSync(target, resized);
+        }
+        files.set(name, { path: target, width: size.width, height: size.height });
+    }
     const references = boardAnimationReferences(
         creatures,
         actions,
@@ -473,7 +526,11 @@ export async function bundleAnimations(
                 files.set(name, live);
                 bundled = live;
             }
-            return registeredAtlasSize(name) ?? bundled;
+            const authored = registeredAtlasSize(name) ?? bundled;
+            if (!authored || !isDeathAtlas(key)) return authored;
+            const size = webDeathAtlasSize(key, authored);
+            deathAtlasSizes.set(name, size);
+            return size;
         },
         Boolean(placementAudit),
         Boolean(shaderRenderer),
@@ -531,7 +588,8 @@ export async function bundleAnimations(
             JSON.stringify(
                 Object.fromEntries(
                     creatures.map((name) => {
-                        const idle = references.get(name)?.idle;
+                        const reference = references.get(name);
+                        const idle = reference?.idle;
                         if (!idle?.placementCases?.length || !idle.standingPlacement) {
                             throw new Error("Missing the web placement reference for " + name);
                         }
@@ -541,7 +599,11 @@ export async function bundleAnimations(
                                 cases: idle.placementCases,
                                 flagAnimation: idle.flagAnimation,
                                 standing: idle.standingPlacement,
-                                walk: references.get(name)?.walk?.walkReference,
+                                walk: reference?.walk?.walkReference,
+                                death: reference?.death && {
+                                    holdsMs: reference.death.holdsMs,
+                                    framing: reference.death.deathFraming,
+                                },
                                 canvasInset: name === "Leprechaun" ? leprechaunIdleInset : undefined,
                             },
                         ];
@@ -695,14 +757,22 @@ export async function bundleAnimations(
             const usableBoardFrames = board?.frames.every(
                 ({ resource, columns, rows, index }) => files.has(resource) && index >= 0 && index < columns * rows,
             );
+            const death = board?.deathFraming;
+            if (action === "death" && board && !usableBoardFrames) {
+                throw new Error(`Missing the approved web death atlas for ${creature}.`);
+            }
             const usesSeparateIdle = action === "idle" && separateIdleCels.has(creature);
             // The browser paints several idles with shaders over a single body cel. Keep their native
             // animated atlas until the corresponding shader is available, as it is for Nightmare.
             const usesIdleFallback = action === "idle" && board?.frames.length === 1 && creature !== "Nightmare";
             if (board?.frames.length && usableBoardFrames && !usesSeparateIdle && !usesIdleFallback) {
                 for (const name of new Set(board.frames.map(({ resource }) => resource))) {
-                    const stem = name.replace(/_atlas(?:_half|_quarter)?\.webp$/, "");
-                    copyFrom(join(location, stem, "atlas"), name);
+                    if (death) {
+                        await copyDeathAtlas(name);
+                    } else {
+                        const stem = name.replace(/_atlas(?:_half|_quarter)?\.webp$/, "");
+                        copyFrom(join(location, stem, "atlas"), name);
+                    }
                 }
                 const timeline =
                     action === "idle" && board.frames.length > 1
@@ -745,19 +815,21 @@ export async function bundleAnimations(
                 );
                 // Existing sole and per-frame registrations take precedence over a clip-wide scale.
                 const walk = board.walkReference;
-                const registration = walk
-                    ? walk.framing.map((pose, index) =>
-                          pose
-                              ? { ...registerCanvas(pose), anchorX: pose.anchorX, foot: pose.foot }
-                              : authoredRegistration[index],
-                      )
-                    : board.actionScale &&
-                        canvasRegistration &&
-                        creature !== "Wolf" &&
-                        creature !== "Arbalester" &&
-                        !authoredRegistration.some(hasRegistration)
-                      ? board.frames.map(() => canvasRegistration)
-                      : authoredRegistration;
+                const registration = death
+                    ? death.map((pose) => ({ ...registerCanvas(pose), anchorX: pose.anchorX, foot: pose.foot }))
+                    : walk
+                      ? walk.framing.map((pose, index) =>
+                            pose
+                                ? { ...registerCanvas(pose), anchorX: pose.anchorX, foot: pose.foot }
+                                : authoredRegistration[index],
+                        )
+                      : board.actionScale &&
+                          canvasRegistration &&
+                          creature !== "Wolf" &&
+                          creature !== "Arbalester" &&
+                          !authoredRegistration.some(hasRegistration)
+                        ? board.frames.map(() => canvasRegistration)
+                        : authoredRegistration;
                 const walkShader = action === "walk" ? walkShaders[creature] : undefined;
                 let frameSources = board.frames;
                 if (shaderRenderer && walkShader) {
@@ -793,7 +865,21 @@ export async function bundleAnimations(
                         files.get(board.frames[0].resource)!.path,
                         atlases,
                         shaderRenderer,
+                        death?.[0]?.pixelWidth,
                     );
+                }
+                if (death) {
+                    const maxima = new Map<string, number>();
+                    frameSources = frameSources.map((source) => {
+                        let maxDimension = maxima.get(source.resource);
+                        if (maxDimension === undefined) {
+                            const { width, height } =
+                                files.get(source.resource) ?? webpDimensions(join(atlases, source.resource));
+                            maxDimension = Math.max(width, height);
+                            maxima.set(source.resource, maxDimension);
+                        }
+                        return { ...source, maxDimension };
+                    });
                 }
                 animations[action] = {
                     frameSources,
@@ -811,6 +897,7 @@ export async function bundleAnimations(
                     releaseFrame: sourceMeta?.releaseFrameIndex,
                     projectileRelease: projectileRelease(creature, action, sourceMeta),
                     browserIdleFraming: idleRegistration ? true : undefined,
+                    browserDeathFraming: death ? true : undefined,
                     registration,
                 };
                 continue;

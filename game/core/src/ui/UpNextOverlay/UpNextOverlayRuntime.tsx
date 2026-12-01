@@ -10,7 +10,7 @@ import { usePixiManager } from "../../pixi/PixiGameManager";
 import { CreaturePortraitImage } from "../CreaturePortraitImage";
 import { UNIT_NAME_TO_ID } from "../unit_ui_constants";
 import { resolveUnitImage } from "../unitImage";
-import { getTeamFlagBackground, TeamAmountFlag } from "../TeamAmountFlag";
+import { getTeamFlagBackground, TEAM_AMOUNT_FLAG_HEIGHT, TeamAmountFlag, teamAmountFlagWidth } from "../TeamAmountFlag";
 import { ACTIVE_TURN_QUEUE_PULSE_MAX_SCALE, useSynchronizedActiveTurnQueuePulse } from "../activeTurnQueuePulse";
 import { upNextWideSmokyChainsBackgroundSurface } from "../upNextBackground";
 import {
@@ -360,6 +360,12 @@ export const UpNextOverlay: React.FC<{ exitStanding?: IExitStanding }> = ({ exit
             >
                 {displayedUnits.map((unit) => {
                     const isActiveTurn = unit.id === activeUnitId;
+                    const innerWidth = cardWidth - 2;
+                    const flagWidth = teamAmountFlagWidth(unit.amount);
+                    const flagScale = Math.min(1.4, innerWidth / flagWidth);
+                    const statusTop =
+                        flagWidth * flagScale + 22 > innerWidth ? TEAM_AMOUNT_FLAG_HEIGHT * flagScale + 2 : 0;
+                    const statusSize = Math.max(0, Math.min(20, cardHeight - statusTop - 13));
 
                     return (
                         <Box
@@ -436,34 +442,26 @@ export const UpNextOverlay: React.FC<{ exitStanding?: IExitStanding }> = ({ exit
                                             isAura={false}
                                         />
                                     </Box>
-                                    {unit.isSkipping ? (
+                                    {(unit.isSkipping || unit.isOnHourglass) && (
                                         <img
-                                            src={stopImg}
-                                            alt={t("Skipping")}
+                                            src={unit.isSkipping ? stopImg : hourglassImg}
+                                            alt={unit.isSkipping ? t("Skipping") : t("On Hourglass")}
                                             style={{
                                                 position: "absolute",
-                                                top: 0,
+                                                top: statusTop,
                                                 left: 0,
-                                                width: "20px",
-                                                height: "20px",
+                                                width: statusSize,
+                                                height: statusSize,
                                                 zIndex: 2,
                                             }}
                                         />
-                                    ) : unit.isOnHourglass ? (
-                                        <img
-                                            src={hourglassImg}
-                                            alt={t("On Hourglass")}
-                                            style={{
-                                                position: "absolute",
-                                                top: 0,
-                                                left: 0,
-                                                width: "20px",
-                                                height: "20px",
-                                                zIndex: 2,
-                                            }}
-                                        />
-                                    ) : null}
-                                    <TeamAmountFlag amount={unit.amount} teamType={unit.teamType} />
+                                    )}
+                                    <TeamAmountFlag
+                                        amount={unit.amount}
+                                        teamType={unit.teamType}
+                                        right="0px"
+                                        scale={flagScale}
+                                    />
                                 </Box>
                             </Box>
                         </Box>

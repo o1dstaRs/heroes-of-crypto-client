@@ -250,6 +250,7 @@ export const PremiumGuide: React.FC<{
         void prepare(prompt.question, prompt.focus);
     }, [prompt, available, anchor, gameId, location.pathname, accountKey, prepare]);
     if (!available || !anchor) return null;
+    const inDraft = anchor.hasAttribute("data-premium-search-draft-slot");
     const preparePlan = () => {
         const current = inSandbox ? (sandbox.refresh() ?? sandbox.state ?? emptySandbox) : undefined;
         const next = premiumBriefingPlan(matchVersion?.stage, current, gameId ? undefined : activity);
@@ -285,16 +286,16 @@ export const PremiumGuide: React.FC<{
                     border: 0,
                     p: 0,
                     px: 0.5,
-                    minHeight: 36,
-                    width: "100%",
+                    minHeight: inDraft ? 28 : 36,
+                    width: inDraft ? "auto" : "100%",
                     display: "inline-flex",
                     alignItems: "center",
                     justifyContent: "center",
                     gap: 0.75,
                     color: "var(--hoc-premium-accent)",
                     fontFamily: hocFontFamily,
-                    fontSize: compact ? "0.8125rem" : "0.875rem",
-                    fontWeight: 500,
+                    fontSize: inDraft ? 14 : compact ? "0.8125rem" : "0.875rem",
+                    fontWeight: inDraft ? 600 : 500,
                     lineHeight: 1.4,
                     whiteSpace: "nowrap",
                     cursor: "var(--hoc-cursor-interactive), pointer",
@@ -310,8 +311,10 @@ export const PremiumGuide: React.FC<{
                     },
                 }}
             >
-                <PremiumIcon size={18} />
-                <span className="premium-guide-label">{t("Premium guide")}</span>
+                {!inDraft && <PremiumIcon size={18} />}
+                <span className={inDraft ? undefined : "premium-guide-label"}>
+                    {t(inDraft ? "Ask Premium" : "Premium guide")}
+                </span>
             </Box>
             <Popper
                 open={open}

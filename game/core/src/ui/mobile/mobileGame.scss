@@ -1007,7 +1007,7 @@ body[data-hoc-touch-game="true"] {
         min-height: 44px;
     }
 
-    [data-touch-draft-board] button,
+    [data-touch-draft-board] button:not([data-draft-planner-stack]),
     [data-touch-draft-board] [role="radio"] {
         min-width: 44px;
         min-height: 44px;

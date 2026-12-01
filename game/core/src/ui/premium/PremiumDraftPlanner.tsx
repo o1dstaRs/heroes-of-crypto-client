@@ -44,9 +44,7 @@ export const defaultDraftPlannerSize = (viewport: { width: number; height: numbe
     );
     return { width, height: Math.min(height, width - PLANNER_BOARD_GUTTER + PLANNER_BOARD_CHROME) };
 };
-const muted = "#bfa78f",
-    ink = "#f3dec4",
-    accent = "#ffb477";
+const defaultMuted = "#bfa78f";
 type Projection = ReturnType<typeof projectPremiumDraft>;
 
 const zoneCell = (cell: { x: number; y: number }) => ({ x: cell.x * 10, y: (15 - cell.y) * 10 });
@@ -55,10 +53,22 @@ export const DraftPlannerBoard: React.FC<{
     plan: Projection;
     showPlan: boolean;
     selected?: string;
+    side?: "own" | "enemy";
     onSelect?: (key: string) => void;
-}> = ({ plan, showPlan, selected, onSelect }) => {
+}> = ({ plan, showPlan, selected, side, onSelect }) => {
     const { t } = useTranslation();
     const marker = useId().replaceAll(":", "");
+    const firstColumn = side === "enemy" ? 8 : 0;
+    const columns = side ? 8 : 16;
+    const showOwn = side !== "enemy";
+    const showEnemy = side !== "own";
+    const label = side === "own" ? t("Your army") : t("Enemy cells");
+    const placement =
+        plan.placementLevel > 0
+            ? tf(plan.upgradeSource === "planned" ? "planned Placement {level}" : "Placement {level}", {
+                  level: plan.placementLevel,
+              })
+            : undefined;
     // Cells a Placement upgrade adds to the base zone: hatched while only planned, solid once chosen.
     const baseZone = new Set((plan.zones?.ownBase ?? []).map((cell) => `${cell.x}:${cell.y}`));
     const ownZone = plan.zones?.own ?? [];
@@ -79,6 +89,7 @@ export const DraftPlannerBoard: React.FC<{
                 type="button"
                 key={key}
                 onClick={() => onSelect?.(key)}
+                data-draft-planner-stack
                 aria-label={tf(
                     enemy
                         ? "Enemy {unit}, {role}, projected {count} creatures"
@@ -91,9 +102,9 @@ export const DraftPlannerBoard: React.FC<{
                 })`}
                 sx={{
                     position: "absolute",
-                    left: `${(unit.position.x - unit.width + 1) * 6.25}%`,
+                    left: `${((unit.position.x - unit.width + 1 - firstColumn) * 100) / columns}%`,
                     top: `${(15 - unit.position.y) * 6.25}%`,
-                    width: `${unit.width * 6.25}%`,
+                    width: `${(unit.width * 100) / columns}%`,
                     height: `${unit.height * 6.25}%`,
                     p: 0,
                     zIndex: 2,
@@ -144,7 +155,7 @@ export const DraftPlannerBoard: React.FC<{
                         color: "#21140c",
                         bgcolor: enemy ? "#f0b5a0" : "#f1d397",
                         fontFamily: "system-ui, sans-serif",
-                        fontSize: 12,
+                        fontSize: side ? "clamp(7px, 7.2cqw, 12px)" : 12,
                         fontWeight: 800,
                         fontVariantNumeric: "tabular-nums",
                         lineHeight: 1.15,
@@ -170,42 +181,54 @@ export const DraftPlannerBoard: React.FC<{
                     fontWeight: 600,
                 }}
             >
-                <Box component="span" data-board-side="own" sx={{ color: "#b3cf9f" }}>
-                    <span aria-hidden="true">← </span>
-                    {t("Your side")}
-                    {plan.placementLevel > 0 && (
-                        <Box
-                            component="span"
-                            data-board-zone-upgrade={plannedZone ? "planned" : "selected"}
-                            sx={{ ml: 0.8, fontWeight: 500, color: plannedZone ? "#cfe3a6" : "#b3cf9f" }}
-                        >
-                            ·{" "}
-                            {tf(plannedZone ? "planned Placement {level}" : "Placement {level}", {
-                                level: plan.placementLevel,
-                            })}
+                {side ? (
+                    <Box
+                        component="span"
+                        data-board-side={side}
+                        title={side === "own" ? placement : undefined}
+                        sx={{ color: "var(--hoc-premium-text)", fontSize: 13 }}
+                    >
+                        {label}
+                    </Box>
+                ) : (
+                    <>
+                        <Box component="span" data-board-side="own" sx={{ color: "#b3cf9f" }}>
+                            <span aria-hidden="true">← </span>
+                            {t("Your side")}
+                            {placement && (
+                                <Box
+                                    component="span"
+                                    data-board-zone-upgrade={plannedZone ? "planned" : "selected"}
+                                    sx={{ ml: 0.8, fontWeight: 500, color: plannedZone ? "#cfe3a6" : "#b3cf9f" }}
+                                >
+                                    · {placement}
+                                </Box>
+                            )}
                         </Box>
-                    )}
-                </Box>
-                <Box component="span" data-board-side="enemy" sx={{ color: "#e0a18f", textAlign: "right" }}>
-                    {t("Enemy side")}
-                    <span aria-hidden="true"> →</span>
-                </Box>
+                        <Box component="span" data-board-side="enemy" sx={{ color: "#e0a18f", textAlign: "right" }}>
+                            {t("Enemy side")}
+                            <span aria-hidden="true"> →</span>
+                        </Box>
+                    </>
+                )}
             </Box>
             <Box
                 role="group"
-                aria-label={t("Live draft projected battlefield. Your side: left. Enemy side: right.")}
+                aria-label={side ? label : t("Live draft projected battlefield. Your side: left. Enemy side: right.")}
+                data-draft-board-half={side}
                 sx={{
                     position: "relative",
-                    aspectRatio: "1",
+                    aspectRatio: side ? "1 / 2" : "1",
                     width: "100%",
-                    bgcolor: "#1e2119",
-                    border: "1px solid #63523a",
+                    containerType: side ? "inline-size" : undefined,
+                    bgcolor: side ? "var(--hoc-premium-disabled)" : "#1e2119",
+                    border: `1px solid ${side ? "var(--hoc-premium-border)" : "#63523a"}`,
                     borderRadius: "4px",
                     isolation: "isolate",
                 }}
             >
                 <svg
-                    viewBox="0 0 160 160"
+                    viewBox={`${firstColumn * 10} 0 ${columns * 10} 160`}
                     width="100%"
                     height="100%"
                     aria-hidden="true"
@@ -245,42 +268,46 @@ export const DraftPlannerBoard: React.FC<{
                             <path d="M 0 1 L 9 5 L 0 9" fill="none" stroke="#88cbe0" strokeWidth="2" />
                         </marker>
                     </defs>
-                    {(plan.zones?.ownBase ?? []).map((cell) => (
-                        <rect
-                            key={`own:${cell.x}:${cell.y}`}
-                            {...zoneCell(cell)}
-                            width="10"
-                            height="10"
-                            fill="#77a66c"
-                            opacity=".14"
-                        />
-                    ))}
-                    {addedZone.map((cell) => (
-                        <rect
-                            key={`added:${cell.x}:${cell.y}`}
-                            data-zone-cell={plannedZone ? "planned" : "selected"}
-                            {...zoneCell(cell)}
-                            width="10"
-                            height="10"
-                            fill={plannedZone ? `url(#${marker}-planned-zone)` : "#77a66c"}
-                            opacity={plannedZone ? 1 : 0.14}
-                        />
-                    ))}
-                    {(plan.zones?.enemy ?? []).map((cell) => (
-                        <rect
-                            key={`enemy:${cell.x}:${cell.y}`}
-                            {...zoneCell(cell)}
-                            width="10"
-                            height="10"
-                            fill="#b66f5b"
-                            opacity=".12"
-                        />
-                    ))}
+                    {showOwn &&
+                        (plan.zones?.ownBase ?? []).map((cell) => (
+                            <rect
+                                key={`own:${cell.x}:${cell.y}`}
+                                {...zoneCell(cell)}
+                                width="10"
+                                height="10"
+                                fill="#77a66c"
+                                opacity={side ? 0.24 : 0.14}
+                            />
+                        ))}
+                    {showOwn &&
+                        addedZone.map((cell) => (
+                            <rect
+                                key={`added:${cell.x}:${cell.y}`}
+                                data-zone-cell={plannedZone ? "planned" : "selected"}
+                                {...zoneCell(cell)}
+                                width="10"
+                                height="10"
+                                fill={plannedZone ? `url(#${marker}-planned-zone)` : "#77a66c"}
+                                opacity={plannedZone ? 1 : 0.14}
+                            />
+                        ))}
+                    {showEnemy &&
+                        (plan.zones?.enemy ?? []).map((cell) => (
+                            <rect
+                                key={`enemy:${cell.x}:${cell.y}`}
+                                {...zoneCell(cell)}
+                                width="10"
+                                height="10"
+                                fill="#b66f5b"
+                                opacity={side ? 0.23 : 0.12}
+                            />
+                        ))}
                     {Array.from({ length: 17 }, (_, i) => (
                         <path
                             key={i}
                             d={`M ${i * 10} 0 V 160 M 0 ${i * 10} H 160`}
-                            stroke="#aa9d7840"
+                            stroke={side ? "var(--hoc-premium-border)" : "#aa9d7840"}
+                            opacity={side ? 0.5 : undefined}
                             strokeWidth=".3"
                         />
                     ))}
@@ -300,7 +327,8 @@ export const DraftPlannerBoard: React.FC<{
                                 />
                             )),
                         )}
-                    {showPlan &&
+                    {showOwn &&
+                        showPlan &&
                         plan.arrows.map((arrow) => (
                             <path
                                 key={`${arrow.kind}:${arrow.creature}`}
@@ -313,26 +341,43 @@ export const DraftPlannerBoard: React.FC<{
                                 markerEnd={`url(#${marker}-${arrow.kind})`}
                             />
                         ))}
+                    {Array.from({ length: columns }, (_, i) => (
+                        <text
+                            key={i}
+                            x={(firstColumn + i) * 10 + 5}
+                            y="3.5"
+                            textAnchor="middle"
+                            fill="#b8b092"
+                            fontSize="2.7"
+                        >
+                            {String.fromCharCode(65 + firstColumn + i)}
+                        </text>
+                    ))}
                     {Array.from({ length: 16 }, (_, i) => (
-                        <React.Fragment key={i}>
-                            <text x={i * 10 + 5} y="3.5" textAnchor="middle" fill="#b8b092" fontSize="2.7">
-                                {String.fromCharCode(65 + i)}
-                            </text>
-                            <text x="1" y={i * 10 + 6} fill="#b8b092" fontSize="2.7">
-                                {16 - i}
-                            </text>
-                        </React.Fragment>
+                        <text key={i} x={firstColumn * 10 + 1} y={i * 10 + 6} fill="#b8b092" fontSize="2.7">
+                            {16 - i}
+                        </text>
                     ))}
                 </svg>
-                {plan.own.map((unit) => token(unit, false))}
-                {plan.enemy.map((unit) => token(unit, true))}
-                {!plan.own.length && (
+                {showOwn && plan.own.map((unit) => token(unit, false))}
+                {showEnemy && plan.enemy.map((unit) => token(unit, true))}
+                {(side === "enemy" ? !plan.enemy.length : !plan.own.length) && (
                     <Box
-                        sx={{ position: "absolute", inset: "35% 15%", textAlign: "center", color: muted, fontSize: 12 }}
+                        sx={{
+                            position: "absolute",
+                            inset: side ? "0 8px" : "35% 15%",
+                            display: side ? "grid" : undefined,
+                            placeContent: side ? "center" : undefined,
+                            textAlign: "center",
+                            color: side ? "var(--hoc-premium-muted)" : defaultMuted,
+                            fontSize: side ? 11 : 12,
+                        }}
                     >
-                        {plan.formationUnavailable
-                            ? "AI formation is unavailable for this army. Your picks are unchanged."
-                            : "Your projected army appears as you pick."}
+                        {side === "enemy"
+                            ? t("No enemy stacks to show")
+                            : plan.formationUnavailable
+                              ? "AI formation is unavailable for this army. Your picks are unchanged."
+                              : "Your projected army appears as you pick."}
                     </Box>
                 )}
             </Box>
@@ -343,10 +388,10 @@ export const DraftPlannerBoard: React.FC<{
 export const PremiumDraftPlanner: React.FC<{
     advice: PremiumAdvice;
     draft: PremiumDraftState;
-    impression?: React.Ref<HTMLDivElement>;
+    inline?: boolean;
     children?: React.ReactNode;
     portalContainer?: HTMLElement | null;
-}> = ({ advice, draft, impression, children, portalContainer }) => {
+}> = ({ advice, draft, inline = false, children, portalContainer }) => {
     // Pick timers rerender the shell every second. Re-plan only when the public draft changes.
     const sourceKey = JSON.stringify({ ...draft, scouting: advice.scouting ?? draft.scouting });
     const source = useMemo(() => JSON.parse(sourceKey) as PremiumDraftState, [sourceKey]);
@@ -391,6 +436,7 @@ export const PremiumDraftPlanner: React.FC<{
         return { x: b.x, y: b.y, width: b.width, height: collapsed ? (rect?.height ?? defaultSize.height) : b.height };
     };
     useEffect(() => {
+        if (inline) return;
         try {
             const saved = JSON.parse(sessionStorage.getItem(storageKey) ?? "null") as DraftPanelRect | null;
             if (saved && [saved.x, saved.y, saved.width, saved.height].every(Number.isFinite)) setRect(fit(saved));
@@ -398,16 +444,17 @@ export const PremiumDraftPlanner: React.FC<{
             /* Use the left-centre default. */
         }
         // Geometry is restored once. Draft updates never reset a user's window position.
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- restore once on mount; fit is a render-scoped helper.
-    }, []);
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- restore once for the movable planner.
+    }, [inline]);
     useEffect(() => {
+        if (inline) return;
         const resize = () => {
             if (panel.current) setRect((current) => fit(current ?? geometry()));
         };
         window.addEventListener("resize", resize);
         return () => window.removeEventListener("resize", resize);
         // eslint-disable-next-line react-hooks/exhaustive-deps -- fit/geometry read `collapsed`; rect only when still unset.
-    }, [collapsed]);
+    }, [inline, collapsed]);
     const start = (event: React.PointerEvent<HTMLElement>, resize = false) => {
         if (event.button !== 0 || (!resize && (event.target as HTMLElement).closest("button"))) return;
         event.preventDefault();
@@ -454,126 +501,191 @@ export const PremiumDraftPlanner: React.FC<{
             : { width: window.innerWidth, height: window.innerHeight },
     );
     const wide = (rect?.width ?? defaultSize.width) >= 560;
+    const muted = inline ? "var(--hoc-premium-muted)" : defaultMuted;
+    const ink = inline ? "var(--hoc-premium-text)" : "#f3dec4";
+    const accent = inline ? "var(--hoc-premium-accent)" : "#ffb477";
+    const sideWidth = "clamp(58px, calc((100cqh - 60px) / 2), 146px)";
+    const build = <DraftBuildStrip plan={plan} doctrine={source.doctrine} projectedTier2={projectedTier2} />;
+    const formationDetails = (
+        <>
+            <Box
+                sx={{
+                    display: "flex",
+                    justifyContent: "flex-end",
+                    alignItems: "center",
+                    color: muted,
+                    fontSize: 10,
+                    mt: 0.6,
+                }}
+            >
+                <Box component="label" sx={{ display: "flex", alignItems: "center", gap: 0.4, cursor: "pointer" }}>
+                    <input type="checkbox" checked={showPlan} onChange={(e) => setShowPlan(e.target.checked)} />
+                    {t("Strategy overlay")}
+                </Box>
+            </Box>
+            {showPlan && (
+                <Box sx={{ fontSize: 10, mt: 0.4 }}>
+                    <span style={{ color: "#bcd47d" }}>{t("→ Advance / screen")}</span>
+                    <span style={{ color: "#88cbe0", marginLeft: 12 }}>{t("⇢ Support")}</span>
+                </Box>
+            )}
+            <Box sx={{ fontSize: 10, color: muted, mt: 0.6 }}>
+                {plan.map !== undefined
+                    ? tf("Map: {map}", { map: t(getMapDisplay(plan.map)?.name ?? "Normal") })
+                    : t("Map not revealed")}{" "}
+                · {tf("{count}/6 enemy picks revealed", { count: 6 - plan.hiddenEnemy })}
+            </Box>
+            <Box sx={{ fontSize: 10, color: inline ? muted : "#9e907d", mt: 0.4 }}>
+                {t(
+                    "AI placement updates with your army and revealed information. Final setup can change it. Enemy positions and arrows are illustrative.",
+                )}
+            </Box>
+            {selectedUnit && (
+                <Box role="status" sx={{ mt: 0.7, p: 0.7, borderLeft: "2px solid #bd8f52", bgcolor: "#c18d3410" }}>
+                    <strong>{t(selectedUnit.name)}</strong>
+                    <div style={{ color: muted }}>
+                        {t(selectedUnit.role)} · {tf("{count} projected creatures", { count: selectedUnit.amount })}
+                    </div>
+                </Box>
+            )}
+        </>
+    );
     const content = (
         <Box
             ref={panel}
             role="region"
             aria-label={t("Premium draft assessment")}
             data-premium-draft-planner
-            onPointerMove={move}
-            onPointerUp={stop}
-            onPointerCancel={stop}
-            onLostPointerCapture={stop}
+            data-premium-inline-plan={inline || undefined}
+            onPointerMove={inline ? undefined : move}
+            onPointerUp={inline ? undefined : stop}
+            onPointerCancel={inline ? undefined : stop}
+            onLostPointerCapture={inline ? undefined : stop}
             sx={{
-                position: "fixed",
-                zIndex: 1390,
-                // Default: the left edge, centred vertically. A dragged or resized window keeps its own rect.
-                left: rect ? rect.x : 18,
-                top: rect ? rect.y : "50%",
-                transform: rect ? undefined : "translateY(-50%)",
-                width: rect?.width ?? defaultSize.width,
-                height: collapsed ? 42 : (rect?.height ?? defaultSize.height),
-                maxWidth: "calc(100vw - 24px)",
-                maxHeight: "calc(100dvh - 24px)",
                 boxSizing: "border-box",
-                border: "1px solid #775135",
-                borderRadius: "8px",
-                bgcolor: "#1c160ff5",
                 color: ink,
-                boxShadow: "0 8px 28px #0008",
                 display: "flex",
                 flexDirection: "column",
                 pointerEvents: "auto",
                 overflow: "hidden",
                 fontSize: 12,
                 lineHeight: 1.45,
+                ...(inline
+                    ? {
+                          height: "100%",
+                          minHeight: 0,
+                          containerType: "size",
+                          background: "linear-gradient(150deg, var(--hoc-premium-subtle), var(--hoc-premium-disabled))",
+                          borderBlock: "1px solid var(--hoc-premium-border)",
+                      }
+                    : {
+                          position: "fixed",
+                          zIndex: 1390,
+                          // A dragged or resized window keeps its own rect.
+                          left: rect ? rect.x : 18,
+                          top: rect ? rect.y : "50%",
+                          transform: rect ? undefined : "translateY(-50%)",
+                          width: rect?.width ?? defaultSize.width,
+                          height: collapsed ? 42 : (rect?.height ?? defaultSize.height),
+                          maxWidth: "calc(100vw - 24px)",
+                          maxHeight: "calc(100dvh - 24px)",
+                          border: "1px solid #775135",
+                          borderRadius: "8px",
+                          bgcolor: "#1c160ff5",
+                          boxShadow: "0 8px 28px #0008",
+                      }),
             }}
         >
-            <Box
-                onPointerDown={(e) => start(e)}
-                onKeyDown={(e) => {
-                    if (e.target === e.currentTarget) moveByKey(e);
-                }}
-                tabIndex={0}
-                aria-label={t("Move draft planner with arrow keys or drag")}
-                title={t("Drag to move · arrow keys also move the planner")}
-                sx={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 0.7,
-                    minHeight: 40,
-                    px: 1,
-                    cursor: "grab",
-                    touchAction: "none",
-                    userSelect: "none",
-                    borderBottom: collapsed ? 0 : "1px solid #73503566",
-                    "&:focus-visible": { outline: "2px solid #d2a371", outlineOffset: -2 },
-                }}
-            >
-                <Box component="span" aria-hidden="true" sx={{ fontSize: 18, color: "#997b5a" }}>
-                    ⠿
-                </Box>
-                <PremiumIcon size={16} />
-                <Typography level="title-sm" sx={{ flex: 1, color: ink, fontSize: 13 }}>
-                    {source.setup ? "Army planner" : "Draft planner"}{" "}
-                    <Box component="span" sx={{ color: muted, fontSize: 11 }}>
-                        · {ownCreatures}/6
+            {!inline && (
+                <Box
+                    onPointerDown={(e) => start(e)}
+                    onKeyDown={(e) => {
+                        if (e.target === e.currentTarget) moveByKey(e);
+                    }}
+                    tabIndex={0}
+                    aria-label={t("Move draft planner with arrow keys or drag")}
+                    title={t("Drag to move · arrow keys also move the planner")}
+                    sx={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 0.7,
+                        minHeight: 40,
+                        px: 1,
+                        cursor: "grab",
+                        touchAction: "none",
+                        userSelect: "none",
+                        borderBottom: collapsed ? 0 : "1px solid #73503566",
+                        "&:focus-visible": { outline: "2px solid #d2a371", outlineOffset: -2 },
+                    }}
+                >
+                    <Box component="span" aria-hidden="true" sx={{ fontSize: 18, color: "#997b5a" }}>
+                        ⠿
                     </Box>
-                </Typography>
-                <IconButton
-                    size="sm"
-                    variant="plain"
-                    aria-label={t("Reset draft planner position")}
-                    title={t("Reset position")}
-                    onClick={() => {
-                        setRect(undefined);
-                        try {
-                            sessionStorage.removeItem(storageKey);
-                        } catch {
-                            /* optional */
-                        }
-                    }}
-                    sx={{ color: muted, minHeight: 28, minWidth: 28 }}
-                >
-                    <RestartAltRounded sx={{ fontSize: 17 }} />
-                </IconButton>
-                <IconButton
-                    size="sm"
-                    variant="plain"
-                    aria-label={collapsed ? "Expand draft planner" : "Collapse draft planner"}
-                    aria-expanded={!collapsed}
-                    onClick={() => {
-                        setRect(fit(geometry(), !collapsed));
-                        setCollapsed(!collapsed);
-                    }}
-                    sx={{ color: accent, minHeight: 28, minWidth: 28 }}
-                >
-                    {collapsed ? <ExpandMoreRounded sx={{ transform: "rotate(180deg)" }} /> : <ExpandMoreRounded />}
-                </IconButton>
-            </Box>
+                    <PremiumIcon size={16} />
+                    <Typography level="title-sm" sx={{ flex: 1, color: ink, fontSize: 13 }}>
+                        {source.setup ? "Army planner" : "Draft planner"}{" "}
+                        <Box component="span" sx={{ color: muted, fontSize: 11 }}>
+                            · {ownCreatures}/6
+                        </Box>
+                    </Typography>
+                    <IconButton
+                        size="sm"
+                        variant="plain"
+                        aria-label={t("Reset draft planner position")}
+                        title={t("Reset position")}
+                        onClick={() => {
+                            setRect(undefined);
+                            try {
+                                sessionStorage.removeItem(storageKey);
+                            } catch {
+                                /* optional */
+                            }
+                        }}
+                        sx={{ color: muted, minHeight: 28, minWidth: 28 }}
+                    >
+                        <RestartAltRounded sx={{ fontSize: 17 }} />
+                    </IconButton>
+                    <IconButton
+                        size="sm"
+                        variant="plain"
+                        aria-label={collapsed ? "Expand draft planner" : "Collapse draft planner"}
+                        aria-expanded={!collapsed}
+                        onClick={() => {
+                            setRect(fit(geometry(), !collapsed));
+                            setCollapsed(!collapsed);
+                        }}
+                        sx={{ color: accent, minHeight: 28, minWidth: 28 }}
+                    >
+                        {collapsed ? <ExpandMoreRounded sx={{ transform: "rotate(180deg)" }} /> : <ExpandMoreRounded />}
+                    </IconButton>
+                </Box>
+            )}
             <Box
-                ref={impression}
                 hidden={collapsed}
                 sx={{
-                    display: collapsed ? "none" : "block",
+                    display: collapsed ? "none" : inline ? "grid" : "block",
                     flex: 1,
                     minHeight: 0,
-                    overflowY: "auto",
+                    overflowY: inline ? { xs: "auto", sm: "hidden" } : "auto",
                     overscrollBehavior: "contain",
                     scrollbarWidth: "thin",
-                    scrollbarColor: "#845c37 transparent",
-                    p: 1.4,
+                    scrollbarColor: inline ? "var(--hoc-premium-border) transparent" : "#845c37 transparent",
+                    p: inline ? { xs: 1.4, sm: 1.5 } : 1.4,
+                    ...(inline && {
+                        gridTemplateAreas: { xs: '"army enemy" "details details"', sm: '"army details enemy"' },
+                        gridTemplateColumns: {
+                            xs: "repeat(2, minmax(0, 1fr))",
+                            sm: `${sideWidth} minmax(0, 1fr) ${sideWidth}`,
+                        },
+                        gridTemplateRows: { xs: "auto auto", sm: "minmax(0, 1fr)" },
+                        gap: { xs: 1.5, sm: 2.25 },
+                    }),
                 }}
             >
                 <Box
-                    sx={{
-                        display: "grid",
-                        // The board takes the full width; synergies and artifacts follow beneath it.
-                        gridTemplateColumns: "minmax(0, 1fr)",
-                        gap: 1.5,
-                    }}
+                    sx={inline ? { gridArea: "army", width: `min(100%, ${sideWidth})`, alignSelf: "start" } : undefined}
                 >
-                    <Box>
+                    {!inline && (
                         <Box
                             sx={{
                                 display: "flex",
@@ -587,230 +699,235 @@ export const PremiumDraftPlanner: React.FC<{
                                 {t("AI-recommended formation")}
                             </Typography>
                         </Box>
-                        <DraftBuildStrip plan={plan} doctrine={source.doctrine} projectedTier2={projectedTier2} />
-                        <DraftPlannerBoard plan={plan} showPlan={showPlan} selected={selected} onSelect={setSelected} />
-                        <Box
-                            sx={{
-                                display: "flex",
-                                justifyContent: "flex-end",
-                                alignItems: "center",
-                                color: muted,
-                                fontSize: 10,
-                                mt: 0.6,
-                            }}
-                        >
-                            <Box
-                                component="label"
-                                sx={{ display: "flex", alignItems: "center", gap: 0.4, cursor: "pointer" }}
-                            >
-                                <input
-                                    type="checkbox"
-                                    checked={showPlan}
-                                    onChange={(e) => setShowPlan(e.target.checked)}
-                                />
-                                {t("Strategy overlay")}
-                            </Box>
-                        </Box>
-                        {showPlan && (
-                            <Box sx={{ fontSize: 10, mt: 0.4 }}>
-                                <span style={{ color: "#bcd47d" }}>{t("→ Advance / screen")}</span>
-                                <span style={{ color: "#88cbe0", marginLeft: 12 }}>{t("⇢ Support")}</span>
-                            </Box>
-                        )}
-                        <Box sx={{ fontSize: 10, color: muted, mt: 0.6 }}>
-                            {plan.map !== undefined
-                                ? tf("Map: {map}", { map: t(getMapDisplay(plan.map)?.name ?? "Normal") })
-                                : t("Map not revealed")}{" "}
-                            · {tf("{count}/6 enemy picks revealed", { count: plan.enemy.length })}
-                        </Box>
-                        <Box sx={{ fontSize: 10, color: "#9e907d", mt: 0.4 }}>
-                            {t(
-                                "AI placement updates with your army and revealed information. Final setup can change it. Enemy positions and arrows are illustrative.",
-                            )}
-                        </Box>
-                        {selectedUnit && (
-                            <Box
-                                role="status"
-                                sx={{ mt: 0.7, p: 0.7, borderLeft: "2px solid #bd8f52", bgcolor: "#c18d3410" }}
-                            >
-                                <strong>{t(selectedUnit.name)}</strong>
-                                <div style={{ color: muted }}>
-                                    {t(selectedUnit.role)} ·{" "}
-                                    {tf("{count} projected creatures", { count: selectedUnit.amount })}
-                                </div>
-                            </Box>
-                        )}
+                    )}
+                    {!inline && build}
+                    <DraftPlannerBoard
+                        plan={plan}
+                        showPlan={showPlan}
+                        selected={selected}
+                        side={inline ? "own" : undefined}
+                        onSelect={setSelected}
+                    />
+                    {!inline && formationDetails}
+                </Box>
+                <Box
+                    role={inline ? "region" : undefined}
+                    aria-label={inline ? t("Battle plan") : undefined}
+                    tabIndex={inline ? 0 : undefined}
+                    sx={
+                        inline
+                            ? {
+                                  gridArea: "details",
+                                  minHeight: 0,
+                                  minWidth: 0,
+                                  overflowY: { sm: "auto" },
+                                  overscrollBehavior: "contain",
+                                  scrollbarWidth: "thin",
+                                  scrollbarColor: "var(--hoc-premium-border) transparent",
+                                  pr: { sm: 0.8 },
+                              }
+                            : { mt: 1.5 }
+                    }
+                >
+                    {inline && build}
+                    {inline && children}
+                    {inline && formationDetails}
+                    <Typography level="title-sm" sx={{ color: ink, fontSize: 12, mb: 0.6 }}>
+                        {t("Match synergies")}
+                    </Typography>
+                    <Box sx={{ fontSize: 10, color: muted, mb: 0.8 }}>
+                        {t("Shared match variants · enemy levels use revealed picks")}
                     </Box>
-                    <Box>
-                        <Typography level="title-sm" sx={{ color: ink, fontSize: 12, mb: 0.6 }}>
-                            {t("Match synergies")}
-                        </Typography>
-                        <Box sx={{ fontSize: 10, color: muted, mb: 0.8 }}>
-                            {t("Shared match variants · enemy levels use revealed picks")}
-                        </Box>
-                        <Box
-                            data-planner-synergies
-                            sx={{
-                                display: "grid",
-                                gridTemplateColumns: wide ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)",
-                                columnGap: 2,
-                            }}
-                        >
-                            {plan.synergies.map((item) => {
-                                const effect =
-                                    item.variant && item.level
-                                        ? synergyEffectAtLevel(item.faction, item.variant, item.level, t)
-                                        : t(item.effect);
-                                const enemyEffect =
-                                    item.variant && item.enemyLevel
-                                        ? synergyEffectAtLevel(item.faction, item.variant, item.enemyLevel, t)
-                                        : t(item.enemyEffect);
-                                return (
-                                    <Box
-                                        key={item.faction}
-                                        title={`${effect}. ${t("Enemy")}: ${enemyEffect}.`}
-                                        sx={{
-                                            display: "flex",
-                                            gap: 0.7,
-                                            alignItems: "center",
-                                            py: 0.8,
-                                            borderBottom: "1px solid #61482d55",
-                                        }}
-                                    >
-                                        {item.variant && (
-                                            <Box
-                                                component="img"
-                                                src={
-                                                    (SYNERGY_KEY_TO_IMAGE as Record<string, string>)[
-                                                        `${item.faction}:${item.variant}:1`
-                                                    ]
-                                                }
-                                                alt=""
-                                                sx={{ width: 30, height: 30, opacity: item.level ? 1 : 0.5 }}
-                                            />
-                                        )}
-                                        <Box sx={{ flex: 1 }}>
-                                            <Box sx={{ display: "flex", justifyContent: "space-between", gap: 0.5 }}>
-                                                <strong>{t(item.faction)}</strong>
-                                                <span style={{ fontSize: 10, color: muted }}>
-                                                    {t("You")}: {item.level ? `L${item.level}` : "—"} · {t("Enemy")}:{" "}
-                                                    {item.enemyLevel ? `≥L${item.enemyLevel}` : "—"}
-                                                </span>
-                                            </Box>
-                                            <Box sx={{ color: item.level ? "#dec394" : muted, fontSize: 11 }}>
-                                                {t(item.label)}
-                                            </Box>
-                                            {!!item.level && (
-                                                <Box sx={{ color: muted, fontSize: 10, mt: 0.3 }}>{effect}</Box>
-                                            )}
-                                            <Box sx={{ display: "flex", gap: "3px", mt: 0.4 }}>
-                                                {Array.from({ length: 6 }, (_, i) => (
-                                                    <Box
-                                                        key={i}
-                                                        sx={{
-                                                            height: 3,
-                                                            flex: 1,
-                                                            bgcolor: i < item.count ? "#bd995e" : "#4c3b2b",
-                                                        }}
-                                                    />
-                                                ))}
-                                            </Box>
-                                            {item.next && item.count > 0 && ownCreatures < 6 && (
-                                                <Box sx={{ color: accent, fontSize: 10, mt: 0.4 }}>
-                                                    {tf("{count} more for L{level}", {
-                                                        count: item.next.unitsAway,
-                                                        level: item.next.level,
-                                                    })}
-                                                </Box>
-                                            )}
-                                        </Box>
-                                    </Box>
-                                );
-                            })}
-                        </Box>
-                        <Box sx={{ display: "flex", alignItems: "center", gap: 0.7, mt: 1.1, flexWrap: "wrap" }}>
-                            {!!draft.doctrine && <DoctrineIcon doctrineId={draft.doctrine} size={30} />}
-                            {plan.artifacts.map((item) => (
+                    <Box
+                        data-planner-synergies
+                        sx={{
+                            display: "grid",
+                            gridTemplateColumns: inline
+                                ? { xs: "minmax(0, 1fr)", sm: "repeat(2, minmax(0, 1fr))" }
+                                : wide
+                                  ? "repeat(2, minmax(0, 1fr))"
+                                  : "minmax(0, 1fr)",
+                            columnGap: 2,
+                        }}
+                    >
+                        {plan.synergies.map((item) => {
+                            const effect =
+                                item.variant && item.level
+                                    ? synergyEffectAtLevel(item.faction, item.variant, item.level, t)
+                                    : t(item.effect);
+                            const enemyEffect =
+                                item.variant && item.enemyLevel
+                                    ? synergyEffectAtLevel(item.faction, item.variant, item.enemyLevel, t)
+                                    : t(item.enemyEffect);
+                            return (
                                 <Box
-                                    key={item.tier}
-                                    title={`${t(item.name)}: ${Artifact.formatArtifactDescription(item)}`}
-                                    sx={{ display: "flex", gap: 0.5, alignItems: "center", flex: "1 1 100px" }}
+                                    key={item.faction}
+                                    title={`${effect}. ${t("Enemy")}: ${enemyEffect}.`}
+                                    sx={{
+                                        display: "flex",
+                                        gap: 0.7,
+                                        alignItems: "center",
+                                        py: 0.8,
+                                        borderBottom: "1px solid #61482d55",
+                                    }}
                                 >
-                                    <Box
-                                        component="img"
-                                        src={(images as Record<string, string>)[item.imageKey]}
-                                        alt=""
-                                        sx={{ width: 28, height: 28 }}
-                                    />
-                                    <Box sx={{ fontSize: 11 }}>
-                                        <span style={{ color: muted }}>T{item.tier} </span>
-                                        {t(item.name)}
+                                    {item.variant && (
+                                        <Box
+                                            component="img"
+                                            src={
+                                                (SYNERGY_KEY_TO_IMAGE as Record<string, string>)[
+                                                    `${item.faction}:${item.variant}:1`
+                                                ]
+                                            }
+                                            alt=""
+                                            sx={{ width: 30, height: 30, opacity: item.level ? 1 : 0.5 }}
+                                        />
+                                    )}
+                                    <Box sx={{ flex: 1 }}>
+                                        <Box sx={{ display: "flex", justifyContent: "space-between", gap: 0.5 }}>
+                                            <strong>{t(item.faction)}</strong>
+                                            <span style={{ fontSize: 10, color: muted }}>
+                                                {t("You")}: {item.level ? `L${item.level}` : "—"} · {t("Enemy")}:{" "}
+                                                {item.enemyLevel ? `≥L${item.enemyLevel}` : "—"}
+                                            </span>
+                                        </Box>
+                                        <Box sx={{ color: item.level ? "#dec394" : muted, fontSize: 11 }}>
+                                            {t(item.label)}
+                                        </Box>
+                                        {!!item.level && (
+                                            <Box sx={{ color: muted, fontSize: 10, mt: 0.3 }}>{effect}</Box>
+                                        )}
+                                        <Box sx={{ display: "flex", gap: "3px", mt: 0.4 }}>
+                                            {Array.from({ length: 6 }, (_, i) => (
+                                                <Box
+                                                    key={i}
+                                                    sx={{
+                                                        height: 3,
+                                                        flex: 1,
+                                                        bgcolor: i < item.count ? "#bd995e" : "#4c3b2b",
+                                                    }}
+                                                />
+                                            ))}
+                                        </Box>
+                                        {item.next && item.count > 0 && ownCreatures < 6 && (
+                                            <Box sx={{ color: accent, fontSize: 10, mt: 0.4 }}>
+                                                {tf("{count} more for L{level}", {
+                                                    count: item.next.unitsAway,
+                                                    level: item.next.level,
+                                                })}
+                                            </Box>
+                                        )}
                                     </Box>
                                 </Box>
-                            ))}
-                            {!plan.artifacts.length && (
-                                <span style={{ color: muted, fontSize: 11 }}>{t("Artifacts appear when picked.")}</span>
-                            )}
-                        </Box>
+                            );
+                        })}
+                    </Box>
+                    <Box sx={{ display: "flex", alignItems: "center", gap: 0.7, mt: 1.1, flexWrap: "wrap" }}>
+                        {!!draft.doctrine && <DoctrineIcon doctrineId={draft.doctrine} size={30} />}
+                        {plan.artifacts.map((item) => (
+                            <Box
+                                key={item.tier}
+                                title={`${t(item.name)}: ${Artifact.formatArtifactDescription(item)}`}
+                                sx={{ display: "flex", gap: 0.5, alignItems: "center", flex: "1 1 100px" }}
+                            >
+                                <Box
+                                    component="img"
+                                    src={(images as Record<string, string>)[item.imageKey]}
+                                    alt=""
+                                    sx={{ width: 28, height: 28 }}
+                                />
+                                <Box sx={{ fontSize: 11 }}>
+                                    <span style={{ color: muted }}>T{item.tier} </span>
+                                    {t(item.name)}
+                                </Box>
+                            </Box>
+                        ))}
+                        {!plan.artifacts.length && (
+                            <span style={{ color: muted, fontSize: 11 }}>{t("Artifacts appear when picked.")}</span>
+                        )}
+                    </Box>
+                    <Box
+                        sx={{
+                            mt: 1.4,
+                            pt: 1.1,
+                            borderTop: `1px solid ${inline ? "var(--hoc-premium-border)" : "#79543866"}`,
+                        }}
+                    >
+                        <Typography level="title-sm" sx={{ color: ink, fontSize: 13 }}>
+                            {t("Battle plan")}{" "}
+                            <Box component="span" sx={{ fontSize: 10, color: muted }}>
+                                · {t("updates as you pick")}
+                            </Box>
+                        </Typography>
+                        <Box sx={{ mt: 0.5, color: accent }}>{assessment.headline}</Box>
+                        <Box sx={{ mt: 0.3, color: muted, fontSize: 11 }}>{assessment.focus}</Box>
+                        {plan.steps.map((step) => (
+                            <Box
+                                component="button"
+                                type="button"
+                                key={step.title}
+                                onClick={() => {
+                                    const unit =
+                                        plan.own.find((u) => step.stackIds?.includes(u.id)) ??
+                                        plan.own.find((u) => step.unitIds.includes(u.creature));
+                                    const enemy = plan.enemy.find((u) => step.unitIds.includes(u.creature));
+                                    setSelected(unit ? `own:${unit.id}` : enemy ? `enemy:${enemy.id}` : undefined);
+                                }}
+                                sx={{
+                                    display: "block",
+                                    width: "100%",
+                                    textAlign: "left",
+                                    border: 0,
+                                    borderLeft: "2px solid #88643f",
+                                    p: 0.7,
+                                    mt: 0.6,
+                                    bgcolor: "#50341b22",
+                                    color: ink,
+                                    fontSize: 11,
+                                    cursor: "pointer",
+                                    "&:hover": { bgcolor: "#76502833" },
+                                }}
+                            >
+                                <strong>{step.title}</strong>
+                                <div style={{ color: muted }}>{step.text}</div>
+                            </Box>
+                        ))}
+                    </Box>
+                    {!inline && children}
+                    <Box component="details" sx={{ mt: 1, fontSize: 11, color: muted }}>
+                        <summary style={{ cursor: "pointer", color: accent }}>{t("Draft routes & details")}</summary>
+                        <PremiumDraftRoutes
+                            routes={assessment.routes}
+                            remaining={assessment.remaining}
+                            routeWarning={assessment.routeWarning}
+                        />
+                        {assessment.notes.map((note) => (
+                            <Box key={note.label} sx={{ mt: 0.7 }}>
+                                <strong>{note.label}:</strong> {note.text}
+                            </Box>
+                        ))}
                     </Box>
                 </Box>
-                <Box sx={{ mt: 1.4, pt: 1.1, borderTop: "1px solid #79543866" }}>
-                    <Typography level="title-sm" sx={{ color: ink, fontSize: 13 }}>
-                        {t("Battle plan")}{" "}
-                        <Box component="span" sx={{ fontSize: 10, color: muted }}>
-                            · {t("updates as you pick")}
-                        </Box>
-                    </Typography>
-                    <Box sx={{ mt: 0.5, color: accent }}>{assessment.headline}</Box>
-                    <Box sx={{ mt: 0.3, color: muted, fontSize: 11 }}>{assessment.focus}</Box>
-                    {plan.steps.map((step) => (
-                        <Box
-                            component="button"
-                            type="button"
-                            key={step.title}
-                            onClick={() => {
-                                const unit =
-                                    plan.own.find((u) => step.stackIds?.includes(u.id)) ??
-                                    plan.own.find((u) => step.unitIds.includes(u.creature));
-                                const enemy = plan.enemy.find((u) => step.unitIds.includes(u.creature));
-                                setSelected(unit ? `own:${unit.id}` : enemy ? `enemy:${enemy.id}` : undefined);
-                            }}
-                            sx={{
-                                display: "block",
-                                width: "100%",
-                                textAlign: "left",
-                                border: 0,
-                                borderLeft: "2px solid #88643f",
-                                p: 0.7,
-                                mt: 0.6,
-                                bgcolor: "#50341b22",
-                                color: ink,
-                                fontSize: 11,
-                                cursor: "pointer",
-                                "&:hover": { bgcolor: "#76502833" },
-                            }}
-                        >
-                            <strong>{step.title}</strong>
-                            <div style={{ color: muted }}>{step.text}</div>
-                        </Box>
-                    ))}
-                </Box>
-                {children}
-                <Box component="details" sx={{ mt: 1, fontSize: 11, color: muted }}>
-                    <summary style={{ cursor: "pointer", color: accent }}>{t("Draft routes & details")}</summary>
-                    <PremiumDraftRoutes
-                        routes={assessment.routes}
-                        remaining={assessment.remaining}
-                        routeWarning={assessment.routeWarning}
-                    />
-                    {assessment.notes.map((note) => (
-                        <Box key={note.label} sx={{ mt: 0.7 }}>
-                            <strong>{note.label}:</strong> {note.text}
-                        </Box>
-                    ))}
-                </Box>
+                {inline && (
+                    <Box
+                        sx={{
+                            gridArea: "enemy",
+                            width: `min(100%, ${sideWidth})`,
+                            justifySelf: "end",
+                            alignSelf: "start",
+                        }}
+                    >
+                        <DraftPlannerBoard
+                            plan={plan}
+                            side="enemy"
+                            showPlan={false}
+                            selected={selected}
+                            onSelect={setSelected}
+                        />
+                    </Box>
+                )}
             </Box>
-            {!collapsed && (
+            {!inline && !collapsed && (
                 <Box
                     component="button"
                     type="button"
@@ -840,5 +957,7 @@ export const PremiumDraftPlanner: React.FC<{
         </Box>
     );
     // Escape nested draft transforms; the movable window uses viewport coordinates throughout.
-    return typeof document === "undefined" ? content : createPortal(content, portalContainer ?? document.body);
+    return inline || typeof document === "undefined"
+        ? content
+        : createPortal(content, portalContainer ?? document.body);
 };

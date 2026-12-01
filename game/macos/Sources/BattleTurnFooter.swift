@@ -261,7 +261,8 @@ private struct BattleTurnQueue: View {
     }
 
     @ViewBuilder private func portrait(_ stack: Stack, width: CGFloat, height: CGFloat, active: Bool, pulsing: Bool) -> some View {
-        let card = StackPortraitButton(stack: stack, width: width, height: height, selected: active) { inspect(stack) }
+        let card = StackPortraitButton(stack: stack, width: width, height: height, selected: active,
+                                       largeCountFlag: expandedHeight != nil) { inspect(stack) }
         if pulsing && !reduceMotion {
             TimelineView(.animation(minimumInterval: 1 / 30)) { timeline in
                 let phase = (1 - cos(timeline.date.timeIntervalSinceReferenceDate * 2 * .pi / 1.25)) / 2

@@ -718,20 +718,37 @@ struct StackPortraitButton: View {
     let width: CGFloat
     let height: CGFloat
     let selected: Bool
+    var largeCountFlag = false
     let action: () -> Void
+    @Environment(\.locale) private var locale
 
     var body: some View {
         let shape = Rectangle()
         let cloth = BattleStackFlagStyle.bundled?.cloth
         let pip = BattlePalette.cloth(stack.team)
+        let label = stack.amount.formatted(.number.locale(locale))
+        let baseFlagWidth = max(26, CGFloat(label.count) * 8 + 16)
+        let flagScale = min(1.4, width / baseFlagWidth)
+        let flagWidth = baseFlagWidth * flagScale
+        let flagHeight = 20 * flagScale
+        let badgeSize = max(12, width * 0.28)
+        let badgeTop = largeCountFlag && flagWidth + badgeSize + 2 > width ? flagHeight + 2 : 0
+        let pipsHeight = max(5, height * 0.11)
+        let badgeBottom = stack.stackPower > 0 ? pipsHeight + 4 : 0
+        let fittedBadgeSize = badgeTop == 0 ? badgeSize : min(badgeSize, max(0, height - badgeTop - badgeBottom))
         Button(action: action) {
             CreaturePortrait(name: stack.name, team: stack.team)
                 .frame(width: width, height: height)
                 .overlay(alignment: .topTrailing) {
                     Text(stack.amount, format: .number)
-                        .font(.system(size: min(11, width * 0.19), weight: .semibold).monospacedDigit())
+                        .font(.system(size: largeCountFlag ? 14.4 * flagScale : min(11, width * 0.19),
+                                      weight: .semibold).monospacedDigit())
                         .foregroundStyle(BattlePalette.parchment)
-                        .padding(.horizontal, 3).padding(.vertical, 1)
+                        .lineLimit(largeCountFlag ? 1 : nil)
+                        .minimumScaleFactor(largeCountFlag ? 0.75 : 1)
+                        .padding(.horizontal, largeCountFlag ? 4 * flagScale : 3)
+                        .padding(.vertical, largeCountFlag ? 0 : 1)
+                        .frame(width: largeCountFlag ? flagWidth : nil, height: largeCountFlag ? flagHeight : nil)
                         .background {
                             BattlePalette.clothGradient(stack.team)
                                 .overlay {
@@ -754,7 +771,7 @@ struct StackPortraitButton: View {
                                     .overlay { RoundedRectangle(cornerRadius: 1).strokeBorder(.black.opacity(0.8)) }
                             }
                         }
-                        .frame(width: width * 0.85, height: max(5, height * 0.11))
+                        .frame(width: width * 0.85, height: pipsHeight)
                         .padding(.bottom, 4)
                     }
                 }
@@ -762,7 +779,8 @@ struct StackPortraitButton: View {
                     if stack.skipping == true || stack.waiting {
                         SidebarIcon(asset: stack.skipping == true ? "stop" : "hourglass",
                                     symbol: stack.skipping == true ? "pause.circle.fill" : "hourglass")
-                            .frame(width: max(12, width * 0.28), height: max(12, width * 0.28))
+                            .frame(width: fittedBadgeSize, height: fittedBadgeSize)
+                            .padding(.top, badgeTop)
                             .accessibilityHidden(true)
                     }
                 }

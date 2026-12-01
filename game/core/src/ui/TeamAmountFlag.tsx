@@ -22,10 +22,13 @@ export const getTeamFlagCloth = (teamType: TeamType | undefined): string | undef
     return stops && `linear-gradient(90deg, ${stops.map(hex).join(", ")})`;
 };
 
+const CLOTH_HEIGHT = 20;
+export const TEAM_AMOUNT_FLAG_HEIGHT = CLOTH_HEIGHT + 3;
+export const teamAmountFlagWidth = (amount: number | string): number => Math.max(26, String(amount).length * 8 + 16);
+
 export const TeamAmountFlag = ({ amount, teamType, top = "0px", right = "-5px", scale = 1 }: TeamAmountFlagProps) => {
     const label = String(amount);
-    const width = Math.max(26, label.length * 8 + 16);
-    const height = 20;
+    const width = teamAmountFlagWidth(label);
     const cloth = battlefieldStackFlag.cloth;
 
     return (
@@ -35,7 +38,7 @@ export const TeamAmountFlag = ({ amount, teamType, top = "0px", right = "-5px", 
                 top,
                 right,
                 width: `${width}px`,
-                height: `${height + 3}px`,
+                height: `${TEAM_AMOUNT_FLAG_HEIGHT}px`,
                 transform: `scale(${scale})`,
                 transformOrigin: "top right",
                 pointerEvents: "none",
@@ -48,7 +51,7 @@ export const TeamAmountFlag = ({ amount, teamType, top = "0px", right = "-5px", 
                     left: 0,
                     top: 0,
                     width: "2px",
-                    height: `${height + 3}px`,
+                    height: `${TEAM_AMOUNT_FLAG_HEIGHT}px`,
                     borderRadius: "2px",
                     backgroundColor: "#1b140f",
                     boxShadow: "0 1px 2px rgba(0, 0, 0, 0.6)",
@@ -60,7 +63,7 @@ export const TeamAmountFlag = ({ amount, teamType, top = "0px", right = "-5px", 
                     left: 0,
                     top: 0,
                     width: `${width}px`,
-                    height: `${height}px`,
+                    height: `${CLOTH_HEIGHT}px`,
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",

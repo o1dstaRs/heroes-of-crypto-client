@@ -147,8 +147,9 @@ private struct CreatureClip: Decodable {
         let rows: Int
         let index: Int
         let trim: Trim?
+        let maxDimension: Int?
 
-        var boardPixelLimit: Int { max(2048, max(columns, rows) * 384) }
+        var boardPixelLimit: Int { maxDimension ?? max(2048, max(columns, rows) * 384) }
     }
 
     struct Page: Decodable {
@@ -213,6 +214,7 @@ private struct CreatureClip: Decodable {
     let frameSources: [Source]?
     let registration: [Registration]?
     let browserIdleFraming: Bool?
+    let browserDeathFraming: Bool?
     let idleWind: IdleWind?
 
     var cycle: TimeInterval {
@@ -458,7 +460,8 @@ enum CreatureAnimation {
         if let sources = clip.frameSources {
             var seen = Set<BattlefieldAtlas.Asset>()
             return sources.compactMap { source in
-                let asset = BattlefieldAtlas.Asset(resource: source.resource, maxDimension: limit == nil ? nil : source.boardPixelLimit)
+                let ceiling = source.maxDimension ?? limit.map { _ in source.boardPixelLimit }
+                let asset = BattlefieldAtlas.Asset(resource: source.resource, maxDimension: ceiling)
                 return seen.insert(asset).inserted ? asset : nil
             }
         }
@@ -535,13 +538,13 @@ enum CreatureAnimation {
         let limit = inBackground && creature != "Arbalester" ? 2048 : nil
         let combat = requested != .idle
         if let source {
-            let ceiling = limit.map { _ in source.boardPixelLimit }
+            let ceiling = source.maxDimension ?? limit.map { _ in source.boardPixelLimit }
             image = BattlefieldAtlas.frame(source.resource, columns: source.columns, rows: source.rows, index: source.index,
                                            maxDimension: ceiling, inBackground: inBackground, combat: combat)
             if inBackground, image != nil, let sources = clip.frameSources {
                 let end = min(sources.count, index + 5)
                 if let upcoming = sources[(index + 1)..<end].first(where: { $0.resource != source.resource }) {
-                    BattlefieldAtlas.prefetch(upcoming.resource, maxDimension: limit.map { _ in upcoming.boardPixelLimit },
+                    BattlefieldAtlas.prefetch(upcoming.resource, maxDimension: upcoming.maxDimension ?? limit.map { _ in upcoming.boardPixelLimit },
                                                combat: combat)
                 }
             }
@@ -599,7 +602,8 @@ enum CreatureAnimation {
     private static func registration(for creature: String, key: String, clip: CreatureClip, index: Int)
         -> (action: CreatureAction, foot: CGFloat, height: CGFloat, widthRatio: CGFloat, anchorX: CGFloat) {
         let action = CreatureAction(rawValue: key) ?? (key.hasPrefix("melee_attack") ? .meleeAttack : .attack)
-        let geometry = clip.browserIdleFraming == true ? (height: CGFloat(1), foot: clip.footAnchor) :
+        let browserFraming = clip.browserIdleFraming == true || clip.browserDeathFraming == true
+        let geometry = browserFraming ? (height: CGFloat(1), foot: clip.footAnchor) :
             SpriteRegistration.geometry(creature, action: action, index: index, foot: clip.footAnchor)
         let registration = clip.registration.flatMap { $0.indices.contains(index) ? $0[index] : nil }
         let clipHeight = registration?.y ?? 1

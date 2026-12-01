@@ -1614,7 +1614,7 @@ struct SkirmishSmoke {
             var poses = directions.map { CreaturePose(action: .meleeAttack, time: 0, verticalAttack: $0) }
             if creature == "Battle Mage" { poses.append(CreaturePose(action: .cast, time: 0)) }
             if creature == "Medusa" {
-                poses += [CreaturePose(action: .hit, time: 0), CreaturePose(action: .death, time: 0)]
+                poses.append(CreaturePose(action: .hit, time: 0))
             }
             for pose in poses {
                 let frame = try CreatureAnimation.frame(creature, pose: pose)
