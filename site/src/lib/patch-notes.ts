@@ -3,11 +3,12 @@ export interface PatchNote {
     date: string;
     commit: string;
     href: string;
+    releaseHref?: string;
     /** Per-repo release commits (e.g. client + common); rendered instead of the single commit link. */
     commits?: Array<{
         label: string;
         commit: string;
-        href: string;
+        href?: string;
     }>;
     title: string;
     impact: string;
@@ -92,24 +93,30 @@ const releaseCandidateRoster: PatchNote["roster"] = [
     },
 ];
 
+const version018 = {
+    releaseHref: "https://github.com/o1dstaRs/heroes-of-crypto-client/releases/tag/v0.1.8",
+    client: {
+        commit: "ee86f183",
+        href: "https://github.com/o1dstaRs/heroes-of-crypto-client/commit/ee86f18381ace2513c251c14dbc3d726078ed0e4",
+    },
+    common: {
+        commit: "b60b2ab6",
+        href: "https://github.com/o1dstaRs/heroes-of-crypto-common/commit/b60b2ab6c9516b1eaa5c8f286522dac4e4f797d4",
+    },
+    server: { commit: "026ce7d9" },
+};
+
 export const patchNotes = {
     en: [
         {
             version: "v0.1.8",
             date: "11/25/2026",
-            commit: "ac7a3aca",
-            href: "https://github.com/o1dstaRs/heroes-of-crypto-client/commit/ac7a3aca2e912661e0eadb4139a6f864c0fdcbbb",
+            ...version018.client,
+            releaseHref: version018.releaseHref,
             commits: [
-                {
-                    label: "client",
-                    commit: "ac7a3aca",
-                    href: "https://github.com/o1dstaRs/heroes-of-crypto-client/commit/ac7a3aca2e912661e0eadb4139a6f864c0fdcbbb",
-                },
-                {
-                    label: "common",
-                    commit: "b60b2ab6",
-                    href: "https://github.com/o1dstaRs/heroes-of-crypto-common/commit/b60b2ab6c9516b1eaa5c8f286522dac4e4f797d4",
-                },
+                { label: "client", ...version018.client },
+                { label: "common", ...version018.common },
+                { label: "server", ...version018.server },
             ],
             title: "Army blessings, a sharper AI, and flyers brought down to earth",
             impact: "Five creature auras now bless the whole army, the strongest AI reads your draft and plays against it, a flyer can be forced to walk, and a match downloads about a quarter of the art it used to.",
@@ -589,19 +596,12 @@ export const patchNotes = {
         {
             version: "v0.1.8",
             date: "25.11.2026",
-            commit: "ac7a3aca",
-            href: "https://github.com/o1dstaRs/heroes-of-crypto-client/commit/ac7a3aca2e912661e0eadb4139a6f864c0fdcbbb",
+            ...version018.client,
+            releaseHref: version018.releaseHref,
             commits: [
-                {
-                    label: "клиент",
-                    commit: "ac7a3aca",
-                    href: "https://github.com/o1dstaRs/heroes-of-crypto-client/commit/ac7a3aca2e912661e0eadb4139a6f864c0fdcbbb",
-                },
-                {
-                    label: "common",
-                    commit: "b60b2ab6",
-                    href: "https://github.com/o1dstaRs/heroes-of-crypto-common/commit/b60b2ab6c9516b1eaa5c8f286522dac4e4f797d4",
-                },
+                { label: "клиент", ...version018.client },
+                { label: "common", ...version018.common },
+                { label: "сервер", ...version018.server },
             ],
             title: "Благословения для всей армии, более сильный ИИ и летающие на земле",
             impact: "Пять аур существ теперь благословляют всю армию, сильнейший ИИ читает ваш драфт и играет против него, летающего можно заставить ходить пешком, а матч скачивает примерно четверть прежнего объёма графики.",

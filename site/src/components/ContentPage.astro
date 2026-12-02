@@ -18,11 +18,13 @@ const labels =
               highlights: "ключевые изменения",
               lastUpdated: "Последнее обновление",
               rosterRelease: "Ростер релиз-кандидата",
+              githubRelease: "Релиз на GitHub",
           }
         : {
               highlights: "highlights",
               lastUpdated: "Last Updated",
               rosterRelease: "Release-candidate roster",
+              githubRelease: "GitHub Release",
           };
 const formatRosterAbilities = (abilities: string) =>
     lang === "ru" ? abilities.replace(/; spells:/g, "; заклинания:") : abilities;
@@ -45,12 +47,23 @@ const formatRosterAbilities = (abilities: string) =>
                         <div class="patch-meta">
                             <strong>{patch.version}</strong>
                             <time>{patch.date}</time>
+                            {patch.releaseHref && (
+                                <a href={patch.releaseHref} target="_blank" rel="noopener">
+                                    {labels.githubRelease}
+                                </a>
+                            )}
                             {patch.commits?.length
-                                ? patch.commits.map((entry) => (
-                                      <a href={entry.href} target="_blank" rel="noopener">
-                                          {entry.label} {entry.commit}
-                                      </a>
-                                  ))
+                                ? patch.commits.map((entry) =>
+                                      entry.href ? (
+                                          <a href={entry.href} target="_blank" rel="noopener">
+                                              {entry.label} {entry.commit}
+                                          </a>
+                                      ) : (
+                                          <span>
+                                              {entry.label} {entry.commit}
+                                          </span>
+                                      ),
+                                  )
                                 : patch.href && (
                                       <a href={patch.href} target="_blank" rel="noopener">
                                           {patch.commit}
