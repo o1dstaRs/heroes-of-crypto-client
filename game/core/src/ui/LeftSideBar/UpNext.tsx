@@ -15,12 +15,15 @@ import { useSynchronizedActiveTurnQueuePulse } from "../activeTurnQueuePulse";
 import { CreaturePortraitImage } from "../CreaturePortraitImage";
 import { CREATURE_PORTRAIT_ASPECT } from "../creaturePortraitVisual";
 import { clearLeftSidebarPortraitPrefetch, enqueueLeftSidebarPortraits } from "../leftSidebarPortraitWarm";
+import { scrollQueueFromWheel } from "../UpNextOverlay/upNextQueueLayout";
 import { UNIT_NAME_TO_ID } from "../unit_ui_constants";
 import { resolveUnitImage } from "../unitImage";
 import { useSidebarMetrics } from "./sidebarMetrics";
 import { nextStableQueue, NO_UNITS, selectUpNextVisibleState, type UpNextVisibleState } from "./upNextVisibleState";
 
 import { commonTooltipSx } from "./tooltipStyles";
+import { t } from "../../i18n/i18n";
+
 const stopImg = new URL("../../../images/stop.webp", import.meta.url).toString();
 const hourglassImg = images.hourglass;
 
@@ -183,7 +186,7 @@ const QueueCard = React.memo(function QueueCard({
             {isSkipping ? (
                 <img
                     src={stopImg}
-                    alt="Skipping"
+                    alt={t("Skipping")}
                     style={{
                         position: "absolute",
                         top: 0,
@@ -197,7 +200,7 @@ const QueueCard = React.memo(function QueueCard({
             ) : isOnHourglass ? (
                 <img
                     src={hourglassImg}
-                    alt="On Hourglass"
+                    alt={t("On Hourglass")}
                     style={{
                         position: "absolute",
                         top: 0,
@@ -231,6 +234,7 @@ const UpNextView: React.FC<IUpNextProps> = ({ paintKey }) => {
     const [stableVisibleUnits, setStableVisibleUnits] = useState<readonly IVisibleUnit[]>(NO_UNITS);
     const [queueScroll, setQueueScroll] = useState({ visible: false, progress: 0, thumbFraction: 1 });
     const queueScrollRef = useRef<HTMLDivElement | null>(null);
+    const queueFrameRef = useRef<HTMLDivElement | null>(null);
     const portraitPrefetchOwner = useRef({});
 
     const manager = usePixiManager();
@@ -338,6 +342,15 @@ const UpNextView: React.FC<IUpNextProps> = ({ paintKey }) => {
         return () => observer.disconnect();
     }, [displayedUnits.length, stripWidth, updateQueueScroll]);
 
+    useEffect(() => {
+        const frame = queueFrameRef.current;
+        const strip = queueScrollRef.current;
+        if (!frame || !strip) return undefined;
+        const onWheel = (event: WheelEvent) => scrollQueueFromWheel(strip, event);
+        frame.addEventListener("wheel", onWheel, { passive: false });
+        return () => frame.removeEventListener("wheel", onWheel);
+    }, []);
+
     const setQueueScrollFromPointer = useCallback(
         (clientX: number, track: HTMLDivElement) => {
             const strip = queueScrollRef.current;
@@ -382,6 +395,7 @@ const UpNextView: React.FC<IUpNextProps> = ({ paintKey }) => {
                     {/* Width is snapped to a whole number of avatars so the strip never shows a sliced one
                         at its right edge — anything that does not fit completely lives behind the scroller. */}
                     <Box
+                        ref={queueFrameRef}
                         sx={{
                             overflow: "visible",
                             position: "relative",
@@ -394,16 +408,11 @@ const UpNextView: React.FC<IUpNextProps> = ({ paintKey }) => {
                             ref={queueScrollRef}
                             direction="row"
                             onScroll={updateQueueScroll}
-                            onWheel={(event) => {
-                                const strip = event.currentTarget;
-                                if (strip.scrollWidth <= strip.clientWidth) return;
-                                strip.scrollLeft +=
-                                    Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
-                                event.stopPropagation();
-                            }}
                             sx={{
                                 gap: `${queueGapPx}px`,
                                 overflowX: "auto",
+                                overscrollBehaviorX: "contain",
+                                touchAction: "pan-x pinch-zoom",
                                 flexWrap: "nowrap",
                                 pt: `${queuePortraitTopInsetPx}px`,
                                 // The strip has always scrolled, but with the scrollbar hidden there was

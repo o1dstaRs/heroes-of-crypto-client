@@ -21,6 +21,7 @@ import { RenderableUnit } from "./RenderableUnit";
 import { Sandbox } from "./Sandbox";
 import type { SandboxReplayActionRecord } from "../replay/sandbox_replay";
 import { CombatVisuals } from "./sandbox/CombatVisuals";
+import * as combatSounds from "../ui/audio/combatSounds";
 
 const gs = new GridSettings(
     GridConstants.GRID_SIZE,
@@ -48,8 +49,9 @@ const createUnit = () => {
     );
 };
 const containers: Container[] = [];
-const visualsFor = (unit: RenderableUnit, onPop = () => {}) =>
+const visualsFor = (unit: RenderableUnit, onPop = () => {}, hasLastFuseDeath?: (id: string) => boolean) =>
     new CombatVisuals({
+        hasLastFuseDeath,
         getGridSettings: () => gs,
         getUnitsHolder: () => ({ getAllUnits: () => new Map([[unit.getId(), unit]]) }) as unknown as UnitsHolder,
         getSelectedUnitProperties: () => undefined,
@@ -137,6 +139,30 @@ describe("stack counts at damage impact", () => {
         expect(unit.getDisplayedAmount()).toBe(10);
         visuals.update(0.3);
         expect(unit.getDisplayedAmount()).toBe(8);
+    });
+
+    test("Last Fuse replaces the fatal hurt cue and leaves earlier hits and the blast's casualty counters intact", () => {
+        const unit = createUnit();
+        const hurt = spyOn(combatSounds, "playCombatSound").mockImplementation(() => {});
+        const visuals = visualsFor(unit, undefined, (id) => id === unit.getId());
+        const pos = { x: 0, y: 0 };
+        unit.beginDamagePresentation(3);
+        try {
+            visuals.showFloatingDamage(pos, 20, undefined, 1, undefined, undefined, undefined, unit);
+            expect(unit.getDisplayedAmount()).toBe(2);
+            expect(hurt).toHaveBeenCalledTimes(1);
+            visuals.showFloatingDamage(pos, 40, undefined, 2, undefined, undefined, undefined, unit);
+            expect(unit.getDisplayedAmount()).toBe(0);
+            expect(hurt).toHaveBeenCalledTimes(1);
+
+            unit.beginDamagePresentation(3);
+            visuals.showFloatingDamageDelayed(pos, 20, 1, 0.18, "#ff9a48", "#4a1208", unit, 4560, false);
+            visuals.update(0.2);
+            expect(unit.getDisplayedAmount()).toBe(2);
+            expect(hurt).toHaveBeenCalledTimes(1);
+        } finally {
+            hurt.mockRestore();
+        }
     });
 
     test.each([8, 12])("a late burn cannot subtract from a reconciled or resurrected stack of %i", (amount) => {

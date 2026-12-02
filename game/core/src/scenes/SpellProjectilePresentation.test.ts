@@ -2,8 +2,10 @@ import { afterAll, beforeAll, expect, mock, spyOn, test } from "bun:test";
 import { Container, DOMAdapter, Texture, TextureSource } from "pixi.js";
 import { GridConstants, GridSettings, TeamVals, type GameEvent, type GameAction } from "@heroesofcrypto/common";
 import { Sandbox } from "./Sandbox";
+import { HoverManager } from "./HoverManager";
 import { CombatVisuals } from "./sandbox/CombatVisuals";
 import { SpellFireParticles } from "./sandbox/SpellFireParticles";
+import { SpellImpactQueue } from "./sandbox/SpellImpactQueue";
 import { spellFootprint } from "./sandbox/SpellFootprint";
 import { projectBattlefieldPoint } from "./sandbox/BattlefieldVisualGrid";
 import { FIRE_SPELL_PLAYBACK_SPEED, FIRE_STRIKE_RELEASE_MS } from "../settings/fireSpellTiming";
@@ -21,6 +23,7 @@ type ExposedScene = {
     playReplayActionRecord(record: unknown, deferTurnAdvance?: boolean): Promise<boolean>;
     playSandboxReplayRecord(record: unknown): Promise<boolean>;
     playAuthoritativeActionRecord(action: GameAction, events: GameEvent[], state: unknown): Promise<boolean>;
+    hover(): void;
     isAiActionPresentationBusy(): boolean;
     shouldDeferNarrowingSnapshot(layers: number): boolean;
 };
@@ -81,6 +84,7 @@ function fixture(spellName = "Fire Strike", amount = 7, unitsDied = 0) {
         setUnitPropertiesUpdateNeeded: () => undefined,
     } as unknown as ConstructorParameters<typeof CombatVisuals>[0]);
     const textures: Texture[] = [];
+    const spellImpacts = new SpellImpactQueue();
     const layer = new SpellFireParticles(
         (c, z) => {
             c.zIndex = z;
@@ -95,14 +99,24 @@ function fixture(spellName = "Fire Strike", amount = 7, unitsDied = 0) {
             };
             return { flame: texture(), smoke: texture(), glow: texture(), rock: texture(), tongue: texture() };
         },
+        undefined,
+        spellImpacts,
     );
-    Object.assign(visuals, { spellFireParticles: layer, fireSpellRenderMode: "particles" });
+    Object.assign(visuals, { spellImpacts, spellFireParticles: layer, fireSpellRenderMode: "particles" });
     const contacts: { time: number; amount: number }[] = [];
     const damage = spyOn(visuals, "showFloatingDamage").mockImplementation((...args) => {
         contacts.push({ time: now - 1000, amount: args[1] });
         args[9]?.();
     });
     const explosion = spyOn(visuals, "spawnFireball");
+    const aimGuide = { visible: true };
+    const spellBadge = { visible: true };
+    const hoverManager = Object.assign(Object.create(HoverManager.prototype) as HoverManager, {
+        magicAimDualHelix: aimGuide,
+        localSpellBadge: { badge: spellBadge },
+        clearHoverSilhouette: () => undefined,
+        clearAttackVisuals: () => undefined,
+    });
     const scene = Object.assign(Object.create(Sandbox.prototype) as ExposedScene, {
         sc_sceneSettings: { getGridSettings: () => gs },
         unitsHolder: holder,
@@ -131,7 +145,7 @@ function fixture(spellName = "Fire Strike", amount = 7, unitsDied = 0) {
         showShieldAbsorbs: mock(() => undefined),
         destroySpecificUnits: mock(() => undefined),
         preparePyreDeaths: mock(() => undefined),
-        hoverManager: { clearHoverSilhouette: () => undefined, clearAttackVisuals: () => undefined },
+        hoverManager,
         sc_sceneLog: { updateLog: () => undefined },
         materializeReplaySummons: mock(() => undefined),
         delayReplay: async (ms: number) => {
@@ -156,6 +170,9 @@ function fixture(spellName = "Fire Strike", amount = 7, unitsDied = 0) {
     };
     return {
         scene,
+        hoverManager,
+        aimGuide,
+        spellBadge,
         visuals,
         layer,
         caster,
@@ -167,9 +184,9 @@ function fixture(spellName = "Fire Strike", amount = 7, unitsDied = 0) {
         explosion,
         event,
         record,
-        at: (elapsed: number) => {
+        at: (elapsed: number, dt = 0.016) => {
             now = 1000 + elapsed;
-            visuals.update(0.016);
+            visuals.update(dt);
         },
         destroy: () => {
             destroyed = true;
@@ -182,6 +199,28 @@ function fixture(spellName = "Fire Strike", amount = 7, unitsDied = 0) {
         },
     };
 }
+
+for (const spell of ["Fire Strike", "Fireball"])
+    test(`${spell} replaces the aim spiral on the first flight frame`, () => {
+        const f = fixture(spell);
+        try {
+            f.scene.renderSpellDamageVfx([f.event]);
+            if (spell === "Fire Strike") {
+                const release = FIRE_STRIKE_RELEASE_MS / FIRE_SPELL_PLAYBACK_SPEED;
+                f.at(release - 1);
+                expect(f.aimGuide.visible).toBe(true);
+                f.at(release);
+            }
+            expect(f.aimGuide.visible).toBe(false);
+            expect(f.spellBadge.visible).toBe(true);
+            expect(f.contacts).toEqual([]);
+            f.at(1000);
+            expect(f.aimGuide.visible).toBe(false);
+            expect(f.contacts).toHaveLength(1);
+        } finally {
+            f.dispose();
+        }
+    });
 
 for (const spell of ["Fire Strike", "Fireball"])
     test(`${spell} starts at the cast release and still waits for both contact and creature recovery`, async () => {
@@ -208,8 +247,11 @@ for (const spell of ["Fire Strike", "Fireball"])
                 spell === "Fire Strike" ? FIRE_STRIKE_RELEASE_MS / FIRE_SPELL_PLAYBACK_SPEED : 0,
             );
             expect(f.visuals.hasPendingSpellImpacts()).toBe(false);
+            expect(f.aimGuide.visible).toBe(true);
             release();
             await flush();
+            f.at(spell === "Fire Strike" ? FIRE_STRIKE_RELEASE_MS / FIRE_SPELL_PLAYBACK_SPEED : 0);
+            expect(f.aimGuide.visible).toBe(false);
             expect(f.visuals.hasPendingSpellImpacts()).toBe(true);
             expect(f.contacts).toEqual([]);
             f.at(1000);
@@ -322,11 +364,11 @@ for (const spell of ["Fire Strike", "Fireball"])
         }
     });
 
-test("Fireball has one flight and one filled explosion for its complete recorded area, including reflection", async () => {
+test("Fireball has one flight and explosion, and holds the action through the returning shard", async () => {
     const f = fixture("Fireball");
     try {
         const launch = spyOn(f.visuals, "spawnFireballFlight");
-        const mirror = spyOn(f.visuals, "spawnMagicMirrorRebound").mockImplementation(() => undefined);
+        const mirror = spyOn(f.visuals, "spawnMagicMirrorRebound");
         f.event.damaged!.push(
             { unitId: "splash", position: { x: 310, y: 1024 }, amount: 12, unitsDied: 2 },
             {
@@ -349,13 +391,26 @@ test("Fireball has one flight and one filled explosion for its complete recorded
         expect(f.explosion).not.toHaveBeenCalled();
         expect(mirror).not.toHaveBeenCalled();
         expect(f.scene.showFleshShieldAbsorbedDamage).not.toHaveBeenCalled();
+        const settled = mock(() => undefined);
+        const delivered = f.visuals.waitForSpellImpacts().then((ok) => {
+            settled();
+            return ok;
+        });
         f.at(1000);
         await flush();
         expect(f.explosion).toHaveBeenCalledTimes(1);
-        expect(f.contacts.map((hit) => hit.amount)).toEqual([7, 12, 3]);
-        expect(new Set(f.contacts.map((hit) => hit.time)).size).toBe(1);
+        expect(f.contacts).toEqual([
+            { time: 1000, amount: 7 },
+            { time: 1000, amount: 12 },
+        ]);
         expect(mirror).toHaveBeenCalledTimes(1);
         expect(f.scene.showFleshShieldAbsorbedDamage).toHaveBeenCalledTimes(1);
+        f.at(1400, 0.4);
+        expect(f.contacts).toHaveLength(2);
+        expect(settled).not.toHaveBeenCalled();
+        f.at(1460, 0.06);
+        expect(await delivered).toBe(true);
+        expect(f.contacts.at(-1)).toEqual({ time: 1460, amount: 3 });
         for (const unit of [f.victim, f.splash, f.caster])
             expect(unit.captureDamageCasualties.mock.results[0].value).toHaveBeenCalledTimes(1);
     } finally {
@@ -613,6 +668,39 @@ test("a lap-ending replay cannot apply narrowing until the spell impact was pres
         expect(f.contacts).toHaveLength(1);
         expect(f.scene.applyReplayEvents.mock.calls).toHaveLength(2);
         expect(f.scene.applyReplayEvents.mock.calls[1][0][0].type).toBe("narrowing_applied");
+    } finally {
+        f.dispose();
+    }
+});
+
+test("ranked hover cleanup retains the committed aim during windup and clears it on release", async () => {
+    const f = fixture();
+    try {
+        Object.assign(f.scene, {
+            currentActiveUnit: f.caster,
+            currentActiveSpell: { getName: () => "Fire Strike" },
+            isBoardInputLockedByAI: () => false,
+            captureSceneState: () => f.record.stateAfter,
+            scheduleSceneTimeout: () => 1,
+            clearSceneTimeout: () => undefined,
+            playSandboxReplayRecord: (record: unknown) => f.scene.playReplayCastSpellAction(record),
+        });
+        Object.assign(f.hoverManager, {
+            clearAuraVisuals: () => undefined,
+            clearAOEArea: () => undefined,
+        });
+        const playback = f.scene.playAuthoritativeActionRecord(f.record.action, f.record.events, f.record.stateAfter);
+        await flush();
+        f.scene.hover();
+        expect(f.aimGuide.visible).toBe(true);
+        expect(f.spellBadge.visible).toBe(false);
+        f.at(FIRE_STRIKE_RELEASE_MS / FIRE_SPELL_PLAYBACK_SPEED);
+        expect(f.aimGuide.visible).toBe(false);
+        expect(f.contacts).toEqual([]);
+        f.scene.hover();
+        expect(f.aimGuide.visible).toBe(false);
+        f.at(1000);
+        expect(await playback).toBe(true);
     } finally {
         f.dispose();
     }

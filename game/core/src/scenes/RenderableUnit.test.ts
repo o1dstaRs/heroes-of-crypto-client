@@ -5622,6 +5622,9 @@ describe("refreshed idle cadence and quadruped scale", () => {
         first.stepSelectionAnimation(elapsedMs);
         expect(firstInternals.sprite?.texture).toBe(firstInternals.selectionAnimFrames?.[0]);
         first.startBoardWalkAnimation(1);
+        const walk = first.getAnimationAtlasPlayback("walk");
+        expect(walk?.frames).toHaveLength(7);
+        expect(walk?.walk?.last).toBe(6);
         first.setBoardWalkDistanceCells(1.3);
         first.stopBoardWalkAnimation();
         first.ensureVisual(new Container(), gridSettings);
@@ -7900,6 +7903,35 @@ describe("RenderableUnit dodge animation", () => {
         expect(unit.isDodging()).toBe(false);
     });
 
+    test("a miss briefly fades only the target's body and keeps the stack flag in place", () => {
+        const started = 10_000;
+        const clock = spyOn(performance, "now").mockReturnValue(started);
+        const target = createVisualUnit();
+        try {
+            const { unit, worldRoot } = target;
+            const sprite = worldRoot.children.find((child) => child.zIndex === 4000 - pos.y)!;
+            const anchor = unit.getFlagEffectAnchor(gridSettings);
+            const position = { x: sprite.x, y: sprite.y };
+            unit.playMissStealth();
+            for (const [elapsed, alpha] of [
+                [0, 1],
+                [65, 0.72],
+                [182.5, 0.86],
+                [300, 1],
+            ]) {
+                unit.ensureVisual(worldRoot, gridSettings, started + elapsed);
+                expect(sprite.alpha).toBeCloseTo(alpha, 5);
+                expect({ x: sprite.x, y: sprite.y }).toEqual(position);
+                expect(unit.getFlagEffectAnchor(gridSettings)).toEqual(anchor);
+                expect(unit.isDodging()).toBe(false);
+            }
+        } finally {
+            clock.mockRestore();
+            target.unit.destroyVisuals();
+            target.worldRoot.destroy({ children: true });
+        }
+    });
+
     test("keeps an authored figure stationary without dodge ghosts during and after the old envelope", () => {
         let now = 10_000;
         const clock = spyOn(performance, "now").mockImplementation(() => now);
@@ -9734,8 +9766,8 @@ assetTest("Elf full archery keeps scale and support through every phase and rele
         expect(view.oneShotAnim?.authoredRealTime).toBe(true);
         const durations = view.oneShotAnim!.frameDurationsMs.slice();
         expect(durations).toHaveLength(14);
-        expect(durations.reduce((a, b) => a + b, 0)).toBe(1323);
-        expect(durations.slice(0, 10).reduce((a, b) => a + b, 0)).toBe(993);
+        expect(durations.reduce((a, b) => a + b, 0)).toBeCloseTo(1323 / 1.15, 8);
+        expect(durations.slice(0, 10).reduce((a, b) => a + b, 0)).toBeCloseTo(993 / 1.15, 8);
         for (const [frame, ms] of durations.entries()) {
             unit.ensureVisual(world, gridSettings);
             expect(view.oneShotAnim?.frameIndex).toBe(frame);
@@ -9763,9 +9795,9 @@ assetTest("Elf full archery keeps scale and support through every phase and rele
         expect(unit.getElfLabFreeShotTarget(origin, 400)!.x).toBeLessThan(origin.x);
         mirroredRelease = true;
     });
-    unit.stepOneShotAnimation(992);
+    unit.stepOneShotAnimation(993 / 1.15 - 1);
     expect(mirroredRelease).toBe(false);
-    unit.stepOneShotAnimation(1);
+    unit.stepOneShotAnimation(1.01);
     expect(mirroredRelease).toBe(true);
     unit.returnToIdleAnimation();
     for (const cancel of [

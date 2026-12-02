@@ -2,6 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 
 import { Assets, ColorMatrixFilter, Texture, TextureSource, Ticker } from "pixi.js";
 
+import { LOADING_STARTUP_PROGRESS, MINIMUM_LOADING_SCREEN_DURATION_MS } from "../pixi/loadingProgress";
 import { LoadingScreen } from "./LoadingScreen";
 
 type LoadingScreenInternals = {
@@ -102,6 +103,39 @@ describe("LoadingScreen resource lifecycle", () => {
             register.mockRestore();
             redraw.mockRestore();
             screen.destroy();
+        }
+    });
+
+    test("the paced loader shows progress on its first paint and updates on the renderer's ticker", async () => {
+        const screen = await createScreen();
+        const state = screen as unknown as LoadingScreenInternals;
+        const rendererTicker = new Ticker();
+        const register = spyOn(rendererTicker, "add");
+        try {
+            screen.startProgress(MINIMUM_LOADING_SCREEN_DURATION_MS, rendererTicker);
+            const first = state.progress;
+            expect(first).toBeGreaterThan(0.02);
+            expect(register).toHaveBeenCalledWith(state.advanceProgress, screen);
+            state.advanceProgress({ deltaMS: Number.NaN } as Ticker);
+            expect(state.progress).toBe(first);
+            state.advanceProgress({ deltaMS: 1000 / 60 } as Ticker);
+            expect(state.progress).toBeGreaterThan(first);
+            expect(state.progress).toBeLessThan(LOADING_STARTUP_PROGRESS);
+
+            state.advanceProgress({ deltaMS: 5000 } as Ticker);
+            expect(state.progress).toBeLessThanOrEqual(LOADING_STARTUP_PROGRESS);
+            screen.animateProgress(0.95);
+            // A long first frame with a large report advances at the same pace as a 50 ms frame.
+            state.advanceProgress({ deltaMS: 5000 } as Ticker);
+            expect(state.progress).toBeLessThan(0.15);
+
+            for (let frame = 0; frame < 130; frame++) state.advanceProgress({ deltaMS: 1000 / 60 } as Ticker);
+            expect(state.progress).toBe(0.95);
+            expect(state.progressAnimating).toBe(false);
+        } finally {
+            screen.destroy();
+            register.mockRestore();
+            rendererTicker.destroy();
         }
     });
 

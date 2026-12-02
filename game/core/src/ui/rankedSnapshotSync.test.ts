@@ -1,7 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
-import { isOlderRankedSnapshot, playMissingRankedSnapshotRecords, waitForRankedPlayback } from "./rankedSnapshotSync";
-import type { PlaySnapshot } from "../api/play_protocol";
+import {
+    enqueueRankedRecordPlayback,
+    isOlderRankedSnapshot,
+    playMissingRankedSnapshotRecords,
+    waitForRankedPlayback,
+    type RankedRecordPlayback,
+} from "./rankedSnapshotSync";
+import { PlayActionType, type PlayJournalEntry, type PlaySnapshot } from "../api/play_protocol";
 
 const snapshot = (latestSequence: number, serverTimeMs = 1000, gameId = "game-1") => ({
     gameId,
@@ -40,7 +46,63 @@ describe("ranked snapshot ordering", () => {
     });
 });
 
-describe("ranked poll reconciliation during combat", () => {
+describe("ranked snapshot reconciliation during combat", () => {
+    test("an action response waits for the move already playing from the stream", async () => {
+        const walk = deferred();
+        const playback: RankedRecordPlayback = { tail: Promise.resolve(), records: new Map() };
+        const timeline: string[] = [];
+        const stream = enqueueRankedRecordPlayback(playback, 42, async () => {
+            timeline.push("walk");
+            await walk.promise;
+            timeline.push("land");
+            return true;
+        });
+        const response = enqueueRankedRecordPlayback(playback, 42, async () => {
+            timeline.push("repeat walk");
+            return true;
+        }).then((presented) => {
+            timeline.push("response settled");
+            return presented;
+        });
+
+        await flush();
+        expect(timeline).toEqual(["walk"]);
+        walk.resolve();
+        expect(await stream).toBe(true);
+        expect(await response).toBe(true);
+        expect(timeline).toEqual(["walk", "land", "response settled"]);
+        expect(playback.recoverySequence).toBeUndefined();
+    });
+
+    test.each([false, true])(
+        "an interrupted move recovers at its snapshot without a second walk (throw=%p)",
+        async (throws) => {
+            const playback: RankedRecordPlayback = { tail: Promise.resolve(), records: new Map() };
+            const played: number[] = [];
+            expect(
+                await enqueueRankedRecordPlayback(playback, 42, async () => {
+                    played.push(42);
+                    if (throws) throw new Error("movement presentation interrupted after landing");
+                    return false;
+                }),
+            ).toBe(false);
+            expect(
+                await enqueueRankedRecordPlayback(playback, 42, async () => {
+                    played.push(42);
+                    return true;
+                }),
+            ).toBe(false);
+            expect(
+                await enqueueRankedRecordPlayback(playback, 43, async () => {
+                    played.push(43);
+                    return true;
+                }),
+            ).toBe(true);
+            expect(played).toEqual([42, 43]);
+            expect(playback.recoverySequence).toBe(42);
+        },
+    );
+
     test("a poll winning the Fire Arrow race presents the journal before its narrowed snapshot", async () => {
         const delivery = deferred();
         const next = { ...snapshot(42), journalTail: [{ sequence: 42 }] } as PlaySnapshot;
@@ -77,6 +139,51 @@ describe("ranked poll reconciliation during combat", () => {
         ).toBe(true);
         expect(played).toEqual([42, 43, 44]);
     });
+
+    test.each([false, true])(
+        "an attached narrowing record waits for the preceding attack, in journal=%p",
+        async (inTail) => {
+            const attack = deferred();
+            const narrowing: PlayJournalEntry = {
+                sequence: 43,
+                actionId: "end-turn",
+                playerId: "system",
+                team: 0,
+                actionType: PlayActionType.END_TURN,
+                actionJson: '{"type":"end_turn","unitId":"attacker"}',
+                eventsJson: '[{"type":"narrowing_applied","layers":1}]',
+                acceptedAtMs: 1000,
+            };
+            const next = {
+                ...snapshot(43),
+                journalTail: inTail ? [narrowing, { sequence: 42 }] : [{ sequence: 42 }],
+            } as PlaySnapshot;
+            const timeline: string[] = [];
+            const present = playMissingRankedSnapshotRecords(
+                next,
+                snapshot(41),
+                async (entry, stateAfter) => {
+                    if (entry.sequence === 42) {
+                        expect(stateAfter).toBeUndefined();
+                        timeline.push("attack started");
+                        await attack.promise;
+                        timeline.push("attack finished");
+                    } else {
+                        expect(entry).toBe(narrowing);
+                        expect(stateAfter).toBe(next);
+                        timeline.push("map narrowed");
+                    }
+                    return true;
+                },
+                narrowing,
+            );
+            await flush();
+            expect(timeline).toEqual(["attack started"]);
+            attack.resolve();
+            expect(await present).toBe(true);
+            expect(timeline).toEqual(["attack started", "attack finished", "map narrowed"]);
+        },
+    );
 
     test("initial loads, reconnect history and a different game do not replay old turns", async () => {
         const next = { ...snapshot(44), journalTail: [{ sequence: 44 }] } as PlaySnapshot;

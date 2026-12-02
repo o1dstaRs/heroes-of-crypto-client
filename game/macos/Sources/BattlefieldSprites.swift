@@ -1,0 +1,929 @@
+import SwiftUI
+
+/// Updates battlefield art with one display-paced draw. Hit testing stays in the SwiftUI controls.
+struct BattlefieldSprites<Ground: View>: View {
+    let battle: BattleView
+    let playback: BattlePlayback
+    let projection: BattlefieldProjection
+    let animating: Bool
+    let dragged: Int?
+    let dragPoint: CGPoint?
+    let ghost: BattlefieldGhost?
+    let targetTints: [Int: UInt32]
+    let auras: [BattlefieldAura]
+    let staggerDuplicateIdle: Bool
+    let viewport: CGSize
+    @ViewBuilder let underlay: (TimeInterval) -> Ground
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.appearsActive) private var appearsActive
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.locale) private var locale
+    @State private var idleStarted = Date()
+    @State private var lastFrames = FrameHistory()
+    @State private var spellRenderer = BattleSpellRenderer()
+    @State private var smokeClouds = BattleSmokeClouds()
+    @State private var gravechain = BattleGravechain()
+    @State private var vineEffects = BattleVineEffects()
+    @State private var combatOverlayLayout = BattleCombatOverlay.Layout()
+
+    @MainActor
+    private final class ShieldFields {
+        var values: [BattlefieldOptics.Field] = []
+    }
+
+    @MainActor
+    private final class FrozenBody {
+        let frame: CreatureAnimation.Frame?
+        let facing: CGFloat
+        let source: CGImage
+        lazy var ice = BattleIceMaterial.image(source, trim: frame?.trim, fractured: false, facing: facing) ?? source
+        lazy var fractured = BattleIceMaterial.image(source, trim: frame?.trim, fractured: true, facing: facing) ?? ice
+
+        init(frame: CreatureAnimation.Frame?, facing: CGFloat, source: CGImage) {
+            self.frame = frame
+            self.facing = facing
+            self.source = source
+        }
+    }
+
+    @MainActor
+    private final class FrameHistory {
+        private struct AuraKey: Hashable {
+            let owner: Int
+            let range: CGFloat
+        }
+
+        var frames: [Int: (creature: String, frame: CreatureAnimation.Frame)] = [:]
+        var frozenBodies: [Int: FrozenBody] = [:]
+        var idleStarts: [Int: (creature: String, started: Date, phase: TimeInterval)] = [:]
+        var flagClocks: [Int: BattleStackFlagLayout.Clock] = [:]
+        var aiTurnBrain = BattleStatusEffects.AiTurnBrain.Clock()
+        var covenantStarts: [Int: Date] = [:]
+        let abominationAura = BattlefieldAbominationAura()
+        let valkyrieAura = BattlefieldValkyrieAura()
+        private var griffinAuras: [AuraKey: (started: Date, seen: Date)] = [:]
+        private var wyvernAuras: [AuraKey: BattlefieldWyvernAura.Motion] = [:]
+        private var arachnaAuras: [Int: (started: Date, seen: Date, frame: Int)] = [:]
+        private var auraFrame = 0
+        private struct ShieldContact: Hashable {
+            let id: Int
+            let started: Date
+        }
+        var shieldPoses: [Int: BattleWaterShield.Pose] = [:]
+        private var shieldPlayback: Date?
+        private var shieldBursts: [ShieldContact: BattleWaterShield.Pose] = [:]
+
+        func griffinAuraAge(_ aura: BattlefieldAura, at now: Date) -> TimeInterval {
+            griffinAuras = griffinAuras.filter { now.timeIntervalSince($0.value.seen) <= BattlefieldGriffinAura.retention }
+            let key = AuraKey(owner: aura.owner.id, range: aura.effect.range)
+            let start = griffinAuras[key]?.started ?? now
+            griffinAuras[key] = (start, now)
+            return max(0, now.timeIntervalSince(start))
+        }
+
+        func wyvernAura(_ aura: BattlefieldAura, center: CGPoint, at now: Date) -> BattlefieldWyvernAura.Motion {
+            wyvernAuras = wyvernAuras.filter { now.timeIntervalSince($0.value.seen) <= BattlefieldWyvernAura.retention }
+            let key = AuraKey(owner: aura.owner.id, range: aura.effect.range)
+            let motion = wyvernAuras[key] ?? BattlefieldWyvernAura.Motion(center: center, at: now)
+            wyvernAuras[key] = motion
+            return motion
+        }
+
+        func beginAuras() { auraFrame += 1 }
+
+        func arachnaAuraAge(_ id: Int, at now: Date) -> TimeInterval {
+            arachnaAuras = arachnaAuras.filter { now.timeIntervalSince($0.value.seen) <= 5 }
+            var start = now
+            if let previous = arachnaAuras[id], previous.frame >= auraFrame - 1 || now.timeIntervalSince(previous.seen) <= 0.18 {
+                start = previous.started
+            }
+            arachnaAuras[id] = (start, now, auraFrame)
+            return max(0, now.timeIntervalSince(start))
+        }
+
+        func prepareShields(for playback: BattlePlayback) {
+            guard playback.started != shieldPlayback else { return }
+            shieldPlayback = playback.started
+            if playback.resetsCombatCues { shieldPoses.removeAll() }
+            let retained = Set(playback.waterShieldBreaks.map { ShieldContact(id: $0.stack.id, started: $0.started) })
+            shieldBursts = shieldBursts.filter { retained.contains($0.key) }
+        }
+
+        func burstPose(_ burst: BattleWaterShieldBreak, floor: CGPoint,
+                       fallback: () -> BattleWaterShield.Pose?) -> BattleWaterShield.Pose? {
+            let key = ShieldContact(id: burst.stack.id, started: burst.started)
+            if let cached = shieldBursts[key] { return cached }
+            let pose = shieldPoses[burst.stack.id]?.atContact(floor) ?? fallback()
+            shieldBursts[key] = pose
+            return pose
+        }
+
+        func idleTiming(for stack: Stack, at time: Date, resumed: Date?, staggered: Bool) -> (time: TimeInterval, age: TimeInterval) {
+            if idleStarts[stack.id]?.creature != stack.name {
+                let ordinal = idleStarts.values.filter { $0.creature == stack.name }.count
+                idleStarts[stack.id] = (stack.name, time, Double(ordinal) * CreatureAnimation.duplicateIdleSpacing)
+            }
+            guard let idle = idleStarts[stack.id] else { return (0, 0) }
+            let age = max(0, time.timeIntervalSince(resumed ?? idle.started))
+            return (age + (staggered ? idle.phase : 0), age)
+        }
+    }
+
+    @State private var expiredCombatCuesThrough = Date.distantPast
+
+    var body: some View {
+        let effectExpiry = (playback.cyclopsDeaths.map(\.endsAt) + playback.iceDeaths.map(\.endsAt) +
+                            playback.gravechains.map(\.endsAt) + playback.waterShieldBreaks.map(\.endsAt) +
+                            playback.landings.values.map(\.endsAt)).max() ?? .distantPast
+        let hasDetachedEffects = !reduceMotion && effectExpiry > Date()
+        let interval = 1.0 / (animating || hasDetachedEffects || battle.active != nil ? 60 : 30)
+        let hasTerrainEffects = battle.fireCells?.isEmpty == false || !playback.fireTransitions.isEmpty ||
+            battle.smokeTiles?.isEmpty == false || smokeClouds.isVisible ||
+            battle.vineTiles?.isEmpty == false || vineEffects.isVisible
+        let cueExpiry = max(playback.combatCues.map(\.endsAt).max() ?? .distantPast, hasDetachedEffects ? effectExpiry : .distantPast)
+        let quietBoard = battle.stacks.isEmpty && playback.fallen.isEmpty && !hasTerrainEffects && !hasDetachedEffects
+        let paused = !appearsActive || (reduceMotion || quietBoard) && cueExpiry <= expiredCombatCuesThrough
+        return TimelineView(.animation(minimumInterval: interval, paused: paused)) { timeline in
+            // A completed asynchronous atlas load must also repaint a paused view.
+            let _ = paused || reduceMotion || ghost != nil ? BattlefieldAtlas.availability.revision : 0
+            let elapsed = max(0, timeline.date.timeIntervalSince(playback.started))
+            let idle = reduceMotion ? 0 : max(0, timeline.date.timeIntervalSince(idleStarted))
+            let _ = lastFrames.prepareShields(for: playback)
+            let breaks = reduceMotion ? [] : playback.waterShieldBreaks.filter { timeline.date < $0.endsAt }
+            let effects = reduceMotion ? nil : spellRenderer.frame(playback: playback, battle: battle, projection: projection,
+                                                                  now: timeline.date)
+            let captureShield = !reduceMotion && (
+                (battle.stacks + playback.fallen).contains {
+                    $0.name == "Mermaid" && playback.showsWaterShield($0, elapsed: elapsed, reducedMotion: false,
+                                                                    fallen: playback.fallen.contains($0))
+                } || breaks.contains {
+                    $0.stack.name == "Mermaid" && timeline.date.timeIntervalSince($0.started) < BattleWaterShieldRules.bundled.filmSeconds
+                }
+            )
+            let optics = captureShield ? ShieldFields() : nil
+            let scene = ZStack(alignment: .topLeading) {
+                underlay(elapsed)
+                Canvas { context, _ in
+                    draw(context, at: timeline.date, elapsed: elapsed, idle: idle, effects: effects, shieldBreaks: breaks,
+                         shieldFields: optics)
+                }
+            }
+            ZStack(alignment: .topLeading) {
+                BattlefieldOptics.compose(scene, size: viewport, scale: displayScale, fields: effects?.heat ?? [],
+                                           waterFields: optics.map { capture in { capture.values } })
+                if !reduceMotion && !playback.gravechains.isEmpty {
+                    Canvas { context, _ in
+                        for frame in gravechain.frames(waves: playback.gravechains, projection: projection,
+                                                       now: timeline.date, scale: displayScale) {
+                            context.draw(Image(decorative: frame.image, scale: displayScale), in: frame.bounds)
+                        }
+                    }
+                }
+                if !playback.combatCues.isEmpty {
+                    Canvas { context, size in
+                        BattleCombatOverlay(playback: playback, projection: projection, battle: battle,
+                                            reduceMotion: reduceMotion, locale: locale, layout: combatOverlayLayout,
+                                            spellRenderer: spellRenderer)
+                            .draw(at: timeline.date, size: size, in: context)
+                    }
+                }
+            }
+        }
+        .task(id: cueExpiry) {
+            guard cueExpiry > expiredCombatCuesThrough else { return }
+            do {
+                try await Task.sleep(for: .seconds(max(0, cueExpiry.timeIntervalSinceNow)))
+                expiredCombatCuesThrough = cueExpiry
+            } catch {}
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .task {
+            BattleIceMaterial.prewarm()
+            BattleWaterShield.prewarm()
+            BattleStatusEffects.bundled?.aiTurnBrain?.prewarm()
+            spellRenderer.prewarm()
+            if !reduceMotion {
+                BattleCyclopsDeath.prewarm()
+            }
+        }
+        .onChange(of: battle.stacks.map(\.id)) {
+            let retained = Set(battle.stacks.map(\.id) + playback.fallen.map(\.id))
+            lastFrames.frames = lastFrames.frames.filter { retained.contains($0.key) }
+            let shielded = retained.union(playback.waterShieldBreaks.map { $0.stack.id })
+            lastFrames.shieldPoses = lastFrames.shieldPoses.filter { shielded.contains($0.key) }
+            let frozen = retained.union(playback.iceDeaths.map { $0.stack.id })
+            lastFrames.frozenBodies = lastFrames.frozenBodies.filter { frozen.contains($0.key) }
+            lastFrames.idleStarts = lastFrames.idleStarts.filter { retained.contains($0.key) }
+            lastFrames.flagClocks = lastFrames.flagClocks.filter { retained.contains($0.key) }
+            lastFrames.covenantStarts = lastFrames.covenantStarts.filter { retained.contains($0.key) }
+        }
+    }
+
+    private struct Item {
+        let depth: CGFloat
+        let draw: (GraphicsContext) -> Void
+    }
+
+    private typealias TargetHighlight = (GraphicsContext) -> Void
+
+    private func draw(_ context: GraphicsContext, at now: Date, elapsed: TimeInterval, idle: TimeInterval,
+                      effects: BattleSpellRenderer.Frame?, shieldBreaks: [BattleWaterShieldBreak], shieldFields: ShieldFields?) {
+        let pendingSmoke = reduceMotion ? [] : playback.smokeDepartures.filter { now < $0.at }.map(\.tile)
+        if let smoke = smokeClouds.frame(tiles: (battle.smokeTiles ?? []) + pendingSmoke, projection: projection,
+                                         now: now, scale: displayScale,
+                                         reset: playback.resetsCombatCues ? playback.started : nil,
+                                         reduceMotion: reduceMotion) {
+            context.draw(Image(decorative: smoke.image, scale: displayScale), in: smoke.bounds)
+        }
+        if battle.spell?.name == "Vine Throw" { vineEffects.prepare() }
+        if let vines = vineEffects.frame(tiles: battle.vineTiles ?? [], playback: playback, projection: projection,
+                                         now: now, scale: displayScale, reduceMotion: reduceMotion) {
+            var ground = context
+            ground.translateBy(x: vines.origin.x, y: vines.origin.y)
+            spellRenderer.draw(.init(depth: 0, commands: vines.geometry), in: ground)
+            for layer in vines.layers {
+                var material = ground
+                if layer.additive { material.blendMode = .plusLighter }
+                material.draw(Image(decorative: layer.image, scale: displayScale), in: layer.bounds)
+            }
+        }
+        let foregroundAuras = drawAuras(in: context, at: now, elapsed: elapsed, time: idle)
+        if animating && !reduceMotion { drawActionGuides(elapsed: elapsed, in: context) }
+        let washes = reduceMotion ? [:] : playback.statusTints(at: now)
+        let missOpacities = playback.missOpacities(at: now)
+        let wounds = playback.combatCues.reduce(into: [Int: BattleCombatCue]()) { visible, cue in
+            if cue.isDeepWoundsImpact && now >= cue.started && now < cue.endsAt { visible[cue.stack.id] = cue }
+        }
+        var highlights: [TargetHighlight] = []
+        let brainTarget = playback.aiTurnBrainTarget(in: battle, animating: animating, elapsed: elapsed)
+        let brainAge = lastFrames.aiTurnBrain.age(for: brainTarget, at: now)
+        var brainAnchor: CGPoint?
+        let fragments = reduceMotion ? [] : playback.cyclopsDeaths.compactMap { death in
+            cyclopsDeath(death, at: now).map { (id: death.stack.id, draw: $0) }
+        }
+        let iceFragments = reduceMotion ? [] : playback.iceDeaths.compactMap { iceDeath($0, at: now) }
+        let fragmented = Set(fragments.map { $0.id })
+        let figures = (battle.stacks + (reduceMotion ? [] : playback.fallen)).compactMap { stack -> Item? in
+            let fallen = playback.fallen.contains { $0.id == stack.id }
+            if fallen {
+                guard !fragmented.contains(stack.id), let reaction = playback.reactions[stack.id]?.last,
+                      elapsed < reaction.end else { return nil }
+            }
+            let center = BattlefieldProjection.logicalCenter(stack.cells)
+            let origin = dragged == stack.id ? dragPoint ?? center :
+                reduceMotion ? center : playback.logicalPosition(stack, at: elapsed)
+            let timing = reduceMotion ? (0, 0) : lastFrames.idleTiming(for: stack, at: now, resumed: playback.idleResumes[stack.id],
+                                                                       staggered: staggerDuplicateIdle)
+            let shielded = playback.showsWaterShield(stack, elapsed: elapsed, reducedMotion: reduceMotion, fallen: fallen)
+            if shielded && stack.name != "Mermaid" {
+                BattleWaterShield.ring(stack, position: origin, projection: projection, time: idle, in: context)
+            }
+            let status = playback.flagStatus(for: stack, elapsed: elapsed, now: now, reducedMotion: reduceMotion)
+            let frozen = playback.isFrozen(stack, elapsed: elapsed, reducedMotion: reduceMotion)
+            return Item(depth: projection.point(x: origin.x, y: origin.y).y) { context in
+                let flag = draw(stack, at: origin, in: context, elapsed: elapsed, idleTiming: timing, flagTime: idle,
+                                fallen: fallen, frozen: frozen, shielded: shielded, status: status, statusTint: washes[stack.id],
+                                missOpacity: missOpacities[stack.id] ?? 1, wound: wounds[stack.id], now: now,
+                                shieldFields: shieldFields, highlights: &highlights)
+                if stack.id == brainTarget, let flag { brainAnchor = flag.top }
+            }
+        }
+        let stones = battle.stones.map { cell in
+            let rect = projection.barrelFrame(for: cell)
+            return Item(depth: rect.maxY) { context in
+                if let art = BattleResources.stone(cell, fighting: battle.started) {
+                    context.draw(Image(decorative: art, scale: 1), in: rect)
+                } else {
+                    context.draw(Image(systemName: "mountain.2.fill"), in: rect)
+                }
+            }
+        }
+        let dissolves = shieldBreaks.flatMap { burst -> [Item] in
+            let age = now.timeIntervalSince(burst.started)
+            guard age >= 0 else { return [] }
+            let floor = projection.point(x: burst.position.x, y: burst.position.y)
+            let depth = floor.y
+            if burst.stack.name != "Mermaid" {
+                let position = playback.logicalPosition(burst.stack, at: elapsed)
+                let ringDepth = projection.point(x: position.x, y: position.y).y
+                return [Item(depth: ringDepth + 0.6) { context in
+                    BattleWaterShield.ring(burst.stack, position: position, projection: projection,
+                                           time: idle, age: age, in: context)
+                }]
+            }
+            guard let pose = lastFrames.burstPose(burst, floor: floor, fallback: { fallbackShieldPose(burst) }),
+                  let film = waterFilm(pose, time: idle, age: age) else { return [] }
+            return [
+                Item(depth: depth - 0.02) { film.draw(front: false, in: $0) },
+                Item(depth: depth + 0.02) { context in
+                    film.draw(front: true, in: context)
+                    if age < BattleWaterShieldRules.bundled.filmSeconds {
+                        shieldFields?.values.append(BattleWaterShield.optics(pose, film: film, time: idle, age: age))
+                    }
+                },
+            ]
+        }
+        let flames: [Item]
+        if let effects {
+            for layer in effects.layers where !layer.wall && layer.depth < 4000 { spellRenderer.draw(layer, in: context) }
+            flames = effects.layers.filter { $0.wall || (4000..<5000).contains($0.depth) }.map { layer in
+                Item(depth: layer.depth - 4000) { spellRenderer.draw(layer, in: $0) }
+            }
+        } else {
+            var cells = Set(battle.fireCells ?? [])
+            if !reduceMotion {
+                cells.formUnion(playback.fireTransitions.compactMap { cell, transition in
+                    !transition.ignites && now < transition.endsAt ? cell : nil
+                })
+            }
+            flames = cells.compactMap { cell -> Item? in
+                let life = reduceMotion ? 1 : playback.fireTransitions[cell]?.opacity(at: now) ?? 1
+                guard life > 0 else { return nil }
+                let fire = BattleFireWall.Tile(cell, projection: projection)
+                fire.drawGround(life: life, in: context)
+                return Item(depth: fire.depth + 0.1) { context in fire.drawFlame(time: idle, life: life, in: context) }
+            }
+        }
+        for item in (stones + figures + dissolves + flames + foregroundAuras).sorted(by: { $0.depth < $1.depth }) {
+            item.draw(context)
+        }
+        for fragment in fragments { fragment.draw(context) }
+        for fragment in iceFragments { fragment(context) }
+        if let effects {
+            spellRenderer.drawLights(effects.lights, in: context)
+            for layer in effects.layers where !layer.wall && layer.depth >= 5000 { spellRenderer.draw(layer, in: context) }
+            for reflection in effects.mirrors { spellRenderer.drawMirror(reflection, size: projection.spriteCellSize, in: context) }
+        }
+        if let ghost { drawGhost(ghost, in: context) }
+        if !reduceMotion { drawActionEffects(elapsed: elapsed, in: context) }
+        spellRenderer.endStunFrame()
+        for highlight in highlights { highlight(context) }
+        if let brainAnchor, let brainAge, let brain = BattleStatusEffects.bundled?.aiTurnBrain,
+           let image = BattlefieldAtlas.frame(brain.resource, columns: brain.cols, rows: brain.rows,
+                                              index: brain.frame(at: brainAge, reducedMotion: reduceMotion),
+                                              maxDimension: brain.pixelLimit, inBackground: true) {
+            let bounds = brain.bounds(above: brainAnchor, cellWidth: projection.screenCellWidth,
+                                      cellHeight: projection.screenCellHeight)
+            context.draw(Image(decorative: image, scale: 1).interpolation(.high), in: bounds)
+        }
+    }
+
+    private func drawAuras(in context: GraphicsContext, at now: Date, elapsed: TimeInterval, time: TimeInterval) -> [Item] {
+        lastFrames.beginAuras()
+        lastFrames.abominationAura.beginFrame(at: time, reset: playback.resetsCombatCues ? playback.started : nil)
+        lastFrames.valkyrieAura.beginFrame(at: time, reset: playback.resetsCombatCues ? playback.started : nil)
+        guard !auras.isEmpty else { return [] }
+        let inset = CGFloat(battle.narrowing)
+        let span = CGFloat(battle.size) - 2 * inset
+        let board = CGRect(x: inset, y: inset, width: span, height: span)
+        var foreground: [Item] = []
+        for aura in auras {
+            let stack = aura.owner
+            guard reduceMotion || !playback.isMoving(stack, at: elapsed) && playback.spawnOpacity(for: stack, elapsed: elapsed) > 0 else { continue }
+            let center = reduceMotion ? BattlefieldProjection.logicalCenter(stack.cells) : playback.logicalPosition(stack, at: elapsed)
+            if aura.isValkyrieBlood {
+                guard aura.effect.range > 0 else { continue }
+                guard reduceMotion || playback.pose(for: stack, elapsed: elapsed, idleTime: 0, fallen: false).action == .idle
+                else { continue }
+                if let layers = lastFrames.valkyrieAura.frame(owner: stack.id, area: aura.bounds(center: center), board: board,
+                                                              projection: projection, time: time, opacity: aura.opacity,
+                                                              scale: displayScale, reduceMotion: reduceMotion) {
+                    for layer in layers {
+                        context.draw(Image(decorative: layer.image, scale: displayScale), in: layer.bounds)
+                    }
+                    continue
+                }
+            }
+            if stack.name == "Abomination" && aura.effect.name == "Flesh Shield Aura" {
+                // Match the web's motion guard, including attacks and hit reactions.
+                guard reduceMotion || playback.pose(for: stack, elapsed: elapsed, idleTime: 0, fallen: false).action == .idle
+                else { continue }
+                if let sand = lastFrames.abominationAura.frame(owner: stack.id, range: aura.effect.range,
+                                                              area: aura.bounds(center: center), board: board,
+                                                              projection: projection, time: time, opacity: aura.opacity,
+                                                              scale: displayScale, reduceMotion: reduceMotion) {
+                    context.draw(Image(decorative: sand.floor.image, scale: displayScale), in: sand.floor.bounds)
+                    let depth = projection.point(x: center.x, y: center.y).y + 0.25
+                    foreground.append(Item(depth: depth) { context in
+                        context.draw(Image(decorative: sand.veil.image, scale: displayScale), in: sand.veil.bounds)
+                    })
+                    continue
+                }
+            }
+            let facing = playback.facing(for: stack, elapsed: elapsed, reducedMotion: reduceMotion)
+            let griffin = stack.name == "Griffin" && aura.effect.name == "Range Null Field Aura"
+            let wyvern = stack.name == "Wyvern" && aura.effect.name == "Venom Cloud Aura"
+            let arachna = stack.name == "Arachna Queen" && aura.effect.name == "Web Aura"
+            if (griffin || wyvern || arachna) && !reduceMotion &&
+                playback.pose(for: stack, elapsed: elapsed, idleTime: 0, fallen: false).action != .idle { continue }
+            if arachna {
+                let age = reduceMotion ? 1 : lastFrames.arachnaAuraAge(stack.id, at: now)
+                if let web = BattlefieldArachnaAura.image(area: aura.bounds(center: center), board: board, projection: projection,
+                                                          age: age, opacity: aura.opacity, scale: displayScale) {
+                    context.draw(Image(decorative: web.image, scale: displayScale), in: web.bounds)
+                    continue
+                }
+            }
+            if griffin {
+                let age = reduceMotion ? 1 : lastFrames.griffinAuraAge(aura, at: now)
+                if let storm = BattlefieldGriffinAura.frame(center: center, footprint: stack.footprint,
+                                                            range: aura.effect.range, facing: facing, board: board,
+                                                            projection: projection, age: age, opacity: aura.opacity,
+                                                            scale: displayScale) {
+                    BattlefieldAuraArt.drawLayer(storm.back.image, bounds: storm.back.bounds, clip: storm.clip,
+                                                 eye: storm.eye, scale: displayScale, in: context)
+                    let depth = projection.point(x: center.x, y: center.y).y + 0.25
+                    foreground.append(Item(depth: depth) { context in
+                        BattlefieldAuraArt.drawLayer(storm.front.image, bounds: storm.front.bounds, clip: storm.clip,
+                                                     eye: storm.eye, scale: displayScale, in: context)
+                    })
+                    continue
+                }
+            }
+            if wyvern {
+                let motion = reduceMotion ? nil : lastFrames.wyvernAura(aura, center: center, at: now)
+                if let cloud = BattlefieldWyvernAura.frame(area: aura.bounds(center: center), board: board, facing: facing,
+                                                           projection: projection, now: now, motion: motion,
+                                                           opacity: aura.opacity, scale: displayScale) {
+                    for layer in cloud.floor {
+                        BattlefieldAuraArt.drawLayer(layer.image, bounds: layer.bounds, clip: cloud.clip,
+                                                     scale: displayScale, in: context)
+                    }
+                    let depth = projection.point(x: center.x, y: center.y).y + 0.25
+                    for (offset, layer) in [(-1.25, cloud.back), (0.0, cloud.front)] {
+                        foreground.append(Item(depth: depth + offset) { context in
+                            BattlefieldAuraArt.drawLayer(layer.image, bounds: layer.bounds, clip: cloud.clip,
+                                                         scale: displayScale, in: context)
+                        })
+                    }
+                    continue
+                }
+            }
+            BattlefieldAuraArt.draw(aura, center: center, facing: facing, board: board, projection: projection,
+                                    time: time, scale: displayScale, in: context)
+        }
+        return foreground
+    }
+
+    private func drawGhost(_ preview: BattlefieldGhost, in canvas: GraphicsContext) {
+        guard let frame = CreatureAnimation.frame(preview.name, pose: CreaturePose(action: .idle, time: 0),
+                                                  inBackground: true) else { return }
+        let position = BattlefieldProjection.logicalCenter(preview.footprint.cells(at: preview.anchor))
+        let facing: CGFloat = preview.team == .player ? 1 : -1
+        let presentation = CreatureAnimation.boardPresentation(preview.name, footprint: preview.footprint,
+                                                               position: position, projection: projection, facing: facing)
+        var context = canvas
+        context.opacity *= 0.62
+        drawSprite(frame, art: frame.image, presentation: presentation, facing: facing, in: context)
+    }
+
+    private func draw(_ stack: Stack, at position: CGPoint, in canvas: GraphicsContext, elapsed: TimeInterval,
+                      idleTiming: (time: TimeInterval, age: TimeInterval), flagTime: TimeInterval, fallen: Bool,
+                      frozen: Bool, shielded: Bool, status: BattleFlagStatus, statusTint: UInt32?,
+                      missOpacity: Double, wound: BattleCombatCue?, now: Date,
+                      shieldFields: ShieldFields?, highlights: inout [TargetHighlight]) -> BattleStackFlagLayout? {
+        let aimTint = targetTints[stack.id]
+        if !frozen { lastFrames.frozenBodies[stack.id] = nil }
+        let savedIce = lastFrames.frozenBodies[stack.id]
+        let facing = savedIce?.facing ?? playback.facing(for: stack, elapsed: elapsed, reducedMotion: reduceMotion)
+        let presentation = CreatureAnimation.boardPresentation(stack, position: position, projection: projection,
+                                                               facing: facing)
+        let ground = presentation.ground
+        let size = presentation.height
+        let idleTime = idleTiming.time
+        let resting = CreaturePose(action: .idle, time: idleTime)
+        let pose = reduceMotion ? resting : playback.pose(for: stack, elapsed: elapsed, idleTime: idleTime, fallen: fallen)
+        let sprite: CreatureAnimation.Frame?
+        if let savedIce {
+            sprite = savedIce.frame
+        } else if let frame = CreatureAnimation.frame(stack.name, pose: pose, inBackground: true) {
+            lastFrames.frames[stack.id] = (stack.name, frame)
+            sprite = frame
+        } else if let last = lastFrames.frames[stack.id], last.creature == stack.name {
+            sprite = last.frame
+        } else {
+            sprite = pose.action == .idle ? nil : CreatureAnimation.frame(stack.name, pose: resting, inBackground: true)
+        }
+        var context = canvas
+        if !reduceMotion { context.opacity *= playback.spawnOpacity(for: stack, elapsed: elapsed) }
+        let amount = playback.amount(for: stack, elapsed: elapsed, reducedMotion: reduceMotion)
+        let flag = amount > 0 && (!fallen || elapsed < playback.impactTime(for: stack))
+            ? playback.stackFlag(for: stack, at: position, board: presentation, projection: projection, facing: facing,
+                                 elapsed: elapsed, reduceMotion: reduceMotion, walkingFrame: sprite) : nil
+
+        let hidden = !frozen && stack.statuses.contains { $0.kind == .buff && $0.name == "Hidden" }
+        let standing = sprite == nil ? savedIce?.source ?? BattleResources.cgImage(BattleResources.creature(stack.name)) : nil
+        if let profile = CreatureAnimation.boardShadow(stack.name),
+           let source = CreatureAnimation.shadowFrame(stack.name, body: sprite, standing: standing,
+                                                      board: presentation, inBackground: true) {
+            let layout = profile.layout(board: presentation, canvas: source.canvas, anchor: source.anchor, facing: facing,
+                                        footprint: stack.footprint, projection: projection, flies: stack.flies, hidden: hidden)
+            let alpha = BattleCreatureShadow.deathOpacity(creature: stack.name, pose: pose, frame: sprite)
+            BattleCreatureShadow.draw(layout, source: source.image, trim: source.trim, alpha: alpha, in: context)
+        }
+        var figure = context
+        if hidden { figure.opacity *= 0.4 }
+        var body = figure
+        if !frozen, pose.action != .death { body.opacity *= missOpacity }
+        if !reduceMotion, !frozen, pose.action == .hit, sprite?.action != .hit {
+            let recoil = playback.reflectedHitOffset(for: stack, at: elapsed, position: position, projection: projection)
+            body.translateBy(x: recoil.width, y: recoil.height)
+        }
+        let stun: BattleSpellRenderer.StunFeedback? = if !frozen, status.stunned, pose.action != .death, !reduceMotion,
+                                                           context.opacity > 0, let flag {
+            spellRenderer.stunFeedback(for: stack, flag: flag, cell: projection.screenCellWidth,
+                                       perspective: presentation.perspective, at: flagTime)
+        } else { nil }
+        if let stun { body.translateBy(x: stun.bodyX, y: 0) }
+        let highlight: TargetHighlight?
+        let source = savedIce?.source ?? sprite.map {
+            CreatureAnimation.battlefieldImage($0, creature: stack.name, pose: pose, idle: idleTiming,
+                                               battlefieldTime: flagTime, reduceMotion: reduceMotion,
+                                               battleMageStanding: BattleResources.cgImage("battle_mage"))
+        } ?? standing
+        let ice: FrozenBody?
+        if frozen, let source {
+            ice = savedIce ?? FrozenBody(frame: sprite, facing: facing, source: source)
+            lastFrames.frozenBodies[stack.id] = ice
+        } else {
+            ice = nil
+        }
+        let art = ice?.ice ?? source
+        let water: (pose: BattleWaterShield.Pose, film: BattleWaterShield.Film)?
+        if shielded, stack.name == "Mermaid", let art {
+            let pose = shieldPose(position: position, board: presentation, facing: facing, frame: sprite, art: art,
+                                  opacity: body.opacity, shiftX: stun?.bodyX ?? 0)
+            lastFrames.shieldPoses[stack.id] = pose
+            if let film = waterFilm(pose, time: flagTime) {
+                water = (pose, film)
+                film.draw(front: false, in: canvas)
+            } else {
+                water = nil
+            }
+        } else {
+            water = nil
+        }
+        let wash = frozen ? nil : statusTint
+        if let sprite {
+            highlight = drawSprite(sprite, art: art ?? sprite.image, presentation: presentation, facing: facing,
+                                   tint: aimTint, statusTint: wash, in: body)
+        } else if let portrait = art {
+            let width = size * CGFloat(portrait.width) / CGFloat(portrait.height) * presentation.widthScale
+            highlight = drawImage(portrait, at: ground, width: width, height: size, anchorX: 0.5, foot: 0.93,
+                                  facing: facing, tint: aimTint, statusTint: wash, in: body)
+        } else {
+            highlight = nil
+            context.draw(Text(String(stack.name.prefix(1))).font(BattleResources.display(size * 0.34))
+                .foregroundStyle(BattlePalette.team(stack.team)), at: ground)
+        }
+        if let highlight { highlights.append(highlight) }
+        if let water {
+            water.film.draw(front: true, in: canvas)
+            shieldFields?.values.append(BattleWaterShield.optics(water.pose, film: water.film, time: flagTime))
+        }
+        if let wound {
+            let rect = presentation.deepWoundsBounds(frame: sprite, facing: facing, cellWidth: projection.screenCellWidth)
+            drawDeepWounds(wound, in: rect, at: now, context: body)
+        }
+        if aimTint == nil, let flag {
+            let center = flag.center
+            let breakAge = playback.covenantBreaks[stack.id].map { now.timeIntervalSince($0) }
+            let wearsCovenant = stack.hasEmberCovenant || (breakAge ?? 1) < 0.85 && !reduceMotion
+            if wearsCovenant {
+                let began = lastFrames.covenantStarts[stack.id] ?? now
+                lastFrames.covenantStarts[stack.id] = began
+                BattleCovenantHalo.draw(at: center, cell: projection.spriteCellSize, id: stack.id, time: flagTime,
+                                        age: reduceMotion ? 1 : now.timeIntervalSince(began), breakAge: breakAge,
+                                        absorbAge: playback.covenantAbsorbs[stack.id].map { now.timeIntervalSince($0) }, in: context)
+            } else {
+                lastFrames.covenantStarts[stack.id] = nil
+            }
+            let active = stack.id == (animating ? playback.previousActive : battle.active)
+            let cyclops = stack.name == "Cyclops"
+            lastFrames.flagClocks[stack.id, default: .init()].sample(at: flagTime, layout: flag, amount: amount,
+                                                                   active: active, cyclops: cyclops)
+            let clothTime = lastFrames.flagClocks[stack.id]?.time ?? flagTime
+            BattleStackFlag.draw(amount: amount, team: stack.team, phase: BattleStackFlagLayout.phase(for: String(stack.id)),
+                                 active: active, pointerVisible: active && !animating, status: status, cyclops: cyclops,
+                                 time: flagTime, clothTime: clothTime, animated: !reduceMotion,
+                                 pixelWidth: 1 / displayScale, layout: flag, in: context)
+            if let stun { spellRenderer.draw(stun.stars, in: context) }
+        }
+        return aimTint == nil && context.opacity > 0 ? flag : nil
+    }
+
+    private func shieldPose(position: CGPoint, board: CreatureBoardPresentation, facing: CGFloat,
+                            frame: CreatureAnimation.Frame?, art: CGImage, opacity: CGFloat,
+                            shiftX: CGFloat = 0) -> BattleWaterShield.Pose {
+        let size = frame.map { board.canvasSize(for: $0) } ?? board.canvasSize(
+            aspect: CGFloat(art.width) / CGFloat(art.height), heightScale: 1, widthRatio: 1)
+        let ground = projection.point(x: position.x, y: position.y)
+        let origin = CGPoint(x: board.ground.x + shiftX, y: board.ground.y)
+        var pose = BattleWaterShield.Pose(origin: origin, size: size, anchor: CGPoint(x: frame?.anchorX ?? 0.5, y: frame?.foot ?? 0.93),
+                                          facing: facing, floor: ground, cellWidth: projection.screenCellWidth, opacity: opacity)
+        let crop = frame?.trim ?? CGRect(x: 0, y: 0, width: 1, height: 1)
+        pose.body = .init(image: art, bounds: pose.frame(for: crop), mirrored: facing < 0)
+        return pose
+    }
+
+    private func fallbackShieldPose(_ burst: BattleWaterShieldBreak) -> BattleWaterShield.Pose? {
+        let stack = burst.stack
+        let frame = lastFrames.frames[stack.id]?.frame
+            ?? CreatureAnimation.frame(stack.name, pose: CreaturePose(action: .idle, time: 0), inBackground: true)
+        guard let art = frame?.image ?? BattleResources.cgImage(BattleResources.creature(stack.name)) else { return nil }
+        let board = CreatureAnimation.boardPresentation(stack, position: burst.position, projection: projection, facing: burst.facing)
+        return shieldPose(position: burst.position, board: board, facing: burst.facing, frame: frame, art: art,
+                          opacity: stack.statuses.contains { $0.kind == .buff && $0.name == "Hidden" } ? 0.4 : 1)
+    }
+
+    private func waterFilm(_ pose: BattleWaterShield.Pose, time: TimeInterval, age: TimeInterval = -1) -> BattleWaterShield.Film? {
+        BattleWaterShield.film(pose, time: time, age: age, scale: min(2, max(1, displayScale)),
+                               viewport: CGRect(origin: .zero, size: viewport))
+    }
+
+    private func drawDeepWounds(_ cue: BattleCombatCue, in rect: CGRect, at now: Date, context: GraphicsContext) {
+        let progress = now.timeIntervalSince(cue.started) / cue.duration
+        guard let clip = cue.statusClip,
+              let pose = clip.sample(at: progress, appearanceSpeed: BattleStatusEffects.bundled?.appearanceSpeed ?? 1.25,
+                                     reducedMotion: reduceMotion),
+              let art = BattlefieldAtlas.frame(clip.resource, columns: clip.cols, rows: clip.rows, index: pose.frame,
+                                               maxDimension: clip.pixelLimit, combat: true) else { return }
+        var layer = context
+        layer.opacity *= pose.opacity
+        layer.draw(Image(decorative: art, scale: 1).interpolation(.high), in: rect)
+    }
+
+    private func cyclopsDeath(_ death: BattlePlayback.CyclopsDeath, at now: Date) -> ((GraphicsContext) -> Void)? {
+        guard now >= death.started, now < death.endsAt, BattleCyclopsDeath.isAvailable else { return nil }
+        let key = BattleResources.creature(death.stack.name)
+        guard let art = BattleResources.cgImage(key), projection.screenCellWidth > 0 else { return nil }
+        let board = CreatureAnimation.boardPresentation(death.stack, position: death.position, projection: projection, facing: death.facing)
+        let from = projection.point(x: death.origin.x, y: death.origin.y)
+        let to = projection.point(x: death.position.x, y: death.position.y)
+        let canvas = board.canvasSize(aspect: CGFloat(art.width) / CGFloat(art.height), heightScale: 1, widthRatio: 1)
+        let pose = BattleCyclopsDeath.Pose(
+            ground: board.ground, size: canvas, facing: death.facing, foot: CreatureAnimation.cyclopsDeathFoot(for: death.stack.name),
+            stretch: projection.screenCellHeight / projection.screenCellWidth, cell: projection.screenCellWidth,
+            direction: CGPoint(x: to.x - from.x, y: to.y - from.y), seed: death.stack.id * 257 + 1
+        )
+        return { context in
+            BattleCyclopsDeath.draw(art, key: key, pose: pose, elapsed: now.timeIntervalSince(death.started),
+                                   scale: displayScale, viewport: CGRect(origin: .zero, size: viewport), in: context)
+        }
+    }
+
+    private func iceDeath(_ death: BattlePlayback.IceDeath, at now: Date) -> ((GraphicsContext) -> Void)? {
+        let age = now.timeIntervalSince(death.started)
+        guard age >= 0 else { return nil }
+        let stack = death.stack
+        if now >= death.endsAt {
+            lastFrames.frozenBodies[stack.id] = nil
+            return nil
+        }
+        var ice = lastFrames.frozenBodies[stack.id]
+        if ice == nil {
+            // A lethal update can be the first frame after a reconnect.
+            let idle = CreaturePose(action: .idle, time: 0)
+            let frame = lastFrames.frames[stack.id]?.frame ?? CreatureAnimation.frame(stack.name, pose: idle, inBackground: true)
+            if let source = frame?.image ?? BattleResources.cgImage(BattleResources.creature(stack.name)) {
+                ice = FrozenBody(frame: frame, facing: death.facing, source: source)
+                lastFrames.frozenBodies[stack.id] = ice
+            }
+        }
+        let facing = ice?.facing ?? death.facing
+        let board = CreatureAnimation.boardPresentation(stack, position: death.position, projection: projection, facing: facing)
+        let frame = ice?.frame
+        let size = frame.map { board.canvasSize(for: $0) } ?? board.canvasSize(
+            aspect: ice.map { CGFloat($0.source.width) / CGFloat($0.source.height) } ?? 1, heightScale: 1, widthRatio: 1)
+        let anchorX = frame?.anchorX ?? 0.5
+        let foot = frame?.foot ?? 0.93
+        if age < BattleIceMaterial.fractureDuration, let ice {
+            return { context in
+                drawImage(ice.fractured, at: board.ground, width: size.width, height: size.height,
+                          anchorX: anchorX, foot: foot, facing: facing, trim: frame?.trim, in: context)
+            }
+        }
+        let center = CGPoint(x: board.ground.x + (0.5 - anchorX) * size.width * facing,
+                             y: board.ground.y + (0.5 - foot) * size.height)
+        guard let shards = spellRenderer.iceShatter(id: stack.id, age: age, size: size) else { return nil }
+        return { context in
+            var layer = context
+            layer.translateBy(x: center.x, y: center.y)
+            spellRenderer.draw(shards, in: layer)
+        }
+    }
+
+    @discardableResult
+    private func drawSprite(_ sprite: CreatureAnimation.Frame, art: CGImage, presentation: CreatureBoardPresentation,
+                            facing: CGFloat, tint: UInt32? = nil, statusTint: UInt32? = nil,
+                            in context: GraphicsContext) -> TargetHighlight? {
+        let size = presentation.canvasSize(for: sprite)
+        return drawImage(art, at: presentation.ground, width: size.width, height: size.height, anchorX: sprite.anchorX,
+                         foot: sprite.foot, facing: facing, trim: sprite.trim, tint: tint, statusTint: statusTint,
+                         in: context)
+    }
+
+    private func drawActionEffects(elapsed: TimeInterval, in context: GraphicsContext) {
+        for action in playback.actions {
+            if let chakram = action.chakram {
+                drawChakram(chakram, action: action, elapsed: elapsed, in: context)
+                continue
+            }
+            if let from = action.attackPosition, let target = action.target, let through = action.skewerContact {
+                drawSkewerLight(from: from, target: target, through: through, age: elapsed - action.impact, in: context)
+            }
+            if let splash = action.moment.splash, let impact = action.projectile?.impact,
+               let image = impact.image(at: elapsed - action.impact, inBackground: true) {
+                let ground = projection.center([splash.center])
+                let rowWidth = projection.tile(splash.center).bounds.width
+                let width = rowWidth * (splash.single ? 1 : impact.footprint) / impact.paintedFraction
+                let rect = CGRect(x: ground.x - width / 2, y: ground.y - width / 2, width: width, height: width)
+                context.draw(Image(decorative: image, scale: 1).interpolation(.high), in: rect)
+            }
+            guard let flight = action.shotFlight, flight.contains(elapsed),
+                  let from = action.attackPosition, let to = action.target else { continue }
+            let release = flight.lowerBound
+            let flightTime = elapsed - release
+            let phase = CGFloat(flightTime / (flight.upperBound - release))
+            let cellSize = projection.spriteCellSize
+            let floorOrigin = projection.point(x: from.x, y: from.y)
+            let floorTarget = projection.point(x: to.x, y: to.y)
+            let lift = cellSize * 0.48
+            let shooter: Stack? = if action.pose == .attack {
+                battle.stacks.first { $0.id == action.moment.actor } ?? playback.fallen.first { $0.id == action.moment.actor }
+            } else {
+                nil
+            }
+            let authoredRelease = shooter.flatMap { stack in
+                CreatureAnimation.projectileRelease(for: stack, at: from, direction: action.direction,
+                    facing: playback.facing(for: stack, elapsed: release, reducedMotion: false), projection: projection)
+            }
+            let origin = authoredRelease?.point ?? CGPoint(x: floorOrigin.x, y: floorOrigin.y - lift)
+            let destination = CGPoint(x: floorTarget.x, y: floorTarget.y - (action.moment.splash == nil ? lift : 0))
+            let dx = destination.x - origin.x
+            let dy = destination.y - origin.y
+            let arc = (action.projectile?.arcCells ?? 0) * 4 * phase * (1 - phase)
+            let point = CGPoint(x: origin.x + dx * phase, y: origin.y + dy * phase - cellSize * arc)
+            let headingY = authoredRelease != nil ? dy : floorTarget.y - floorOrigin.y
+            if let projectile = action.projectile, let image = projectile.image(at: flightTime, inBackground: true) {
+                let width = authoredRelease?.length ?? cellSize * projectile.widthCells
+                let height = width * CGFloat(image.height) / CGFloat(image.width)
+                let heading = projectile.directional == true ? Double(atan2(headingY, dx)) : 0
+                let spin = (projectile.spin ?? 0) * flightTime * (dx < 0 ? -1 : 1)
+                var sprite = context
+                sprite.translateBy(x: point.x, y: point.y)
+                sprite.rotate(by: .radians(heading + spin))
+                let rect = CGRect(x: -width * (projectile.anchor?.x ?? 0.5), y: -height * (projectile.anchor?.y ?? 0.5),
+                                  width: width, height: height)
+                sprite.draw(Image(decorative: image, scale: 1).interpolation(.high), in: rect)
+            } else {
+                let length = max(1, hypot(dx, headingY))
+                let shaft = min(cellSize * 0.37, phase * length)
+                let trail = Path { path in
+                    path.move(to: CGPoint(x: point.x - shaft * dx / length, y: point.y - shaft * headingY / length))
+                    path.addLine(to: point)
+                }
+                context.stroke(trail, with: .color(.black.opacity(0.70)), lineWidth: 3)
+                context.stroke(trail, with: .color(BattlePalette.parchment), lineWidth: 1.4)
+            }
+        }
+    }
+
+    private func drawChakram(_ chakram: BattleChakram, action: BattlePlayback.Action, elapsed: TimeInterval,
+                             in context: GraphicsContext) {
+        let cellSize = projection.spriteCellSize
+        let projectile = action.projectile
+        func field(_ point: CGPoint) -> CGPoint {
+            let ground = projection.point(x: point.x, y: point.y)
+            return CGPoint(x: ground.x, y: ground.y - cellSize * 0.48)
+        }
+        for hit in chakram.impacts where hit.contact.kind == .shield || (hit.ricochets && hit.contact.delta < -0.001) {
+            let age = elapsed - hit.time
+            guard let burst = projectile?.impact, let frame = burst.image(at: age, inBackground: true) else { continue }
+            let phase = age / burst.duration
+            let width = cellSize * (projectile?.widthCells ?? 0.68) * (3.2 + 1.2 * phase)
+            let origin = field(hit.point.logical)
+            var sparks = context
+            sparks.translateBy(x: origin.x, y: origin.y)
+            sparks.rotate(by: .radians(6.25 * age))
+            sparks.blendMode = .plusLighter
+            sparks.opacity *= pow(1 - phase, 0.55)
+            sparks.draw(Image(decorative: frame, scale: 1), in: CGRect(x: -width / 2, y: -width / 2, width: width, height: width))
+        }
+        guard let leg = chakram.leg(at: elapsed) else { return }
+        var width = cellSize * (projectile?.widthCells ?? 0.68)
+        var hand = field((leg.from.hand ? leg.from : leg.to).logical)
+        if let stack = (battle.stacks + playback.fallen).first(where: { $0.id == action.moment.actor }), stack.name == "Zena",
+           let point = action.attackPosition,
+           let pin = projectile?.chakramOrigins?[action.direction.map { "attack_\($0)" } ?? "attack"],
+           let frame = CreatureAnimation.frame("Zena", pose: CreaturePose(action: .attack,
+               time: chakram.release - action.moveEnd + 0.000_001, verticalAttack: action.direction), inBackground: true) {
+            let facing = playback.facing(for: stack, elapsed: elapsed, reducedMotion: false)
+            let body = CreatureAnimation.boardPresentation(stack, position: point, projection: projection, facing: facing)
+            let h = body.height * frame.heightScale
+            let w = h * CGFloat(frame.image.width) / CGFloat(frame.image.height) * body.widthScale * frame.widthRatio
+            hand = CGPoint(x: body.ground.x + facing * w * (pin.x - frame.anchorX), y: body.ground.y + h * (pin.y - frame.foot))
+            width = w * pin.diameter
+        }
+        let from = leg.from.hand ? hand : field(leg.from.logical)
+        let to = leg.to.hand ? hand : field(leg.to.logical)
+        let t = (elapsed - leg.start) / (leg.end - leg.start)
+        let center = CGPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t)
+        let age = elapsed - chakram.release
+        var disc = context
+        disc.translateBy(x: center.x, y: center.y)
+        disc.rotate(by: .radians(-(projectile?.spin ?? 22.5) * age))
+        let bounds = CGRect(x: -width / 2, y: -width / 2, width: width, height: width)
+        if let image = projectile?.image(at: age, inBackground: true) {
+            disc.draw(Image(decorative: image, scale: 1).interpolation(.high), in: bounds)
+        } else {
+            disc.stroke(Path(ellipseIn: bounds), with: .color(BattlePalette.gold), lineWidth: max(1, width * 0.08))
+        }
+    }
+
+    private func drawActionGuides(elapsed: TimeInterval, in context: GraphicsContext) {
+        let holes = Set(battle.holes)
+        for action in playback.actions {
+            if (action.start..<action.moveEnd).contains(elapsed), let anchor = action.route.last,
+               let stack = battle.stacks.first(where: { $0.id == action.moment.actor }),
+               stack.footprint != .single {
+                BattlefieldGuides.landing(stack.footprint.cells(at: anchor), projection: projection, in: context)
+            }
+            if let splash = action.moment.splash {
+                let time = elapsed - action.impact
+                let hold = action.projectile?.impact?.duration ?? 0.20
+                if (0..<hold).contains(time) {
+                    BattlefieldGuides.splash(splash.cells(size: battle.size, excluding: holes), center: splash.center,
+                                             opacity: 1 - time / hold, projection: projection, in: context)
+                }
+            }
+        }
+    }
+
+    private func drawSkewerLight(from: CGPoint, target: CGPoint, through: CGPoint, age: TimeInterval,
+                                 in canvas: GraphicsContext) {
+        let travel = 0.19
+        let fade = 0.15
+        guard age >= 0, age < travel + fade else { return }
+        let cell = projection.spriteCellSize
+        let waypoints = [from, target, through].map { logical in
+            let ground = projection.point(x: logical.x, y: logical.y)
+            return CGPoint(x: ground.x, y: ground.y - cell * 0.48)
+        }
+        let first = hypot(waypoints[1].x - waypoints[0].x, waypoints[1].y - waypoints[0].y)
+        let second = hypot(waypoints[2].x - waypoints[1].x, waypoints[2].y - waypoints[1].y)
+        guard first > 0, second > 0 else { return }
+        let progress = min(1, age / travel)
+        let lead = (1 - pow(1 - progress, 3)) * (first + second)
+        let opacity = min(1, (travel + fade - age) / fade)
+        var context = canvas
+        context.blendMode = .plusLighter
+        for index in (0...7).reversed() {
+            let distance = lead - cell * 0.32 * CGFloat(index)
+            guard distance >= 0 else { continue }
+            let start = distance < first ? waypoints[0] : waypoints[1]
+            let end = distance < first ? waypoints[1] : waypoints[2]
+            let ratio = distance < first ? distance / first : (distance - first) / second
+            let point = CGPoint(x: start.x + (end.x - start.x) * ratio, y: start.y + (end.y - start.y) * ratio)
+            let strength = 1 - Double(index) / 8
+            let alpha = opacity * (index == 0 ? 1 : 0.55 * strength)
+            let radius = cell * 0.475 * (index == 0 ? 1 : 0.45 + 0.5 * strength)
+            let disc = CGRect(x: point.x - radius, y: point.y - radius, width: 2 * radius, height: 2 * radius)
+            let gradient = Gradient(stops: [
+                .init(color: .white.opacity(alpha), location: 0),
+                .init(color: Color(red: 0.87, green: 0.96, blue: 1).opacity(alpha * 0.85), location: 0.35),
+                .init(color: .cyan.opacity(alpha * 0.32), location: 0.7),
+                .init(color: .clear, location: 1),
+            ])
+            context.fill(Path(ellipseIn: disc), with: .radialGradient(gradient, center: point, startRadius: 0, endRadius: radius))
+        }
+    }
+
+    @discardableResult
+    private func drawImage(_ image: CGImage, at ground: CGPoint, width: CGFloat, height: CGFloat, anchorX: CGFloat,
+                           foot: CGFloat, facing: CGFloat, trim: CGRect? = nil, tint: UInt32? = nil,
+                           statusTint: UInt32? = nil, in canvas: GraphicsContext) -> TargetHighlight? {
+        var context = canvas
+        context.translateBy(x: ground.x, y: ground.y)
+        context.scaleBy(x: facing, y: 1)
+        let crop = trim ?? CGRect(x: 0, y: 0, width: 1, height: 1)
+        let rect = CGRect(x: width * (crop.minX - anchorX), y: height * (crop.minY - foot),
+                          width: width * crop.width, height: height * crop.height)
+        let transform = context.transform
+        let art = Image(decorative: image, scale: 1).interpolation(.high)
+        var body = context
+        if let statusTint { body.addFilter(.colorMultiply(BattlePalette.color(statusTint))) }
+        body.draw(art, in: rect)
+        guard let tint else { return nil }
+        return { canvas in
+            var overlay = canvas
+            overlay.transform = transform
+            overlay.opacity *= 0.72
+            overlay.addFilter(.colorMultiply(BattlePalette.color(tint)))
+            overlay.draw(art, in: rect)
+        }
+    }
+
+}

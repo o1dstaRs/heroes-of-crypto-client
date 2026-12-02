@@ -7,6 +7,7 @@ import {
 } from "@heroesofcrypto/common/src/generated/protobuf/v1/messages_reexports";
 
 import {
+    AUTH_GOOGLE_BUTTON_WIDTH,
     loadGoogleIdentityServices,
     renderGoogleIdentityButton,
 } from "../../../game/core/src/ui/auth/googleIdentityServices";
@@ -151,18 +152,29 @@ function setStatus(form: HTMLFormElement, message: string, kind: "error" | "succ
 
     status.textContent = message;
     status.dataset.kind = kind;
+    status.setAttribute("role", kind === "error" ? "alert" : "status");
     status.hidden = false;
 }
 
 function setSubmitting(form: HTMLFormElement, submitting: boolean) {
-    const submit = form.querySelector<HTMLButtonElement>("button[type='submit']");
-    if (submit) submit.disabled = submitting;
-    form.toggleAttribute("aria-busy", submitting);
+    for (const control of form.querySelectorAll<HTMLInputElement | HTMLButtonElement>("input, button")) {
+        control.disabled = submitting;
+    }
+    const google = form.querySelector<HTMLElement>("[data-google-auth]");
+    if (google) google.inert = submitting;
+    if (submitting) {
+        form.setAttribute("aria-busy", "true");
+        const status = form.querySelector<HTMLElement>("[data-auth-status]");
+        if (status) status.hidden = true;
+    } else {
+        form.removeAttribute("aria-busy");
+    }
 }
 
 function value(form: HTMLFormElement, name: string) {
     const input = form.elements.namedItem(name);
-    return input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement ? input.value.trim() : "";
+    if (!(input instanceof HTMLInputElement)) return "";
+    return name === "password" || name === "confirmPassword" ? input.value : input.value.trim();
 }
 
 function validate(action: AuthAction, form: HTMLFormElement) {
@@ -180,7 +192,7 @@ function validate(action: AuthAction, form: HTMLFormElement) {
         return messages.usernameInvalid;
     }
 
-    if (["login", "register", "reset-password"].includes(action) && !passwordPattern.test(password)) {
+    if ((action === "register" || action === "reset-password") && !passwordPattern.test(password)) {
         return messages.passwordInvalid;
     }
 
@@ -209,20 +221,29 @@ function localizedAuthPath(path: string): string {
 // Honour a ?redirect= return URL only when it's a same-site absolute path — guards against
 // open-redirects (external URLs, protocol-relative //host).
 function safeRedirectTarget(): string {
-    const raw = new URLSearchParams(globalThis.location?.search ?? "").get("redirect");
-    return raw && raw.startsWith("/") && !raw.startsWith("//") ? raw : "";
+    const raw = new URLSearchParams(window.location.search).get("redirect");
+    if (!raw?.startsWith("/") || raw.startsWith("//")) return "";
+    try {
+        return new URL(raw, window.location.origin).origin === window.location.origin ? raw : "";
+    } catch {
+        return "";
+    }
 }
 
 // Auth succeeds but nothing was navigating the user onward — the token is stored and the form just
 // sat on "success". Route each action to where it should go next (login/verify -> the game).
-function redirectAfterAuth(action: AuthAction, email: string): void {
+function redirectAfterAuth(action: AuthAction, email: string, requiresVerification = false): void {
     let target = "";
-    if (action === "login" || action === "verify") {
-        target = safeRedirectTarget() || localizedAuthPath("/play");
-    } else if (action === "register") {
-        target = localizedAuthPath(`/auth/verify/${email ? `?email=${encodeURIComponent(email)}` : ""}`);
+    const redirect = safeRedirectTarget();
+    if (action === "register" || (action === "login" && requiresVerification)) {
+        const query = new URLSearchParams();
+        if (email) query.set("email", email);
+        if (redirect) query.set("redirect", redirect);
+        target = localizedAuthPath(`/auth/verify/${query.size ? `?${query}` : ""}`);
+    } else if (action === "login" || action === "verify") {
+        target = redirect || localizedAuthPath("/play");
     } else if (action === "reset-password") {
-        target = localizedAuthPath("/auth/login/");
+        target = localizedAuthPath(`/auth/login/${redirect ? `?redirect=${encodeURIComponent(redirect)}` : ""}`);
     }
     if (target) {
         // Brief pause so the success status is visible before we navigate.
@@ -231,6 +252,7 @@ function redirectAfterAuth(action: AuthAction, email: string): void {
 }
 
 async function submitAuthForm(form: HTMLFormElement) {
+    if (form.hasAttribute("aria-busy")) return;
     const action = form.dataset.authAction as AuthAction;
     const successMessage = form.dataset.successMessage || messages.success;
     const validationError = validate(action, form);
@@ -243,9 +265,11 @@ async function submitAuthForm(form: HTMLFormElement) {
     setSubmitting(form, true);
 
     try {
+        let requiresVerification = false;
         if (action === "login") {
             const request = new NewPlayer({ email: value(form, "email"), password: value(form, "password") });
-            await postProto(endpoints.login, request.serializeBinary(), true);
+            const user = await postProto(endpoints.login, request.serializeBinary(), true);
+            requiresVerification = user?.is_active === false;
         }
 
         if (action === "register") {
@@ -258,7 +282,7 @@ async function submitAuthForm(form: HTMLFormElement) {
         }
 
         if (action === "verify") {
-            const request = new ConfirmCode({ email: value(form, "email"), code: value(form, "code") });
+            const request = new ConfirmCode({ email: value(form, "email"), code: value(form, "code").toUpperCase() });
             await postProto(endpoints.confirmCode, request.serializeBinary());
         }
 
@@ -278,7 +302,7 @@ async function submitAuthForm(form: HTMLFormElement) {
 
         setStatus(form, successMessage, "success");
         form.dispatchEvent(new CustomEvent("hoc-auth-success", { bubbles: true, detail: { action } }));
-        redirectAfterAuth(action, value(form, "email"));
+        redirectAfterAuth(action, value(form, "email"), requiresVerification);
     } catch (error) {
         setStatus(form, error instanceof Error ? error.message : String(error), "error");
     } finally {
@@ -295,18 +319,37 @@ function fillQueryDefaults(form: HTMLFormElement) {
             input.value = queryValue;
         }
     }
+    const token = form.elements.namedItem("token");
+    if (token instanceof HTMLInputElement && token.value.length === 64 && hexPattern.test(token.value)) {
+        token.type = "hidden";
+        form.querySelector("[data-reset-token]")?.setAttribute("hidden", "");
+        form.querySelector("[data-reset-instructions]")?.setAttribute("hidden", "");
+    }
 }
 
 function bindAuthForm(form: HTMLFormElement) {
     fillQueryDefaults(form);
-    if (form.dataset.authAction === "login" && /^\/(?:ru\/)?premium\/?$/.test(safeRedirectTarget())) {
-        form.closest(".auth-section")?.classList.add("auth-section--premium");
-    }
-
     form.addEventListener("submit", (event) => {
         event.preventDefault();
         void submitAuthForm(form);
     });
+}
+
+function bindAuthLinks() {
+    const query = new URLSearchParams(window.location.search);
+    const redirect = safeRedirectTarget();
+    for (const link of document.querySelectorAll<HTMLAnchorElement>("[data-auth-route], [data-auth-language]")) {
+        const target = new URL(link.href);
+        if (target.origin !== window.location.origin) continue;
+        if (redirect) target.searchParams.set("redirect", redirect);
+        if (link.hasAttribute("data-auth-language")) {
+            for (const name of ["email", "token", "code"]) {
+                const value = query.get(name);
+                if (value) target.searchParams.set(name, value);
+            }
+        }
+        link.href = target.toString();
+    }
 }
 
 function bindPasswordToggles() {
@@ -319,7 +362,13 @@ function bindPasswordToggles() {
             input.type = input.type === "password" ? "text" : "password";
             const show = button.dataset.showLabel || messages.show;
             const hide = button.dataset.hideLabel || messages.hide;
-            button.textContent = input.type === "password" ? show : hide;
+            const masked = input.type === "password";
+            button.textContent = masked ? show : hide;
+            button.setAttribute(
+                "aria-label",
+                (masked ? button.dataset.showAccessibleLabel : button.dataset.hideAccessibleLabel) ||
+                    button.textContent,
+            );
         });
     }
 }
@@ -328,7 +377,7 @@ function bindResendCode() {
     for (const button of document.querySelectorAll<HTMLButtonElement>("[data-auth-request-code]")) {
         button.addEventListener("click", async () => {
             const form = button.closest("form");
-            if (!(form instanceof HTMLFormElement)) return;
+            if (!(form instanceof HTMLFormElement) || form.hasAttribute("aria-busy")) return;
 
             const email = value(form, "email");
             if (!emailPattern.test(email)) {
@@ -336,7 +385,7 @@ function bindResendCode() {
                 return;
             }
 
-            button.disabled = true;
+            setSubmitting(form, true);
             try {
                 const request = new RequestCode({ email });
                 await postProto(endpoints.requestCode, request.serializeBinary());
@@ -344,13 +393,14 @@ function bindResendCode() {
             } catch (error) {
                 setStatus(form, error instanceof Error ? error.message : String(error), "error");
             } finally {
-                button.disabled = false;
+                setSubmitting(form, false);
             }
         });
     }
 }
 
 async function submitGoogleCredential(form: HTMLFormElement, credential: string) {
+    if (form.hasAttribute("aria-busy")) return;
     const successMessage = form.dataset.googleSuccessMessage || messages.success;
     setSubmitting(form, true);
 
@@ -365,7 +415,7 @@ async function submitGoogleCredential(form: HTMLFormElement, credential: string)
         writeAuthStorage("hocAuthUser", JSON.stringify(session.user));
         setStatus(form, successMessage, "success");
         form.dispatchEvent(new CustomEvent("hoc-auth-success", { bubbles: true, detail: { action: "google" } }));
-        redirectAfterAuth("login", session.user.email || "");
+        redirectAfterAuth("login", session.user.email || "", session.user.is_active === false);
     } catch (error) {
         setStatus(form, error instanceof Error ? error.message : String(error), "error");
     } finally {
@@ -390,14 +440,13 @@ async function bindGoogleAuth(container: HTMLElement) {
             clientId,
             state: `hoc-site-google-${form.dataset.authAction || "login"}`,
             action: form.dataset.authAction === "register" ? "signup" : "login",
-            width: container.clientWidth || 320,
+            width: Math.min(container.clientWidth || AUTH_GOOGLE_BUTTON_WIDTH, AUTH_GOOGLE_BUTTON_WIDTH),
+            locale: isRussian ? "ru" : "en",
             onCredential: (credential) => void submitGoogleCredential(form, credential),
         });
-    } catch (error) {
-        container.textContent =
-            error instanceof Error
-                ? error.message
-                : container.dataset.googleUnavailableMessage || "Could not load Google sign-in";
+    } catch {
+        container.setAttribute("role", "status");
+        container.textContent = container.dataset.googleUnavailableMessage || "Could not load Google sign-in";
         container.dataset.kind = "error";
     }
 }
@@ -406,6 +455,7 @@ for (const form of document.querySelectorAll<HTMLFormElement>("form[data-auth-ac
     bindAuthForm(form);
 }
 
+bindAuthLinks();
 bindPasswordToggles();
 bindResendCode();
 

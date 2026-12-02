@@ -53,6 +53,22 @@ test("an idle board shows the results at once, and a stuck animation cannot hold
     expect(stuck.sc_visibleState.resultsHeld).toBe(false);
 });
 
+test("a detached ice shatter finishes before the results appear", () => {
+    const effects = { iceBreakActive: true };
+    const s = scene(() => false);
+    Object.assign(s, { combatVisuals: effects });
+    s.sc_visibleState.hasFinished = true;
+    s.updateResultsHold();
+    expect(s.sc_visibleState.resultsHeld).toBe(true);
+
+    now += 1000;
+    s.updateResultsHold();
+    effects.iceBreakActive = false;
+    now += 401;
+    s.updateResultsHold();
+    expect(s.sc_visibleState.resultsHeld).toBe(false);
+});
+
 test("a new fight clears the hold", () => {
     const s = scene(() => true);
     s.sc_visibleState.hasFinished = true;

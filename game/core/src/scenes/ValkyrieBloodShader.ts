@@ -1,5 +1,5 @@
 import { GlProgram, Shader } from "pixi.js";
-import { BLOOD_PULSE_SPEED } from "./ValkyrieBloodSpray";
+import { BLOOD_PULSE_SPEED } from "./ValkyrieBloodMotion";
 
 const vertex = `#version 300 es
 in vec2 aPosition;in vec2 aUV;out vec2 vUV;out vec4 vColor;
@@ -7,11 +7,7 @@ uniform mat3 uProjectionMatrix,uWorldTransformMatrix,uTransformMatrix;
 uniform vec4 uWorldColorAlpha,uColor;
 void main(){vUV=aUV;vColor=uColor*uWorldColorAlpha;gl_Position=vec4((uProjectionMatrix*uWorldTransformMatrix*uTransformMatrix*vec3(aPosition,1.)).xy,0.,1.);}`;
 
-const fragment = `#version 300 es
-precision highp float;
-in vec2 vUV;in vec4 vColor;out vec4 finalColor;
-uniform float uTime,uPerimeter,uPulseSpeed;
-float hash(float n){return fract(sin(n*127.1+311.7)*43758.5453);}
+export const valkyrieBloodRibbonMaterial = `float hash(float n){return fract(sin(n*127.1+311.7)*43758.5453);}
 float noise(vec2 p){
  vec2 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);
  float n=i.x+i.y*57.;
@@ -23,7 +19,7 @@ vec3 lobe(vec2 p,vec2 center,vec2 radii){
  return vec3((length(q)-1.)*min(radii.x,radii.y),q);
 }
 vec3 nearest(vec3 a,vec3 b){return a.x<b.x?a:b;}
-void main(){
+vec4 valkyrieBloodRibbon(vec2 vUV,float uTime,float uPerimeter,float uPulseSpeed){
  float count=max(4.,floor(uPerimeter/.42));
  float spacing=uPerimeter/count;
  float id=min(count-1.,floor(vUV.x/spacing));
@@ -88,8 +84,15 @@ void main(){
  vec3 color=mix(lineColor,blood,coverage);
  color=mix(vec3(.12,.002,.007),color,clamp(coverage+line,0.,1.));
  a*=1.-smoothstep(.80,1.,abs(vUV.y));
- finalColor=vec4(color*a,a)*vColor;
+ return vec4(color*a,a);
 }`;
+
+const fragment = `#version 300 es
+precision highp float;
+in vec2 vUV;in vec4 vColor;out vec4 finalColor;
+uniform float uTime,uPerimeter,uPulseSpeed;
+${valkyrieBloodRibbonMaterial}
+void main(){finalColor=valkyrieBloodRibbon(vUV,uTime,uPerimeter,uPulseSpeed)*vColor;}`;
 
 /** Local analytic blood material; no textures, filters or scene-light assumptions. */
 export function createValkyrieBloodShader(perimeter: number): Shader {

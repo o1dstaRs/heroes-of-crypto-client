@@ -15,6 +15,7 @@ import "../styles/buttons.css";
 
 interface Props {
     lang: Language;
+    authPage?: boolean;
     title?: string;
     description?: string;
     ogType?: "website" | "article";
@@ -23,7 +24,7 @@ interface Props {
     structuredData?: Record<string, unknown> | Record<string, unknown>[];
 }
 
-const { lang, title, description, ogType = "website", publishedTime, tags = [], structuredData } = Astro.props;
+const { lang, authPage, title, description, ogType = "website", publishedTime, tags = [], structuredData } = Astro.props;
 const copy = content[lang];
 const resolvedTitle = title && title !== copy.meta.title ? `${title} | ${copy.meta.title}` : copy.meta.title;
 const resolvedDescription = description ?? copy.meta.description;
@@ -147,12 +148,12 @@ const jsonLd = {
         <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
     </head>
     <body class:list={[{ "site-button-theme": isHomePage }]} style={`--site-button-image: url("${buttonImage}")`}>
-        <Fragment set:html={portraitFilterMarkup()} />
-        <SiteHeader lang={lang} currentPath={Astro.url.pathname} />
+        {!authPage && <Fragment set:html={portraitFilterMarkup()} />}
+        {!authPage && <SiteHeader lang={lang} currentPath={Astro.url.pathname} />}
         <main>
             <slot />
         </main>
-        <SiteFooter lang={lang} />
+        {!authPage && <SiteFooter lang={lang} />}
 
         <!-- Progressive scroll-reveal: only hides content once JS confirms support + motion is allowed. -->
         <script is:inline>

@@ -268,6 +268,7 @@ const SPELL_TO_ABILITY: Readonly<Record<string, string>> = {
     "Wild Regeneration": "Wild Regeneration",
     "Wind Flow": "Wind Flow",
     "Made of Fire": "Made of Fire",
+    "Triumphant Roar": "Triumphant Roar",
     "Water Shield": "Water Shield",
     Craft: "Blacksmith Tools",
 };

@@ -87,7 +87,7 @@ const drawRange = (
     const context = {
         fightProps: { hasFightStarted: () => true, getLapsNarrowed: () => 0 },
         currentActiveShotRange: {
-            xy: cellCenter(cell),
+            xy: GridMath.getPositionForFootprintAnchor(gridSettings, cell, footprintWidth, footprintHeight),
             distance: GridMath.getFullDamageSquareHalfExtent(shotDistance, footprintWidth, GridConstants.STEP),
             verticalDistance: GridMath.getFullDamageSquareHalfExtent(shotDistance, footprintHeight, GridConstants.STEP),
         },
@@ -108,7 +108,7 @@ const logicalBounds = (
     cell: { x: number; y: number },
     footprintHeight = footprintWidth,
 ) => {
-    const center = cellCenter(cell);
+    const center = GridMath.getPositionForFootprintAnchor(gridSettings, cell, footprintWidth, footprintHeight);
     const horizontalHalfExtent = GridMath.getFullDamageSquareHalfExtent(
         shotDistance,
         footprintWidth,
@@ -286,6 +286,34 @@ describe("the full-damage shot square", () => {
 
         expect(recorded.strokes).toHaveLength(1);
         expect(recorded.strokes[0].alpha).toBe(0.75);
+    });
+
+    test("the sidebar uses the same cell-aligned team frame as hover and does not draw it twice", () => {
+        const cell = { x: 5, y: 5 };
+        const center = cellCenter(cell);
+        const xy = { x: center.x + gridSettings.getCellSize() * 0.22, y: center.y - gridSettings.getCellSize() * 0.29 };
+        const shotRange = {
+            xy,
+            distance: GridMath.getFullDamageSquareHalfExtent(3.8, 1, GridConstants.STEP),
+            color: ENEMY_HOVERED_SHOT_RANGE_COLOR,
+        };
+        const context = {
+            fightProps: { hasFightStarted: () => true, getLapsNarrowed: () => 0 },
+            sidebarUnitRanges: { xy, shotRange, footprint: { width: 1, height: 1 }, auraRanges: [] },
+            isActiveUnitMoving: false,
+            gridSettings,
+            hoverManager: { drawHoverBattlefieldFootprint: () => undefined },
+            hoverGlowPhase: 0,
+            sc_isAnimating: false,
+        } as unknown as IGameplayDrawContext;
+        const sidebar = recorder();
+        SandboxDrawer.drawGameplayVisuals(sidebar.graphics as never, context);
+        expect(sidebar.polygons).toEqual(drawRange(3.8, 1, cell).polygons);
+        expect(sidebar.strokes.map((stroke) => stroke.color)).toEqual([ENEMY_HOVERED_SHOT_RANGE_COLOR]);
+        const hovered = recorder();
+        SandboxDrawer.drawGameplayVisuals(hovered.graphics as never, { ...context, hoveredShotRange: shotRange });
+        expect(hovered.polygons).toEqual(sidebar.polygons);
+        expect(hovered.strokes).toEqual(sidebar.strokes);
     });
 
     test("places the same authored bitmap at all four actual perimeter corners", () => {
@@ -518,6 +546,8 @@ describe("the full-damage shot square", () => {
 
         expect(bounds.right - bounds.left).toBe(10 * GridConstants.STEP);
         expect(bounds.top - bounds.bottom).toBe(9 * GridConstants.STEP);
+        expect(onCellBorder(bounds.left, gridSettings.getMinX())).toBe(true);
+        expect(onCellBorder(bounds.bottom, gridSettings.getMinY())).toBe(true);
         expect(polygons).toEqual([expectedFrame]);
     });
 

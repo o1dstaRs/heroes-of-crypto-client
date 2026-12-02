@@ -13,20 +13,14 @@ import {
 } from "../../settings/statusEffectTiming";
 
 import type { MageSpellFlagKind } from "../mageSpellFlagEffects";
+import type { LifeBuffFlagKind } from "../effect_pops";
 import type { TroglodyteFlagKind } from "../troglodyteFlagEffects";
 import { InterpolatedFlagCel } from "./InterpolatedFlagCel";
 import type { BlacksmithFlagKind } from "../blacksmithFlagEffects";
+import { FLAG_MOTION_HEIGHT_RATIO, FlagMotionCel, isFlagMotionKind } from "./FlagMotionCel";
 
 type Anchor = Readonly<{ x: number; y: number }>;
-export const COMMON_FLAG_POP_KINDS = [
-    "lucky",
-    "miss",
-    "resist",
-    "heal",
-    "absorb",
-    "enchanted_skin",
-    "made_of_fire",
-] as const;
+export const COMMON_FLAG_POP_KINDS = ["lucky", "resist", "heal", "absorb", "enchanted_skin", "made_of_fire"] as const;
 export type CommonFlagPopKind = (typeof COMMON_FLAG_POP_KINDS)[number];
 export type FlagPopKind =
     | BlacksmithFlagKind
@@ -34,6 +28,7 @@ export type FlagPopKind =
     | OgreSpellFlagKind
     | SatyrSpellFlagKind
     | MageSpellFlagKind
+    | LifeBuffFlagKind
     | TroglodyteFlagKind
     | "aggr"
     | "stun"
@@ -45,6 +40,7 @@ export type FlagPopKind =
     | "dulling_defense"
     | "hamstring"
     | "bitter_experience"
+    | "triumphant_roar"
     | "lucky_strike"
     | "shatter_armor"
     | "leather_armor"
@@ -56,7 +52,7 @@ export type FlagPopKind =
     | "unicorn_retaliation"
     | "unicorn_blindness"
     | "multi_attack";
-const definitions = {
+export const commonFlagPopArt = {
     blacksmith_double_punch: {
         url: images.vfx_blacksmith_double_punch_pop_atlas,
         meta: animationAtlases["Vfx Blacksmith Double Punch"].pop,
@@ -100,6 +96,11 @@ const definitions = {
     madness: { url: images.vfx_madness_pop_atlas, meta: animationAtlases["Vfx Madness"].pop },
     mage_misfortune: { url: images.vfx_mage_misfortune_pop_atlas, meta: animationAtlases["Vfx Mage Misfortune"].pop },
     mage_fireforged: { url: images.vfx_mage_fireforged_pop_atlas, meta: animationAtlases["Vfx Mage Fireforged"].pop },
+    life_blessing: { url: images.vfx_life_blessing_pop_atlas, meta: animationAtlases["Vfx Life Blessing"].pop },
+    life_spiritual_armor: {
+        url: images.vfx_life_spiritual_armor_pop_atlas,
+        meta: animationAtlases["Vfx Life Spiritual Armor"].pop,
+    },
     piercing_spear: { url: images.vfx_piercing_spear_pop_atlas, meta: animationAtlases["Vfx Piercing Spear"].pop },
     wind_flow: { url: images.vfx_wind_flow_pop_atlas, meta: animationAtlases["Vfx Wind Flow"].pop },
     aggr: { url: images.vfx_aggr_pop_atlas, meta: animationAtlases["Vfx Aggr"].pop },
@@ -138,7 +139,6 @@ const definitions = {
     made_of_fire: { url: images.vfx_made_of_fire_pop_atlas, meta: animationAtlases["Vfx Made Of Fire"].pop },
     enchanted_skin: { url: images.vfx_enchanted_skin_pop_atlas, meta: animationAtlases["Vfx Enchanted Skin"].pop },
     lucky: { url: images.vfx_common_lucky_pop_atlas, meta: animationAtlases["Vfx Common Lucky"].pop },
-    miss: { url: images.vfx_common_miss_pop_atlas, meta: animationAtlases["Vfx Common Miss"].pop },
     resist: { url: images.vfx_common_resist_pop_atlas, meta: animationAtlases["Vfx Common Resist"].pop },
     heal: { url: images.vfx_common_heal_pop_atlas, meta: animationAtlases["Vfx Common Heal"].pop },
     absorb: { url: images.vfx_common_absorb_pop_atlas, meta: animationAtlases["Vfx Common Absorb"].pop },
@@ -148,34 +148,63 @@ const definitions = {
         meta: animationAtlases["Vfx Ogre Magic Mirror"].pop,
     },
 };
+type AtlasFlagKind = keyof typeof commonFlagPopArt;
 const authoredDurations = new Map<FlagPopKind, number>(
-    Object.entries(definitions).map(([kind, { meta }]) => [
+    Object.entries(commonFlagPopArt).map(([kind, { meta }]) => [
         kind as FlagPopKind,
         meta.frameDurationsMs!.reduce((sum, ms) => sum + ms, 0),
     ]),
 );
-const atlasLeases = new Map<FlagPopKind, number>();
+const atlasLeases = new Map<string, number>();
+const fadingFlags: ReadonlySet<FlagPopKind> = new Set([
+    "hamstring",
+    "blind_fury",
+    "leather_armor",
+    "miner",
+    "madness",
+    "bitter_experience",
+    "lucky_strike",
+]);
+const restartingFlags: ReadonlySet<FlagPopKind> = new Set([
+    "triumphant_roar",
+    "small_specie",
+    "multi_attack",
+    "penetrating_bite",
+    "backstab",
+    "piercing_spear",
+    "blind_fury",
+    "leather_armor",
+    "miner",
+    "madness",
+    "bitter_experience",
+    "lucky_strike",
+]);
+const isCraftOrLifeFlag = (kind: FlagPopKind): boolean => kind.startsWith("blacksmith_") || kind.startsWith("life_");
+export const commonFlagFades = (kind: FlagPopKind): boolean => fadingFlags.has(kind) || isCraftOrLifeFlag(kind);
+export const commonFlagRestarts = (kind: FlagPopKind): boolean => restartingFlags.has(kind) || isCraftOrLifeFlag(kind);
 
 /** Share atlas ownership with shader variants using the same painted source. */
-export function retainFlagAtlas(kind: FlagPopKind): void {
-    atlasLeases.set(kind, (atlasLeases.get(kind) ?? 0) + 1);
+export function retainFlagAtlas(kind: AtlasFlagKind): void {
+    const url = commonFlagPopArt[kind].url;
+    atlasLeases.set(url, (atlasLeases.get(url) ?? 0) + 1);
 }
-export function releaseFlagAtlas(kind: FlagPopKind): void {
-    const remaining = Math.max(0, (atlasLeases.get(kind) ?? 1) - 1);
-    atlasLeases.set(kind, remaining);
+export function releaseFlagAtlas(kind: AtlasFlagKind): void {
+    const url = commonFlagPopArt[kind].url;
+    const remaining = Math.max(0, (atlasLeases.get(url) ?? 1) - 1);
+    atlasLeases.set(url, remaining);
     if (remaining > 0) return;
     queueMicrotask(() => {
-        if (atlasLeases.get(kind) !== 0) return;
-        atlasLeases.delete(kind);
-        void Assets.unload(definitions[kind].url).catch(() => undefined);
+        if (atlasLeases.get(url) !== 0) return;
+        atlasLeases.delete(url);
+        void Assets.unload(url).catch(() => undefined);
     });
 }
 
 /** Authored cels end at their own duration, capped at one second. */
-export function commonFlagFrameAt(kind: FlagPopKind, elapsedMs: number): number | undefined {
+export function commonFlagFrameAt(kind: AtlasFlagKind, elapsedMs: number): number | undefined {
     if (elapsedMs >= 1000 - 1e-7) return undefined;
     let end = 0;
-    for (const [frame, duration] of definitions[kind].meta.frameDurationsMs!.entries()) {
+    for (const [frame, duration] of commonFlagPopArt[kind].meta.frameDurationsMs!.entries()) {
         end += duration;
         if (Math.max(0, elapsedMs) < end) return frame;
     }
@@ -189,10 +218,11 @@ export class CommonFlagPops {
     private leaseHeld = false;
     private generation = 0;
     private readonly pendingUnits = new Map<string, number>();
+    private readonly reducedMotion = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
     private pops: {
         unitId: string;
         container: Container;
-        sprite: Sprite | InterpolatedFlagCel;
+        sprite: Sprite | InterpolatedFlagCel | FlagMotionCel;
         startedAtMs: number;
         follow?: () => Anchor | undefined;
         offsetY: number;
@@ -207,22 +237,22 @@ export class CommonFlagPops {
     }
     /** Warm the atlas during the first strike without holding up combat playback. */
     public preload(): void {
-        void this.loadFrames();
+        if (this.kind !== "triumphant_roar") void this.loadFrames(this.kind);
     }
-    private loadFrames(): Promise<Texture[] | undefined> {
+    private loadFrames(kind: AtlasFlagKind): Promise<Texture[] | undefined> {
         if (this.frames) return Promise.resolve(this.frames);
         if (this.load) return this.load;
         if (!this.leaseHeld) {
             this.leaseHeld = true;
-            retainFlagAtlas(this.kind);
+            retainFlagAtlas(kind);
         }
         const generation = this.generation;
-        const { url: atlasUrl, meta } = definitions[this.kind];
+        const { url: atlasUrl, meta } = commonFlagPopArt[kind];
         this.load = Assets.load<Texture>(atlasUrl).then(
             (atlas) => {
                 if (generation !== this.generation) return undefined;
                 this.frames = Array.from(
-                    { length: meta.frameCount },
+                    { length: kind === "stun" ? 1 : meta.frameCount },
                     (_, i) =>
                         new Texture({
                             source: atlas.source,
@@ -248,24 +278,13 @@ export class CommonFlagPops {
         anchor: Anchor,
         cellSize: number,
         follow?: () => Anchor | undefined,
+        restart = false,
     ): Promise<void> {
+        const restartable = restart || commonFlagRestarts(this.kind);
         const existing = this.pops.find((pop) => pop.unitId === unitId);
         if (existing) {
-            // A third/further strike must be visible even while the preceding pop is dissolving.
-            if (
-                this.kind === "small_specie" ||
-                this.kind === "multi_attack" ||
-                this.kind === "penetrating_bite" ||
-                this.kind === "backstab" ||
-                this.kind === "piercing_spear" ||
-                this.kind === "blind_fury" ||
-                this.kind === "leather_armor" ||
-                this.kind === "miner" ||
-                this.kind === "madness" ||
-                this.kind === "bitter_experience" ||
-                this.kind === "lucky_strike" ||
-                this.kind.startsWith("blacksmith_")
-            ) {
+            // Another strike or buff refresh can land while the preceding pop is dissolving.
+            if (restartable) {
                 existing.startedAtMs = this.now();
                 existing.follow = follow;
                 existing.container.position.set(anchor.x, anchor.y + existing.offsetY);
@@ -274,45 +293,17 @@ export class CommonFlagPops {
             return;
         }
         if (this.pendingUnits.has(unitId)) {
-            if (
-                this.kind === "small_specie" ||
-                this.kind === "multi_attack" ||
-                this.kind === "penetrating_bite" ||
-                this.kind === "backstab" ||
-                this.kind === "piercing_spear" ||
-                this.kind === "blind_fury" ||
-                this.kind === "leather_armor" ||
-                this.kind === "miner" ||
-                this.kind === "madness" ||
-                this.kind === "bitter_experience" ||
-                this.kind === "lucky_strike" ||
-                this.kind.startsWith("blacksmith_")
-            )
-                this.pendingUnits.set(unitId, this.now());
+            if (restartable) this.pendingUnits.set(unitId, this.now());
             return;
         }
         this.pendingUnits.set(unitId, this.now());
         const generation = this.generation;
         try {
-            const frames = await this.loadFrames();
+            const frames = this.kind === "triumphant_roar" ? [] : await this.loadFrames(this.kind);
             if (!frames || generation !== this.generation) return;
             // A cold download must not play a stale attack cue after the strike has finished.
             const startedAtMs =
-                this.kind === "small_specie" ||
-                this.kind === "multi_attack" ||
-                this.kind === "shadow_touch" ||
-                this.kind === "hamstring" ||
-                this.kind === "stun" ||
-                this.kind === "penetrating_bite" ||
-                this.kind === "backstab" ||
-                this.kind === "piercing_spear" ||
-                this.kind === "blind_fury" ||
-                this.kind === "leather_armor" ||
-                this.kind === "miner" ||
-                this.kind === "madness" ||
-                this.kind === "bitter_experience" ||
-                this.kind === "lucky_strike" ||
-                this.kind.startsWith("blacksmith_")
+                restartable || this.kind === "shadow_touch" || this.kind === "hamstring" || this.kind === "stun"
                     ? this.pendingUnits.get(unitId)!
                     : this.now();
             if (this.now() - startedAtMs >= OVERHEAD_EFFECT_DURATION_MS) return;
@@ -320,10 +311,16 @@ export class CommonFlagPops {
             if (!position) return;
             const container = new Container();
             const size = cellSize * 1.45 * 0.9;
-            const sprite = this.kind === "blind_fury" ? new InterpolatedFlagCel(frames, size) : new Sprite(frames[0]);
+            const sprite = isFlagMotionKind(this.kind)
+                ? new FlagMotionCel(this.kind, size, frames[0])
+                : this.kind === "blind_fury"
+                  ? new InterpolatedFlagCel(frames, size)
+                  : new Sprite(frames[0]);
             if (sprite instanceof Sprite) {
                 sprite.anchor.set(0.5, 1);
                 sprite.width = sprite.height = size;
+            } else if (sprite instanceof FlagMotionCel) {
+                sprite.y = (-size * FLAG_MOTION_HEIGHT_RATIO) / 2;
             }
             container.addChild(sprite);
             const offsetY = cellSize * 0.07;
@@ -342,43 +339,11 @@ export class CommonFlagPops {
         for (let i = this.pops.length - 1; i >= 0; i--) {
             const pop = this.pops[i];
             const ageMs = Math.max(0, now - pop.startedAtMs);
-            const authoredDuration = authoredDurations.get(this.kind)!;
-            const originalElapsed = overheadEffectElapsedMs(ageMs, authoredDuration);
-            const combatResult = ["lucky", "miss", "resist", "heal", "absorb"].includes(this.kind);
-            const elapsed = combatResult
-                ? originalElapsed
-                : statusEffectAppearanceElapsedMs(originalElapsed, authoredDuration);
-            const frame = commonFlagFrameAt(this.kind, elapsed);
             const position = pop.follow?.();
-            if (frame === undefined || (pop.follow && !position)) {
+            if ((pop.follow && !position) || !this.paint(pop.sprite, ageMs)) {
                 pop.container.destroy({ children: true });
                 this.pops.splice(i, 1);
                 continue;
-            }
-            if (pop.sprite instanceof InterpolatedFlagCel) {
-                const durations = definitions[this.kind].meta.frameDurationsMs!;
-                let start = 0;
-                for (let f = 0; f < frame; f++) start += durations[f];
-                pop.sprite.setCel(frame, (elapsed - start) / durations[frame]);
-            } else {
-                pop.sprite.texture = this.frames![frame];
-            }
-            if (
-                this.kind === "hamstring" ||
-                this.kind === "stun" ||
-                this.kind === "blind_fury" ||
-                this.kind === "leather_armor" ||
-                this.kind === "miner" ||
-                this.kind === "madness" ||
-                this.kind === "bitter_experience" ||
-                this.kind === "lucky_strike" ||
-                this.kind.startsWith("blacksmith_")
-            ) {
-                const phase = ageMs / OVERHEAD_EFFECT_DURATION_MS;
-                pop.sprite.alpha = Math.max(
-                    0,
-                    Math.min(1, (phase * STATUS_EFFECT_APPEARANCE_SPEED) / 0.08, (1 - phase) / 0.22),
-                );
             }
             if (position) pop.container.position.set(position.x, position.y + pop.offsetY);
             // Counter both the y-up world and the board camera's unequal axes.
@@ -390,6 +355,38 @@ export class CommonFlagPops {
             }
         }
     }
+    private paint(sprite: Sprite | InterpolatedFlagCel | FlagMotionCel, ageMs: number): boolean {
+        if (sprite instanceof FlagMotionCel) {
+            if (ageMs >= sprite.durationMs) return false;
+            sprite.setAge(ageMs, this.reducedMotion);
+            return true;
+        }
+        const kind = this.kind as AtlasFlagKind;
+        const authoredDuration = authoredDurations.get(kind)!;
+        const originalElapsed = overheadEffectElapsedMs(ageMs, authoredDuration);
+        const combatResult = ["lucky", "resist", "heal", "absorb"].includes(kind);
+        const elapsed = combatResult
+            ? originalElapsed
+            : statusEffectAppearanceElapsedMs(originalElapsed, authoredDuration);
+        const frame = commonFlagFrameAt(kind, elapsed);
+        if (frame === undefined) return false;
+        if (sprite instanceof InterpolatedFlagCel) {
+            const durations = commonFlagPopArt[kind].meta.frameDurationsMs!;
+            let start = 0;
+            for (let f = 0; f < frame; f++) start += durations[f];
+            sprite.setCel(frame, (elapsed - start) / durations[frame]);
+        } else {
+            sprite.texture = this.frames![frame];
+        }
+        if (commonFlagFades(kind)) {
+            const phase = ageMs / OVERHEAD_EFFECT_DURATION_MS;
+            sprite.alpha = Math.max(
+                0,
+                Math.min(1, (phase * STATUS_EFFECT_APPEARANCE_SPEED) / 0.08, (1 - phase) / 0.22),
+            );
+        }
+        return true;
+    }
     public clear(): void {
         this.generation++;
         this.pendingUnits.clear();
@@ -398,7 +395,7 @@ export class CommonFlagPops {
         for (const frame of this.frames ?? []) frame.destroy();
         this.frames = undefined;
         this.load = undefined;
-        if (this.leaseHeld) {
+        if (this.leaseHeld && this.kind !== "triumphant_roar") {
             this.leaseHeld = false;
             releaseFlagAtlas(this.kind);
         }

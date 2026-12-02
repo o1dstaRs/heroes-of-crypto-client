@@ -25,8 +25,11 @@ export function prepareLevelOneAssets(
         (key) => releaseAtlasCopies[key]?.sha256,
     );
     // The package verifies and installs masters; ship the pinned release copy where the release has one.
-    const half = installHalfBodyAtlases(destination, roots.animation, (key) =>
-        assets.some((asset) => asset.key === key),
+    const half = installHalfBodyAtlases(
+        destination,
+        roots.animation,
+        (key) => assets.some((asset) => asset.key === key),
+        { reuseVerifiedInstalled },
     );
     console.log(
         `Approved level-one animation package: ${assets.length} assets verified and installed` +

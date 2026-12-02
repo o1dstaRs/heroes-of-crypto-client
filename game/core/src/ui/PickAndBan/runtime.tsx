@@ -2,7 +2,8 @@ import { useGameLayout } from "../mobile/GameViewport";
 import { readGameViewport } from "../../viewport/gameViewport";
 import { registerBattleSystemControls } from "../social/systemControlsMode";
 import { useReportPremiumSearchMatch } from "../premium/PremiumSearchMatchContext";
-import { PremiumContext, PremiumDraftBanner, PremiumMark, usePremiumAdvisor } from "../premium/PremiumAdvisor";
+import { PremiumContext, PremiumDraftGuide, PremiumMark, usePremiumAdvisor } from "../premium/PremiumAdvisor";
+import { PremiumSearchSlot, usePremiumSearchVisible } from "../premium/PremiumSearch";
 import { usePremiumCapability } from "../premium/usePremiumPreference";
 import {
     AllAbilities,
@@ -34,7 +35,8 @@ import React, { useEffect, useState } from "react";
 
 import { abilityImage } from "../abilityImage";
 import { images as rawImages } from "../../generated/image_imports";
-import { t, useTranslation } from "../../i18n/i18n";
+import { t, tf, useTranslation } from "../../i18n/i18n";
+import { localizeAbilityDescription } from "../../i18n/abilityDescription";
 import { getPreGameDoctrine } from "../../utils/preGameDoctrine";
 import { runDraftSubmission, type DraftCommit } from "./draftSubmission";
 import { usePickBanEvents } from "../context/PickBanContext";
@@ -60,6 +62,7 @@ import { DraftBanPlacementPreview, type DraftBanPlacement } from "./DraftBanPlac
 import { draftAttackIconKind } from "./attackTypeIcon";
 import { creatureFootprint, creatureFootprintLabel } from "./creatureFootprint";
 import {
+    HOVER_DWELL_DELAY_MS,
     HOVER_SWITCH_DELAY_MS,
     inspectClearDelayMs,
     isClimbingToHeader,
@@ -132,7 +135,7 @@ const abilityDescription = (abilityName: string): string => {
         if (abilityName === AllAbilities.CHAKRAM_ABILITY_NAME) {
             return AllAbilities.chakramDescription(template, HoCConstants.MAX_UNIT_STACK_POWER, cfg.power).trim();
         }
-        return template.replace(/\{\}/g, String(cfg.power ?? "")).trim();
+        return localizeAbilityDescription(abilityName, template.replace(/\{\}/g, String(cfg.power ?? "")).trim());
     } catch {
         return "";
     }
@@ -282,7 +285,7 @@ export const CreatureDetailPanel: React.FC<{ creatureId: number }> = ({ creature
         >
             {img && (
                 <Box
-                    aria-label={`${c.name}: ${amount}`}
+                    aria-label={`${t(c.name)}: ${amount}`}
                     sx={{
                         width: "92px",
                         height: "124px",
@@ -295,7 +298,8 @@ export const CreatureDetailPanel: React.FC<{ creatureId: number }> = ({ creature
                 >
                     <CreaturePortraitImage
                         creatureId={creatureId}
-                        alt={c.name}
+                        alt={t(c.name)}
+                        layoutArtAtSize
                         sx={{
                             width: "100%",
                             height: "100%",
@@ -332,10 +336,10 @@ export const CreatureDetailPanel: React.FC<{ creatureId: number }> = ({ creature
             )}
             <Box sx={{ flex: "0 0 168px", width: 168, minWidth: 0 }}>
                 <Typography sx={{ fontSize: 30, fontWeight: 700, color: "#efe4cc", lineHeight: 1.1 }}>
-                    {c.name}
+                    {t(c.name)}
                 </Typography>
                 <Typography sx={{ fontSize: 17, color: "#7c8290" }}>
-                    Level {c.level} · {entry.faction}
+                    {tf("Level {level}", { level: c.level })} · {t(entry.faction)}
                 </Typography>
             </Box>
             <Box
@@ -436,7 +440,7 @@ export const ArtifactDetailPanel: React.FC<{ artifact: Artifact.ArtifactProperti
                 <Box
                     component="img"
                     src={img}
-                    alt={artifact.name}
+                    alt={t(artifact.name)}
                     sx={{
                         width: "124px",
                         height: "124px",
@@ -450,10 +454,10 @@ export const ArtifactDetailPanel: React.FC<{ artifact: Artifact.ArtifactProperti
             )}
             <Box sx={{ flex: "0 0 280px", width: 280, minWidth: 0 }}>
                 <Typography sx={{ fontSize: 30, fontWeight: 700, color: "#dcb158", lineHeight: 1.1 }}>
-                    {artifact.name}
+                    {t(artifact.name)}
                 </Typography>
                 <Typography sx={{ mt: 0.75, fontSize: 17, color: "#7c8290", textTransform: "uppercase" }}>
-                    Tier-{artifact.tier} artifact
+                    {tf("Tier-{tier} artifact", { tier: artifact.tier })}
                 </Typography>
             </Box>
             <Divider orientation="vertical" />
@@ -468,7 +472,7 @@ export const ArtifactDetailPanel: React.FC<{ artifact: Artifact.ArtifactProperti
                         textTransform: "uppercase",
                     }}
                 >
-                    Effect
+                    {t("Effect")}
                 </Typography>
                 <Typography sx={{ fontSize: 20, lineHeight: 1.38, color: "#efe4cc" }}>
                     {Artifact.formatArtifactDescription(artifact)}
@@ -1111,10 +1115,9 @@ const CreaturePortrait: React.FC<{
                     "0%, 100%": { boxShadow: `0 0 0 0 ${mine.ring(0.55)}, 0 0 10px ${mine.ring(0.35)}` },
                     "50%": { boxShadow: `0 0 0 6px ${mine.ring(0)}, 0 0 22px ${mine.ring(0.75)}` },
                 },
-                transition: "transform 120ms ease, box-shadow 120ms ease",
-                "&:hover": selectable
-                    ? { transform: "translateY(-3px)", boxShadow: `0 0 14px ${mine.accent(0.6)}` }
-                    : undefined,
+                // Keep the hover hit box and portrait layers stationary, including along the edge of the card.
+                transition: "box-shadow 120ms ease",
+                "&:hover": selectable ? { boxShadow: `0 0 14px ${mine.accent(0.6)}` } : undefined,
             }}
         >
             <PremiumMark kind="creature" value={creatureId} />
@@ -1122,6 +1125,7 @@ const CreaturePortrait: React.FC<{
                 <CreaturePortraitImage
                     creatureId={creatureId}
                     alt={creatureName(creatureId)}
+                    layoutArtAtSize
                     sx={{
                         width: "100%",
                         height: "100%",
@@ -1639,7 +1643,7 @@ const DoctrinePanel: React.FC<{ disabled: boolean; selected: number; onSelect: (
                                 <Typography level="title-md">{p.name}</Typography>
                             </Box>
                             <Chip size="sm" color="warning" variant="soft">
-                                {p.upgradePoints} upgrade points
+                                {tf("{count} upgrade points", { count: p.upgradePoints })}
                             </Chip>
                             <Typography level="body-sm" sx={{ minHeight: 60 }}>
                                 {p.description}
@@ -1651,7 +1655,7 @@ const DoctrinePanel: React.FC<{ disabled: boolean; selected: number; onSelect: (
                                 sx={{ mt: 0.5 }}
                                 fullWidth
                             >
-                                {isSelected ? "✓ Chosen" : t("Choose")}
+                                {t(isSelected ? "✓ Chosen" : "Choose")}
                             </Button>
                         </CardContent>
                     </Card>
@@ -1818,7 +1822,7 @@ const BundlePanel: React.FC<{
                                 {artifactImg && (
                                     <img
                                         src={artifactImg}
-                                        alt={artifact.name}
+                                        alt={t(artifact.name)}
                                         style={{
                                             width: "120px",
                                             height: "120px",
@@ -1836,7 +1840,7 @@ const BundlePanel: React.FC<{
                                             textTransform: "uppercase",
                                         }}
                                     >
-                                        {artifact.name}
+                                        {t(artifact.name)}
                                     </Typography>
                                     <Typography
                                         sx={{
@@ -1846,7 +1850,7 @@ const BundlePanel: React.FC<{
                                             color: "#7c8290",
                                         }}
                                     >
-                                        Tier-1 artifact
+                                        {t("Tier-1 artifact")}
                                     </Typography>
                                 </Box>
                             </Box>
@@ -1858,6 +1862,7 @@ const BundlePanel: React.FC<{
         </Box>
     </PhasePanel>
 );
+const MemoizedBundlePanel = React.memo(BundlePanel);
 
 // The frame every phase's choices sit in: same width, padding and border, so switching phases only swaps
 // the contents and nothing on screen jumps.
@@ -1893,7 +1898,7 @@ const FACTION_COLOR: Record<string, string> = {
     Might: "#9fb6d4",
 };
 
-const PickPanel: React.FC<{
+const PickPanel = React.memo<{
     level: number;
     banned: number[];
     picked: number[];
@@ -1903,7 +1908,7 @@ const PickPanel: React.FC<{
     onSelect: (creatureId: number) => void;
     onInspect?: (creatureId: number) => void;
     onInspectEnd?: () => void;
-}> = ({ level, banned, picked, opponentTaken, disabled, pendingId, onSelect, onInspect, onInspectEnd }) => {
+}>(({ level, banned, picked, opponentTaken, disabled, pendingId, onSelect, onInspect, onInspectEnd }) => {
     const orderEditor = usePickPreviewOrder();
     const preview = isCreatureOrderPreview();
     const reordering = preview && orderEditor.editing;
@@ -2022,7 +2027,7 @@ const PickPanel: React.FC<{
             </Box>
         </PhasePanel>
     );
-};
+});
 
 export const ArtifactPanel: React.FC<{
     disabled: boolean;
@@ -2157,7 +2162,7 @@ export const ArtifactPanel: React.FC<{
                                         textAlign: "center",
                                     }}
                                 >
-                                    Tier-2 artifact
+                                    {t("Tier-2 artifact")}
                                 </Typography>
                             </CardContent>
                             <PremiumMark kind="artifact" value={id} />
@@ -2581,6 +2586,7 @@ export const MyDraftBar: React.FC<{
                                         <CreaturePortraitImage
                                             creatureId={id}
                                             alt={creatureName(id)}
+                                            layoutArtAtSize
                                             sx={{ width: "100%", height: "100%" }}
                                         />
                                     </Box>
@@ -2742,6 +2748,7 @@ export const OpponentDraftBar: React.FC<{
                                         <CreaturePortraitImage
                                             creatureId={id}
                                             alt={creatureName(id)}
+                                            layoutArtAtSize
                                             sx={{ width: "100%", height: "100%" }}
                                         />
                                     </Box>
@@ -2771,7 +2778,7 @@ export const OpponentDraftBar: React.FC<{
                                         <Box
                                             component="img"
                                             src={watchedEyeImage}
-                                            alt="Watched slot"
+                                            alt={t("Watched slot")}
                                             sx={{
                                                 width: 30,
                                                 height: 20,
@@ -2853,6 +2860,8 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
     } = usePickBanEvents();
     const { doctrine: sendDoctrine, pickPair, pick, artifact } = useAuthContext();
     const premiumDraftEnabled = usePremiumCapability("draft");
+    const premiumChatEnabled = usePremiumCapability("chat");
+    const premiumGuideVisible = usePremiumSearchVisible();
     const premium = usePremiumAdvisor(gameId, phaseIdentity, premiumDraftEnabled);
     useReportPremiumSearchMatch(
         gameId,
@@ -2905,7 +2914,11 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
     // across every hover instead of re-rendering the whole board on each one.
     const shown = React.useRef<{ creatureId: number; artifact: boolean }>({ creatureId: 0, artifact: false });
     // A card the cursor crossed mid-climb, waiting to see whether the cursor actually stops on it.
-    const deferredInspect = React.useRef<{ timer: ReturnType<typeof setTimeout>; show: () => void } | null>(null);
+    const deferredInspect = React.useRef<{
+        timer: ReturnType<typeof setTimeout>;
+        show: () => void;
+        climbing: boolean;
+    } | null>(null);
     const cancelInspectEnd = React.useCallback(() => {
         if (inspectTimer.current) {
             clearTimeout(inspectTimer.current);
@@ -2920,7 +2933,7 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
     }, []);
     const settleDeferredInspect = React.useCallback(() => {
         const pending = deferredInspect.current;
-        if (!pending) {
+        if (!pending?.climbing) {
             return;
         }
         clearTimeout(pending.timer);
@@ -2946,21 +2959,20 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
         (sameTarget: boolean, show: () => void) => {
             cancelInspectEnd();
             cancelDeferredInspect();
-            if (
-                !shouldDeferInspectSwitch({
-                    climbing: climbing.current,
-                    hasReadout: !!(shown.current.creatureId || shown.current.artifact),
-                    sameTarget,
-                })
-            ) {
-                show();
-                return;
-            }
-            const timer = setTimeout(() => {
-                deferredInspect.current = null;
-                show();
-            }, HOVER_SWITCH_DELAY_MS);
-            deferredInspect.current = { timer, show };
+            if (sameTarget) return;
+            const climb = shouldDeferInspectSwitch({
+                climbing: climbing.current,
+                hasReadout: !!(shown.current.creatureId || shown.current.artifact),
+                sameTarget,
+            });
+            const timer = setTimeout(
+                () => {
+                    deferredInspect.current = null;
+                    show();
+                },
+                climb ? HOVER_SWITCH_DELAY_MS : HOVER_DWELL_DELAY_MS,
+            );
+            deferredInspect.current = { timer, show, climbing: climb };
         },
         [cancelDeferredInspect, cancelInspectEnd],
     );
@@ -3203,6 +3215,23 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
         : isCommitPhase && userTeam && commitWaiting
           ? COMMIT_WAITING_LABEL
           : title(pickPhase, requiredLevel);
+    const adviceKind =
+        pickPhase === PickPhaseVals.PICK
+            ? "creature"
+            : pickPhase === PickPhaseVals.INITIAL_PICK
+              ? "bundle"
+              : pickPhase === PickPhaseVals.ARTIFACT_2
+                ? "artifact"
+                : undefined;
+    const draftAdvice = adviceKind && !commitWaiting && premium.advice?.entitlement.active ? premium.advice : undefined;
+    const focusedChoice =
+        adviceKind === "creature"
+            ? inspectedId || pendingPick
+            : adviceKind === "artifact"
+              ? inspectedArtifact?.tier === 2
+                  ? inspectedArtifact.id
+                  : pendingArtifact
+              : pendingBundle;
 
     let panel: React.ReactNode = <CircularProgress />;
     if (pickPhase < 0) {
@@ -3227,7 +3256,7 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
     } else if (pickPhase === PickPhaseVals.INITIAL_PICK) {
         // Starting-bundle phase: choose one bundle {L1 + L2 + Tier-1 artifact}.
         panel = (
-            <BundlePanel
+            <MemoizedBundlePanel
                 bundles={initialBundles}
                 disabled={disabled || bundleSelectionLocked}
                 locked={bundleSelectionLocked}
@@ -3240,7 +3269,7 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
                             ? pendingBundle
                             : selectedValue
                 }
-                onSelect={(i) => setPendingBundle(i)}
+                onSelect={setPendingBundle}
                 onInspect={beginInspect}
                 onArtifactInspect={beginArtifactInspect}
                 onInspectEnd={endInspect}
@@ -3266,7 +3295,7 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
                     opponentTaken={opponentTaken}
                     disabled={disabled || creatureSelectionLocked}
                     pendingId={pendingPick}
-                    onSelect={(id) => setPendingPick(id)}
+                    onSelect={setPendingPick}
                     onInspect={beginInspect}
                     onInspectEnd={endInspect}
                 />
@@ -3293,7 +3322,7 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
     }
 
     return (
-        <PremiumContext.Provider value={premium.advice}>
+        <PremiumContext.Provider value={draftAdvice}>
             <Sheet variant="solid" sx={draftShellSx} data-touch-draft-shell={touch || undefined}>
                 {!touch && <PickLanternFire slot={0} />}
                 {!touch && <PickLanternFire slot={1} />}
@@ -3394,9 +3423,9 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
                             {isYourTurn ? t("Your turn") : `${opponentLabel}'s turn`}
                         </Chip>
                         {upgradePoints > 0 && (
-                            <Tooltip title="Points you can spend on upgrades before placement" variant="soft">
+                            <Tooltip title={t("Points you can spend on upgrades before placement")} variant="soft">
                                 <Chip color="primary" variant="soft">
-                                    {upgradePoints} upgrade pts
+                                    {tf("{count} upgrade pts", { count: upgradePoints })}
                                 </Chip>
                             </Tooltip>
                         )}
@@ -3513,7 +3542,35 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
                                 overflow: "visible",
                             }}
                         >
-                            {userTeam ? panel : null}
+                            {!userTeam ? null : adviceKind ? (
+                                <PremiumDraftGuide
+                                    advice={draftAdvice}
+                                    retainedAdvice={premium.retainedAdvice}
+                                    kind={adviceKind}
+                                    phaseKey={phaseIdentity}
+                                    focusedValue={focusedChoice}
+                                    touch={touch}
+                                    guideControl={
+                                        premiumChatEnabled && premiumGuideVisible ? (
+                                            <PremiumSearchSlot draft />
+                                        ) : undefined
+                                    }
+                                    draft={{
+                                        gameId,
+                                        doctrine,
+                                        revealedMap: mapType,
+                                        picked,
+                                        opponentPicked,
+                                        artifactTier1,
+                                        artifactTier2,
+                                        isYourTurn: !commitWaiting,
+                                    }}
+                                >
+                                    {panel}
+                                </PremiumDraftGuide>
+                            ) : (
+                                panel
+                            )}
                         </Box>
 
                         {userTeam && isCommitPhase && pickPhase >= 0 && (
@@ -3618,20 +3675,6 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
                 {/* The corner the Rules link used to own: the draft's only destructive action, kept small and
                 far away from the cards it would otherwise sit under. */}
                 {systemControl && <GameCornerSlot>{systemControl}</GameCornerSlot>}
-                <PremiumDraftBanner
-                    advice={premium.advice}
-                    retainedAdvice={premium.retainedAdvice}
-                    draft={{
-                        gameId,
-                        doctrine,
-                        revealedMap: mapType,
-                        picked,
-                        opponentPicked,
-                        artifactTier1,
-                        artifactTier2,
-                        isYourTurn,
-                    }}
-                />
             </Sheet>
         </PremiumContext.Provider>
     );

@@ -1,18 +1,22 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 
-import { Assets, Container, Sprite, Texture, TextureSource } from "pixi.js";
+import { Assets, Container, DOMAdapter, Graphics, Sprite, Texture, TextureSource } from "pixi.js";
 import { GridConstants, GridSettings, type UnitsHolder } from "@heroesofcrypto/common";
 
 import { images } from "../../generated/image_imports";
 import { CombatVisuals } from "./CombatVisuals";
+import { ICE_FRACTURE_SECONDS, ICE_SHATTER_SECONDS } from "./IceShatter";
 import { isLazyCombatEffectAssetKey, isProductionOmittedAssetKey } from "../../pixi/imageAssetTiers";
 
 // spawnDeathVfx / the death animations only touch attachToWorldRoot; the rest of the context is
 // never reached by these paths.
-const makeVisuals = (gs?: GridSettings): { visuals: CombatVisuals; attached: Container[] } => {
+const makeVisuals = (
+    gs?: GridSettings,
+    legacyEffectsEnabled = true,
+): { visuals: CombatVisuals; attached: Container[] } => {
     const attached: Container[] = [];
     const visuals = new CombatVisuals({
-        legacyEffectsEnabled: true,
+        legacyEffectsEnabled,
         getGridSettings: () => gs as GridSettings,
         attachToWorldRoot: (obj: Container) => {
             attached.push(obj);
@@ -52,16 +56,9 @@ type VisualsInternals = {
     shatterGroups: unknown[];
     iceBreaks: {
         container: Container;
-        body: Container;
-        iceShell: Container;
-        crystals: {
-            node: Container;
-            x: number;
-            y: number;
-            delay: number;
-            life: number;
-            large: boolean;
-        }[];
+        body: Sprite;
+        shards: Graphics;
+        fragments: { size: number }[];
     }[];
     cleaveDeaths: unknown[];
     dissolveDeaths: unknown[];
@@ -100,6 +97,13 @@ type VisualsInternals = {
     lightTexture?: Texture;
 };
 const internals = (visuals: CombatVisuals): VisualsInternals => visuals as unknown as VisualsInternals;
+
+let adapter: ReturnType<typeof DOMAdapter.get>;
+beforeAll(() => {
+    adapter = DOMAdapter.get();
+    DOMAdapter.set({ ...adapter, createCanvas: () => ({ getContext: () => null }) as unknown as HTMLCanvasElement });
+});
+afterAll(() => DOMAdapter.set(adapter));
 
 const originalRandom = Math.random;
 afterEach(() => {
@@ -278,33 +282,44 @@ describe("spawnDeathVfx kill-specific death animations", () => {
         expect(internals(visuals).cleaveDeaths.length).toBe(0);
     });
 
-    test("a frozen death bypasses the normal variants and breaks into large crystals plus small splinters", () => {
-        Math.random = () => 0.25;
-        const { visuals } = makeVisuals();
+    test("live frozen deaths crack from the matching body, then release big and small shards", () => {
+        const { visuals } = makeVisuals(undefined, false);
+        let now = 1000;
+        const clock = spyOn(performance, "now").mockImplementation(() => now);
+        const releaseTexture = mock();
+        const pose = { ...makeInfo(), frozen: true, rotation: 0.13, releaseTexture };
         visuals.noteDeathBlow("frozen-unit", "melee", { x: 1, y: 0 });
-        visuals.spawnDeathVfx({ ...makeInfo(), frozenShellHalf: 42 }, "frozen-unit", true);
+        try {
+            visuals.spawnDeathVfx(pose, "frozen-unit");
+            expect(internals(visuals).iceBreaks.length).toBe(1);
+            expect(internals(visuals).shatterGroups.length).toBe(0);
+            expect(internals(visuals).cleaveDeaths.length).toBe(0);
+            expect(internals(visuals).dissolveDeaths.length).toBe(0);
 
-        expect(internals(visuals).iceBreaks.length).toBe(1);
-        expect(internals(visuals).shatterGroups.length).toBe(0);
-        expect(internals(visuals).cleaveDeaths.length).toBe(0);
-        expect(internals(visuals).dissolveDeaths.length).toBe(0);
+            const iceBreak = internals(visuals).iceBreaks[0];
+            expect(iceBreak.body.texture).toBe(pose.texture);
+            expect(iceBreak.body.rotation).toBe(pose.rotation);
+            expect(iceBreak.body.filters).toHaveLength(1);
+            expect(releaseTexture).not.toHaveBeenCalled();
+            expect(iceBreak.body.visible).toBe(true);
+            expect(iceBreak.container.position).toMatchObject({ x: pose.x, y: pose.y });
+            expect(iceBreak.fragments.filter((fragment) => fragment.size >= 0.069)).toHaveLength(15);
+            expect(iceBreak.fragments.filter((fragment) => fragment.size < 0.069)).toHaveLength(33);
+            visuals.clear({ keepDetachedOverlays: true });
+            expect(iceBreak.container.destroyed).toBe(false);
 
-        const iceBreak = internals(visuals).iceBreaks[0];
-        const large = iceBreak.crystals.filter((crystal) => crystal.large);
-        const small = iceBreak.crystals.filter((crystal) => !crystal.large);
-        expect(large.length).toBeGreaterThanOrEqual(6);
-        expect(small.length).toBeGreaterThan(large.length);
-        expect(iceBreak.body.visible).toBe(true);
-        expect(iceBreak.iceShell.visible).toBe(true);
-        expect(iceBreak.iceShell.getLocalBounds().width).toBeGreaterThan(iceBreak.body.width);
-
-        const firstCrystal = iceBreak.crystals[0];
-        const start = { x: firstCrystal.x, y: firstCrystal.y };
-        visuals.update(0.14);
-        expect(iceBreak.body.visible).toBe(false);
-        expect(iceBreak.iceShell.visible).toBe(false);
-        expect(firstCrystal.node.visible).toBe(true);
-        expect(firstCrystal.node.position).not.toMatchObject(start);
+            now += ICE_FRACTURE_SECONDS * 1000 + 60;
+            visuals.update(1 / 240);
+            expect(iceBreak.body.visible).toBe(false);
+            expect(iceBreak.shards.getLocalBounds().width).toBeGreaterThan(0);
+            now += ICE_SHATTER_SECONDS * 1000;
+            visuals.update(1 / 240);
+            expect(iceBreak.container.destroyed).toBe(true);
+            expect(releaseTexture).toHaveBeenCalledTimes(1);
+        } finally {
+            visuals.clear();
+            clock.mockRestore();
+        }
     });
 
     test("a blow is consumed by the death it colors — a second death of the same id gets the default burst", () => {
@@ -375,8 +390,7 @@ describe("spawnDeathVfx kill-specific death animations", () => {
         visuals.spawnDeathVfx(makeInfo(), "melee-kill");
         visuals.spawnDeathVfx(makeInfo(), "range-kill");
         visuals.spawnDeathVfx(makeInfo(), "spell-kill"); // no blow -> mirror
-        visuals.spawnDeathVfx(makeInfo(), "frozen-kill", true);
-        expect(attached.length).toBe(4);
+        expect(attached.length).toBe(3);
         for (let i = 0; i < 80; i++) {
             visuals.update(0.05); // 4 simulated seconds, far past every effect's life
         }
@@ -396,7 +410,7 @@ describe("spawnDeathVfx kill-specific death animations", () => {
         visuals.noteDeathBlow("u2", "range");
         visuals.spawnDeathVfx(makeInfo(), "u1");
         visuals.spawnDeathVfx(makeInfo(), "u2");
-        visuals.spawnDeathVfx(makeInfo(), "frozen-unit", true);
+        visuals.spawnDeathVfx({ ...makeInfo(), frozen: true }, "frozen-unit");
         visuals.clear();
         expect(internals(visuals).cleaveDeaths.length).toBe(0);
         expect(internals(visuals).dissolveDeaths.length).toBe(0);

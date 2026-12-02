@@ -1,5 +1,15 @@
-import { Box, Sheet, Tooltip, Typography } from "@mui/joy";
-import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import ExpandMoreRounded from "@mui/icons-material/ExpandMoreRounded";
+import { Box, CircularProgress, Sheet, Tooltip, Typography } from "@mui/joy";
+import React, {
+    createContext,
+    useCallback,
+    useContext,
+    useEffect,
+    useId,
+    useLayoutEffect,
+    useRef,
+    useState,
+} from "react";
 import { isAxiosError } from "axios";
 import { createPremiumRequestGate } from "./premiumRequestGate";
 import type { PremiumDraftState } from "./premiumDraftAssessment";
@@ -22,13 +32,13 @@ import { PremiumSetupComparison } from "./PremiumSetupComparison";
 import { usePremiumAdviceView } from "./usePremiumAdviceView";
 import { PremiumPreviewContext } from "./PremiumPreviewContext";
 import { premiumDraftChoices } from "./premiumDraftChoices";
+import { t, tf } from "../../i18n/i18n";
 
 /**
  * The draft planner projects formations with common's A19 placement model, whose weights are 4.3 MB of
  * the bundle. Every ranked fight imports this module for its advice hooks, so a static import made all
- * players download the planner's model before the board appeared. It now loads only where advice can
- * show it: the draft and setup panels start the download as they mount, before their advice arrives, and
- * once loaded the planner renders synchronously (no Suspense frame, no remount between picks).
+ * players download the planner's model before the board appeared. Setup preloads it for entitled players,
+ * and the draft starts the download when the player shows interest in the plan.
  */
 type PlannerModule = typeof import("./PremiumDraftPlanner");
 let plannerModule: PlannerModule | undefined;
@@ -47,7 +57,15 @@ const usePremiumDraftPlannerPreload = (entitled: boolean): void => {
 const PremiumDraftPlanner: React.FC<React.ComponentProps<PlannerModule["PremiumDraftPlanner"]>> = (props) => {
     if (plannerModule) return <plannerModule.PremiumDraftPlanner {...props} />;
     return (
-        <React.Suspense fallback={null}>
+        <React.Suspense
+            fallback={
+                props.inline ? (
+                    <Box sx={{ height: "100%", display: "grid", placeItems: "center" }}>
+                        <CircularProgress size="sm" aria-label={t("Loading draft plan")} />
+                    </Box>
+                ) : null
+            }
+        >
             <LazyPremiumDraftPlanner {...props} />
         </React.Suspense>
     );
@@ -183,14 +201,14 @@ export const usePremiumAdvisor = (gameId?: string, refreshKey?: string | number,
 
 const ChoiceExplanation: React.FC<{ choice: PremiumChoice; rank?: number }> = ({ choice, rank }) => {
     return (
-        <Box sx={{ maxWidth: 350, p: 0.5 }}>
+        <Box sx={{ maxWidth: rank ? undefined : 350, p: 0.5 }}>
             <Typography level="title-sm" sx={{ color: orange }}>
                 {rank && `${rank}. `}
-                {choice.label}
+                {t(choice.label)}
             </Typography>
             {choice.reasons.map((reason) => (
                 <Typography key={reason} level="body-sm" sx={{ mt: 0.75, color: "#f3dfcb" }}>
-                    {reason}
+                    {t(reason)}
                 </Typography>
             ))}
             <Box sx={{ mt: 1 }}>
@@ -308,7 +326,7 @@ export const PremiumShield: React.FC<{ testOnly?: boolean; size?: number }> = ({
             }
         >
             <Box
-                aria-label="Premium account"
+                aria-label={t("Premium account")}
                 sx={{
                     position: "absolute",
                     bottom: -size / 8,
@@ -325,35 +343,161 @@ export const PremiumShield: React.FC<{ testOnly?: boolean; size?: number }> = ({
     );
 };
 
-export const PremiumDraftBanner: React.FC<{
+export const PremiumDraftGuide: React.FC<{
     advice?: PremiumAdvice;
-    /** Kept through a pick so the planner updates in place instead of unmounting while advice reloads. */
     retainedAdvice?: PremiumAdvice;
     draft: PremiumDraftState;
-}> = ({ advice, retainedAdvice, draft }) => {
-    const shown = advice?.entitlement.active ? advice : retainedAdvice?.entitlement.active ? retainedAdvice : undefined;
+    kind: PremiumChoice["kind"];
+    phaseKey: string;
+    focusedValue?: number;
+    touch?: boolean;
+    guideControl?: React.ReactNode;
+    children: React.ReactNode;
+}> = ({ advice, retainedAdvice, draft, kind, phaseKey, focusedValue, touch = false, guideControl, children }) => {
+    const latest = advice ?? retainedAdvice;
+    const shown = latest?.entitlement.active ? latest : undefined;
     const impression = usePremiumAdviceView(advice?.gameId, advice?.adviceId);
-    usePremiumDraftPlannerPreload(!!shown);
-    if (!shown) return null;
-    // Choices only ever come from current advice; the retained copy carries the planner's context alone.
+    const [openPhase, setOpenPhase] = useState<string>();
+    const planId = useId();
+    const hasToolbar = Boolean(shown || guideControl);
+    const expanded = !!shown && openPhase === phaseKey;
     const recommendations =
-        draft.isYourTurn && advice?.entitlement.active ? premiumDraftChoices(advice.choices).slice(0, 3) : [];
+        draft.isYourTurn && advice?.entitlement.active
+            ? premiumDraftChoices(advice.choices)
+                  .filter((choice) => choice.kind === kind)
+                  .slice(0, 3)
+            : [];
+    const choice = recommendations.find((candidate) => candidate.value === focusedValue) ?? recommendations[0];
+    const reason = choice?.reasons[0];
+    const preload = () => void loadPremiumDraftPlanner().catch(() => undefined);
     return (
-        <PremiumDraftPlanner advice={shown} draft={draft} impression={impression}>
-            {recommendations.length > 0 && (
-                <Box component="ol" aria-label="Recommended draft choices" sx={{ m: 0, p: 0, listStyle: "none" }}>
-                    {recommendations.map((choice, index) => (
-                        <Box
-                            component="li"
-                            key={`${choice.kind}:${choice.value}`}
-                            sx={{ mt: 1, pt: 0.75, borderTop: "1px solid #a9582555" }}
-                        >
-                            <ChoiceExplanation choice={choice} rank={index + 1} />
-                        </Box>
-                    ))}
+        <Box
+            sx={{
+                display: "flex",
+                flexDirection: "column",
+                width: "100%",
+                minHeight: 0,
+                gap: touch ? "8px" : "11px",
+                // Use some of the existing space above the choice frame for the desktop advice row.
+                mt: hasToolbar && !touch ? "-16px" : undefined,
+            }}
+        >
+            {hasToolbar && (
+                <Box
+                    ref={impression}
+                    role="group"
+                    aria-label={t("Premium draft advice")}
+                    data-premium-draft-advice
+                    sx={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        flex: "0 0 auto",
+                        minHeight: touch ? 44 : 30,
+                        gap: 1,
+                        px: 1,
+                        borderBottom: "1px solid var(--hoc-premium-border)",
+                        background:
+                            "linear-gradient(90deg, var(--hoc-premium-subtle), color-mix(in srgb, var(--hoc-premium-subtle) 60%, transparent), var(--hoc-premium-subtle))",
+                        textShadow: "0 1px 3px #000",
+                    }}
+                >
+                    <Box sx={{ display: "flex", alignItems: "center", flex: 1, minWidth: 0, gap: 0.9, py: 0.45 }}>
+                        <PremiumIcon size={17} style={{ flexShrink: 0 }} />
+                        <Typography component="span" sx={{ fontSize: 14, fontWeight: 700, color: orange, minWidth: 0 }}>
+                            {choice ? tf("Premium suggests {choice}", { choice: t(choice.label) }) : t("Premium")}
+                        </Typography>
+                        {reason && (
+                            <Typography
+                                component="span"
+                                title={t(reason)}
+                                sx={{
+                                    display: { xs: "none", sm: "block" },
+                                    minWidth: 0,
+                                    pl: 1,
+                                    borderLeft: "1px solid var(--hoc-premium-border)",
+                                    overflow: "hidden",
+                                    whiteSpace: "nowrap",
+                                    textOverflow: "ellipsis",
+                                    color: "var(--hoc-premium-text)",
+                                    fontSize: 13,
+                                }}
+                            >
+                                {t(reason)}
+                            </Typography>
+                        )}
+                    </Box>
+                    <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexShrink: 0 }}>
+                        {guideControl}
+                        {shown && (
+                            <Box
+                                component="button"
+                                type="button"
+                                aria-expanded={expanded}
+                                aria-controls={planId}
+                                onPointerEnter={preload}
+                                onFocus={preload}
+                                onClick={() => setOpenPhase(expanded ? undefined : phaseKey)}
+                                sx={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    flexShrink: 0,
+                                    gap: 0.35,
+                                    px: 0.5,
+                                    minHeight: touch ? 44 : 28,
+                                    background: "none",
+                                    border: 0,
+                                    color: orange,
+                                    fontSize: 14,
+                                    fontWeight: 600,
+                                    whiteSpace: "nowrap",
+                                    cursor: "pointer",
+                                    "&:hover, &:focus-visible": {
+                                        color: "var(--hoc-premium-text)",
+                                        textDecoration: "underline",
+                                    },
+                                }}
+                            >
+                                {expanded ? t("Back to picks") : t("Draft plan")}
+                                <ExpandMoreRounded
+                                    sx={{ fontSize: 19, transform: expanded ? "rotate(180deg)" : undefined }}
+                                />
+                            </Box>
+                        )}
+                    </Box>
                 </Box>
             )}
-        </PremiumDraftPlanner>
+            <Box sx={{ display: expanded ? "none" : "block", flex: "1 1 0", minHeight: 0 }}>{children}</Box>
+            {shown && (
+                <Box id={planId} hidden={!expanded} sx={{ flex: "1 1 0", minHeight: 0 }}>
+                    {expanded && (
+                        <PremiumDraftPlanner inline advice={{ ...shown, choices: recommendations }} draft={draft}>
+                            {!!recommendations.length && (
+                                <Box
+                                    component="ol"
+                                    aria-label={t("Recommended draft choices")}
+                                    sx={{ m: 0, mb: 1.25, p: 0, listStyle: "none" }}
+                                >
+                                    {recommendations.map((item, index) => (
+                                        <Box
+                                            component="li"
+                                            key={item.value}
+                                            sx={{
+                                                pb: 0.65,
+                                                borderBottom:
+                                                    "1px solid color-mix(in srgb, var(--hoc-premium-border) 45%, transparent)",
+                                            }}
+                                        >
+                                            <ChoiceExplanation choice={item} rank={index + 1} />
+                                        </Box>
+                                    ))}
+                                </Box>
+                            )}
+                        </PremiumDraftPlanner>
+                    )}
+                </Box>
+            )}
+        </Box>
     );
 };
 
@@ -424,7 +568,7 @@ export const PremiumSetupPanel: React.FC<{
                         startDecorator={<PremiumIcon />}
                         sx={{ color: "var(--hoc-premium-accent)" }}
                     >
-                        Premium guidance
+                        {t("Premium guidance")}
                     </Typography>
                     {advice.stage === "setup" || setupView ? (
                         <>
@@ -457,7 +601,7 @@ export const PremiumSetupPanel: React.FC<{
                                     void apply("setup");
                                 }}
                             >
-                                Use recommended build
+                                {t("Use recommended build")}
                             </PremiumButton>
                         </>
                     ) : (
@@ -469,7 +613,7 @@ export const PremiumSetupPanel: React.FC<{
                                     void apply("formation");
                                 }}
                             >
-                                Arrange army
+                                {t("Arrange army")}
                             </PremiumButton>
                             <PremiumButton
                                 size="sm"
@@ -479,12 +623,14 @@ export const PremiumSetupPanel: React.FC<{
                                     void apply("undo");
                                 }}
                             >
-                                Undo
+                                {t("Undo")}
                             </PremiumButton>
                         </Box>
                     )}
                     <Box component="details" sx={{ mt: 0.8, color: "#d0b59c", fontSize: 12 }}>
-                        <summary style={{ cursor: "pointer", color: "#f0b47b" }}>Why this recommendation?</summary>
+                        <summary style={{ cursor: "pointer", color: "#f0b47b" }}>
+                            {t("Why this recommendation?")}
+                        </summary>
                         {advice.reasons?.map((reason) => (
                             <p key={reason}>{reason}</p>
                         ))}
@@ -502,15 +648,16 @@ export const PremiumSetupPanel: React.FC<{
                                 }
                                 sx={{ mt: 0.75, px: 0.5 }}
                             >
-                                Explain this {advice.stage === "setup" ? "build" : "formation"}
+                                {t(advice.stage === "setup" ? "Explain this build" : "Explain this formation")}
                             </PremiumButton>
                         )}
                     </Box>
                     <PremiumSetupComparison comparison={advice.setupComparison} />
                     {advice.stage === "board" && !setupView && (
                         <Typography level="body-xs" sx={{ mt: 0.5 }}>
-                            Review or edit the formation, then press Ready. Undo is available until you edit your build
-                            or board.
+                            {t(
+                                "Review or edit the formation, then press Ready. Undo is available until you edit your build or board.",
+                            )}
                         </Typography>
                     )}
                     {error && (

@@ -226,6 +226,12 @@ export const ABILITY_NOTES_M_Z: Readonly<Record<string, NoteSpec>> = {
         ru: () =>
             "Книга заклинаний: Riot ×2, Magic Mirror ×2, Mass Riot ×1 и Mass Magic Mirror ×1 на бой; для массовых версий нужна сила стека 4+.",
     },
+    "Triumphant Roar": {
+        en: () =>
+            "For each enemy stack this unit destroys, every surviving allied stack, including the attacker, gains +1 Attack for the rest of the fight. A splash that destroys two stacks grants +2. The buff icon shows the total.",
+        ru: () =>
+            "За каждый вражеский отряд, уничтоженный этим юнитом, все выжившие союзные отряды, включая самого атакующего, получают +1 к атаке до конца боя. Если один удар уничтожил два отряда, бонус составит +2. Значок эффекта показывает суммарный бонус.",
+    },
     "Unyielding Power": {
         en: () =>
             "Every lap from the first the Behemoth gains +1 movement, +2 base attack, +5 max health and +5 current health, for the rest of the fight. A lap spent under Break gives nothing (that gain is lost), and while Broken the extra max health is gone, so current health is cut down to fit.",

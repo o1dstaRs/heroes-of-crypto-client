@@ -40,6 +40,7 @@ import { images } from "../generated/image_imports";
 import LeftSideBar from "./LeftSideBar";
 import { Main } from "./Main";
 import RightSideBar from "./RightSideBar";
+import "./forgeFont.css";
 import "./style.scss";
 import "./mobile/mobileGame.scss";
 import Popover from "./Popover";
@@ -47,6 +48,7 @@ import { UpNextOverlay } from "./UpNextOverlay";
 import { FightFinishedOverlay } from "./FightFinishedOverlay";
 import { AiControlBadge, aiBadgeLeft } from "./AiControlBadge";
 import { NextLapHazardBadge } from "./NextLapHazardBadge";
+import { SandboxPlacementHint } from "./SandboxPlacementHint";
 import { ExitReplayBadge } from "./ExitReplayBadge";
 import { PlayRankedBadge } from "./PlayRankedBadge";
 import { InviteFriendBadge } from "./InviteFriendBadge";
@@ -55,7 +57,6 @@ import { LiveMatchBanner } from "./LiveMatchBanner";
 import { useCurrentLobby } from "./social/CurrentLobbyContext";
 import { LoadingFullscreenToggle } from "./LoadingFullscreenToggle";
 import { MatchupOverlay, type MatchupPlayer } from "./MatchupOverlay";
-import { useGameCursor } from "./cursor/useGameCursor";
 import { IWindowSize } from "../scenes/VisibleState";
 import StainedGlassWindow from "./PickAndBan";
 import { AugmentStepPreview } from "./AugmentStepPreview";
@@ -81,7 +82,7 @@ import { draftRoutePrefightMusic, setPrefightMusicActive } from "./audio/prefigh
 import type { SceneGameActionTransport } from "../game_action_transport";
 import { fetchPickObserveSnapshot, fetchRankedPlaySnapshot } from "../api/ranked_play_client";
 import ObserverPickView from "./PickAndBan/ObserverPickView";
-import { t } from "../i18n/i18n";
+import { t, useTranslation } from "../i18n/i18n";
 import { useStopWatching } from "./useStopWatching";
 import { PlayerPortalLoadingPage } from "./PlayerPortal/PlayerPortalLoading";
 import { GameErrorBoundary } from "./GameErrorBoundary";
@@ -367,10 +368,6 @@ const Heroes: React.FC<{ windowSize: IWindowSize; gameActionTransport?: SceneGam
         navigate("/play", { replace: true });
     }, [navigate]);
 
-    // Themed in-game cursor (applied globally via document.body.style.cursor). Mounted at the app
-    // root so the cursor covers the whole screen, not just the battle canvas.
-    useGameCursor();
-
     useEffect(() => {
         // The fight matchup preview represents the post-start battlefield. Giving that visual-only route a
         // transport makes the sandbox hide its placement roster exactly as the real ranked scene does.
@@ -455,6 +452,7 @@ const Heroes: React.FC<{ windowSize: IWindowSize; gameActionTransport?: SceneGam
                     {!isLoading && !gameActionTransport && !showFightMatchupPreview && <PremiumSandboxGuidance />}
                     {!isLoading && started && aiToggleOn && <AiControlBadge left={aiBadgeLeft(windowSize)} />}
                     {!isLoading && started && <NextLapHazardBadge />}
+                    {!isLoading && !started && !replayPlaybackActive && <SandboxPlacementHint />}
                     {!isLoading && replayPlaybackActive && (
                         // Sandbox: leaving the replay drops back to the regular (fresh) sandbox screen.
                         <ExitReplayBadge left={aiBadgeLeft(windowSize)} onExit={() => window.location.reload()} />
@@ -1019,9 +1017,9 @@ const MatchLoadingOverlay: React.FC = () => (
             `}
         </style>
         <div style={{ width: "min(440px, 100%)" }}>
-            <div style={{ fontSize: 22, fontWeight: 700, marginBottom: 8 }}>Opening match</div>
+            <div style={{ fontSize: 22, fontWeight: 700, marginBottom: 8 }}>{t("Opening match")}</div>
             <div style={{ color: "#aeb7c5", fontSize: 14, lineHeight: 1.4, marginBottom: 18 }}>
-                Syncing your seat and loading the latest match state.
+                {t("Syncing your seat and loading the latest match state.")}
             </div>
             <div
                 style={{
@@ -1731,6 +1729,7 @@ const AuthedRoutes: React.FC<{ windowSize: IWindowSize }> = ({ windowSize }) => 
 
 const App: React.FC = () => {
     usePreventSelection();
+    useTranslation();
 
     return (
         <AuthProvider>

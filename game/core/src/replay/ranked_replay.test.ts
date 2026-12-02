@@ -137,6 +137,39 @@ describe("ranked replay helpers", () => {
         });
     });
 
+    it.each([
+        { response: false, unitId: "target-1", missed: false },
+        { response: false, unitId: "bystander", missed: true },
+        { response: true, unitId: "attacker-1", missed: false },
+    ])("reads Lightning Spin's recorded impact on $unitId", ({ response, unitId, missed }) => {
+        const entry = createProtocolEntry(2);
+        const position = { x: 704, y: 832 };
+        const secondary = [{ source: "lightning_spin" as const, unitId, position, amount: 347, unitsDied: 49 }];
+        entry.eventsJson = JSON.stringify([
+            {
+                type: "unit_attacked",
+                attackType: "melee",
+                attackerId: "attacker-1",
+                targetId: "target-1",
+                unitIdsDied: [],
+                damage: {
+                    render: false,
+                    amount: 0,
+                    unitPosition: position,
+                    unitIsSmall: true,
+                    hits: [],
+                    secondary,
+                    ...(response ? { missedResponse: { unitId: "attacker-1", position } } : { missed: true }),
+                },
+                animations: [],
+            },
+        ]);
+
+        const attack = parseRankedReplayAction(entry)?.events.find((event) => event.type === "unit_attacked");
+        expect(attack?.damage.secondary).toEqual(secondary);
+        expect(Boolean(response ? attack?.damage.missedResponse : attack?.damage.missed)).toBe(missed);
+    });
+
     it("turns a ready-placement journal row that starts the fight into a replay checkpoint", () => {
         const record = parseRankedReplayAction(createReadyStartEntry(2));
 

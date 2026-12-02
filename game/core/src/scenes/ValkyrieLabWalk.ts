@@ -47,8 +47,8 @@ const TRANSITION_MATERIALS = [
 ] as const;
 export const VALKYRIE_LAB_MATERIAL_SAMPLES = FLIGHT_MATERIALS.map((source, i) => [source, BASE_MATERIALS[i]] as const);
 const TRANSITION_SAMPLES = TRANSITION_MATERIALS.map((source, i) => [source, BASE_MATERIALS[i]] as const);
-const samplesForFrame = (frame: number) =>
-    frame >= 4 && frame <= 11 ? VALKYRIE_LAB_MATERIAL_SAMPLES : TRANSITION_SAMPLES;
+export const valkyrieUsesFlightPalette = (frame: number): boolean => frame >= 4 && frame <= 11;
+export const valkyrieUsesWalkPalette = (frame: number): boolean => frame > 0 && frame < 15;
 
 const vertex = /* glsl */ `
 in vec2 aPosition;
@@ -73,10 +73,7 @@ const materialTransfers = (samples: ReadonlyArray<readonly [readonly number[], r
 `,
         )
         .join("\n");
-const fragment = (samples: ReadonlyArray<readonly [readonly number[], readonly number[]]>) => /* glsl */ `
-in vec2 vTextureCoord;
-out vec4 finalColor;
-uniform sampler2D uTexture;
+export const VALKYRIE_WALK_PALETTE_GLSL = /* glsl */ `
 void accumulate(vec3 rgb, vec3 sampleColor, vec3 sampleGain, inout vec3 gain, inout float total) {
     vec3 delta = rgb - sampleColor;
     float distanceSquared = dot(delta, delta) + 0.0001;
@@ -84,19 +81,27 @@ void accumulate(vec3 rgb, vec3 sampleColor, vec3 sampleGain, inout vec3 gain, in
     gain += sampleGain * weight;
     total += weight;
 }
-void main() {
-    vec4 pixel = texture(uTexture, vTextureCoord);
+vec4 valkyrieGrade(vec4 pixel, bool inFlight) {
     vec3 rgb = pixel.rgb / max(pixel.a, 0.00001);
     vec3 gain = vec3(0.0);
     float total = 0.0;
-    ${materialTransfers(samples)}
-    finalColor = vec4(clamp(rgb * gain / total, 0.0, 1.0) * pixel.a, pixel.a);
+    if (inFlight) { ${materialTransfers(VALKYRIE_LAB_MATERIAL_SAMPLES)} }
+    else { ${materialTransfers(TRANSITION_SAMPLES)} }
+    return vec4(clamp(rgb * gain / total, 0.0, 1.0) * pixel.a, pixel.a);
+}`;
+const fragment = (inFlight: boolean) => /* glsl */ `
+in vec2 vTextureCoord;
+out vec4 finalColor;
+uniform sampler2D uTexture;
+${VALKYRIE_WALK_PALETTE_GLSL}
+void main() {
+    finalColor = valkyrieGrade(texture(uTexture, vTextureCoord), ${inFlight});
 }`;
 
 /** Endpoints are the canonical idle itself; only the redrawn poses need calibration. */
 export function syncValkyrieLabWalk(sprite: Sprite, frameIndex: number, scaleWasReset = false): void {
     syncValkyrieLabLimbs(sprite, frameIndex);
-    const redrawn = frameIndex > 0 && frameIndex < 15;
+    const redrawn = valkyrieUsesWalkPalette(frameIndex);
     const scaleY = redrawn ? VALKYRIE_LAB_POSE_SCALES[frameIndex] : 1;
     const scaleX = redrawn ? scaleY * VALKYRIE_LAB_WIDTH_SCALE : 1;
     const previous = scaleWasReset ? [1, 1] : (appliedBodyScales.get(sprite) ?? [1, 1]);
@@ -105,11 +110,12 @@ export function syncValkyrieLabWalk(sprite: Sprite, frameIndex: number, scaleWas
     }
     if (redrawn) appliedBodyScales.set(sprite, [scaleX, scaleY]);
     else appliedBodyScales.delete(sprite);
-    const family = frameIndex >= 4 && frameIndex <= 11 ? "flight" : "transitions";
+    const inFlight = valkyrieUsesFlightPalette(frameIndex);
+    const family = inFlight ? "flight" : "transitions";
     let colorFilter = colorFilters.get(family);
     if (redrawn && !colorFilter) {
         colorFilter = new Filter({
-            glProgram: GlProgram.from({ vertex, fragment: fragment(samplesForFrame(frameIndex)) }),
+            glProgram: GlProgram.from({ vertex, fragment: fragment(inFlight) }),
             resolution: "inherit",
             antialias: "inherit",
         });

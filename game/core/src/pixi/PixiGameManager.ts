@@ -45,7 +45,7 @@ import { shortcutLetter } from "../utils/shortcutLetter";
 import type { UnitsOverlay } from "../scenes/UnitsOverlay";
 import type { PixiApp } from "./PixiApp";
 import type { PreloadedPixiTextures } from "./PixiTextureLoader";
-import { displayedLoadingProgress, minimumLoadingScreenDurationMs } from "./loadingProgress";
+import { LOADING_STARTUP_PROGRESS, minimumLoadingScreenDurationMs } from "./loadingProgress";
 import { collectStageTextureSources, prewarmTextureSources } from "./prewarmStageTextures";
 
 import type {
@@ -124,6 +124,8 @@ export class PixiGameManager {
     public readonly onPossibleSynergiesUpdated = new Signal<(possible: Map<TeamType, SynergyWithLevel[]>) => void>();
     public readonly onVisibleStateUpdated = new Signal<(visibleState: IVisibleState) => void>();
     public readonly onHoverInfoUpdated = new Signal<(hover: IHoverInfo) => void>();
+    public readonly onBattlefieldPointerChanged = new Signal<(point: HoCMath.XY | undefined) => void>();
+    private battlefieldPointer?: HoCMath.XY;
     public readonly onUnitInspectionUpdated = new Signal<(inspection: IUnitInspection | null) => void>();
     private lastInspectedUnit: UnitProperties | undefined;
     public readonly onSelectionCombined = new Signal<
@@ -143,6 +145,7 @@ export class PixiGameManager {
         return this.started;
     }
     private lastSentEmptyHoverInfo = false;
+    private lastSentTargetingCursor?: IHoverInfo["targetingCursor"];
     private amountOfSelectedObjects = 1;
     private pixiApp: PixiApp | null = null;
     private textures: PreloadedPixiTextures | null = null;
@@ -259,7 +262,9 @@ export class PixiGameManager {
         this.addInitEventListener(debugCanvas, "mouseleave", () => {
             if (this.touchBoardInput?.ignoreMouse()) return;
             this.m_hoveringCanvas = false;
+            this.updateBattlefieldPointer();
             this.m_scene?.clearLocalAimTarget();
+            if (this.lastSentTargetingCursor) this.UpdateHoverInfo();
         });
 
         // Pull in Pixi's renderer only when a battlefield actually mounts. PixiGameManager is also
@@ -342,29 +347,29 @@ export class PixiGameManager {
         // Now use the CORRECT CURRENT dimensions after onResize()
         const { width, height } = this.pixiApp.getApplication().renderer;
 
-        // 0. Start the core assets now. The loading screen's own art (~1.5 MB) used to be fetched first, so on a
-        // cold cache the board's download only began once the loader's pictures had arrived.
-        let actualLoadingProgress = 0;
-        let renderCoreProgress = (): void => undefined;
+        // Request the cover first so its artwork can arrive promptly on a cold cache. Core assets
+        // load alongside it, even if the cover takes longer to fetch or decode.
+        const loadingScreenLoad = import("../scenes/LoadingScreen").then(({ LoadingScreen }) =>
+            isCurrentLifecycle() ? LoadingScreen.create(width, height) : undefined,
+        );
+        let actualLoadingProgress = LOADING_STARTUP_PROGRESS;
+        const reportLoadingProgress = (progress: number): void => {
+            if (!isCurrentLifecycle() || !Number.isFinite(progress)) return;
+            actualLoadingProgress = Math.max(actualLoadingProgress, progress);
+            loadingScreen?.animateProgress(actualLoadingProgress);
+        };
         const textureLoader = import("./PixiTextureLoader");
         const coreAssets = textureLoader.then(({ preloadCoreAssets }) =>
             preloadCoreAssets((p) => {
-                if (!isCurrentLifecycle()) return;
-                actualLoadingProgress = p * 0.9;
-                renderCoreProgress();
+                reportLoadingProgress(LOADING_STARTUP_PROGRESS + p * (0.9 - LOADING_STARTUP_PROGRESS));
             }),
         );
         // An init superseded before it awaits this must not surface the failure as an unhandled rejection.
         coreAssets.catch(() => undefined);
 
         // 1. Show Blocking Loading Screen
-        const { LoadingScreen } = await import("../scenes/LoadingScreen");
-        if (!isCurrentLifecycle()) {
-            pixiApp.destroy();
-            return;
-        }
-        loadingScreen = await LoadingScreen.create(width, height);
-        if (!isCurrentLifecycle()) {
+        loadingScreen = await loadingScreenLoad;
+        if (!isCurrentLifecycle() || !loadingScreen) {
             cleanupLoadingScreen();
             pixiApp.destroy();
             return;
@@ -373,52 +378,26 @@ export class PixiGameManager {
         stage.sortableChildren = true;
         loadingScreen.zIndex = 10000;
         stage.addChild(loadingScreen);
-        const loadingScreenShownAt = performance.now();
         // The sandbox keeps its loading art up for a moment; a ranked or co-op board (the augment step
-        // waits behind it) shows the loader only as long as the assets actually take. The helper always
-        // existed for this split but the constant was used directly, so every route sat through 2 s.
+        // waits behind it) shows the loader only as long as the assets actually take.
         const minimumDurationMs = minimumLoadingScreenDurationMs(this.sceneTitle);
-        let minimumDurationElapsed = false;
-        const renderLoadingProgress = (now = performance.now()) => {
-            if (!isCurrentLifecycle() || !loadingScreen) return;
-            const elapsedMs = minimumDurationElapsed ? minimumDurationMs : now - loadingScreenShownAt;
-            loadingScreen.animateProgress(
-                displayedLoadingProgress(actualLoadingProgress, elapsedMs, minimumDurationMs),
-            );
-        };
-        renderCoreProgress = renderLoadingProgress;
-        renderLoadingProgress();
-        const minimumLoadingScreenDuration = new Promise<void>((resolve) => {
-            let animationFrameId = 0;
-            let fallbackTimeoutId = 0;
-            let completed = false;
-
-            const finish = () => {
-                if (completed) return;
-                completed = true;
-                minimumDurationElapsed = true;
-                window.cancelAnimationFrame(animationFrameId);
-                window.clearTimeout(fallbackTimeoutId);
-                renderLoadingProgress();
-                resolve();
-            };
-            const animate = (now: number) => {
-                if (!isCurrentLifecycle() || !loadingScreen) {
-                    finish();
-                    return;
-                }
-
-                renderLoadingProgress(now);
-                if (now - loadingScreenShownAt >= minimumDurationMs) {
-                    finish();
-                    return;
-                }
-                animationFrameId = window.requestAnimationFrame(animate);
-            };
-
-            animationFrameId = window.requestAnimationFrame(animate);
-            fallbackTimeoutId = window.setTimeout(finish, minimumDurationMs);
-        });
+        const minimumDurationEndsAt = performance.now() + minimumDurationMs;
+        loadingScreen.startProgress(minimumDurationMs, this.pixiApp.getTicker());
+        loadingScreen.animateProgress(actualLoadingProgress);
+        const nextLoadingFrame = (): Promise<void> =>
+            new Promise((resolve) => {
+                // Background tabs may not run animation frames.
+                const timeout = window.setTimeout(() => {
+                    window.cancelAnimationFrame(frame);
+                    resolve();
+                }, 100);
+                const frame = window.requestAnimationFrame(() => {
+                    window.clearTimeout(timeout);
+                    resolve();
+                });
+            });
+        // On a warm cache, leave room to paint the opening movement before synchronous board setup.
+        const openingFrame = minimumDurationMs > 0 ? nextLoadingFrame().then(nextLoadingFrame) : Promise.resolve();
 
         // 2. Load Core Assets (Blocking)
         // Ensure starting state
@@ -433,9 +412,9 @@ export class PixiGameManager {
             return;
         }
 
-        this.textures = (await coreAssets) as PreloadedPixiTextures;
-        actualLoadingProgress = 0.9;
-        renderLoadingProgress();
+        const [coreTextures] = await Promise.all([coreAssets, openingFrame]);
+        this.textures = coreTextures as PreloadedPixiTextures;
+        reportLoadingProgress(0.9);
         if (!isCurrentLifecycle()) {
             cleanupLoadingScreen();
             pixiApp.destroy();
@@ -465,32 +444,22 @@ export class PixiGameManager {
             pixiApp.destroy();
             return;
         }
-        actualLoadingProgress = 0.95;
-        renderLoadingProgress();
+        reportLoadingProgress(0.95);
         // Upload the board's textures behind the loading screen, a few per frame, so its first visible
         // frame does not hand them all to the GPU at once (a freeze right after the bar disappeared).
         const renderer = this.pixiApp.getApplication().renderer;
         await prewarmTextureSources({
             sources: collectStageTextureSources(stage, loadingScreen),
             upload: (source) => renderer.texture.initSource(source),
-            onProgress: (fraction) => {
-                actualLoadingProgress = 0.95 + 0.05 * fraction;
-                renderLoadingProgress();
-            },
-            // A background tab runs no frames: continue on a short timer there instead of stalling.
-            nextFrame: () =>
-                new Promise((resolve) => {
-                    const timeout = window.setTimeout(resolve, 100);
-                    window.requestAnimationFrame(() => {
-                        window.clearTimeout(timeout);
-                        resolve();
-                    });
-                }),
+            onProgress: (fraction) => reportLoadingProgress(0.95 + 0.05 * fraction),
+            nextFrame: nextLoadingFrame,
             isCancelled: () => !isCurrentLifecycle(),
         });
-        actualLoadingProgress = 1;
-        renderLoadingProgress();
-        await minimumLoadingScreenDuration;
+        reportLoadingProgress(1);
+        const minimumDurationRemaining = minimumDurationEndsAt - performance.now();
+        if (minimumDurationRemaining > 0) {
+            await new Promise<void>((resolve) => window.setTimeout(resolve, minimumDurationRemaining));
+        }
         if (!isCurrentLifecycle()) {
             cleanupLoadingScreen();
             pixiApp.destroy();
@@ -713,8 +682,12 @@ export class PixiGameManager {
         action: GameAction,
         events: GameEvent[],
         stateAfter?: AuthoritativeGameSnapshot,
+        recordSequence?: number,
     ): Promise<boolean> {
-        return this.m_scene?.playAuthoritativeActionRecord(action, events, stateAfter) ?? Promise.resolve(false);
+        return (
+            this.m_scene?.playAuthoritativeActionRecord(action, events, stateAfter, recordSequence) ??
+            Promise.resolve(false)
+        );
     }
     public SelectAuthoritativeUnit(unitId: string): void {
         this.m_scene?.selectAuthoritativeUnit(unitId);
@@ -765,6 +738,7 @@ export class PixiGameManager {
     }
     public SelectTouchCreature(name: string): boolean {
         this.CancelTouchAction();
+        this.updateBattlefieldPointer();
         const selected = getUnitsOverlayFromScene(this.m_scene)?.selectCreatureByName(name) ?? false;
         this.UpdateHoverInfo();
         return selected;
@@ -829,8 +803,7 @@ export class PixiGameManager {
             zoomAnchor: () => {
                 const width = wrapper.clientWidth;
                 const height = wrapper.clientHeight;
-                // The wall and the two docks are outside the playing field. Zoom toward the cells,
-                // rather than the canvas centre, so repeated + presses keep the battlefield centred.
+                // Centre button zoom on the playable floor below the painted wall.
                 return { x: width / 2, y: height - boardBottomInset() - boardFitHeight(width, height) / 2 };
             },
             toPoint: ({ x, y }) =>
@@ -845,6 +818,7 @@ export class PixiGameManager {
             onGesture: () => {
                 this.CancelTouchAction();
                 this.m_hoveringCanvas = false;
+                this.updateBattlefieldPointer();
                 this.m_scene?.clearLocalAimTarget();
             },
             onView: ({ zoom, x, y }) => {
@@ -872,11 +846,13 @@ export class PixiGameManager {
                 }
                 const world = this.screenToWorld(point.x, point.y);
                 if (inspect || this.touchInspectMode || scene.isTouchInspectionOnly()) {
+                    this.updateBattlefieldPointer();
                     scene.InspectTouchUnit(world);
                     this.onTouchInspection.emit();
                     this.UpdateHoverInfo();
                     return;
                 }
+                this.updateBattlefieldPointer({ x: client.x, y: client.y }, world);
                 scene.MouseMove(world, false);
                 this.UpdateHoverInfo();
                 const run = () => {
@@ -932,14 +908,19 @@ export class PixiGameManager {
         this.addInitEventListener(window, "resize", () => {
             this.CancelTouchAction();
             input.reset(false);
+            this.updateBattlefieldPointer();
         });
         this.addInitEventListener(window, GAME_VIEWPORT_CHANGED, () => {
             this.CancelTouchAction();
             const touch = readGameViewport().touch;
             input.reset(!touch);
+            this.updateBattlefieldPointer();
             if (!touch) input.allowMouse();
         });
-        this.addInitEventListener(window, "blur", () => input.cancel());
+        this.addInitEventListener(window, "blur", () => {
+            input.cancel();
+            this.updateBattlefieldPointer();
+        });
         this.addInitEventListener(document, "visibilitychange", () => {
             if (document.hidden) input.cancel();
         });
@@ -958,6 +939,15 @@ export class PixiGameManager {
         if (down) this.CancelTouchAction();
         if (down && this.m_scene) this.m_scene.Deselect(true);
     }
+    public getBattlefieldPointer(): HoCMath.XY | undefined {
+        return this.battlefieldPointer;
+    }
+    private updateBattlefieldPointer(client?: HoCMath.XY, world?: HoCMath.XY): void {
+        const point = world && this.m_scene?.containsBattlefieldPoint?.(world) ? client : undefined;
+        if (point?.x === this.battlefieldPointer?.x && point?.y === this.battlefieldPointer?.y) return;
+        this.battlefieldPointer = point;
+        this.onBattlefieldPointerChanged.emit(point);
+    }
     public HandleMouseMove(e: MouseEvent): void {
         if (this.touchBoardInput?.ignoreMouse()) return;
         this.m_mouse.x = e.offsetX;
@@ -965,6 +955,7 @@ export class PixiGameManager {
 
         // Convert from canvas pixels → world coords
         const world = this.screenToWorld(e.offsetX, e.offsetY);
+        this.updateBattlefieldPointer({ x: e.clientX, y: e.clientY }, world);
         this.m_scene?.MouseMove(world, this.m_lMouseDown);
 
         // Keep optional right-click panning (no zoom UI) - DISABLED by request
@@ -988,6 +979,7 @@ export class PixiGameManager {
 
         switch (e.button) {
             case 0: // left
+                this.updateBattlefieldPointer({ x: e.clientX, y: e.clientY }, world);
                 this.m_lMouseDown = true;
                 if (e.shiftKey) this.m_scene?.ShiftMouseDown(world);
                 else this.m_scene?.MouseDown(world);
@@ -1167,6 +1159,7 @@ export class PixiGameManager {
     }
     public Uninitialize(): void {
         this.CancelTouchAction();
+        this.updateBattlefieldPointer();
         this.touchSnapshotKey = "";
         this.touchInspectMode = false;
         this.lifecycleId++;
@@ -1468,10 +1461,10 @@ export class PixiGameManager {
             }
         }
 
-        // Hover text
-        if (this.m_scene?.sc_hoverTextUpdateNeeded) {
+        // Animation and turn changes can end an aim while the mouse stays still.
+        if (this.m_scene?.sc_hoverTextUpdateNeeded || this.targetingCursor() !== this.lastSentTargetingCursor) {
             this.UpdateHoverInfo();
-            this.m_scene.sc_hoverTextUpdateNeeded = false;
+            if (this.m_scene) this.m_scene.sc_hoverTextUpdateNeeded = false;
         }
 
         // Logs
@@ -1576,12 +1569,12 @@ export class PixiGameManager {
             !!this.m_scene?.sc_attackRangeDamageDivisorStr ||
             !!this.m_scene?.sc_hoverUnitNameStr ||
             !!this.m_scene?.sc_hoverInfoArr?.length ||
-            // sc_isHoveringAttackTarget is the cursor-driver for the attack/magic cursor: when the
-            // active unit is aiming at an attackable enemy there may be no other hover-info yet
-            // (damage spread etc. are computed on a later frame), so without this gate the
-            // attack cursor flickers off. Treat "aiming at a target" itself as hover-info.
+            // A legal melee aim can keep the standard pointer before its damage text arrives.
             !!this.m_scene?.sc_isHoveringAttackTarget
         );
+    }
+    private targetingCursor(): IHoverInfo["targetingCursor"] {
+        return this.m_hoveringCanvas ? this.m_scene?.getTargetingCursor?.() : undefined;
     }
     public UpdateHoverInfo(): void {
         if (
@@ -1589,7 +1582,9 @@ export class PixiGameManager {
             (this.touchAction.scene !== this.m_scene || this.touchAction.key !== this.m_scene?.getTouchInteractionKey())
         )
             this.CancelTouchAction();
-        if (this.sceneHasHoverInfo() && this.m_scene) {
+        const targetingCursor = this.targetingCursor();
+        this.lastSentTargetingCursor = targetingCursor;
+        if ((targetingCursor || this.sceneHasHoverInfo()) && this.m_scene) {
             this.onHoverInfoUpdated.emit({
                 attackType: this.m_scene.sc_selectedAttackType,
                 damageSpread: this.m_scene.sc_attackDamageSpreadStr,
@@ -1602,6 +1597,7 @@ export class PixiGameManager {
                 spellElement: this.m_scene.sc_hoverSpellElement,
                 spellEffectSummary: this.m_scene.sc_hoverSpellEffectSummary,
                 isHoveringAttackTarget: this.m_scene.sc_isHoveringAttackTarget,
+                targetingCursor,
                 meleeCursorDirection: this.m_scene.sc_meleeCursorDirection,
             });
             this.lastSentEmptyHoverInfo = false;

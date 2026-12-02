@@ -18,7 +18,7 @@ const gs = {
 };
 
 function creature(id: string, center: { x: number; y: number }, busy = false) {
-    const applyHitReaction = mock((_dx: number, _dy: number) => undefined);
+    const applyHitReaction = mock((_dx: number, _dy: number, _preserveAction?: boolean) => undefined);
     const unit = Object.assign(Object.create(RenderableUnit.prototype), {
         getId: () => id,
         getTeam: () => 2,
@@ -40,7 +40,9 @@ function scene(units: Map<string, RenderableUnit>) {
         spawnLightningStrike: mock(() => undefined),
         spawnFireBurn: mock(() => undefined),
         spawnFireSweep: mock(() => undefined),
-        spawnMagicMirrorRebound: mock(() => undefined),
+        spawnMagicMirrorRebound: mock(
+            (_from: unknown, _to: unknown, _cellSize: number, _arrive: () => void) => undefined,
+        ),
         spawnCommonFlagPop: mock(() => undefined),
         showFloatingDamage: mock(() => undefined),
     };
@@ -78,9 +80,9 @@ const lightningStrike = (): GameEvent => ({
     ],
 });
 
-test("a Lightning Strike victim and the caster its reflection burns both play the hit reaction", () => {
+test("a reflected Lightning Strike hits the caster at the shard's arrival, even during the cast", () => {
     const target = creature("target", { x: 350, y: 440 });
-    const caster = creature("caster", { x: 100, y: 200 });
+    const caster = creature("caster", { x: 100, y: 200 }, true);
     const s = scene(
         new Map<string, RenderableUnit>([
             ["target", target.unit],
@@ -93,7 +95,34 @@ test("a Lightning Strike victim and the caster its reflection burns both play th
     const [dx, dy] = target.applyHitReaction.mock.calls[0];
     expect(dx).toBe(0);
     expect(dy).toBeLessThan(0);
+    expect(caster.applyHitReaction).not.toHaveBeenCalled();
+    expect(s.combatVisuals.showFloatingDamage).toHaveBeenCalledTimes(1);
+    s.combatVisuals.spawnMagicMirrorRebound.mock.calls[0][3]();
     expect(caster.applyHitReaction).toHaveBeenCalledTimes(1);
+    expect(caster.applyHitReaction.mock.calls[0][0]).toBeLessThan(0);
+    expect(caster.applyHitReaction.mock.calls[0][2]).toBe(true);
+    expect(s.combatVisuals.showFloatingDamage).toHaveBeenCalledTimes(2);
+});
+
+test("a Magic Mirror return from a creature's attack also recoils during its action", () => {
+    const attacker = creature("attacker", { x: 100, y: 200 }, true);
+    const s = scene(new Map([["attacker", attacker.unit]]));
+    s.showSecondaryDamageNumbers(
+        [{ source: "magic_mirror", unitId: "attacker", position: { x: 100, y: 200 }, amount: 12, unitsDied: 0 }],
+        { x: 100, y: 200 },
+    );
+    expect(attacker.applyHitReaction.mock.calls).toEqual([[0, -12.8, true]]);
+});
+
+test("reflected recoil leaves the cast and its completion callback in place", () => {
+    const onComplete = mock(() => undefined);
+    const cast = { stateName: "cast", onComplete };
+    const caster = Object.assign(Object.create(RenderableUnit.prototype), { oneShotAnim: cast });
+    caster.applyHitReaction(-20, 0, true);
+    expect(caster.recoilDx).toBe(-10);
+    expect(caster.oneShotAnim).toBe(cast);
+    expect(cast.onComplete).toBe(onComplete);
+    expect(onComplete).not.toHaveBeenCalled();
 });
 
 test("a unit still playing a clip keeps it instead of flinching", () => {

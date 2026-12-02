@@ -13,14 +13,20 @@ export type AiBrainTarget = Readonly<{
 
 const atlasUrl = images.vfx_ai_turn_brain_loop_atlas;
 // Thinking is a continuous turn indicator; the user's slower buff/debuff cues do not retime it.
-const LOOP_DURATION_MS = 650;
+export const AI_TURN_BRAIN_STYLE = {
+    durationMs: 650,
+    sizeCells: 1.45 * 0.9 * 0.83,
+    anchorY: 0.82,
+    gapCells: 0.07,
+};
 let atlasLeases = 0;
 
 /** The painted pulse loops for the entire activation, independently of scene pauses or AI polling. */
 export function aiTurnBrainFrameAt(elapsedMs: number): number {
     const durations = animationAtlases["Vfx Ai Turn Brain"].loop.frameDurationsMs!;
     const total = durations.reduce((sum, ms) => sum + ms, 0);
-    const time = ((Math.max(0, elapsedMs) % LOOP_DURATION_MS) / LOOP_DURATION_MS) * total;
+    const duration = AI_TURN_BRAIN_STYLE.durationMs;
+    const time = ((Math.max(0, elapsedMs) % duration) / duration) * total;
     let end = 0;
     for (const [frame, duration] of durations.entries()) {
         end += duration;
@@ -100,8 +106,8 @@ export class AiTurnBrainLoop {
         const container = new Container();
         const sprite = new Sprite(frames[0]);
         // Anchor near the painted brain's lower edge rather than the transparent cel margin.
-        sprite.anchor.set(0.5, 0.82);
-        sprite.width = sprite.height = target.cellSize * 1.45 * 0.9 * 0.83;
+        sprite.anchor.set(0.5, AI_TURN_BRAIN_STYLE.anchorY);
+        sprite.width = sprite.height = target.cellSize * AI_TURN_BRAIN_STYLE.sizeCells;
         container.addChild(sprite);
         container.scale.set(1, -1);
         this.container = container;
@@ -119,7 +125,7 @@ export class AiTurnBrainLoop {
             return;
         }
         this.sprite.texture = this.frames![aiTurnBrainFrameAt(this.now() - this.startedAtMs)];
-        container.position.set(position.x, position.y + this.target.cellSize * 0.07);
+        container.position.set(position.x, position.y + this.target.cellSize * AI_TURN_BRAIN_STYLE.gapCells);
         const transform = container.parent?.getGlobalTransform();
         if (transform) {
             const xScale = Math.hypot(transform.a, transform.b);

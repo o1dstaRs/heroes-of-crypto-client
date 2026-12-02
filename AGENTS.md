@@ -226,7 +226,12 @@ places, and splits, its units well. Read the server's
 [AI pre-fight goals and scorecard](../heroes-of-crypto-server/docs/ai_prefight_scorecard.md). Every draft, ban,
 artifact, upgrade or placement change names the goals it advances and reports the scorecard metric before and after.
 
-Current default is profile v39, revision suffix `counter-model-v2-bot-ban-queen-v1-close-screen-v1`.
+Current default is profile v40, revision suffix `close-screen-v1-barrel-engagement-advance-v1`. When comparing
+a neutral barrel strike, a walking melee unit can use the capped move to approach the main fight. The owner
+adopted the change after Hydra's detour in staging match 48e40715. The 108-fight development screen estimated
++0.69 match-score points (95% −6.25 to +7.64).
+
+Profile v39 introduced the revision suffix `counter-model-v2-bot-ban-queen-v1-close-screen-v1`.
 `a19-close-screen-v1` (common `de73f4eb`, server `984b4d7`, November 26, 2026) is the owner's request after their vs-AI
 game d6d7ee8b: "split fairy into 1 units splits instead of wolfs in this specific situation to have a chance to close
 ranges quickly. Wolf split because of larger size generally better in defense".
@@ -236,8 +241,9 @@ ranges quickly. Wolf split because of larger size generally better in defense".
 - Every other army keeps the v36 screen, so Wolves still screen in defence.
 - AI seats and Premium "Arrange army" change together; the client's Premium projection follows. Switch
   `A19_CLOSE_SCREEN_<LEFT|RIGHT>`, on unless `0`.
-- The owner chose "Adopt now, check after". Its registered non-inferiority check follows; a failure rolls it back as the
-  next profile. Read common's `docs/close_screen_adoption.md`.
+- The owner chose "Adopt now, check after". CS1 passed on November 27 with +0.37 points (95% −0.28 to +1.03), all seven
+  gates, and fewer early ranged actions on changed openings. The default records non-inferiority. Read common's
+  `docs/close_screen_adoption.md`.
 
 Profile v38, retained in v39: `a19-bot-ban-queen-v1` (server `da49bb3`, November 26, 2026; the owner approved AI bans on
 November 25: "AI can ban 1 creature sure, before game. Same way how it works for humans"):
@@ -554,6 +560,29 @@ under `.claude/skills/heroes-e2e`; `.agents/skills/heroes-e2e` is a relative sym
 .claude/skills/heroes-e2e/scripts/hoc-e2e.sh status
 .claude/skills/heroes-e2e/scripts/hoc-e2e.sh cleanup
 ```
+
+### macOS preview build cleanup
+
+A full preview app under `game/macos/.build` takes about 2 GiB. Reuse the existing app when it
+fits the check. When a separate build is needed, use a unique staging directory for the run.
+For scripts that wait for their preview and tests to exit, follow `game/macos/build.sh` and
+use `mktemp -d` with an `EXIT` trap to clean up the staging directory.
+
+Before handing off a completed preview, save useful screenshots, logs, and repro notes, then
+clear the disposable app bundles created for the run once its processes have exited. If a preview
+is still running or was requested as a deliverable, keep its bundle and report the path at handoff.
+
+From the repo root, list existing bundles and their sizes with:
+
+```bash
+find game/macos/.build -type d -name '*.app' -prune -exec du -sh {} +
+```
+
+Common leftovers include `Previous Heroes of Crypto.app` in parity directories and full apps in
+`toolbar-preview.*`, `turn-queue.*`, and `cyclops-roar.*`. For earlier runs, verify that the specific
+bundle is rebuildable, closed, and expendable before clearing it. Keep the top-level playable and
+AI Test apps, `LocalRankedTest.json`, release archives, and test evidence. Clear individual bundles
+so adjacent captures, logs, and source snapshots stay available.
 
 ## Canonical agent and simulation tools
 

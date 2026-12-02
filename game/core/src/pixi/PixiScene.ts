@@ -22,6 +22,7 @@ import {
     GridType,
     SynergyWithLevel,
     AbilityHelper,
+    HoCConstants,
     Artifact,
     GridSettings,
     type GameAction,
@@ -43,6 +44,7 @@ import {
     IVisibleOverallImpact,
     IVisibleState,
     VisibleButtonState,
+    type TargetingCursor,
 } from "../scenes/VisibleState";
 import { EDGES_SIZE, MAX_FPS } from "../statics";
 import { HotKey } from "../utils/hotkeys";
@@ -198,6 +200,8 @@ export type CreatureAnimationLabState =
     | "blacksmith_weapon"
     | "mage_misfortune"
     | "mage_fireforged"
+    | "life_blessing"
+    | "life_spiritual_armor"
     | "satyr_courage"
     | "wind_flow"
     | "satyr_helping_hand"
@@ -393,6 +397,7 @@ export abstract class PixiScene {
         _action: GameAction,
         _events: GameEvent[],
         _stateAfter?: unknown,
+        _recordSequence?: number,
     ): Promise<boolean> {
         return Promise.resolve(false);
     }
@@ -402,6 +407,9 @@ export abstract class PixiScene {
     public setAimIntentSink(_sink?: (aim: PlayAim | undefined) => void): void {}
     public setOpponentAim(_intent?: OpponentAim): void {}
     public clearLocalAimTarget(): void {}
+    public getTargetingCursor(): TargetingCursor | undefined {
+        return undefined;
+    }
     public getTouchConfirmationLabel(_point: HoCMath.XY): string | null {
         return null;
     }
@@ -922,7 +930,13 @@ export abstract class PixiScene {
                     continue;
                 }
 
-                const description = fillDescProps(unitProperties.applied_buffs_descriptions[i]);
+                const rawDescription = unitProperties.applied_buffs_descriptions[i];
+                const description = fillDescProps(rawDescription);
+                // Ranked snapshots carry the count in the display row's first property.
+                const stacks =
+                    buffName === HoCConstants.TRIUMPHANT_ROAR
+                        ? unitProperties.applied_buffs_powers[i] || Number(rawDescription.split(";").at(-2))
+                        : undefined;
 
                 visibleBuffsImpact.push({
                     name: buffName,
@@ -932,6 +946,7 @@ export abstract class PixiScene {
                     stackPower: 0,
                     isStackPowered: false,
                     isAura: HoCConfig.isAuraEffectName(buffName),
+                    stacks: stacks && Number.isSafeInteger(stacks) && stacks > 0 ? stacks : undefined,
                     appliedOrder: this.statusApplicationOrder?.get(unitProperties.id, buffName, true),
                 });
             }
@@ -1136,6 +1151,9 @@ export abstract class PixiScene {
     }
     public getUnitsOverlay(): UnitsOverlay | undefined {
         return undefined;
+    }
+    public containsBattlefieldPoint(_point: HoCMath.XY): boolean {
+        return false;
     }
     public HomeCamera(): void {
         const minX = -1024,

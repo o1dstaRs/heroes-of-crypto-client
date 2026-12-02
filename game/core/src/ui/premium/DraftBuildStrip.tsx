@@ -6,6 +6,7 @@ import { images } from "../../generated/image_imports";
 import { DoctrineIcon } from "../DoctrineIcon";
 import { SYNERGY_KEY_TO_IMAGE } from "../LeftSideBar/SynergiesConstants";
 import type { DraftUpgradeSource, projectPremiumDraft } from "./premiumDraftProjection";
+import { t } from "../../i18n/i18n";
 
 type Projection = ReturnType<typeof projectPremiumDraft>;
 
@@ -85,8 +86,7 @@ const sourceLabel = (source: DraftUpgradeSource | undefined) =>
 
 /**
  * The army's build at a glance, directly above the board: doctrine, artifacts (a Tier-2 Premium recommends
- * while you choose is shown dashed), the upgrade plan the board is drawn with, and the synergies the picks
- * unlock or are one creature away from.
+ * while you choose is shown dashed), the upgrade plan the board is drawn with, and the unlocked synergies.
  */
 export const DraftBuildStrip: React.FC<{
     plan: Projection;
@@ -97,7 +97,7 @@ export const DraftBuildStrip: React.FC<{
     const pickedTier2 = plan.artifacts.some((artifact) => artifact.tier === 2);
     const projectedArtifact =
         !pickedTier2 && projectedTier2 ? Artifact.getTier2ArtifactProperties(projectedTier2) : undefined;
-    const synergies = plan.synergies.filter((item) => item.count > 0);
+    const synergies = plan.synergies.filter((item) => item.level > 0);
     const projectedUpgrades = plan.upgradeSource === "planned";
     if (!doctrine && !plan.artifacts.length && !projectedArtifact && !plan.upgrades.length && !synergies.length)
         return null;
@@ -117,7 +117,7 @@ export const DraftBuildStrip: React.FC<{
             {(!!doctrine || plan.artifacts.length > 0 || projectedArtifact) && (
                 <Group name="Artifacts">
                     {!!doctrine && (
-                        <Box title="Doctrine" sx={{ display: "inline-flex" }}>
+                        <Box title={t("Doctrine")} sx={{ display: "inline-flex" }}>
                             <DoctrineIcon doctrineId={doctrine} size={26} />
                         </Box>
                     )}
@@ -160,7 +160,7 @@ export const DraftBuildStrip: React.FC<{
                     {synergies.map((item) => {
                         const src = item.variant
                             ? (SYNERGY_KEY_TO_IMAGE as Record<string, string>)[
-                                  `${item.faction}:${item.variant}:${Math.max(1, item.level)}`
+                                  `${item.faction}:${item.variant}:${item.level}`
                               ]
                             : undefined;
                         const toNext = item.next && item.count < 6 ? item.next.unitsAway : 0;
@@ -168,10 +168,9 @@ export const DraftBuildStrip: React.FC<{
                             <Chip
                                 key={item.faction}
                                 testId={`synergy-${item.faction}`}
-                                projected={!item.level}
                                 src={src}
-                                label={item.level ? `L${item.level}` : `${item.count}/2`}
-                                title={`${item.faction} ${item.label}: ${item.level ? `level ${item.level}, ${item.effect}` : `not active yet, ${item.count} of 2 creatures`}.${toNext ? ` ${toNext} more for level ${item.next!.level}.` : ""}`}
+                                label={`L${item.level}`}
+                                title={`${item.faction} ${item.label}: level ${item.level}, ${item.effect}.${toNext ? ` ${toNext} more for level ${item.next!.level}.` : ""}`}
                             />
                         );
                     })}

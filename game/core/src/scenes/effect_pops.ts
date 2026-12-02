@@ -8,7 +8,7 @@
  * -----------------------------------------------------------------------------
  */
 
-import { HoCConfig, type GameEvent } from "@heroesofcrypto/common";
+import { HoCConfig, HoCConstants, type GameEvent } from "@heroesofcrypto/common";
 import { ogreSpellFlagKind } from "./ogreSpellFlagEffects";
 import { satyrSpellFlagKind } from "./satyrSpellFlagEffects";
 
@@ -26,24 +26,20 @@ import { satyrSpellFlagKind } from "./satyrSpellFlagEffects";
  */
 export const isAuraEffectName = (name: string): boolean => HoCConfig.isAuraEffectName(name);
 
-/**
- * Passive "team mark" effects a creature applies as a side effect of attacking — not a deliberately-cast
- * debuff. From the player's point of view these are ambient bonuses (grouped with the creature's auras),
- * so they must not pop either. Pegasus's "Pegasus Light" (applied to whoever it attacks, so allies
- * attacking that target gain morale) is one such: it isn't in aura_effects.json (it's a regular
- * EFFECT-type ability), hence this explicit list.
- */
-const NON_ANIMATABLE_PASSIVE_EFFECT_NAMES: ReadonlySet<string> = new Set([
-    "Pegasus Light",
-    "Sharpened Weapons Blessing",
-    "Tie up the Horses Blessing",
-    "Luck Blessing",
-    "Sylvan Focus Blessing",
-    "Pegasus Might Blessing",
-    "Wolf Trail Blessing",
-]);
+export const LIFE_BUFF_FLAG_EFFECTS = {
+    Blessing: "life_blessing",
+    "Spiritual Armor": "life_spiritual_armor",
+} as const;
+export type LifeBuffFlagKind = (typeof LIFE_BUFF_FLAG_EFFECTS)[keyof typeof LIFE_BUFF_FLAG_EFFECTS];
+
+export function lifeBuffFlagKind(name: string): LifeBuffFlagKind | undefined {
+    return Object.hasOwn(LIFE_BUFF_FLAG_EFFECTS, name)
+        ? LIFE_BUFF_FLAG_EFFECTS[name as keyof typeof LIFE_BUFF_FLAG_EFFECTS]
+        : undefined;
+}
+
 const EVENT_DRIVEN_EFFECT_NAMES: ReadonlySet<string> = new Set([
-    "Spiritual Armor",
+    ...Object.keys(LIFE_BUFF_FLAG_EFFECTS),
     "Misfortune",
     "Fireforged Sword",
     "Wind Flow",
@@ -56,25 +52,25 @@ const EVENT_DRIVEN_EFFECT_NAMES: ReadonlySet<string> = new Set([
     "Empower",
     "Blindness",
     "Terrifying Gaze",
+    HoCConstants.TRIUMPHANT_ROAR,
 ]);
 
-/** Explicit casts also animate refreshes. Borrowed Grace owns its separate transfer presentation. */
-export function spiritualArmorAppliedUnitIds(events: readonly GameEvent[] | undefined): string[] {
-    const ids = new Set<string>();
+/** Confirmed casts also animate refreshes. Borrowed Grace presents transferred buffs. */
+export function lifeBuffFlagApplications(events: readonly GameEvent[] | undefined): {
+    unitId: string;
+    kind: LifeBuffFlagKind;
+}[] {
+    const recipients = new Map<string, { unitId: string; kind: LifeBuffFlagKind }>();
     for (const event of events ?? []) {
         if (event.type !== "effects_applied") continue;
         for (const application of event.applications) {
-            if (
-                application.name === "Spiritual Armor" &&
-                application.kind === "buff" &&
-                !application.resisted &&
-                !application.sourceUnitId &&
-                application.unitId
-            )
-                ids.add(application.unitId);
+            if (application.kind !== "buff" || application.resisted || application.sourceUnitId || !application.unitId)
+                continue;
+            const kind = lifeBuffFlagKind(application.name);
+            if (kind) recipients.set(`${application.unitId}:${kind}`, { unitId: application.unitId, kind });
         }
     }
-    return [...ids];
+    return [...recipients.values()];
 }
 
 /** Successful recipients, including refreshed buffs; snapshots alone cannot describe a recast. */
@@ -100,6 +96,11 @@ export function battleRoarAppliedUnitIds(events: readonly GameEvent[] | undefine
  */
 export const isMoraleEffectName = (name: string): boolean => name === "Morale" || name === "Dismorale";
 
+export function isPassiveEffectName(name: string): boolean {
+    // Team blessings are reapplied by stack-power refreshes. The castable spell is plain "Blessing".
+    return isAuraEffectName(name) || name.endsWith(" Blessing") || name === "Pegasus Light";
+}
+
 /**
  * Build the set of animatable effect names from a raw list — drops empties, aura effects, passive
  * "team mark" effects (Pegasus Light), and the lap-scoped Morale/Dismorale system effects (those animate
@@ -110,9 +111,8 @@ export function animatableEffectNames(names: Iterable<string>): Set<string> {
     for (const name of names) {
         if (
             name &&
-            !isAuraEffectName(name) &&
+            !isPassiveEffectName(name) &&
             !isMoraleEffectName(name) &&
-            !NON_ANIMATABLE_PASSIVE_EFFECT_NAMES.has(name) &&
             !ogreSpellFlagKind(name) &&
             !satyrSpellFlagKind(name) &&
             !EVENT_DRIVEN_EFFECT_NAMES.has(name)

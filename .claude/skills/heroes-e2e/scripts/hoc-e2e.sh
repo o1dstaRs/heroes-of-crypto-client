@@ -9,19 +9,23 @@
 # Each link uses the dev e2e auto-login (?e2eEmail=&e2ePassword=) so the browser is authenticated and
 # lands directly in the match.
 #
-# Stack: ArangoDB + Redis (Docker) -> server (:3001) -> game client (:5174).
+# Stack: PostgreSQL + Redis (Docker) -> server (:3001) -> game client (:5174).
 set -euo pipefail
 
-CLIENT_DIR="${HOC_CLIENT_DIR:-$HOME/Workplace/heroes-of-crypto-client}"
-SERVER_DIR="${HOC_SERVER_DIR:-$HOME/Workplace/heroes-of-crypto-server}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CLIENT_DIR="${HOC_CLIENT_DIR:-$(cd "$SCRIPT_DIR/../../../.." && pwd)}"
+SERVER_DIR="${HOC_SERVER_DIR:-$CLIENT_DIR/../heroes-of-crypto-server}"
 SERVER_PORT="${HOC_SERVER_PORT:-3001}"
 CLIENT_PORT="${HOC_CLIENT_PORT:-5174}"
-ARANGO_PASSWORD="${HOC_ARANGODB_PASSWORD:-ChangeMe}"
+export HOC_POSTGRES_HOST=127.0.0.1
+export HOC_POSTGRES_PORT="${HOC_E2E_POSTGRES_PORT:-15432}"
+export HOC_POSTGRES_DB=heroes_e2e
+export HOC_POSTGRES_USER=hoc_e2e
+export HOC_POSTGRES_PASSWORD_FILE="${HOC_E2E_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/hoc-e2e-postgres}/password"
 
 SERVER_LOG="/tmp/hoc-e2e-server.log"
 CLIENT_LOG="/tmp/hoc-e2e-client.log"
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MONITOR="$SCRIPT_DIR/hoc-monitor.sh"
 ANOMALY_LOG="${HOC_ANOMALY_LOG:-/private/tmp/hoc-anomalies.log}"
 
@@ -33,21 +37,38 @@ ensure_docker_db() {
         echo "docker: daemon not reachable — start Docker Desktop (or your container runtime) first" >&2
         exit 1
     fi
-    if ! docker ps --format '{{.Names}}' | grep -qx hoc-arangodb; then
-        echo "arangodb: starting container"
-        docker rm -f hoc-arangodb >/dev/null 2>&1 || true
-        docker run -d --name hoc-arangodb --restart unless-stopped -p 8529:8529 \
-            -e ARANGO_ROOT_PASSWORD="$ARANGO_PASSWORD" -v hoc-arangodb-data:/var/lib/arangodb3 \
-            arangodb:3.12 >/dev/null
+    if ! test -s "$HOC_POSTGRES_PASSWORD_FILE"; then
+        if docker container inspect hoc-e2e-postgres >/dev/null 2>&1 ||
+            docker volume inspect hoc-e2e-postgres-data >/dev/null 2>&1; then
+            echo "postgres: password file missing for the existing local database: $HOC_POSTGRES_PASSWORD_FILE" >&2
+            exit 1
+        fi
+        install -d -m 700 "$(dirname "$HOC_POSTGRES_PASSWORD_FILE")"
+        (umask 077; openssl rand -hex 24 > "$HOC_POSTGRES_PASSWORD_FILE")
+    fi
+    if ! docker inspect hoc-e2e-postgres >/dev/null 2>&1; then
+        echo "postgres: starting local E2E container"
+        POSTGRES_PASSWORD="$(cat "$HOC_POSTGRES_PASSWORD_FILE")" docker run -d --name hoc-e2e-postgres \
+            --restart unless-stopped -p "127.0.0.1:$HOC_POSTGRES_PORT:5432" \
+            -e POSTGRES_PASSWORD -e "POSTGRES_USER=$HOC_POSTGRES_USER" -e "POSTGRES_DB=$HOC_POSTGRES_DB" \
+            -v hoc-e2e-postgres-data:/var/lib/postgresql postgres:18.6-bookworm >/dev/null
+    elif ! docker ps --format '{{.Names}}' | grep -qx hoc-e2e-postgres; then
+        docker start hoc-e2e-postgres >/dev/null
     fi
     if ! docker ps --format '{{.Names}}' | grep -qx hoc-redis; then
         echo "redis: starting container"
         docker rm -f hoc-redis >/dev/null 2>&1 || true
         docker run -d --name hoc-redis --restart unless-stopped -p 6379:6379 redis:7-alpine >/dev/null
     fi
-    wait_for "curl -sf -o /dev/null -u root:$ARANGO_PASSWORD http://127.0.0.1:8529/_api/version" 30 \
-        || { echo "arangodb: not ready" >&2; exit 1; }
-    echo "db: ArangoDB :8529 + Redis :6379 up"
+    for ((try=0; try<30; try+=1)); do
+        if docker exec hoc-e2e-postgres pg_isready -q -h 127.0.0.1 -U "$HOC_POSTGRES_USER" -d "$HOC_POSTGRES_DB"; then
+            (cd "$SERVER_DIR" && bun run db:schema)
+            return
+        fi
+        sleep 1
+    done
+    echo "postgres: not ready" >&2
+    exit 1
 }
 
 ensure_server() {
@@ -56,10 +77,10 @@ ensure_server() {
     # HOC_DISABLE_RATE_LIMIT: the per-IP limiter is a prod defense; a single dev box running many vs-AI
     # games + snapshot polling all comes from one address and trips it (empty board / seat timeouts). Off
     # for local e2e only; never set in prod.
-    (cd "$SERVER_DIR" && HOC_DISABLE_RATE_LIMIT=1 nohup bun index.ts >"$SERVER_LOG" 2>&1 &)
-    wait_for "curl -s -o /dev/null http://127.0.0.1:$SERVER_PORT/" 40 \
+    (cd "$SERVER_DIR" && HOC_SERVER_PORT="$SERVER_PORT" HOC_DISABLE_RATE_LIMIT=1 nohup bun index.ts >"$SERVER_LOG" 2>&1 &)
+    wait_for "curl -fsS -o /dev/null http://127.0.0.1:$SERVER_PORT/health" 60 \
         || { echo "server failed; see $SERVER_LOG"; tail -20 "$SERVER_LOG"; exit 1; }
-    echo "server: up on :$SERVER_PORT (bootstraps DB collections on first boot)"
+    echo "server: up on :$SERVER_PORT"
 }
 
 ensure_monitor() {
@@ -88,7 +109,7 @@ cmd_match() {
     ensure_monitor
     ensure_client
     echo "match: seeding two players + pick game, driving confirm -> PICK ..."
-    # Run from the server dir so bun auto-loads its .env (HOC_ARANGODB_* creds).
+    # Run from the server dir so bun auto-loads its .env (PostgreSQL connection settings).
     (cd "$SERVER_DIR" && bun simple_client/create_pick_match.ts)
 }
 
@@ -102,7 +123,7 @@ cmd_vs_ai() {
     ensure_monitor
     ensure_client
     echo "vs-ai: seeding one active player + creating the game + printing a Play-vs-AI link (AI drives picks/placement/fight) ..."
-    # Run from the server dir so bun auto-loads its .env (HOC_ARANGODB_* creds).
+    # Run from the server dir so bun auto-loads its .env (PostgreSQL connection settings).
     # AI version = difficulty tier, passed PER-GAME (no fresh server needed): HOC_VS_AI_DIFFICULTY =
     # easy(v0.4)|normal(v0.6)|hard(v0.7)|brutal(v0.8+search). HOC_VS_AI_VERSION still works (mapped),
     # but it's the older path — the difficulty gate above only applies to it.
@@ -118,12 +139,12 @@ cmd_placement() {
     ensure_monitor
     ensure_client
     echo "placement: creating dev play game (skips pick/ban) with randomized rosters ..."
-    # Run from the server dir so bun auto-loads its .env (HOC_ARANGODB_* creds).
+    # Run from the server dir so bun auto-loads its .env (PostgreSQL connection settings).
     (cd "$SERVER_DIR" && bun simple_client/create_play_match.ts)
 }
 
 cmd_status() {
-    docker ps --format '{{.Names}}\t{{.Status}}' 2>/dev/null | grep -E 'hoc-(arangodb|redis)' || echo "db containers: none"
+    docker ps --format '{{.Names}}\t{{.Status}}' 2>/dev/null | grep -E 'hoc-(e2e-postgres|redis)' || echo "db containers: none"
     port_busy "$SERVER_PORT" && echo "server: UP :$SERVER_PORT" || echo "server: DOWN :$SERVER_PORT"
     port_busy "$CLIENT_PORT" && echo "client: UP :$CLIENT_PORT" || echo "client: DOWN :$CLIENT_PORT"
     pgrep -f "hoc-monitor.sh" >/dev/null 2>&1 && echo "monitor: RUNNING -> $ANOMALY_LOG" || echo "monitor: not running"
@@ -140,7 +161,7 @@ cmd_cleanup() {
     pkill -f "bun index.ts" 2>/dev/null || true
     pkill -f "vite --port $CLIENT_PORT" 2>/dev/null || true
     pkill -f "hoc-monitor.sh" 2>/dev/null || true
-    echo "cleanup: stopped server + client + monitor (DB containers left running; 'docker stop hoc-arangodb hoc-redis' to stop them)"
+    echo "cleanup: stopped server + client + monitor (DB containers left running; 'docker stop hoc-e2e-postgres hoc-redis' to stop them)"
 }
 
 case "${1:-match}" in
