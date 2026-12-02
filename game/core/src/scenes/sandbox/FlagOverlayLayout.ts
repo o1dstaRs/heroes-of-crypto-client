@@ -33,12 +33,16 @@ export const FLAG_NUMBER_HALF_WIDTH = 80;
 /** EffectCaption's root: a fixed word-wrap box much wider than the art it names. */
 const EFFECT_CAPTION_LABEL = "effect-caption";
 
-/** Whether the cue's art is actually visible: its own opacity times its brightest non-caption child. */
+/** Use the art's opacity when present and the caption's opacity for text-only cues. */
 function isShowing(container: Container): boolean {
-    let art = container.children.length ? 0 : 1;
-    for (const child of container.children)
-        if (child.label !== EFFECT_CAPTION_LABEL && child.visible) art = Math.max(art, child.alpha);
-    return container.alpha * art > 0.02;
+    let art: number | undefined;
+    let caption = 1;
+    for (const child of container.children) {
+        const opacity = child.visible ? child.alpha : 0;
+        if (child.label === EFFECT_CAPTION_LABEL) caption = opacity;
+        else art = Math.max(art ?? 0, opacity);
+    }
+    return container.alpha * (art ?? caption) > 0.02;
 }
 
 /**

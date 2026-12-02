@@ -61,10 +61,10 @@ function context(): Context {
         auraUnits: names.map((name) => creature(name)),
     } as unknown as Context;
 }
-const drawer = SandboxDrawer as unknown as { drawAuraAndAttackRanges: (...args: unknown[]) => void };
+const drawer = SandboxDrawer as unknown as { drawAuraRanges: (...args: unknown[]) => void };
 
 test("unselected sources cannot keep the drawer or scene's gameplay overlays alive", () => {
-    const spy = spyOn(drawer, "drawAuraAndAttackRanges").mockImplementation(() => {});
+    const spy = spyOn(drawer, "drawAuraRanges").mockImplementation(() => {});
     const g = new Graphics();
     try {
         const ctx = context();
@@ -83,7 +83,7 @@ test("unselected sources cannot keep the drawer or scene's gameplay overlays ali
 });
 
 test.each(names)("%s follows selection, hover and active-turn visibility rules", (name) => {
-    const spy = spyOn(drawer, "drawAuraAndAttackRanges").mockImplementation(() => {});
+    const spy = spyOn(drawer, "drawAuraRanges").mockImplementation(() => {});
     const g = new Graphics();
     try {
         const ctx = context();
@@ -94,11 +94,10 @@ test.each(names)("%s follows selection, hover and active-turn visibility rules",
             auraOwner: { name, id: name },
             auraRanges: [{ range: 2, isBuff: false }],
         };
-        ctx.sidebarUnitRanges = { ...inspection, attackRange: 7 };
+        ctx.sidebarUnitRanges = inspection;
         SandboxDrawer.drawGameplayVisuals(g, ctx);
         expect(spy).toHaveBeenCalledTimes(1);
-        expect(spy.mock.calls[0][2]).toBe(7);
-        expect(spy.mock.calls[0][3]).toEqual(inspection.auraRanges);
+        expect(spy.mock.calls[0][2]).toEqual(inspection.auraRanges);
         ctx.sidebarUnitRanges = undefined;
         ctx.hoveredAuraRanges = inspection;
         spy.mockClear();
@@ -110,7 +109,7 @@ test.each(names)("%s follows selection, hover and active-turn visibility rules",
         SandboxDrawer.drawGameplayVisuals(g, ctx);
         expect(spy).toHaveBeenCalledTimes(1);
         expect(spy.mock.calls[0][1]).toEqual(unit.getPosition());
-        expect(spy.mock.calls[0][7]).toBe(0.5);
+        expect(spy.mock.calls[0][6]).toBe(0.5);
         ctx.isActiveUnitMoving = true;
         spy.mockClear();
         SandboxDrawer.drawGameplayVisuals(g, ctx);
@@ -144,7 +143,6 @@ test("Abomination's existing floor and foreground aura disappear during movement
         ctx.getAbominationSandForeground = () => ({ container: units, depth: 4000 });
         ctx.sidebarUnitRanges = {
             xy: unit.getPosition(),
-            attackRange: 0,
             footprint: { width: 2, height: 1 },
             auraOwner: { name: unit.getName(), id: unit.getId() },
             auraRanges: [{ range: 2, isBuff: false }],
@@ -173,7 +171,7 @@ test("Abomination's existing floor and foreground aura disappear during movement
 });
 
 test.each(names)("%s cannot regain its moving aura through sidebar selection or hover", (name) => {
-    const spy = spyOn(drawer, "drawAuraAndAttackRanges").mockImplementation(() => {});
+    const spy = spyOn(drawer, "drawAuraRanges").mockImplementation(() => {});
     const g = new Graphics();
     try {
         const ctx = context();
@@ -186,19 +184,18 @@ test.each(names)("%s cannot regain its moving aura through sidebar selection or 
         };
         let moving = true;
         ctx.isAuraOwnerMoving = (id) => moving && id === unit.getId();
-        ctx.sidebarUnitRanges = { ...inspection, attackRange: 7 };
+        ctx.sidebarUnitRanges = inspection;
         ctx.hoveredAuraRanges = inspection;
         SandboxDrawer.drawGameplayVisuals(g, ctx);
-        // Sidebar attack reach is independent; neither path may re-enable the moving aura.
+        // Neither inspection path may re-enable the moving aura.
         expect(spy).toHaveBeenCalledTimes(1);
-        expect(spy.mock.calls[0][2]).toBe(7);
-        expect(spy.mock.calls[0][3]).toEqual([]);
+        expect(spy.mock.calls[0][2]).toEqual([]);
 
         moving = false;
         spy.mockClear();
         SandboxDrawer.drawGameplayVisuals(g, ctx);
         expect(spy).toHaveBeenCalledTimes(2);
-        expect(spy.mock.calls.every((call) => call[3] === inspection.auraRanges)).toBe(true);
+        expect(spy.mock.calls.every((call) => call[2] === inspection.auraRanges)).toBe(true);
     } finally {
         spy.mockRestore();
         g.destroy();
@@ -206,7 +203,7 @@ test.each(names)("%s cannot regain its moving aura through sidebar selection or 
 });
 
 test("movement suppresses only its owner, including a swapped unit outside the active turn", () => {
-    const spy = spyOn(drawer, "drawAuraAndAttackRanges").mockImplementation(() => {});
+    const spy = spyOn(drawer, "drawAuraRanges").mockImplementation(() => {});
     const g = new Graphics();
     try {
         const ctx = context();
@@ -223,7 +220,7 @@ test("movement suppresses only its owner, including a swapped unit outside the a
         };
         SandboxDrawer.drawGameplayVisuals(g, ctx);
         expect(spy).toHaveBeenCalledTimes(1);
-        expect(spy.mock.calls[0][8]).toMatchObject({ id: stationary.getId() });
+        expect(spy.mock.calls[0][7]).toMatchObject({ id: stationary.getId() });
     } finally {
         spy.mockRestore();
         g.destroy();
@@ -231,7 +228,7 @@ test("movement suppresses only its owner, including a swapped unit outside the a
 });
 
 test("Wyvern is not automatically drawn during another allied creature's turn", () => {
-    const spy = spyOn(drawer, "drawAuraAndAttackRanges").mockImplementation(() => {});
+    const spy = spyOn(drawer, "drawAuraRanges").mockImplementation(() => {});
     const g = new Graphics();
     try {
         for (const viewerTeam of [undefined, TeamVals.LEFT, TeamVals.RIGHT]) {
@@ -241,7 +238,7 @@ test("Wyvern is not automatically drawn during another allied creature's turn", 
             ctx.currentActiveUnit = creature("Peasant") as IGameplayDrawContext["currentActiveUnit"];
             spy.mockClear();
             SandboxDrawer.drawGameplayVisuals(g, ctx);
-            expect(spy.mock.calls.some((call) => (call[8] as { name?: string })?.name === "Wyvern")).toBe(false);
+            expect(spy.mock.calls.some((call) => (call[7] as { name?: string })?.name === "Wyvern")).toBe(false);
         }
     } finally {
         spy.mockRestore();

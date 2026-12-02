@@ -5,6 +5,7 @@ import {
     displayedLoadingProgress,
     LOADING_EXIT_FADE_MS,
     LOADING_EXIT_SWEEP_MS,
+    LOADING_STARTUP_PROGRESS,
     loadingExitFrame,
     minimumLoadingScreenDurationMs,
     MINIMUM_LOADING_SCREEN_DURATION_MS,
@@ -58,9 +59,12 @@ describe("minimumLoadingScreenDurationMs", () => {
 });
 
 describe("displayedLoadingProgress", () => {
-    it("spreads a fast completed load across the full two-second minimum", () => {
+    it("begins moving promptly and still spreads a fast load across the full two-second minimum", () => {
         expect(displayedLoadingProgress(1, 0)).toBe(0);
-        expect(displayedLoadingProgress(1, MINIMUM_LOADING_SCREEN_DURATION_MS / 2)).toBe(0.5);
+        expect(displayedLoadingProgress(1, 1000 / 60)).toBeGreaterThan(0.02);
+        expect(displayedLoadingProgress(1, MINIMUM_LOADING_SCREEN_DURATION_MS / 2)).toBe(
+            0.5 + LOADING_STARTUP_PROGRESS / 2,
+        );
         expect(displayedLoadingProgress(1, MINIMUM_LOADING_SCREEN_DURATION_MS)).toBe(1);
     });
 
@@ -71,8 +75,10 @@ describe("displayedLoadingProgress", () => {
     });
 
     it("never gets ahead of either time or actual work", () => {
+        expect(displayedLoadingProgress(0, 100)).toBe(0);
+        expect(displayedLoadingProgress(LOADING_STARTUP_PROGRESS, 250)).toBe(LOADING_STARTUP_PROGRESS);
         expect(displayedLoadingProgress(0.25, 1_000)).toBe(0.25);
-        expect(displayedLoadingProgress(0.9, 1_000)).toBe(0.5);
+        expect(displayedLoadingProgress(0.9, 1_000)).toBe(0.5 + LOADING_STARTUP_PROGRESS / 2);
     });
 
     it("clamps invalid and out-of-range inputs", () => {

@@ -1465,25 +1465,38 @@
             "unit": "Goblin Knight",
             "slug": "goblin-knight",
             "role": "attack",
-            "generation_id": "sFr0S9j5kqRkthonQquY",
+            "source_id": "provided-e30c8736e2b799e261ac",
+            "source": {
+                "kind": "user-provided",
+                "filename": "sword-swing-clash-joshua-chivers-1-00-01.mp3",
+                "title": "Sword swing clash",
+                "author": "Joshua Chivers",
+                "sha256": "e30c8736e2b799e261aca093ee745c2531e718706bfec1aad46414e32bc50570",
+                "label": "Goblin Knight attack sword clash",
+                "license": "License receipt not included in the supplied file",
+                "selection": "Explicitly selected by the user for Goblin Knight attack",
+                "duration_limit_ms": 1600,
+                "source_site": "https://uppbeat.io/",
+                "source_id": "provided-e30c8736e2b799e261ac"
+            },
             "encoded": {
                 "webm": {
                     "lufs": -20.0,
-                    "true_peak_db": -8.36,
-                    "bytes": 6461,
-                    "duration_ms": 575,
-                    "leading_quiet_ms": 0,
-                    "trailing_quiet_ms": 25,
-                    "rms_db": -22.9
+                    "true_peak_db": -8.2,
+                    "bytes": 8692,
+                    "duration_ms": 734,
+                    "leading_quiet_ms": 6,
+                    "trailing_quiet_ms": 19,
+                    "rms_db": -23.78
                 },
                 "mp3": {
-                    "lufs": -20.37,
-                    "true_peak_db": -9.05,
-                    "bytes": 7532,
-                    "duration_ms": 575,
-                    "leading_quiet_ms": 0,
-                    "trailing_quiet_ms": 25,
-                    "rms_db": -23.27
+                    "lufs": -20.43,
+                    "true_peak_db": -8.75,
+                    "bytes": 9548,
+                    "duration_ms": 734,
+                    "leading_quiet_ms": 6,
+                    "trailing_quiet_ms": 19,
+                    "rms_db": -24.2
                 }
             }
         },
@@ -1517,25 +1530,25 @@
             "unit": "Griffin",
             "slug": "griffin",
             "role": "attack",
-            "generation_id": "TP2HjRVDCFD1DQQy6Do6",
+            "generation_id": "pPa8h8wSR18nr4YNoAM0",
             "encoded": {
                 "webm": {
                     "lufs": -20.01,
-                    "true_peak_db": -14.57,
-                    "bytes": 7601,
-                    "duration_ms": 800,
+                    "true_peak_db": -10.51,
+                    "bytes": 10671,
+                    "duration_ms": 1185,
                     "leading_quiet_ms": 0,
-                    "trailing_quiet_ms": 30,
-                    "rms_db": -22.65
+                    "trailing_quiet_ms": 15,
+                    "rms_db": -22.77
                 },
                 "mp3": {
                     "lufs": -20.45,
-                    "true_peak_db": -15.38,
-                    "bytes": 10412,
-                    "duration_ms": 800,
+                    "true_peak_db": -11.59,
+                    "bytes": 15020,
+                    "duration_ms": 1185,
                     "leading_quiet_ms": 0,
-                    "trailing_quiet_ms": 30,
-                    "rms_db": -23.07
+                    "trailing_quiet_ms": 15,
+                    "rms_db": -23.21
                 }
             }
         },
@@ -1621,25 +1634,38 @@
             "unit": "Healer",
             "slug": "healer",
             "role": "attack",
-            "generation_id": "uk8zHz5qO8f17JtKbVd8",
+            "source_id": "provided-31133a73b2af48b56134",
+            "source": {
+                "kind": "user-provided",
+                "filename": "slap-in-the-face-gamemaster-audio-1-00-00.mp3",
+                "title": "Slap in the face",
+                "author": "Gamemaster Audio",
+                "sha256": "31133a73b2af48b56134a869ddfd15e368b6b1fe19cbb71399512e679d30d209",
+                "label": "Healer attack slap",
+                "license": "License receipt not included in the supplied file",
+                "selection": "Explicitly selected by the user for Healer attack",
+                "duration_limit_ms": 1600,
+                "source_site": "https://uppbeat.io/",
+                "source_id": "provided-31133a73b2af48b56134"
+            },
             "encoded": {
                 "webm": {
-                    "lufs": -20.0,
-                    "true_peak_db": -6.64,
-                    "bytes": 6278,
-                    "duration_ms": 685,
+                    "lufs": -19.96,
+                    "true_peak_db": -6.44,
+                    "bytes": 2790,
+                    "duration_ms": 214,
                     "leading_quiet_ms": 0,
                     "trailing_quiet_ms": 0,
-                    "rms_db": -23.28
+                    "rms_db": -21.45
                 },
                 "mp3": {
-                    "lufs": -20.41,
-                    "true_peak_db": -7.2,
-                    "bytes": 8972,
-                    "duration_ms": 685,
+                    "lufs": -20.34,
+                    "true_peak_db": -6.71,
+                    "bytes": 3212,
+                    "duration_ms": 214,
                     "leading_quiet_ms": 0,
                     "trailing_quiet_ms": 0,
-                    "rms_db": -23.7
+                    "rms_db": -21.87
                 }
             }
         },
@@ -1799,47 +1825,49 @@
             "unit": "Hyena",
             "slug": "hyena",
             "role": "hurt",
-            "source_id": "provided-13f43dfe0d65b185b6b4-0-780",
+            "source_id": "provided-53713f30db37728c97b5-0-1060",
             "source": {
                 "kind": "user-provided",
-                "filename": "beast-bite-joshua-chivers-3-3-00-01.mp3",
-                "title": "Beast bite",
-                "author": "Joshua Chivers",
-                "sha256": "13f43dfe0d65b185b6b49b5ae39964faf7b6ce6854d9740deedff0877bc564b3",
-                "label": "Opening snarl",
+                "filename": "monster-roar-guttural-grunting-ra-music-1-00-03.mp3",
+                "title": "Monster roar - guttural grunting",
+                "author": "RA Music",
+                "sha256": "53713f30db37728c97b5433a357462f8f51c0a3c9eecfa34a5d525eda8c237cc",
+                "label": "Hyena hurt grunt",
                 "license": "License receipt not included in the supplied file",
-                "selection": "Explicitly selected by the user for Hyena hurt (the first part of the bite)",
+                "selection": "Explicitly selected by the user for Hyena hurt (the first part of the roar)",
                 "duration_limit_ms": 1600,
                 "source_site": "https://uppbeat.io/",
                 "excerpt": {
                     "start_ms": 0,
-                    "end_ms": 780,
-                    "original_duration_ms": 1119,
-                    "original_path": "tmp/audio/raw/provided/13f43dfe0d65b185/beast-bite-joshua-chivers-3-3-00-01.mp3",
-                    "sha256": "34994f6898de6962c0d42cdea7200486133f4ff54c9b44dedad1820c7c57c72e",
+                    "end_ms": 1060,
+                    "original_duration_ms": 3000,
+                    "original_path": "tmp/audio/raw/provided/53713f30db37728c/monster-roar-guttural-grunting-ra-music-1-00-03.mp3",
+                    "sha256": "1a4570d766fcaa4619b380b75041b6e9fe662bb3b59484d859b69cceaaddc9e5",
                     "speed": 1,
-                    "pitch_shift_semitones": 0
+                    "pitch_shift_semitones": 0,
+                    "selection": "The first guttural grunt with its own decay, ending before the second grunt at 1.085 s",
+                    "fade_out_ms": 150
                 },
-                "source_id": "provided-13f43dfe0d65b185b6b4-0-780"
+                "source_id": "provided-53713f30db37728c97b5-0-1060"
             },
             "encoded": {
                 "webm": {
-                    "lufs": -20.23,
-                    "true_peak_db": -4.03,
-                    "bytes": 7750,
-                    "duration_ms": 769,
+                    "lufs": -19.96,
+                    "true_peak_db": -6.92,
+                    "bytes": 9220,
+                    "duration_ms": 979,
                     "leading_quiet_ms": 1,
                     "trailing_quiet_ms": 0,
-                    "rms_db": -20.29
+                    "rms_db": -19.42
                 },
                 "mp3": {
-                    "lufs": -20.54,
-                    "true_peak_db": -4.34,
-                    "bytes": 10124,
-                    "duration_ms": 769,
+                    "lufs": -20.45,
+                    "true_peak_db": -7.94,
+                    "bytes": 12428,
+                    "duration_ms": 979,
                     "leading_quiet_ms": 1,
                     "trailing_quiet_ms": 0,
-                    "rms_db": -20.68
+                    "rms_db": -19.9
                 }
             }
         },
@@ -2198,25 +2226,50 @@
             "unit": "Monk",
             "slug": "monk",
             "role": "attack",
-            "generation_id": "yuTKl6NTQ4WVz5DWXeMK",
+            "source_id": "provided-5c9fc5a704190baed9f8-740-1800",
+            "source": {
+                "kind": "user-provided",
+                "filename": "whoosh-magic-shimmer-roy-s-noise-2-2-00-09.mp3",
+                "title": "Whoosh - magic shimmer",
+                "author": "Roy's Noise",
+                "sha256": "5c9fc5a704190baed9f8d950a9bc6cbce899fb25c533f83ecf259555c8d1374e",
+                "label": "Monk ranged attack shimmer",
+                "license": "License receipt not included in the supplied file",
+                "selection": "Explicitly selected by the user for Monk attack, ranged only (melee keeps the Battle Mage fallback)",
+                "duration_limit_ms": 1600,
+                "source_site": "https://uppbeat.io/",
+                "excerpt": {
+                    "start_ms": 740,
+                    "end_ms": 1800,
+                    "original_duration_ms": 9875,
+                    "original_path": "tmp/audio/raw/provided/5c9fc5a704190bae/whoosh-magic-shimmer-roy-s-noise-2-2-00-09.mp3",
+                    "sha256": "4273cce30530c19eb28e6eb823bba6792d09f47b84fd55c59ebafb7f2c233ca7",
+                    "speed": 1,
+                    "pitch_shift_semitones": 0,
+                    "selection": "The whoosh from its last swell through the peak (1.0-1.3 s) into a shorter shimmer tail, faded over the last 350 ms (the owner asked for a little more cut at the end than 2.2 s)",
+                    "fade_out_ms": 350,
+                    "fade_in_ms": 60
+                },
+                "source_id": "provided-5c9fc5a704190baed9f8-740-1800"
+            },
             "encoded": {
                 "webm": {
-                    "lufs": -20.0,
-                    "true_peak_db": -8.52,
-                    "bytes": 6526,
-                    "duration_ms": 715,
-                    "leading_quiet_ms": 0,
+                    "lufs": -19.97,
+                    "true_peak_db": -6.57,
+                    "bytes": 10333,
+                    "duration_ms": 1019,
+                    "leading_quiet_ms": 1,
                     "trailing_quiet_ms": 0,
-                    "rms_db": -19.61
+                    "rms_db": -22.14
                 },
                 "mp3": {
-                    "lufs": -20.45,
-                    "true_peak_db": -8.89,
-                    "bytes": 9260,
-                    "duration_ms": 715,
-                    "leading_quiet_ms": 0,
+                    "lufs": -20.41,
+                    "true_peak_db": -7.05,
+                    "bytes": 13004,
+                    "duration_ms": 1019,
+                    "leading_quiet_ms": 1,
                     "trailing_quiet_ms": 0,
-                    "rms_db": -20.05
+                    "rms_db": -22.58
                 }
             }
         },
@@ -2250,25 +2303,38 @@
             "unit": "Nightmare",
             "slug": "nightmare",
             "role": "attack",
-            "generation_id": "crWchzzpgYL6hVzZayIa",
+            "source_id": "provided-29c82aaaa03f8f4dbc70",
+            "source": {
+                "kind": "user-provided",
+                "filename": "horse-snorting-epic-stock-media-1-00-00.mp3",
+                "title": "Horse snorting",
+                "author": "Epic Stock Media",
+                "sha256": "29c82aaaa03f8f4dbc70d8db8279e223e0d728338f272ca3a560749ecff42579",
+                "label": "Nightmare attack snort",
+                "license": "License receipt not included in the supplied file",
+                "selection": "Explicitly selected by the user for Nightmare attack",
+                "duration_limit_ms": 1600,
+                "source_site": "https://uppbeat.io/",
+                "source_id": "provided-29c82aaaa03f8f4dbc70"
+            },
             "encoded": {
                 "webm": {
-                    "lufs": -20.17,
-                    "true_peak_db": -3.95,
-                    "bytes": 7305,
-                    "duration_ms": 635,
-                    "leading_quiet_ms": 0,
+                    "lufs": -20.15,
+                    "true_peak_db": -3.84,
+                    "bytes": 6725,
+                    "duration_ms": 699,
+                    "leading_quiet_ms": 1,
                     "trailing_quiet_ms": 0,
-                    "rms_db": -19.98
+                    "rms_db": -20.14
                 },
                 "mp3": {
-                    "lufs": -20.64,
-                    "true_peak_db": -4.3,
-                    "bytes": 8396,
-                    "duration_ms": 635,
-                    "leading_quiet_ms": 0,
+                    "lufs": -20.55,
+                    "true_peak_db": -4.39,
+                    "bytes": 9260,
+                    "duration_ms": 699,
+                    "leading_quiet_ms": 1,
                     "trailing_quiet_ms": 0,
-                    "rms_db": -20.43
+                    "rms_db": -20.56
                 }
             }
         },
@@ -2497,25 +2563,38 @@
             "unit": "Peasant",
             "slug": "peasant",
             "role": "hurt",
-            "generation_id": "dy3RFSSQx5Nuk7GLVWRk",
+            "source_id": "provided-68531f99a740ac84b926",
+            "source": {
+                "kind": "user-provided",
+                "filename": "male-yell-angry-joshua-chivers-1-00-00.mp3",
+                "title": "Male yell - angry",
+                "author": "Joshua Chivers",
+                "sha256": "68531f99a740ac84b926dae4b8e444d0a6a4d49f431fd123d388006924da2315",
+                "label": "Peasant hurt yell",
+                "license": "License receipt not included in the supplied file",
+                "selection": "Explicitly selected by the user for Peasant hurt",
+                "duration_limit_ms": 1600,
+                "source_site": "https://uppbeat.io/",
+                "source_id": "provided-68531f99a740ac84b926"
+            },
             "encoded": {
                 "webm": {
-                    "lufs": -19.96,
-                    "true_peak_db": -5.4,
-                    "bytes": 5584,
-                    "duration_ms": 565,
-                    "leading_quiet_ms": 0,
+                    "lufs": -19.97,
+                    "true_peak_db": -8.08,
+                    "bytes": 7047,
+                    "duration_ms": 729,
+                    "leading_quiet_ms": 1,
                     "trailing_quiet_ms": 0,
-                    "rms_db": -20.86
+                    "rms_db": -20.36
                 },
                 "mp3": {
-                    "lufs": -20.42,
-                    "true_peak_db": -5.76,
-                    "bytes": 7532,
-                    "duration_ms": 565,
-                    "leading_quiet_ms": 0,
-                    "trailing_quiet_ms": 0,
-                    "rms_db": -21.33
+                    "lufs": -20.45,
+                    "true_peak_db": -8.63,
+                    "bytes": 9548,
+                    "duration_ms": 729,
+                    "leading_quiet_ms": 1,
+                    "trailing_quiet_ms": 4,
+                    "rms_db": -20.83
                 }
             }
         },
@@ -2568,58 +2647,6 @@
                     "leading_quiet_ms": 0,
                     "trailing_quiet_ms": 10,
                     "rms_db": -22.2
-                }
-            }
-        },
-        {
-            "unit": "Phoenix",
-            "slug": "phoenix",
-            "role": "attack",
-            "generation_id": "pPa8h8wSR18nr4YNoAM0",
-            "encoded": {
-                "webm": {
-                    "lufs": -20.01,
-                    "true_peak_db": -10.51,
-                    "bytes": 10671,
-                    "duration_ms": 1185,
-                    "leading_quiet_ms": 0,
-                    "trailing_quiet_ms": 15,
-                    "rms_db": -22.77
-                },
-                "mp3": {
-                    "lufs": -20.45,
-                    "true_peak_db": -11.59,
-                    "bytes": 15020,
-                    "duration_ms": 1185,
-                    "leading_quiet_ms": 0,
-                    "trailing_quiet_ms": 15,
-                    "rms_db": -23.21
-                }
-            }
-        },
-        {
-            "unit": "Phoenix",
-            "slug": "phoenix",
-            "role": "hurt",
-            "generation_id": "nFi3IBjzwqi6uakkXyY6",
-            "encoded": {
-                "webm": {
-                    "lufs": -19.99,
-                    "true_peak_db": -12.15,
-                    "bytes": 6562,
-                    "duration_ms": 620,
-                    "leading_quiet_ms": 0,
-                    "trailing_quiet_ms": 5,
-                    "rms_db": -22.64
-                },
-                "mp3": {
-                    "lufs": -20.39,
-                    "true_peak_db": -12.75,
-                    "bytes": 8108,
-                    "duration_ms": 620,
-                    "leading_quiet_ms": 0,
-                    "trailing_quiet_ms": 5,
-                    "rms_db": -23.04
                 }
             }
         },
@@ -2848,25 +2875,49 @@
             "unit": "Thunderbird",
             "slug": "thunderbird",
             "role": "attack",
-            "generation_id": "jZ8e9yvuuabtjZjdIzzA",
+            "source_id": "provided-f489bca9b17ea614c896-1640-2800",
+            "source": {
+                "kind": "user-provided",
+                "filename": "hawk-attack-gfx-sounds-1-00-07.mp3",
+                "title": "Hawk attack",
+                "author": "GFX Sounds",
+                "sha256": "f489bca9b17ea614c896ed3fa31b11537bcbb82d6b8db8353a87f9cad1cfe2b7",
+                "label": "Hawk attack",
+                "license": "License receipt not included in the supplied file",
+                "selection": "Explicitly selected by the user for Thunderbird attack",
+                "duration_limit_ms": 1600,
+                "source_site": "https://uppbeat.io/",
+                "excerpt": {
+                    "start_ms": 1640,
+                    "end_ms": 2800,
+                    "original_duration_ms": 7069,
+                    "original_path": "tmp/audio/raw/provided/f489bca9b17ea614/hawk-attack-gfx-sounds-1-00-07.mp3",
+                    "sha256": "74c223cd9ecd45de213166316580f8d37b86e9d03ab7777d7573b216e2f41c74",
+                    "speed": 1.0,
+                    "pitch_shift_semitones": 0,
+                    "selection": "The hawk's scream, from its onset at 1.65 s (the wind before it left out) through its loudest part, faded over the last 300 ms",
+                    "fade_out_ms": 300
+                },
+                "source_id": "provided-f489bca9b17ea614c896-1640-2800"
+            },
             "encoded": {
                 "webm": {
                     "lufs": -20.0,
-                    "true_peak_db": -9.02,
-                    "bytes": 7428,
-                    "duration_ms": 785,
-                    "leading_quiet_ms": 0,
-                    "trailing_quiet_ms": 10,
-                    "rms_db": -23.19
+                    "true_peak_db": -9.4,
+                    "bytes": 10496,
+                    "duration_ms": 1154,
+                    "leading_quiet_ms": 1,
+                    "trailing_quiet_ms": 0,
+                    "rms_db": -23.0
                 },
                 "mp3": {
-                    "lufs": -20.37,
-                    "true_peak_db": -9.72,
-                    "bytes": 10124,
-                    "duration_ms": 785,
-                    "leading_quiet_ms": 0,
-                    "trailing_quiet_ms": 10,
-                    "rms_db": -23.55
+                    "lufs": -20.46,
+                    "true_peak_db": -9.89,
+                    "bytes": 14732,
+                    "duration_ms": 1154,
+                    "leading_quiet_ms": 1,
+                    "trailing_quiet_ms": 0,
+                    "rms_db": -23.45
                 }
             }
         },
@@ -2874,47 +2925,38 @@
             "unit": "Thunderbird",
             "slug": "thunderbird",
             "role": "hurt",
-            "source_id": "provided-a137fc38a3ddb00c683c-0-1050",
+            "source_id": "provided-53750196e40b5a00e27f",
             "source": {
                 "kind": "user-provided",
-                "filename": "tropical-bird-squawk-ra-music-1-00-03.mp3",
-                "title": "Tropical bird squawk",
-                "author": "RA Music",
-                "sha256": "a137fc38a3ddb00c683c3d5cd721df62ed956a2d27010b833c2aa8430f6995b1",
-                "label": "Opening squawk",
-                "license": "License receipt not included in the supplied file",
-                "selection": "Explicitly selected by the user",
-                "duration_limit_ms": 1600,
+                "source_id": "provided-53750196e40b5a00e27f",
+                "filename": "hawk-scream-epic-stock-media-1-00-01.mp3",
+                "title": "Hawk scream",
+                "author": "Epic Stock Media",
+                "sha256": "53750196e40b5a00e27f69fb256767e1b5c63ce3463d19fae5eee658fc30bc48",
                 "source_site": "https://uppbeat.io/",
-                "excerpt": {
-                    "start_ms": 0,
-                    "end_ms": 1050,
-                    "original_duration_ms": 3000,
-                    "original_path": "tmp/audio/raw/provided/a137fc38a3ddb00c/tropical-bird-squawk-ra-music-1-00-03.mp3",
-                    "sha256": "838b84e6314f00ca9c2191571da72c34d341589da5749837d136762bbecb9f47",
-                    "speed": 1,
-                    "pitch_shift_semitones": 0
-                },
-                "source_id": "provided-a137fc38a3ddb00c683c-0-1050"
+                "label": "Selected Thunderbird hurt",
+                "selection": "Explicitly selected by the user for Thunderbird hurt",
+                "license": "License receipt not included in the supplied file",
+                "duration_limit_ms": 1600
             },
             "encoded": {
                 "webm": {
-                    "lufs": -20.0,
-                    "true_peak_db": -9.95,
-                    "bytes": 10030,
-                    "duration_ms": 1039,
+                    "lufs": -19.97,
+                    "true_peak_db": -7.95,
+                    "bytes": 9570,
+                    "duration_ms": 1174,
                     "leading_quiet_ms": 1,
-                    "trailing_quiet_ms": 9,
-                    "rms_db": -20.81
+                    "trailing_quiet_ms": 0,
+                    "rms_db": -24.13
                 },
                 "mp3": {
-                    "lufs": -20.45,
-                    "true_peak_db": -10.78,
-                    "bytes": 13292,
-                    "duration_ms": 1039,
+                    "lufs": -20.42,
+                    "true_peak_db": -8.52,
+                    "bytes": 14732,
+                    "duration_ms": 1174,
                     "leading_quiet_ms": 1,
-                    "trailing_quiet_ms": 9,
-                    "rms_db": -21.26
+                    "trailing_quiet_ms": 0,
+                    "rms_db": -24.58
                 }
             }
         },
@@ -3162,25 +3204,38 @@
             "unit": "Tsar Cannon",
             "slug": "tsar-cannon",
             "role": "hurt",
-            "generation_id": "la511gyM1Z1CArzFVPG0",
+            "source_id": "provided-97ceed1c4134e727bde6",
+            "source": {
+                "kind": "user-provided",
+                "source_id": "provided-97ceed1c4134e727bde6",
+                "filename": "temple-lock-mechanism-engaging-gfx-sounds-temple-lock-puzzle-mechanism-2-0m01s.mp3",
+                "title": "Temple lock mechanism engaging",
+                "author": "GFX Sounds",
+                "sha256": "97ceed1c4134e727bde6e20af58f650db646d948a2e857a9e2e6c4bd26499eb0",
+                "source_site": "https://uppbeat.io/",
+                "label": "Selected Tsar Cannon hurt",
+                "selection": "Explicitly selected by the user for Tsar Cannon hurt",
+                "license": "License receipt not included in the supplied file",
+                "duration_limit_ms": 1600
+            },
             "encoded": {
                 "webm": {
-                    "lufs": -19.95,
-                    "true_peak_db": -3.87,
-                    "bytes": 3649,
-                    "duration_ms": 380,
+                    "lufs": -20.09,
+                    "true_peak_db": -3.86,
+                    "bytes": 8685,
+                    "duration_ms": 835,
                     "leading_quiet_ms": 0,
                     "trailing_quiet_ms": 0,
-                    "rms_db": -19.28
+                    "rms_db": -18.25
                 },
                 "mp3": {
-                    "lufs": -20.39,
-                    "true_peak_db": -4.37,
-                    "bytes": 5228,
-                    "duration_ms": 380,
+                    "lufs": -20.5,
+                    "true_peak_db": -4.47,
+                    "bytes": 10700,
+                    "duration_ms": 835,
                     "leading_quiet_ms": 0,
                     "trailing_quiet_ms": 0,
-                    "rms_db": -19.71
+                    "rms_db": -18.64
                 }
             }
         },
@@ -3546,25 +3601,38 @@
             "unit": "Wolf",
             "slug": "wolf",
             "role": "hurt",
-            "generation_id": "djgsKQZMvw8zWG6hc2ae",
+            "source_id": "provided-6f2520a79ec8334731c9",
+            "source": {
+                "kind": "user-provided",
+                "source_id": "provided-6f2520a79ec8334731c9",
+                "filename": "dog-growl-small-aggressive-doug-organ-dog-play-growl-05-1-0m01s.mp3",
+                "title": "Dog growl - small & aggressive",
+                "author": "Doug Organ",
+                "sha256": "6f2520a79ec8334731c9d78c38f8760cbcb67833344c5b3d3307462c3d529157",
+                "source_site": "https://uppbeat.io/",
+                "label": "Selected Wolf hurt",
+                "selection": "Explicitly selected by the user for Wolf hurt",
+                "license": "License receipt not included in the supplied file",
+                "duration_limit_ms": 1600
+            },
             "encoded": {
                 "webm": {
-                    "lufs": -19.98,
-                    "true_peak_db": -12.05,
-                    "bytes": 6644,
-                    "duration_ms": 680,
-                    "leading_quiet_ms": 0,
-                    "trailing_quiet_ms": 10,
-                    "rms_db": -19.49
+                    "lufs": -19.97,
+                    "true_peak_db": -6.92,
+                    "bytes": 9864,
+                    "duration_ms": 1104,
+                    "leading_quiet_ms": 1,
+                    "trailing_quiet_ms": 4,
+                    "rms_db": -19.05
                 },
                 "mp3": {
-                    "lufs": -20.45,
-                    "true_peak_db": -12.68,
-                    "bytes": 8972,
-                    "duration_ms": 680,
-                    "leading_quiet_ms": 0,
-                    "trailing_quiet_ms": 10,
-                    "rms_db": -19.96
+                    "lufs": -20.44,
+                    "true_peak_db": -7.63,
+                    "bytes": 13868,
+                    "duration_ms": 1104,
+                    "leading_quiet_ms": 1,
+                    "trailing_quiet_ms": 4,
+                    "rms_db": -19.52
                 }
             }
         },
@@ -4137,26 +4205,28 @@
                 "label": "Selected Wolf Rider idle",
                 "selection": "Explicitly selected by the user for Wolf Rider idle",
                 "license": "License receipt not included in the supplied file",
-                "duration_limit_ms": 8000
+                "duration_limit_ms": 8000,
+                "level_db": -4.44,
+                "level_selection": "User asked for this sound 40% less loud: 60% amplitude"
             },
             "encoded": {
                 "webm": {
-                    "lufs": -20.0,
-                    "true_peak_db": -6.2,
-                    "bytes": 44867,
+                    "lufs": -24.44,
+                    "true_peak_db": -10.68,
+                    "bytes": 44338,
                     "duration_ms": 5414,
                     "leading_quiet_ms": 1,
                     "trailing_quiet_ms": 4,
-                    "rms_db": -20.03
+                    "rms_db": -24.47
                 },
                 "mp3": {
-                    "lufs": -20.44,
-                    "true_peak_db": -6.73,
+                    "lufs": -24.88,
+                    "true_peak_db": -11.15,
                     "bytes": 65708,
                     "duration_ms": 5414,
                     "leading_quiet_ms": 1,
                     "trailing_quiet_ms": 4,
-                    "rms_db": -20.48
+                    "rms_db": -24.91
                 }
             }
         },
@@ -4446,6 +4516,56 @@
                     "leading_quiet_ms": 0,
                     "trailing_quiet_ms": 0,
                     "rms_db": -22.15
+                }
+            }
+        },
+        {
+            "unit": "Leprechaun",
+            "slug": "leprechaun",
+            "role": "move",
+            "source_id": "provided-f8fab907a3ab4705c4ea-636-2186",
+            "source": {
+                "kind": "user-provided",
+                "filename": "footsteps-walk-on-concrete-floor-vadi-sound-4-4-00-04.mp3",
+                "title": "Footsteps walk on concrete floor",
+                "author": "Vadi Sound",
+                "sha256": "f8fab907a3ab4705c4eaf64ac43240311b465150ea829fecd97d3696aa1330fa",
+                "label": "Footsteps walk on concrete floor",
+                "license": "License receipt not included in the supplied file",
+                "selection": "Explicitly selected by the user for Leprechaun move",
+                "duration_limit_ms": 1600,
+                "source_site": "https://uppbeat.io/",
+                "excerpt": {
+                    "start_ms": 636,
+                    "end_ms": 2186,
+                    "original_duration_ms": 4167,
+                    "original_path": "tmp/audio/raw/provided/f8fab907a3ab4705/footsteps-walk-on-concrete-floor-vadi-sound-4-4-00-04.mp3",
+                    "sha256": "fce8e8ea7e702eee3443324f740b86bedc8c243aa282d9bf5dfb783fc68f4ccb",
+                    "speed": 1.0,
+                    "pitch_shift_semitones": 0,
+                    "selection": "Three concrete steps (0.646, 1.184, 1.674 s) cut one step period apart, ending just before the next step at 2.196 s, so the loop keeps its walking rhythm"
+                },
+                "source_id": "provided-f8fab907a3ab4705c4ea-636-2186",
+                "keep_edges": true
+            },
+            "encoded": {
+                "webm": {
+                    "lufs": -20.01,
+                    "true_peak_db": -3.47,
+                    "bytes": 13539,
+                    "duration_ms": 1550,
+                    "leading_quiet_ms": 0,
+                    "trailing_quiet_ms": 0,
+                    "rms_db": -20.21
+                },
+                "mp3": {
+                    "lufs": -20.44,
+                    "true_peak_db": -4.26,
+                    "bytes": 19340,
+                    "duration_ms": 1550,
+                    "leading_quiet_ms": 0,
+                    "trailing_quiet_ms": 0,
+                    "rms_db": -20.65
                 }
             }
         }

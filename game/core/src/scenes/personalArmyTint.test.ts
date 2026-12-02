@@ -3,9 +3,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { TeamVals } from "@heroesofcrypto/common";
 
 import {
+    battlefieldFlagGradient,
     CAN_RENDER_FLAG_GRADIENT,
     clearPersonalArmyTint,
-    personalArmyFlagGradient,
     personalArmyPresetFor,
     personalArmyTintSeat,
     setPersonalArmyTint,
@@ -118,8 +118,8 @@ describe("personal army tint", () => {
      */
     test("never builds a gradient where there is no canvas to rasterise it", () => {
         expect(CAN_RENDER_FLAG_GRADIENT).toBe(false);
-        // 0x00d200 is the team's green AND the "green" preset's colour, so it hits the preset lookup.
-        expect(personalArmyFlagGradient(0x00d200)).toBeUndefined();
-        expect(personalArmyFlagGradient(AMETHYST.color)).toBeUndefined();
+        expect(battlefieldFlagGradient(0x00d200)).toBeUndefined();
+        expect(battlefieldFlagGradient(0xff0000)).toBeUndefined();
+        expect(battlefieldFlagGradient(AMETHYST.color)).toBeUndefined();
     });
 });

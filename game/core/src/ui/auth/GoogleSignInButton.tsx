@@ -1,8 +1,13 @@
 import { Box, Typography } from "@mui/joy";
 import React, { useEffect, useId, useRef, useState } from "react";
 
+import { useTranslation } from "../../i18n/i18n";
 import { hocColors } from "../hocTheme";
-import { loadGoogleIdentityServices, renderGoogleIdentityButton } from "./googleIdentityServices";
+import {
+    AUTH_GOOGLE_BUTTON_WIDTH,
+    loadGoogleIdentityServices,
+    renderGoogleIdentityButton,
+} from "./googleIdentityServices";
 
 type GoogleSignInButtonProps = {
     action: "login" | "signup" | "link";
@@ -11,12 +16,14 @@ type GoogleSignInButtonProps = {
 };
 
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim() ?? "";
+export const googleSignInConfigured = Boolean(GOOGLE_CLIENT_ID);
 
 export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({ action, disabled, onCredential }) => {
+    const { language, t } = useTranslation();
     const containerRef = useRef<HTMLDivElement | null>(null);
     const callbackRef = useRef(onCredential);
     const state = `hoc-google-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
-    const [error, setError] = useState(GOOGLE_CLIENT_ID ? "" : "Google sign-in is not configured");
+    const [unavailable, setUnavailable] = useState(!googleSignInConfigured);
 
     callbackRef.current = onCredential;
 
@@ -37,13 +44,17 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({ action, 
                     clientId: GOOGLE_CLIENT_ID,
                     state,
                     action,
-                    width: parent.clientWidth || 320,
+                    locale: language,
+                    width:
+                        action === "link"
+                            ? parent.clientWidth || 320
+                            : Math.min(parent.clientWidth || AUTH_GOOGLE_BUTTON_WIDTH, AUTH_GOOGLE_BUTTON_WIDTH),
                     onCredential: (credential) => callbackRef.current(credential),
                 });
             })
-            .catch((err: unknown) => {
+            .catch(() => {
                 if (!cancelled) {
-                    setError(err instanceof Error ? err.message : "Could not load Google sign-in");
+                    setUnavailable(true);
                 }
             });
 
@@ -51,12 +62,19 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({ action, 
             cancelled = true;
             dispose?.();
         };
-    }, [action, state]);
+    }, [action, language, state]);
 
-    if (error) {
+    if (unavailable) {
+        if (action !== "link") {
+            return (
+                <div className="hoc-auth-google" data-kind="error" role="status">
+                    {t("Google sign-in is unavailable right now.")}
+                </div>
+            );
+        }
         return (
             <Typography level="body-xs" textColor={hocColors.muted} textAlign="center">
-                {error}
+                {t("Google sign-in is unavailable right now.")}
             </Typography>
         );
     }
@@ -64,7 +82,9 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({ action, 
     return (
         <Box
             ref={containerRef}
+            className={action === "link" ? undefined : "hoc-auth-google"}
             aria-disabled={disabled || undefined}
+            inert={disabled || undefined}
             sx={{
                 width: "100%",
                 minHeight: 40,

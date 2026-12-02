@@ -37,6 +37,10 @@ scanImageKeys(sourceDir);
 for (const { key } of require("../src/animations/battlefieldEnvironmentAssets.json")) imageKeys.add(key);
 for (const { key } of require("../src/animations/levelOneAssets.json")) imageKeys.add(key);
 for (const { key } of require("../src/pixi/shotTrajectoryAssets.json")) imageKeys.add(key);
+const projectileKeys = Object.values(
+    require("../src/scenes/sandbox/rangedProjectileAssets.ts").RANGED_PROJECTILE_TEXTURE_KEYS,
+);
+for (const key of projectileKeys) imageKeys.add(key);
 for (const key of Object.values(require("../src/pixi/battlefieldTextureKeys.ts").FINAL_STATIC_BATTLEFIELD_TEXTURES))
     imageKeys.add(key);
 for (const key of [
@@ -152,6 +156,7 @@ const knownImageKeys = (
                   ...JSON.parse(fs.readFileSync(path.join(generatedDir, "image_keys.json"), "utf8")),
                   ...require("../src/animations/levelOneAssets.json").map((asset) => asset.key),
                   ...require("../src/pixi/shotTrajectoryAssets.json").map((asset) => asset.key),
+                  ...projectileKeys,
                   ...require("../src/animations/battlefieldEnvironmentAssets.json").map((asset) => asset.key),
                   ...Object.values(require("../src/pixi/battlefieldTextureKeys.ts").FINAL_STATIC_BATTLEFIELD_TEXTURES),
                   ...require("../src/pixi/creaturePortraitAssetKeys.ts").CREATURE_PORTRAIT_ASSET_KEYS,
@@ -163,7 +168,8 @@ const knownImageKeys = (
 // Keep the real revision contract even when CI substitutes the private pixel data.
 const releaseRevisions = Object.fromEntries(
     Object.entries(require("../animation-release.json").files)
-        .filter(([file]) => file.endsWith(".webp"))
+        // Release copies (half-size, Q93) share their master's basename; the fixture stands for the master.
+        .filter(([file]) => file.endsWith(".webp") && !/\/(half_body_atlases|q93_atlases)_v\d+\//.test(file))
         .map(([file, meta]) => [path.basename(file, ".webp"), meta.sha256.slice(0, 16)]),
 );
 

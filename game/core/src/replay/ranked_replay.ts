@@ -11,6 +11,7 @@ import {
 } from "../api/play_protocol";
 import type { AuthoritativeGameSnapshot } from "../game_action_transport";
 import type { SandboxSceneState } from "../scenes/Sandbox";
+import { withRecordedLightningSpinOutcome } from "./lightningSpinOutcome";
 import { SANDBOX_REPLAY_VERSION, type SandboxReplay } from "./sandbox_replay";
 import { shareReplaySnapshot } from "./shareReplaySnapshot";
 
@@ -102,7 +103,7 @@ const parseRankedJournalGameAction = (entry: PlayJournalEntry): GameAction | und
 
 export const parseRankedReplayAction = (entry: PlayJournalEntry): RankedReplayActionRecord | undefined => {
     const parsedEvents = parseJson<GameEvent[]>(entry.eventsJson);
-    const events = Array.isArray(parsedEvents) ? parsedEvents : [];
+    const events = Array.isArray(parsedEvents) ? parsedEvents.map(withRecordedLightningSpinOutcome) : [];
     const hasFightStarted = events.some((event) => event.type === "fight_started");
     // Split Setup now uses START_FIGHT as its augment-lock command, with no fight_started event. Replay
     // parsing must therefore treat BOTH placement completion opcodes as event-authoritative checkpoints:

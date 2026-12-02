@@ -1,3 +1,16 @@
+import { onMacPreferenceChange } from "./macPreferences";
+
+/** Stable per-stack phase for idle and status motion, including recreated ranked units. */
+export function refreshedIdlePhaseRatio(unitId: string, unitName: string): number {
+    const value = `${unitName}:${unitId}`;
+    let hash = 2166136261;
+    for (let index = 0; index < value.length; index += 1) {
+        hash ^= value.charCodeAt(index);
+        hash = Math.imul(hash, 16777619);
+    }
+    return (hash >>> 0) / 0x100000000;
+}
+
 const STORAGE_KEY = "hoc:staggerDuplicateIdle";
 const listeners = new Set<() => void>();
 let enabled = true;
@@ -12,15 +25,29 @@ export const subscribeStaggerDuplicateIdle = (listener: () => void): (() => void
     listeners.add(listener);
     return () => listeners.delete(listener);
 };
-export function setStaggerDuplicateIdle(value: boolean): void {
+const applyStaggerDuplicateIdle = (value: boolean): void => {
     enabled = value;
+    for (const listener of listeners) listener();
+};
+export function setStaggerDuplicateIdle(value: boolean): void {
     try {
         globalThis.localStorage?.setItem(STORAGE_KEY, value ? "1" : "0");
     } catch {
         // The preference still applies for the current session.
     }
-    for (const listener of listeners) listener();
+    applyStaggerDuplicateIdle(value);
 }
+
+onMacPreferenceChange([STORAGE_KEY], () => {
+    try {
+        const stored = globalThis.localStorage?.getItem(STORAGE_KEY);
+        if (stored !== null && stored !== undefined && (stored !== "0") !== enabled) {
+            applyStaggerDuplicateIdle(stored !== "0");
+        }
+    } catch {
+        // Keep the current preference when browser storage is unavailable.
+    }
+});
 
 // Each board owns its ordering. Recreated units retain their slot; removal never
 // renumbers survivors or jumps their phase. The whole registry expires with the board.

@@ -10,9 +10,14 @@ import {
     type PlaySnapshot,
 } from "../api/play_protocol";
 import type { LocalModelOpponentConfig } from "../scenes/LocalModelOpponent";
+import type { GameSoundName } from "./audio/gameSounds";
 
 export const isPlacementMutationAction = (action: Pick<GameAction, "type">): boolean =>
     action.type === "place_unit" || action.type === "delete_unit" || action.type === "split_unit";
+
+/** A ranked split changes the board only when the server accepts it; that is when it is heard. */
+export const acceptedActionSound = (type: PlayActionTypeValue, accepted: boolean): GameSoundName | undefined =>
+    accepted && type === PlayActionType.SPLIT_UNIT ? "split" : undefined;
 
 // These already land on the board before the HTTP round trip. The "Submitting" spinner disabled the
 // next click and re-rendered the whole ranked HUD for every drag, which is the lag players feel
@@ -21,7 +26,9 @@ export const placementActionSkipsSubmitSpinner = (type: PlayActionTypeValue): bo
     type === PlayActionType.PLACE_UNIT ||
     type === PlayActionType.SPLIT_UNIT ||
     type === PlayActionType.DELETE_UNIT ||
-    type === PlayActionType.UNPLACE_UNIT;
+    type === PlayActionType.UNPLACE_UNIT ||
+    type === PlayActionType.PLACE_BARREL ||
+    type === PlayActionType.UNPLACE_BARREL;
 
 // Placement mutations are already applied optimistically by the scene. Replaying their journal record
 // through the combat animation queue adds no visual value and can deadlock that queue while a placement

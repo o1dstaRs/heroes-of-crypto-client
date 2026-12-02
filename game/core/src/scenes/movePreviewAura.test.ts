@@ -12,10 +12,10 @@ const gs = new GridSettings(
     GridConstants.MOVEMENT_DELTA,
     GridConstants.UNIT_SIZE_DELTA,
 );
-const drawer = SandboxDrawer as unknown as { drawAuraAndAttackRanges: (...args: unknown[]) => void };
+const drawer = SandboxDrawer as unknown as { drawAuraRanges: (...args: unknown[]) => void };
 
 test("a landing ghost does not move the active aura away from its real source", () => {
-    const spy = spyOn(drawer, "drawAuraAndAttackRanges").mockImplementation(() => {});
+    const spy = spyOn(drawer, "drawAuraRanges").mockImplementation(() => {});
     const g = new Graphics();
     try {
         for (const [width, height] of [
@@ -53,8 +53,8 @@ test("a landing ghost does not move the active aura away from its real source", 
             SandboxDrawer.drawGameplayVisuals(g, ctx);
             expect(spy).toHaveBeenCalledTimes(1);
             expect(spy.mock.calls[0][1]).toEqual(origin);
-            expect(spy.mock.calls[0][4]).toEqual({ width, height });
-            expect(spy.mock.calls[0][7]).toBe(0.5);
+            expect(spy.mock.calls[0][3]).toEqual({ width, height });
+            expect(spy.mock.calls[0][6]).toBe(0.5);
             ctx.isActiveUnitMoving = true;
             spy.mockClear();
             SandboxDrawer.drawGameplayVisuals(g, ctx);

@@ -2,6 +2,7 @@ import { PIKEMAN_SPEAR_TIPS, PIKEMAN_SPEAR_BUTTS, PIKEMAN_SPEAR_EXTENSION_RATIO 
 import { UnitLoadingPlaceholder } from "./unitLoadingPlaceholder";
 import { glyphScaleX, screenFacing } from "@/pixi/boardMirror";
 import { animationAtlasPrewarmKeys, approvedAnimationAssetKeysForUnit } from "@/pixi/creatureAnimationSettings";
+import { creatureEffectAssetKeys } from "@/pixi/imageAssetTiers";
 import type { TextureLoadOptions } from "../pixi/boardFirstTextureLoads";
 import { isAiSearchSimulating } from "./aiSearchGuard";
 import { initializeUnitPresentationFields } from "./unitPresentationFields";
@@ -53,7 +54,7 @@ import { syncArachnaSpiderLabPalette } from "./ArachnaSpiderLabPalette";
 import { SPIDER_ATTACK_DURATIONS_MS, SPIDER_LAB_GROUND_OFFSET_CELLS } from "./ArachnaSpiderLabMotion";
 import { syncArachnaQueenLabIdle } from "./ArachnaQueenLabIdle";
 import { isQueenBite } from "./ArachnaQueenLabBile";
-import { duplicateIdleOrdinal, duplicateIdleOffsetMs } from "../settings/idleTiming";
+import { duplicateIdleOrdinal, duplicateIdleOffsetMs, refreshedIdlePhaseRatio } from "../settings/idleTiming";
 import { BOAR_LAB_WALK_SCALE_X, BOAR_LAB_WALK_SCALE_Y, syncBoarLabWalkPalette } from "./BoarLabWalkVisuals";
 import {
     GRIFFIN_LAB_WALK_SCALE,
@@ -73,6 +74,11 @@ import { syncMantisLabEyeGlow } from "./MantisLabIdleVisuals";
 import { syncBlackDragonBreathSmoke } from "./BlackDragonBreathSmoke";
 import { blackDragonFireState, syncBlackDragonFireBreath } from "./BlackDragonFireBreath";
 import { MONK_RANGED_FRAMES, MONK_ORB_RELEASE_FRAME } from "./MonkRangedAnimationFrames";
+import {
+    BEHOLDER_SHOT_RELEASE_FRAME,
+    CENTAUR_SPEAR_RELEASE_FRAME,
+    ORC_AXE_RELEASE_FRAME,
+} from "./sandbox/rangedProjectileAssets";
 import { zenaLabIdleFrame } from "./ZenaLabIdle";
 import { TROLL_LAB_WALK_SCALE_X, TROLL_LAB_WALK_SCALE_Y } from "./TrollLabWalkVisuals";
 import { renderedCastlingGripPoint } from "./CastlingGripPoint";
@@ -81,7 +87,7 @@ import { syncUnicornBlindnessLight, UNICORN_BLINDNESS_FLASH_MS } from "./Unicorn
 import { syncUnicornLabWalk } from "./UnicornLabWalkVisuals";
 import { syncCannonWalkPalette, syncCannonWheelDust } from "./TsarCannonLabVisuals";
 import { syncCannonMaterial } from "./TsarCannonMaterial";
-import { syncCannonLabIdle } from "./TsarCannonLabIdle";
+import { CANNON_WHEEL_ATLAS_KEY, cannonWheelFrames, syncCannonLabIdle } from "./TsarCannonLabIdle";
 import {
     CANNON_REACTION_CANVAS_SCALE,
     cannonReactionAnchorY,
@@ -98,6 +104,7 @@ import { syncUnicornLabIdle } from "./UnicornLabIdleVisuals";
 import { syncHydraIdleTail } from "./HydraIdleTailVisuals";
 import { syncHydraCrestFire } from "./HydraCrestFireVisuals";
 import { WaterShieldVisual } from "./WaterShieldVisual";
+import { WATER_SHIELD_RING_BREAK_MS } from "./waterShieldTiming";
 import { playGameSound } from "../ui/audio/gameSounds";
 import { championIdleFrame } from "./ChampionLabIdleMotion";
 import { syncChampionPlume } from "./ChampionLabPlume";
@@ -116,7 +123,6 @@ import {
     Rectangle,
     BlurFilter,
     ColorMatrixFilter,
-    FillGradient,
     Bounds,
     type Filter,
 } from "pixi.js";
@@ -170,6 +176,7 @@ import { ANGEL_LAB_FLIGHT_CANVAS_SCALE, ANGEL_LAB_FLIGHT_ANCHOR_X, angelLabFligh
 import { syncAngelSwordGlow } from "./AngelSwordGlow";
 import { calibratedAngelActionCanvas } from "./AngelActionRegistration";
 import { runtimeAtlasDivider } from "../pixi/runtimeAtlasScale";
+import { authoredFramePoint, authoredPixelsPerTexel, recordAtlasFrameDivider } from "./authoredFramePixels";
 import { syncAngelActionPalette } from "./AngelActionPalette";
 import { syncWyvernLabWalkPalette } from "./WyvernLabWalkPalette";
 import {
@@ -284,6 +291,7 @@ import { applyScavengerHitRegistration, clearScavengerHitRegistration } from "./
 import { staticBattlefieldTextureNameForUnit, TextureType, unitToTextureName } from "@/pixi/PixiUnitsFactory";
 import { legacyBoardChildScaleCompensation } from "@/pixi/boardFit";
 import { CREATURE_SPRITE_ANIMATION_SETTINGS, usesApprovedBaseAnimations } from "@/pixi/creatureAnimationSettings";
+import { animationAtlases as approvedAnimationAtlases } from "../animations/levelOneAtlases";
 import { animationAtlases, AnimationUnitName, type AnimationAtlasMeta } from "../generated/animation_atlases";
 import { images, type ImageKey } from "../imageAssets";
 import { buildAtlasPingPongTiming, AtlasPingPongTiming } from "./atlasAnimationTiming";
@@ -291,21 +299,17 @@ import { ArbalesterIdlePager, arbalesterIdlePages } from "./ArbalesterIdlePager"
 import { abominationIdlePages } from "./AbominationIdlePages";
 import { abominationLabWalkScale, abominationLabWalkAnchorY } from "./AbominationLabRegistration";
 import { syncArbalesterAppearance } from "./ArbalesterAppearance";
-import { CAN_RENDER_FLAG_GRADIENT, personalArmyFlagGradient, personalArmyPresetFor } from "./personalArmyTint";
-import {
-    TEAM_COLOR_GREEN,
-    TEAM_COLOR_RED,
-    TEAM_FLAG_PALETTE_GREEN,
-    TEAM_FLAG_PALETTE_RED,
-    teamColor as resolveTeamColor,
-} from "./teamColors";
+import { battlefieldFlagGradient, personalArmyPresetFor } from "./personalArmyTint";
+import { teamColor as resolveTeamColor } from "./teamColors";
 import { HOC_NUMERIC_FONT_FAMILY } from "../fontFamilies";
+import { battlefieldStackFlag, stackFlagClearance, stackFlagPhase } from "./battlefieldStackFlag";
 import { projectBattlefieldPoint, projectedRectPoints } from "./sandbox/BattlefieldVisualGrid";
 import {
     BATTLEFIELD_CREATURE_CONTOUR_FURNACE_OPACITY,
     getBattlefieldCreatureContourFilter,
     shouldApplyRuntimeBattlefieldContour,
 } from "./BattlefieldCreatureContourFilter";
+import { existingParalysisWashFilter, getParalysisWashFilter } from "./ParalysisWashFilter";
 import { getBattlefieldAlphaHoleFillFilter, shouldFillBattlefieldAlphaHoles } from "./BattlefieldAlphaHoleFillFilter";
 import {
     BATTLEFIELD_CREATURE_FRAMING_CHANGE_EVENT,
@@ -322,6 +326,7 @@ import {
     resolveBattlefieldShadowTuning,
     type BattlefieldShadowTuning,
 } from "../ui/battlefieldShadowTuning";
+import { syncIceStatue } from "./IceStatueFilter";
 import { StunStars, stunBodySway } from "./StunStars";
 import { stunBadgeLayout } from "../ui/stunBadgeTuning";
 import {
@@ -330,6 +335,7 @@ import {
     type CombatStatusFrame,
     type CombatStatusPresentation,
 } from "./sandbox/combatStatusPresentation";
+import { MISS_STEALTH, missStealthOpacity } from "./sandbox/missStealth";
 import { creatureHeadPriorityZone, type CreatureDepthSortCandidate } from "./battlefieldCreatureDepthSort";
 export type TexResolver = (name: string, options?: TextureLoadOptions) => Texture | undefined;
 
@@ -499,28 +505,6 @@ const battlefieldShadowSegmentTextures = (texture: Texture): readonly Texture[] 
     return segments;
 };
 
-const GREEN_ARMY_FLAG_GRADIENT = CAN_RENDER_FLAG_GRADIENT
-    ? new FillGradient({
-          end: { x: 1, y: 0 },
-          textureSpace: "local",
-          colorStops: [
-              { offset: 0, color: TEAM_FLAG_PALETTE_GREEN.edge },
-              { offset: 0.5, color: TEAM_FLAG_PALETTE_GREEN.center },
-              { offset: 1, color: TEAM_FLAG_PALETTE_GREEN.edge },
-          ],
-      })
-    : undefined;
-const RED_ARMY_FLAG_GRADIENT = CAN_RENDER_FLAG_GRADIENT
-    ? new FillGradient({
-          end: { x: 1, y: 0 },
-          textureSpace: "local",
-          colorStops: [
-              { offset: 0, color: TEAM_FLAG_PALETTE_RED.edge },
-              { offset: 0.5, color: TEAM_FLAG_PALETTE_RED.center },
-              { offset: 1, color: TEAM_FLAG_PALETTE_RED.edge },
-          ],
-      })
-    : undefined;
 export interface BattlefieldUnitPreview {
     texture: Texture;
     anchorX: number;
@@ -649,6 +633,29 @@ const RANGED_PROJECTILE_ORIGIN_BY_UNIT: Readonly<Record<string, RangedProjectile
     zena: { forward: 0.31, height: 0.4 },
 };
 const DEFAULT_RANGED_PROJECTILE_ORIGIN: RangedProjectileOriginProfile = { forward: 0.32, height: 0.41 };
+
+/** How far, in cells, a projectile may drift back past its release point before the release moves. */
+const PROJECTILE_RELEASE_BACKWARD_SLACK_CELLS = 0.1;
+
+/**
+ * A weapon held in front of the body (a raised crossbow tip, an Orc's throwing hand) can reach past a target standing
+ * close above or below the shooter: on the projected board a stack one column over and two rows down is barely to
+ * the side on screen. Released from the tip, the projectile flew backwards, over or through the shooter. Slide the
+ * release back along the body-to-weapon line just far enough that it cannot; any other shot keeps its painted point.
+ */
+export function keepProjectileReleaseBehindTarget(
+    release: HoCMath.XY,
+    body: HoCMath.XY,
+    target: HoCMath.XY,
+    slack: number,
+): HoCMath.XY {
+    const reach = Math.abs(release.x - body.x);
+    if (reach < 1e-3) return release;
+    const ahead = (target.x - body.x) * Math.sign(release.x - body.x);
+    if (ahead + slack >= reach) return release;
+    const share = Math.max(0, (ahead + slack) / reach);
+    return { x: body.x + (release.x - body.x) * share, y: body.y + (release.y - body.y) * share };
+}
 
 export function rangedProjectileOriginFromBounds(
     unitName: string,
@@ -880,6 +887,9 @@ const satyrCastCanvasScale = (unitName: string, stateName?: string): number =>
 /** Sword arcs and death use 128px padding per side while retaining the idle pixel scale. */
 export const nomadReactionCanvasScale = (unitName: string, stateName?: string): number =>
     unitName === "Nomad" && /^(death|(?:melee_)?attack(?:_up|_down)?)$/.test(stateName ?? "") ? 1024 / 768 : 1;
+/** Medusa's authored actions keep the standing figure at its original pixel scale inside a larger cel. */
+export const medusaActionCanvasScale = (unitName: string, stateName?: string): number =>
+    unitName === "Medusa" && /^(hit|death|(?:melee_)?attack(?:_up|_down)?)$/.test(stateName ?? "") ? 1024 / 768 : 1;
 // Overhead sword clearance: the unchanged 768px figure occupies 576px of a 1024px cell.
 const BERSERKER_SWORD_IDLE_SCALE = 1024 / 576;
 const isBerserkerAuthoredAction = (unitName: string, state?: string): boolean =>
@@ -999,10 +1009,10 @@ const EFREET_FIRE_IDLE_FRAME_DURATION_MS = 90;
 const EFREET_FIRE_IDLE_IMAGE_KEY = "efreet_idle_atlas_quarter" as const;
 // Match the neutral lab frame's opaque silhouette (386x416) to the canonical figure (529x703).
 // Both canvases are 768px high; transparent padding must not count as creature height.
-const EFREET_LAB_IDLE_SCALE_X = 529 / 386;
-const EFREET_LAB_IDLE_SCALE_Y = 703 / 416;
-const EFREET_FIGURE_SCALE = 0.9;
-const EFREET_LAB_LOWER_FIRE_BASE_Y = 642;
+export const EFREET_LAB_IDLE_SCALE_X = 529 / 386;
+export const EFREET_LAB_IDLE_SCALE_Y = 703 / 416;
+export const EFREET_FIGURE_SCALE = 0.9;
+export const EFREET_LAB_LOWER_FIRE_BASE_Y = 642;
 const EFREET_LAB_DEATH_PLAYBACK_SPEED = 1.25 * 1.15;
 const THIEF_IDLE_BREATH_PERIOD_MS = 2800;
 // Scavenger shares the Orc's stronger full-body breath: a visible rise plus a small chest expansion.
@@ -1154,6 +1164,8 @@ const PEASANT_ATTACK_SUPPORT_FOOT_X: Readonly<Record<string, readonly number[]>>
 // Attacking figures must remain above every normally depth-sorted battlefield creature. Ground shadows
 // deliberately retain their natural board depth so only the acting figure moves to the foreground.
 export const CREATURE_ATTACK_FOREGROUND_Z_INDEX = 8000;
+/** Longest Zena holds her empty-handed throw for the returning chakram: the ranged shot's own abort timeout. */
+export const ZENA_CHAKRAM_HOLD_LIMIT_MS = 10_000;
 // Centaur keeps normal board interpolation while its authored gait uses the accumulated boosts:
 // 25%, then 20%, then 7% (1.25 * 1.2 * 1.07 = 1.605).
 const CENTAUR_WALK_FPS_MULTIPLIER = 1.605;
@@ -1182,6 +1194,7 @@ const PEASANT_DEATH_ADDITIONAL_SPEED_MULTIPLIER = 1.35 * 1.1 * 1.16 * 1.15;
 const SCAVENGER_DEATH_ADDITIONAL_SPEED_MULTIPLIER = 1.12;
 // Preserve the previously approved +20%/+15%, then apply the requested additional +10% on top.
 const PEASANT_ATTACK_ADDITIONAL_SPEED_MULTIPLIER = 1.2 * 1.15 * 1.1;
+const ELF_RANGED_ATTACK_PLAYBACK_RATE = 1.15;
 // Five fixed 240 Hz simulation steps per pose. This removes the alternating 5/6-step dwell that
 // made the horizontal strike look like individual frames were flashing, without materially changing speed.
 export const PEASANT_SIDE_ATTACK_FRAME_DURATION_MS = 1000 / 48;
@@ -1916,17 +1929,6 @@ export function refreshedBoardVisualProfileForUnit(unitName: string): RefreshedB
     return REFRESHED_BOARD_VISUAL_PROFILES[unitName] ?? DEFAULT_REFRESHED_BOARD_VISUAL_PROFILE;
 }
 
-/** Stable per-stack phase: recreated ranked units keep their own breathing rhythm without marching in sync. */
-export function refreshedIdlePhaseRatio(unitId: string, unitName: string): number {
-    const value = `${unitName}:${unitId}`;
-    let hash = 2166136261;
-    for (let index = 0; index < value.length; index += 1) {
-        hash ^= value.charCodeAt(index);
-        hash = Math.imul(hash, 16777619);
-    }
-    return (hash >>> 0) / 0x100000000;
-}
-
 const LEGACY_TALL_MODEL_FOOT_ANCHORS: Readonly<Record<string, Readonly<Record<string, number>>>> = {
     [ORC_UNIT_NAME]: {
         idle: 185 / 192,
@@ -2372,7 +2374,10 @@ function getAnimationStateConfig(
     if (!normalized) return null;
     const resolvedState = resolveAnimationAtlasState(unitName, state);
     const unitStates = animationAtlases[normalized] as unknown as Record<string, AtlasMeta>;
-    const meta = unitStates[resolvedState];
+    const meta =
+        normalized === TROGLODYTE_UNIT_NAME && resolvedState === "walk"
+            ? approvedAnimationAtlases.Troglodyte.walk
+            : unitStates[resolvedState];
     if (!meta) return null;
     const imageKey = atlasImageKeyFromUnitAndState(normalized, resolvedState, footprintWidth, footprintHeight);
     if (!imageKey) return null;
@@ -2394,12 +2399,11 @@ function getAnimationStateConfig(
 // lifetime of the tab. WeakMap ephemeron semantics also allow the value's frame sources to disappear
 // once Pixi releases the parent texture after a scene teardown.
 const atlasFramesCache = new WeakMap<Texture, Map<string, Texture[]>>();
-const ACTIVE_TURN_GOLD_COLOR = 0xffc83d;
 const ACTIVE_TURN_FIRE_FRAME_SIZE = 192;
 const ACTIVE_TURN_FIRE_COLS = 8;
 const ACTIVE_TURN_FIRE_FRAME_COUNT = 64;
 const ACTIVE_TURN_FIRE_FRAME_MS = 1000 / 18;
-const BADGE_FLAG_WAVE_FRAME_MS = 1000 / 20;
+const BADGE_FLAG_WAVE_FRAME_MS = battlefieldStackFlag.wave.frameMs;
 // OPTIONAL lookup on purpose: the effect below is disabled and its 500 KB atlas lives in the
 // review-source Google Drive staging area (over the 120 KB static-image ceiling), so the generated image
 // manifest does not carry the key. A typed property access here made the whole client build demand
@@ -2682,6 +2686,7 @@ function buildAtlasFrames(meta: AtlasMeta, imageSrc: string, imageKey: string, r
                       )
                     : {}),
             });
+            recordAtlasFrameDivider(tex, divider);
             frames.push(tex);
             index++;
         }
@@ -2752,6 +2757,8 @@ interface OneShotAnimState {
     lethalMeleeRecoveryHastened?: boolean;
     externallyDriven?: boolean;
     zenaCatching?: boolean;
+    /** When Zena let go of the chakram and froze on the empty-handed cel (performance.now()). */
+    zenaHeldSinceMs?: number;
     stateName: string;
     /** Keep Blacksmith's resting overlap geometry while its arms/tools move. */
     depthSortBounds?: Readonly<{ x: number; y: number; width: number; height: number }>;
@@ -2851,21 +2858,21 @@ interface BadgeFlagGeometry {
  * same look as a sprite sheet would put a visible hitch wherever the loop rejoined.
  */
 /** Points sampled along the banner to draw the wave. Enough to read as cloth, cheap enough for every unit. */
-const FLAG_WAVE_SEGMENTS = 12;
+const FLAG_WAVE_SEGMENTS = battlefieldStackFlag.wave.segments;
 /** Peak sway at the free edge, as a fraction of the banner's height. */
-const FLAG_WAVE_AMPLITUDE = 0.14;
+const FLAG_WAVE_AMPLITUDE = battlefieldStackFlag.wave.amplitude;
 /** How many wave crests fit across the banner. Just over one reads as cloth rather than a wobbling plank. */
-const FLAG_WAVE_CYCLES = 1.15;
+const FLAG_WAVE_CYCLES = battlefieldStackFlag.wave.cycles;
 /** Radians per second the wave travels — a lazy flag in still dungeon air, not a gale. */
-const FLAG_WAVE_SPEED = 2.6;
+export const FLAG_WAVE_SPEED = battlefieldStackFlag.wave.speed;
 /** Heroes-IV-style count ribbon stays horizontal above the creature. */
 const BATTLEFIELD_FLAG_ROTATION = 0;
 /** Active-turn arrow enlarged by another 50%, independent of its animated breath. */
-export const ACTIVE_TURN_POINTER_SIZE_SCALE = 1.06 * 1.3 * 1.5;
+export const ACTIVE_TURN_POINTER_SIZE_SCALE = battlefieldStackFlag.pointer.sizeScale;
 /** A warm, slightly orange gold that stays legible against both army colours. */
-const ACTIVE_FLAG_GLOW_COLOR = 0xffd05a;
+const ACTIVE_FLAG_GLOW_COLOR = battlefieldStackFlag.pointer.glowColor;
 /** Twice the previous cadence: one complete grow/shrink breath every 1.4 seconds. */
-const ACTIVE_FLAG_GLOW_SPEED = (Math.PI * 2) / 1.4;
+const ACTIVE_FLAG_GLOW_SPEED = (Math.PI * 2) / battlefieldStackFlag.pointer.period;
 let sharedActiveTurnGlowBlurFilter: BlurFilter | null | undefined;
 
 /** One lazily compiled glow filter is enough because exactly one battlefield unit owns the active turn. */
@@ -2892,16 +2899,19 @@ const activeFlagPulse = (timeSeconds: number): number => {
     return cosineBreath * cosineBreath * (3 - 2 * cosineBreath);
 };
 /** Public for regression tests: pointer size and glow share the same restrained 100–108% pulse. */
-export const activeFlagScaleForTime = (timeSeconds: number): number => 1 + activeFlagPulse(timeSeconds) * 0.08;
+export const activeFlagScaleForTime = (timeSeconds: number): number =>
+    1 + activeFlagPulse(timeSeconds) * battlefieldStackFlag.pointer.pulse;
 /** The halo never vanishes completely, so the pointer remains identifiable at the dim pulse phase. */
-export const activeFlagGlowAlphaForTime = (timeSeconds: number): number => 0.32 + activeFlagPulse(timeSeconds) * 0.58;
+export const activeFlagGlowAlphaForTime = (timeSeconds: number): number =>
+    battlefieldStackFlag.pointer.glowMin + activeFlagPulse(timeSeconds) * battlefieldStackFlag.pointer.glowPulse;
 /**
  * Preserve the established two-pixel/13%-of-flag clearance, then add a visible six percent of one board
  * cell (the previous three percent plus the requested extra lift). The flag width is authored as 42% of a
  * cell, so this remains resolution-independent.
  */
 export const activeTurnPointerGap = (flagHeight: number, flagWidth: number): number =>
-    Math.max(2, flagHeight * 0.13) + flagWidth * (0.06 / 0.42);
+    Math.max(battlefieldStackFlag.pointer.minGap, flagHeight * battlefieldStackFlag.pointer.gapHeight) +
+    flagWidth * (battlefieldStackFlag.pointer.liftCells / battlefieldStackFlag.size.width);
 
 /**
  * Stable screen-space top of the amount flag for pointer UI.
@@ -2920,7 +2930,7 @@ export const stableDamagePredictionBadgeScreenTop = (
  * The top edge sways slightly less than the bottom, so the cloth's height breathes instead of the whole
  * banner sliding up and down as a rigid block.
  */
-const FLAG_WAVE_TOP_FACTOR = 0.82;
+const FLAG_WAVE_TOP_FACTOR = battlefieldStackFlag.wave.topFactor;
 
 /**
  * Vertical offset of the cloth at `u` (0 at the pole, 1 at the free edge) for time `t`.
@@ -3029,23 +3039,6 @@ const DODGE_GHOST_LIFE_MS = 300;
 const DODGE_GHOST_ALPHA = 0.35;
 const DODGE_GHOST_TINT = 0xaaffcc; // faint green wash so the trail reads "bullet time", not "unit copy"
 const DODGE_BLUR_STRENGTH = 2.5;
-// Uneven, stable frost deposits around a normalized unit silhouette. Keeping this layout fixed prevents
-// the frozen shell from crawling or pulsing while still avoiding a mechanical, evenly-spaced border.
-const FREEZE_FROST_PATCHES = [
-    [-0.84, -0.95, 0.15],
-    [-0.38, -0.99, 0.11],
-    [0.12, -0.96, 0.17],
-    [0.7, -0.92, 0.13],
-    [0.96, -0.63, 0.14],
-    [0.99, -0.08, 0.17],
-    [0.93, 0.52, 0.12],
-    [0.66, 0.94, 0.17],
-    [0.08, 0.99, 0.12],
-    [-0.46, 0.95, 0.16],
-    [-0.95, 0.6, 0.13],
-    [-0.99, 0.08, 0.18],
-    [-0.94, -0.52, 0.12],
-] as const;
 function dodgeEaseOutCubic(t: number): number {
     const u = 1 - t;
     return 1 - u * u * u;
@@ -3112,9 +3105,9 @@ const NO_TEAM_ROSTER_COLOR = 0xd0d0d0;
  * the opaque blades are narrower than the cloth and disappear completely behind it, so enlarge the
  * source canvas until the actual tips and hilts clearly protrude on the battlefield.
  */
-const RESPOND_EMBLEM_CANVAS_SCALE = 2.25;
+const RESPOND_EMBLEM_CANVAS_SCALE = battlefieldStackFlag.statuses.respondSide;
 /** Selected mockup variant: compress only the crossed-swords emblem vertically by 20%. */
-const RESPOND_EMBLEM_HEIGHT_SCALE = 0.8;
+const RESPOND_EMBLEM_HEIGHT_SCALE = battlefieldStackFlag.statuses.respondHeight;
 /** Longest a melee swing may continue once its own attacker is already dead, before the death clip. */
 const LETHAL_MELEE_FOLLOW_THROUGH_MS = 150;
 
@@ -3251,9 +3244,15 @@ export class RenderableUnit extends Unit {
     private waterShieldAuraDrawState?: ContinuousEffectDrawState;
     private whirlpoolAura?: Graphics;
     private whirlpoolAuraDrawState?: ContinuousEffectDrawState;
-    private freezeCrust?: Graphics;
-    private freezeCrustDrawState?: ContinuousEffectDrawState;
-    private freezeLight?: Graphics;
+    private frozenPose?: {
+        texture: Texture;
+        anchorX: number;
+        anchorY: number;
+        scaleX: number;
+        scaleY: number;
+        rotation: number;
+        releaseTexture?: () => void;
+    };
     private waterShieldWasActive = false;
     private waterShieldBreakStartMs?: number;
     private waterShieldBreakGfx?: Graphics;
@@ -3267,6 +3266,7 @@ export class RenderableUnit extends Unit {
     private currentRecoilY = 0;
     private effectFlashStartMs = 0;
     private effectFlashColor = 0x2a0a3a;
+    private missStealthStartMs?: number;
     private dodgeAnim?: DodgeAnimState;
     private dodgeBlurFilter?: BlurFilter | null;
     private pixiSpells: PixiRenderableSpell[] = [];
@@ -3356,9 +3356,7 @@ export class RenderableUnit extends Unit {
         ru.waterShieldAuraDrawState = undefined;
         ru.whirlpoolAura = undefined;
         ru.whirlpoolAuraDrawState = undefined;
-        ru.freezeCrust = undefined;
-        ru.freezeCrustDrawState = undefined;
-        ru.freezeLight = undefined;
+        ru.frozenPose = undefined;
         ru.waterShieldBreakGfx = undefined;
         ru.waterShieldBreakStartMs = undefined;
         ru.waterShieldWasActive = false;
@@ -3369,6 +3367,7 @@ export class RenderableUnit extends Unit {
         ru.currentRecoilY = 0;
         ru.effectFlashStartMs = 0;
         ru.effectFlashColor = 0x2a0a3a;
+        ru.missStealthStartMs = undefined;
         ru.dodgeAnim = undefined;
         ru.dodgeBlurFilter = undefined;
         ru.silhouetteShadow = undefined;
@@ -3562,7 +3561,9 @@ export class RenderableUnit extends Unit {
         const name = this.getName();
         const width = this.getFootprintWidth();
         const height = this.getFootprintHeight();
-        const keys = approvedAnimationAssetKeysForUnit(name).filter((key) => /_(idle|default)_/.test(key));
+        const keys = [...approvedAnimationAssetKeysForUnit(name), ...creatureEffectAssetKeys(name)].filter((key) =>
+            /_(idle|default)_/.test(key),
+        );
         const resting = getDefaultAnimationConfig(name, width, height);
         if (resting) keys.push(resting.imageKey);
         // The native idle pager waits for this independently resident neutral pose before it starts.
@@ -3620,6 +3621,7 @@ export class RenderableUnit extends Unit {
         if (!this.animationAssetsRequested) {
             this.animationAssetsRequested = true;
             for (const key of approvedAnimationAssetKeysForUnit(props.name)) this.texResolver(key);
+            for (const key of creatureEffectAssetKeys(props.name)) this.texResolver(key);
         }
         // --- sprite ---
         if (!this.sprite) {
@@ -3656,8 +3658,15 @@ export class RenderableUnit extends Unit {
         if (hasAuthoredIdle && !this.selectionAnimFrames?.length) {
             this.startSelectionAnimationInternal();
         }
+        const frozen =
+            this.getDisplayedAmount() > 0 ? this.hasPresentedStatus("Freeze") : this.frozenPose !== undefined;
+        if (!frozen && this.frozenPose) {
+            this.takeFrozenTextureLease()?.();
+            this.frozenPose = undefined;
+        }
         // Select the current idle/special texture before measuring it and applying its authored anchor.
         this.stepSelectionAnimation(now);
+        if (this.frozenPose) this.sprite.texture = this.frozenPose.texture;
         const showingOrcBattleCry =
             props.name === ORC_UNIT_NAME && this.isShowingOrcBattleCryFrame && !this.walkAnim && !this.oneShotAnim;
         const showingScavengerFlourish =
@@ -4188,10 +4197,15 @@ export class RenderableUnit extends Unit {
         if (this.sprite.visible !== spriteVisible) this.sprite.visible = spriteVisible;
         // Units with the "Hidden" buff (e.g. White Tiger) are drawn semi-transparent as a cue.
         const isHidden = this.hasBuffActive("Hidden");
-        const normalSpriteAlpha = isHidden ? 0.4 : 1;
-        const spriteAlpha = this.visualMode === "ghost" ? 0.25 : normalSpriteAlpha;
+        const normalSpriteAlpha = isHidden && !frozen ? 0.4 : 1;
+        const missAge = now - (this.missStealthStartMs ?? Number.NEGATIVE_INFINITY);
+        const missOpacity =
+            missAge < MISS_STEALTH.durationMs && !frozen && !this.isPlayingOneShotAnimation("death")
+                ? missStealthOpacity(missAge)
+                : 1;
+        const spriteAlpha = this.visualMode === "ghost" ? 0.25 : normalSpriteAlpha * missOpacity;
         if (this.sprite.alpha !== spriteAlpha) this.sprite.alpha = spriteAlpha;
-        const spriteTint = this.currentEffectTint(now);
+        const spriteTint = frozen ? 0xffffff : this.currentEffectTint(now);
         if (this.sprite.tint !== spriteTint) this.sprite.tint = spriteTint;
         // Revealed opponents retain their full colour; team flags distinguish the two armies.
         // Retire the experimental shared colour grade. The purpose-built contour pass below is deliberately
@@ -4220,15 +4234,17 @@ export class RenderableUnit extends Unit {
                   )
                 : undefined;
         const installedFilters = this.sprite.filters ?? EMPTY_FILTERS;
+        // Paralysis lifts the creature a little toward white (it replaced an electric ring on the floor).
+        const paralysisWashed = !frozen && this.isParalysisWashShown();
         const desiredFilters = reconcileManagedSpriteFilters<Filter>(
             installedFilters,
             retiredBattlefieldStyleFilter,
             retiredBattlefieldAlphaHoleFillFilter,
             retiredBattlefieldContourFilter,
-            undefined,
+            paralysisWashed ? getParalysisWashFilter() : existingParalysisWashFilter(),
             runtimeAlphaHoleFillFilter,
             runtimeContourFilter,
-            false,
+            paralysisWashed,
         );
         this.battlefieldAlphaHoleFillFilter = runtimeAlphaHoleFillFilter;
         this.battlefieldContourFilter = runtimeContourFilter;
@@ -4237,6 +4253,27 @@ export class RenderableUnit extends Unit {
             this.sprite.filters = desiredFilters.length ? desiredFilters : null;
         }
         this.syncCreaturePalette(now, true);
+        if (frozen) {
+            const sprite = this.sprite;
+            const pose = (this.frozenPose ??= {
+                texture: sprite.texture,
+                anchorX: sprite.anchor.x,
+                anchorY: sprite.anchor.y,
+                scaleX: sprite.scale.x / (battlefieldPerspectiveScale * screenSizeCompensation.x),
+                scaleY: sprite.scale.y / (battlefieldPerspectiveScale * screenSizeCompensation.y),
+                rotation: sprite.rotation,
+                releaseTexture:
+                    this.arbalesterIdlePager?.retainDisplayedFrame(sprite.texture) ??
+                    this.abominationIdlePager?.retainDisplayedFrame(sprite.texture),
+            });
+            this.restoreFrozenPose(
+                pose.scaleX * battlefieldPerspectiveScale * screenSizeCompensation.x,
+                pose.scaleY * battlefieldPerspectiveScale * screenSizeCompensation.y,
+            );
+            shadowReferenceAnchorX = pose.anchorX;
+            shadowReferenceAnchorY = pose.anchorY;
+        }
+        syncIceStatue(this.sprite, frozen);
         if (props.name === "Black Dragon") {
             syncBlackDragonFireBreath(
                 this.sprite,
@@ -4252,11 +4289,13 @@ export class RenderableUnit extends Unit {
         // Wolf's idle is rendered by a filter. Always project its opaque canonical figure,
         // independently of the filtered display texture or any previous animation carrier.
         const shadowSourceTexture =
-            props.name === WOLF_UNIT_NAME && !this.walkAnim && !this.oneShotAnim
+            this.frozenPose?.texture ??
+            (props.name === WOLF_UNIT_NAME && !this.walkAnim && !this.oneShotAnim
                 ? canonicalShadowReferenceTexture
-                : battlefieldShadowSourceForUnit(props.name, shadowReferenceTexture, currentTexture);
+                : battlefieldShadowSourceForUnit(props.name, shadowReferenceTexture, currentTexture));
         if (!this.silhouetteShadow) {
             this.silhouetteShadow = new Sprite(shadowSourceTexture);
+            this.silhouetteShadow.label = "creature-cast-shadow";
             this.silhouetteShadow.anchor.set(shadowReferenceAnchorX, shadowReferenceAnchorY);
             this.silhouetteShadow.tint = 0x000000;
             this.silhouetteShadow.blendMode = "multiply";
@@ -4314,6 +4353,7 @@ export class RenderableUnit extends Unit {
             this.silhouetteShadowSegments = battlefieldShadowSegmentTextures(shadowSourceTexture).map(
                 (texture, index) => {
                     const segment = new Sprite(texture);
+                    segment.label = "creature-cast-shadow-band";
                     // Anchors outside 0..1 place all four cropped sprites around the same original centre.
                     segment.anchor.set(
                         BATTLEFIELD_SHADOW_SEGMENT_COUNT * shadowReferenceAnchorX - index,
@@ -4448,6 +4488,7 @@ export class RenderableUnit extends Unit {
 
         if (!this.shadow) {
             this.shadow = new Graphics();
+            this.shadow.label = "creature-contact-shadow";
             if (!worldRoot.sortableChildren) worldRoot.sortableChildren = true;
             this.shadow.zIndex = 4000 - pos.y - 0.5; // Slightly below sprite
             worldRoot.addChild(this.shadow);
@@ -5001,8 +5042,6 @@ export class RenderableUnit extends Unit {
         if (this.stunStars) this.stunStars.root.zIndex = depth + 1.05;
         // Response swords are a local badge child; their layer is controlled by child order, not world depth.
         if (this.respondContainer) this.respondContainer.zIndex = 0;
-        if (this.freezeCrust) this.freezeCrust.zIndex = depth + 0.5;
-        if (this.freezeLight) this.freezeLight.zIndex = depth + 0.55;
         if (this.waterShieldBreakGfx) this.waterShieldBreakGfx.zIndex = depth + 0.6;
         this.waterShieldVisual?.setDepth(depth);
         for (const ghost of this.dodgeAnim?.ghosts ?? []) ghost.sprite.zIndex = depth - 1;
@@ -5100,15 +5139,6 @@ export class RenderableUnit extends Unit {
             this.whirlpoolAura.visible = false;
         }
 
-        // Freeze (Blacksmith's "Freeze" status): an ice crust encasing the unit, over the icy tint.
-        if (this.getDisplayedAmount() > 0 && this.hasPresentedStatus("Freeze")) {
-            this.updateFreezeCrust(worldRoot, gs, pos, now);
-        } else {
-            if (this.freezeCrust) this.freezeCrust.visible = false;
-            if (this.freezeLight) this.freezeLight.visible = false;
-        }
-        // The shield is permanent until it absorbs a hit, so a still-alive unit losing the buff means it
-        // just broke — kick off the one-shot dissolve burst at that instant.
         if (this.waterShieldWasActive && !waterShieldActive && this.getDisplayedAmount() > 0) {
             this.waterShieldBreakStartMs = now;
             RenderableUnit.onWaterShieldDissolve(this);
@@ -5294,170 +5324,6 @@ export class RenderableUnit extends Unit {
             });
         }
     }
-    private updateFreezeCrust(worldRoot: Container, gs: GridSettings, pos: HoCMath.XY, nowMs: number): void {
-        if (!this.freezeCrust) {
-            this.freezeCrust = new Graphics();
-            if (!worldRoot.sortableChildren) worldRoot.sortableChildren = true;
-            worldRoot.addChild(this.freezeCrust);
-        } else if (this.freezeCrust.parent !== worldRoot) {
-            worldRoot.addChild(this.freezeCrust);
-        }
-        // Sit just above the sprite so the frost reads as a shell over the unit (below the badge at +1).
-        this.freezeCrust.zIndex = 4000 - pos.y + 0.5;
-        this.freezeCrust.visible = true;
-
-        const cell = gs.getCellSize();
-        const footprintWidth = this.getFootprintWidth();
-        const footprintHeight = this.getFootprintHeight();
-        const drawState = (this.freezeCrustDrawState ??= newContinuousEffectDrawState());
-        if (!shouldRedrawContinuousEffect(drawState, nowMs, pos, cell, footprintWidth, footprintHeight)) {
-            if (this.freezeLight) {
-                this.freezeLight.zIndex = 4000 - pos.y + 0.55;
-                this.freezeLight.visible = true;
-            }
-            return;
-        }
-        // The pane covers the body, so its two half-extents follow the two footprint sides. Everything the
-        // frost DECORATES with (stroke widths, glint and spark sizes) keeps one scalar taken from the
-        // shorter side: those are thicknesses, not extents, and must not stretch with the pane.
-        const halfWidth = cell * footprintEffectExtent(0.56, 1.02, footprintWidth);
-        const halfHeight = cell * footprintEffectExtent(0.56, 1.02, footprintHeight);
-        const half = Math.min(halfWidth, halfHeight);
-        const t = nowMs / 1000;
-        const shimmer = 0.5 + 0.5 * Math.sin(t * 1.6);
-        const ice = 0xbfe8ff;
-        const iceBright = 0xeaf7ff;
-        const g = this.freezeCrust;
-        g.clear();
-
-        // A softly rounded frozen pane, with a second diffuse rim that gives the shell some thickness.
-        const corner = half * 0.18;
-        g.roundRect(pos.x - halfWidth, pos.y - halfHeight, halfWidth * 2, halfHeight * 2, corner)
-            .fill({ color: ice, alpha: 0.08 + 0.035 * shimmer })
-            .stroke({ color: iceBright, alpha: 0.44 + 0.08 * shimmer, width: 1.4 });
-        const rimInset = half * 0.045;
-        g.roundRect(
-            pos.x - halfWidth + rimInset,
-            pos.y - halfHeight + rimInset,
-            (halfWidth - rimInset) * 2,
-            (halfHeight - rimInset) * 2,
-            corner * 0.82,
-        ).stroke({ color: ice, alpha: 0.2 + 0.05 * shimmer, width: half * 0.055 });
-
-        // Frost collects in short, bowed deposits along the edge. Rounded strokes avoid both the old sharp
-        // wedges and a ring of circular blobs; only their shared translucency shimmers.
-        for (let i = 0; i < FREEZE_FROST_PATCHES.length; i++) {
-            const [nx, ny, normalizedRadius] = FREEZE_FROST_PATCHES[i];
-            const len = Math.hypot(nx, ny) || 1;
-            const outwardX = nx / len;
-            const outwardY = ny / len;
-            const perpendicularX = -outwardY;
-            const perpendicularY = outwardX;
-            const side = (((i * 5) % 7) - 3) / 3;
-            const radius = half * normalizedRadius;
-            const baseX = pos.x + nx * halfWidth;
-            const baseY = pos.y + ny * halfHeight;
-            const startX = baseX - perpendicularX * radius * (0.9 + Math.abs(side) * 0.15);
-            const startY = baseY - perpendicularY * radius * (0.9 + Math.abs(side) * 0.15);
-            const endX = baseX + perpendicularX * radius * (0.78 - side * 0.08);
-            const endY = baseY + perpendicularY * radius * (0.78 - side * 0.08);
-            g.moveTo(startX, startY).quadraticCurveTo(
-                baseX - outwardX * radius * (0.38 + Math.abs(side) * 0.08),
-                baseY - outwardY * radius * (0.38 + Math.abs(side) * 0.08),
-                endX,
-                endY,
-            );
-        }
-        g.stroke({
-            color: ice,
-            alpha: 0.22 + 0.06 * shimmer,
-            width: half * 0.065,
-            cap: "round",
-            join: "round",
-        });
-
-        // Fine, bent frost veins grow inward from selected deposits. Small side branches break up the radial
-        // pattern without producing filled wedges or sharp triangular silhouettes.
-        for (let i = 0; i < FREEZE_FROST_PATCHES.length; i += 2) {
-            const [nx, ny] = FREEZE_FROST_PATCHES[i];
-            const len = Math.hypot(nx, ny) || 1;
-            const outwardX = nx / len;
-            const outwardY = ny / len;
-            const perpendicularX = -outwardY;
-            const perpendicularY = outwardX;
-            const startX = pos.x + nx * halfWidth;
-            const startY = pos.y + ny * halfHeight;
-            const depth = half * (0.2 + (i % 3) * 0.035);
-            const bend = half * ((((i * 5) % 7) - 3) * 0.018);
-            const midX = startX - outwardX * depth * 0.55 + perpendicularX * bend;
-            const midY = startY - outwardY * depth * 0.55 + perpendicularY * bend;
-            const tipX = startX - outwardX * depth - perpendicularX * bend * 0.6;
-            const tipY = startY - outwardY * depth - perpendicularY * bend * 0.6;
-            const branchSide = i % 4 === 0 ? 1 : -1;
-            g.moveTo(startX, startY).lineTo(midX, midY).lineTo(tipX, tipY);
-            g.moveTo(midX, midY).lineTo(
-                midX - outwardX * half * 0.07 + perpendicularX * half * 0.09 * branchSide,
-                midY - outwardY * half * 0.07 + perpendicularY * half * 0.09 * branchSide,
-            );
-        }
-        g.stroke({ color: iceBright, alpha: 0.3 + 0.1 * shimmer, width: 1, cap: "round", join: "round" });
-
-        // Three restrained highlights pulse in place instead of orbiting around the unit.
-        for (let i = 0; i < 3; i++) {
-            const [nx, ny] = FREEZE_FROST_PATCHES[i * 4 + 1];
-            const glintX = pos.x + nx * halfWidth * 0.82;
-            const glintY = pos.y + ny * halfHeight * 0.82;
-            const twinkle = 0.5 + 0.5 * Math.sin(t * 3.2 + i * 2.3);
-            const glintRadius = half * (0.018 + 0.008 * twinkle);
-            g.moveTo(glintX - glintRadius, glintY).lineTo(glintX + glintRadius, glintY);
-            g.moveTo(glintX, glintY - glintRadius).lineTo(glintX, glintY + glintRadius);
-            g.stroke({ color: iceBright, alpha: 0.35 + 0.4 * twinkle, width: 1, cap: "round" });
-        }
-
-        // --- play of light INSIDE the ice ---
-        // A separate additive layer so these read as luminous refractions rather than paint: a slow sheen
-        // rakes across the frozen pane while a handful of caustic sparks drift and breathe deep in the shell.
-        if (!this.freezeLight) {
-            this.freezeLight = new Graphics();
-            this.freezeLight.blendMode = "add";
-            if (!worldRoot.sortableChildren) worldRoot.sortableChildren = true;
-            worldRoot.addChild(this.freezeLight);
-        } else if (this.freezeLight.parent !== worldRoot) {
-            worldRoot.addChild(this.freezeLight);
-        }
-        // Just above the crust (+0.5), still below the badge (+1).
-        this.freezeLight.zIndex = 4000 - pos.y + 0.55;
-        this.freezeLight.visible = true;
-        const gl = this.freezeLight;
-        gl.clear();
-
-        // Caustic sparks: soft points of light, each wandering an independent slow path and breathing on its
-        // own cycle. Held well inside the pane (±0.46·half) so they read as refractions within the ice.
-        for (let i = 0; i < 4; i++) {
-            const cx = pos.x + Math.sin(t * (0.55 + i * 0.17) + i * 1.7) * halfWidth * 0.46;
-            const cy = pos.y + Math.cos(t * (0.63 + i * 0.13) + i * 2.6) * halfHeight * 0.46;
-            const breathe = 0.5 + 0.5 * Math.sin(t * (1.1 + i * 0.4) + i * 1.3);
-            const r = half * (0.05 + 0.035 * breathe);
-            gl.circle(cx, cy, r).fill({ color: ice, alpha: 0.05 + 0.06 * breathe });
-            gl.circle(cx, cy, r * 0.45).fill({ color: 0xffffff, alpha: 0.05 + 0.11 * breathe });
-        }
-
-        // A glancing sheen rakes across the pane on a loop — brightest mid-pass, fading to nothing at the
-        // ends (which also hides the instant its tips would cross the rounded corners). The bar lies along
-        // the main diagonal and travels perpendicular to its own length.
-        const sweepPhase = (t % 4.6) / 4.6;
-        const sweepPos = -1 + 2 * sweepPhase;
-        const sweepFade = Math.sin(sweepPhase * Math.PI);
-        const sweepCx = pos.x + sweepPos * halfWidth * 0.72;
-        const sweepCy = pos.y - sweepPos * halfHeight * 0.72;
-        const sweepArm = half * 0.44;
-        gl.moveTo(sweepCx - sweepArm, sweepCy - sweepArm)
-            .lineTo(sweepCx + sweepArm, sweepCy + sweepArm)
-            .stroke({ color: ice, alpha: 0.2 * sweepFade, width: half * 0.06, cap: "round" });
-        gl.moveTo(sweepCx - sweepArm * 0.82, sweepCy - sweepArm * 0.82)
-            .lineTo(sweepCx + sweepArm * 0.82, sweepCy + sweepArm * 0.82)
-            .stroke({ color: 0xffffff, alpha: 0.26 * sweepFade, width: 1.4, cap: "round" });
-    }
     private updateWaterShieldBreak(worldRoot: Container, gs: GridSettings, pos: HoCMath.XY, nowMs: number): void {
         if (this.waterShieldBreakStartMs === undefined) return;
         // A later shot can already have killed the model. The first shield rupture belongs to the
@@ -5477,7 +5343,7 @@ export class RenderableUnit extends Unit {
             }
             return;
         }
-        const DURATION_MS = 550;
+        const DURATION_MS = WATER_SHIELD_RING_BREAK_MS;
         const elapsed = nowMs - this.waterShieldBreakStartMs;
         if (elapsed >= DURATION_MS || this.getDisplayedAmount() <= 0) {
             if (this.waterShieldBreakGfx) this.waterShieldBreakGfx.visible = false;
@@ -5756,11 +5622,7 @@ export class RenderableUnit extends Unit {
             : 1;
     }
     private medusaLabCanvasScale(state = this.oneShotAnim?.stateName): number {
-        return this.creatureAnimationLabPreviewEnabled &&
-            this.getName() === "Medusa" &&
-            (state === "hit" || state === "death" || /^(?:melee_)?attack(?:_up|_down)?$/.test(state ?? ""))
-            ? 1024 / 768
-            : 1;
+        return this.creatureAnimationLabPreviewEnabled ? medusaActionCanvasScale(this.getName(), state) : 1;
     }
     private medusaLabAnimationConfig(state = "idle"): UnitAtlasConfig | null {
         if (!this.creatureAnimationLabPreviewEnabled || this.getName() !== "Medusa") return null;
@@ -6545,6 +6407,7 @@ export class RenderableUnit extends Unit {
         this.stepSelectionAnimation();
     }
     public stepSelectionAnimation(now = performance.now()): void {
+        if (this.frozenPose) return;
         this.syncCreaturePalette(now);
         // The redrawn cannon loop owns its complete sprite and must not be reset to static idle.
         if (this.creatureAnimationLabPreviewEnabled && this.getName() === "Tsar Cannon") return;
@@ -7686,6 +7549,36 @@ export class RenderableUnit extends Unit {
             this.battlefieldAlphaHoleFillFilter = undefined;
         }
     }
+    private walkCadence(
+        unitName: string,
+        gaitFrameCount: number,
+    ): { frameDistance: number; cadenceFrameCount: number } {
+        // Medusa's 0.9 multiplier is the user's explicit 10% cadence reduction;
+        // board travel speed and the shared cadence for other creatures stay unchanged.
+        const cadenceSpeed =
+            unitName === "Harpy"
+                ? HARPY_FLIGHT_CADENCE_SPEED
+                : this.creatureAnimationLabPreviewEnabled
+                  ? unitName === "Fairy" || unitName === "Angel"
+                      ? FAIRY_LAB_WALK_SPEED
+                      : unitName === "Valkyrie"
+                        ? VALKYRIE_LAB_FLIGHT_SPEED
+                        : unitName === "Medusa"
+                          ? 0.9
+                          : unitName === "Frenzied Boar"
+                            ? 1.15
+                            : 1
+                  : 1;
+        // Behemoth's original 40 cels combine five gaits with three mouth cycles.
+        const cadenceFrameCount =
+            unitName === "Behemoth" && this.creatureAnimationLabPreviewEnabled
+                ? BEHEMOTH_LAB_WALK_BODY_FRAME_COUNT
+                : gaitFrameCount;
+        return {
+            frameDistance: CREATURE_WALK_CYCLE_DISTANCE_CELLS / cadenceSpeed / cadenceFrameCount,
+            cadenceFrameCount,
+        };
+    }
     public setBoardWalkDistanceCells(distanceCells: number): void {
         const anim = this.walkAnim;
         if (!anim || !this.sprite || this.oneShotAnim) return;
@@ -7712,28 +7605,7 @@ export class RenderableUnit extends Unit {
         const gaitFrameCount = anim.loopEndFrame - anim.loopStartFrame + 1;
         if (gaitFrameCount <= 0) return;
         const unitName = this.getUnitProperties().name;
-        // Medusa's 0.9 multiplier is the user's explicit 10% cadence reduction;
-        // board travel speed and the shared cadence for other creatures stay unchanged.
-        const cadenceSpeed =
-            unitName === "Harpy"
-                ? HARPY_FLIGHT_CADENCE_SPEED
-                : this.creatureAnimationLabPreviewEnabled
-                  ? unitName === "Fairy" || unitName === "Angel"
-                      ? FAIRY_LAB_WALK_SPEED
-                      : unitName === "Valkyrie"
-                        ? VALKYRIE_LAB_FLIGHT_SPEED
-                        : unitName === "Medusa"
-                          ? 0.9
-                          : unitName === "Frenzied Boar"
-                            ? 1.15
-                            : 1
-                  : 1;
-        // Behemoth's original 40 cels combine five gaits with three mouth cycles.
-        const cadenceFrameCount =
-            unitName === "Behemoth" && this.creatureAnimationLabPreviewEnabled
-                ? BEHEMOTH_LAB_WALK_BODY_FRAME_COUNT
-                : gaitFrameCount;
-        const frameDistance = CREATURE_WALK_CYCLE_DISTANCE_CELLS / cadenceSpeed / cadenceFrameCount;
+        const { frameDistance, cadenceFrameCount } = this.walkCadence(unitName, gaitFrameCount);
         const gaitDistance = Math.max(0, safeDistance - anim.gaitStartDistanceCells);
         anim.gaitDistanceCells = gaitDistance;
         const absoluteGaitFrame = Math.floor(gaitDistance / frameDistance + 1e-9);
@@ -7869,6 +7741,7 @@ export class RenderableUnit extends Unit {
         }
     }
     private syncCreaturePalette(now = performance.now(), valkyrieScaleWasReset = false): void {
+        if (this.frozenPose) return;
         if (this.sprite && this.getName() === "Angel") {
             const action = this.oneShotAnim;
             const frames = action?.frames ?? this.walkAnim?.frames ?? this.selectionAnimFrames;
@@ -7912,7 +7785,7 @@ export class RenderableUnit extends Unit {
                 this.walkAnim
                     ? ((this.walkAnim.gaitDistanceCells ?? 0) / CREATURE_WALK_CYCLE_DISTANCE_CELLS) * Math.PI * 2
                     : undefined,
-                enabled ? this.texResolver("tsar_cannon_bronze_v14_walk_atlas") : undefined,
+                enabled ? this.texResolver(CANNON_WHEEL_ATLAS_KEY) : undefined,
                 this.oneShotAnim
                     ? {
                           stateName: this.oneShotAnim.stateName,
@@ -9046,7 +8919,24 @@ export class RenderableUnit extends Unit {
         if (texture) this.sprite.texture = texture;
         if (this.getName() === "Manticore" || this.getName() === "Wyvern") this.syncCreaturePalette();
     }
+    private oneShotTickScale(): number {
+        const name = this.getName();
+        const state = this.oneShotAnim?.stateName;
+        return this.oneShotAnim?.authoredRealTime ||
+            (name === WANDERING_MAGE_UNIT_NAME && isWanderingMageAuthoredAction(state)) ||
+            (name === BLACKSMITH_UNIT_NAME && isBlacksmithAuthoredAction(state)) ||
+            (name === ORC_UNIT_NAME && isOrcAuthoredAction(state)) ||
+            (this.scavengerLabAnimationsEnabled && SCAVENGER_LAB_ACTIONS.includes(state ?? "")) ||
+            (state === "hit" && (name === PEASANT_UNIT_NAME || name === SQUIRE_UNIT_NAME)) ||
+            (name === SQUIRE_UNIT_NAME && isSquireSpriteAttack(state)) ||
+            (name === TROGLODYTE_UNIT_NAME && isTroglodyteSpriteAttack(state))
+            ? 4
+            : 1;
+    }
     public stepSpawnAnimation(dt: number): void {
+        const frozen = this.frozenPose;
+        const scaleX = frozen ? this.sprite?.scale.x : undefined;
+        const scaleY = frozen ? this.sprite?.scale.y : undefined;
         const mayChangeSpriteBounds = !!this.spawnAnim || !!this.walkAnim || !!this.oneShotAnim;
         // --- Spawn animation ---
         if (this.spawnAnim && this.sprite && this.shadow && this.sprite.parent && dt) {
@@ -9121,28 +9011,15 @@ export class RenderableUnit extends Unit {
         // so dt*1000 represents only one quarter of real elapsed milliseconds. Most older one-shots
         // were tuned around that legacy clock. Approved reactions and authored attacks use real milliseconds
         // and compensate here so their on-screen cadence matches the authored previews.
-        const oneShotRealTimeScale =
-            this.oneShotAnim?.authoredRealTime ||
-            (this.getUnitProperties().name === WANDERING_MAGE_UNIT_NAME &&
-                isWanderingMageAuthoredAction(this.oneShotAnim?.stateName)) ||
-            (this.getUnitProperties().name === BLACKSMITH_UNIT_NAME &&
-                isBlacksmithAuthoredAction(this.oneShotAnim?.stateName)) ||
-            (this.getUnitProperties().name === ORC_UNIT_NAME && isOrcAuthoredAction(this.oneShotAnim?.stateName)) ||
-            (this.scavengerLabAnimationsEnabled && SCAVENGER_LAB_ACTIONS.includes(this.oneShotAnim?.stateName ?? "")) ||
-            (this.oneShotAnim?.stateName === "hit" &&
-                (this.getUnitProperties().name === PEASANT_UNIT_NAME ||
-                    this.getUnitProperties().name === SQUIRE_UNIT_NAME)) ||
-            (this.getUnitProperties().name === SQUIRE_UNIT_NAME && isSquireSpriteAttack(this.oneShotAnim?.stateName)) ||
-            (this.getUnitProperties().name === TROGLODYTE_UNIT_NAME &&
-                isTroglodyteSpriteAttack(this.oneShotAnim?.stateName))
-                ? 4
-                : 1;
-        this.stepOneShotAnimation(dt * 1000 * oneShotRealTimeScale);
+        this.stepOneShotAnimation(dt * 1000 * this.oneShotTickScale());
         if (
             this.creatureAnimationLabPreviewEnabled &&
             (this.getName() === "Fairy" || this.getName() === "Valkyrie" || this.getName() === "Manticore")
         )
             this.syncCreaturePalette();
+        if (frozen === this.frozenPose && scaleX !== undefined && scaleY !== undefined) {
+            this.restoreFrozenPose(scaleX, scaleY);
+        }
         if (mayChangeSpriteBounds) this.depthSortBoundsAreCurrent = false;
     }
     private stopSelectionAnimationInternal(): void {
@@ -9290,6 +9167,7 @@ export class RenderableUnit extends Unit {
                 // This released cel has an empty hand. Keep it until the returning disc arrives.
                 throwing.externallyDriven = true;
                 throwing.elapsed = 0;
+                throwing.zenaHeldSinceMs = performance.now();
             }
             onRelease();
         };
@@ -9306,6 +9184,7 @@ export class RenderableUnit extends Unit {
         anim.frameIndex = 0;
         anim.elapsed = 0;
         anim.externallyDriven = false;
+        anim.zenaHeldSinceMs = undefined;
         anim.projectileReleaseFrame = undefined;
         anim.projectileRelease = undefined;
         this.applyOneShotFrame(anim);
@@ -9332,7 +9211,9 @@ export class RenderableUnit extends Unit {
                     : "Dryad Lab";
         const meta = animationAtlases[unitKey]?.[this.oneShotAnim.stateName];
         return typeof meta?.projectileLength === "number"
-            ? (meta.projectileLength * Math.abs(this.sprite.scale.x)) / this.zenaSideWidthScale()
+            ? (meta.projectileLength * Math.abs(this.sprite.scale.x)) /
+                  authoredPixelsPerTexel(this.sprite.texture) /
+                  this.zenaSideWidthScale()
             : undefined;
     }
     public getElfLabFreeShotTarget(origin: HoCMath.XY, distance: number): HoCMath.XY | undefined {
@@ -9429,7 +9310,10 @@ export class RenderableUnit extends Unit {
                 x: (0.5 - sprite.anchor.x) * sprite.texture.width,
                 // Orc actions add transparent canvas above the same idle-sized body. Measuring up
                 // from its authored soles keeps hits at the waist in idle and all attack directions.
-                y: this.getName() === ORC_UNIT_NAME ? -330 : (0.45 - sprite.anchor.y) * sprite.texture.height,
+                y:
+                    this.getName() === ORC_UNIT_NAME
+                        ? -330 / authoredPixelsPerTexel(sprite.texture)
+                        : (0.45 - sprite.anchor.y) * sprite.texture.height,
             }),
         );
     }
@@ -9437,7 +9321,7 @@ export class RenderableUnit extends Unit {
         return this.getName() === "Monk";
     }
     public getMonkOrbRadius(): number {
-        return Math.abs(this.sprite?.scale.x ?? 1) * 34;
+        return (Math.abs(this.sprite?.scale.x ?? 1) * 34) / authoredPixelsPerTexel(this.sprite?.texture);
     }
     public playMonkLabRangedThrow(state: string, release: () => void, cancel: () => void): boolean {
         if (!this.hasMonkLabRanged() || !(state in MONK_RANGED_FRAMES)) return false;
@@ -9460,7 +9344,7 @@ export class RenderableUnit extends Unit {
             return false;
         if (!this.playOneShotAnimation(stateName, undefined, true) || !this.oneShotAnim) return false;
         const action = this.oneShotAnim;
-        action.projectileReleaseFrame = 3;
+        action.projectileReleaseFrame = CENTAUR_SPEAR_RELEASE_FRAME;
         action.orcCancel = onCancel;
         action.projectileRelease = () => {
             action.orcCancel = undefined;
@@ -9507,7 +9391,7 @@ export class RenderableUnit extends Unit {
         if (!isBeholderRanged(this.getName(), stateName)) return false;
         if (!this.playOneShotAnimation(stateName, undefined, true) || !this.oneShotAnim) return false;
         const action = this.oneShotAnim;
-        action.projectileReleaseFrame = 2;
+        action.projectileReleaseFrame = BEHOLDER_SHOT_RELEASE_FRAME;
         action.orcCancel = onCancel;
         action.projectileRelease = () => {
             action.orcCancel = undefined;
@@ -9536,7 +9420,7 @@ export class RenderableUnit extends Unit {
         // Each authored direction has its own perspective; keep this scale fixed throughout flight.
         const sourceLength = state === "attack_up" ? 336.69 : state === "attack_down" ? 254.72 : 301.75;
         return {
-            length: Math.abs(this.sprite.scale.y) * sourceLength,
+            length: (Math.abs(this.sprite.scale.y) * sourceLength) / authoredPixelsPerTexel(this.sprite.texture),
             rotation: -angle * this.facingDirection,
             facing: this.facingDirection,
         };
@@ -9557,7 +9441,7 @@ export class RenderableUnit extends Unit {
     public getGargantuanRockDiameter(): number {
         const meta = this.oneShotAnim ? this.gargantuanLabActionConfig(this.oneShotAnim.stateName)?.meta : undefined;
         const diameter = typeof meta?.projectileDiameter === "number" ? meta.projectileDiameter : 112;
-        return Math.abs(this.sprite?.scale.x ?? 1) * diameter;
+        return (Math.abs(this.sprite?.scale.x ?? 1) * diameter) / authoredPixelsPerTexel(this.sprite?.texture);
     }
     public getGargantuanRockHeight(): number {
         const diameter = this.getGargantuanRockDiameter();
@@ -9566,7 +9450,27 @@ export class RenderableUnit extends Unit {
     public getCannonballDiameter(gs: GridSettings): number {
         // The inner muzzle spans 112 native pixels; padded action canvases keep the native pixel scale.
         return (
-            (this.sprite ? Math.abs(this.sprite.scale.x) * 112 : gs.getCellSize() * 0.34) * CANNON_BALL_SIZE_MULTIPLIER
+            (this.sprite
+                ? (Math.abs(this.sprite.scale.x) * 112) / authoredPixelsPerTexel(this.sprite.texture)
+                : gs.getCellSize() * 0.34) * CANNON_BALL_SIZE_MULTIPLIER
+        );
+    }
+    /** Depth of the standing figure among the creatures in `unitLayer`; undefined while hidden or lifted out of it. */
+    public getFigureDepth(unitLayer: Container): number | undefined {
+        const sprite = this.sprite;
+        return sprite?.visible && sprite.parent === unitLayer ? sprite.zIndex : undefined;
+    }
+    /** The painted release, slid back toward the body when a close target would make the projectile fly backwards. */
+    public aimProjectileRelease(release: HoCMath.XY, target: HoCMath.XY, gs: GridSettings): HoCMath.XY {
+        // The figure stands centred on its cell; a sprite's anchor and canvas are not always centred on the body.
+        const cell = this.useBattlefieldVisualProjection
+            ? projectBattlefieldPoint(this.getPosition(), gs)
+            : this.getPosition();
+        return keepProjectileReleaseBehindTarget(
+            release,
+            { x: cell.x, y: this.getProjectileImpactPoint(gs).y },
+            target,
+            gs.getCellSize() * PROJECTILE_RELEASE_BACKWARD_SLACK_CELLS,
         );
     }
     public getRangedProjectileOrigin(target: HoCMath.XY, gs: GridSettings): HoCMath.XY {
@@ -9579,24 +9483,13 @@ export class RenderableUnit extends Unit {
             isCannonAttack(this.oneShotAnim?.stateName)
         ) {
             const muzzle = cannonShotOrigin(this.oneShotAnim.stateName);
-            return parent.toLocal(
-                sprite.toGlobal({
-                    x: muzzle.x - sprite.anchor.x * sprite.texture.width,
-                    y: muzzle.y - sprite.anchor.y * sprite.texture.height,
-                }),
-            );
+            return parent.toLocal(sprite.toGlobal(authoredFramePoint(sprite, muzzle)));
         }
 
         if (this.getName() === "Gargantuan" && this.oneShotAnim) {
             const origin = this.gargantuanLabActionConfig(this.oneShotAnim.stateName)?.meta.projectileOrigin as
                 HoCMath.XY | undefined;
-            if (origin)
-                return parent.toLocal(
-                    sprite.toGlobal({
-                        x: origin.x - sprite.anchor.x * sprite.texture.width,
-                        y: origin.y - sprite.anchor.y * sprite.texture.height,
-                    }),
-                );
+            if (origin) return parent.toLocal(sprite.toGlobal(authoredFramePoint(sprite, origin)));
         }
         if (
             this.getName() === "Cyclops" &&
@@ -9605,33 +9498,17 @@ export class RenderableUnit extends Unit {
         ) {
             const hand = animationAtlases["Cyclops Lab"]?.[this.oneShotAnim.stateName]?.projectileOrigin as
                 HoCMath.XY | undefined;
-            if (hand)
-                return parent.toLocal(
-                    sprite.toGlobal({
-                        x: hand.x - sprite.anchor.x * sprite.texture.width,
-                        y: hand.y - sprite.anchor.y * sprite.texture.height,
-                    }),
-                );
+            if (hand) return parent.toLocal(sprite.toGlobal(authoredFramePoint(sprite, hand)));
         }
         if (this.hasMonkLabRanged() && (this.oneShotAnim?.stateName ?? "") in MONK_RANGED_FRAMES) {
             const state = this.oneShotAnim!.stateName as keyof typeof MONK_RANGED_FRAMES;
             const [x, y] = MONK_RANGED_FRAMES[state][MONK_ORB_RELEASE_FRAME - 1].orb;
-            return parent.toLocal(
-                sprite.toGlobal({
-                    x: x - sprite.anchor.x * sprite.texture.width,
-                    y: y - sprite.anchor.y * sprite.texture.height,
-                }),
-            );
+            return parent.toLocal(sprite.toGlobal(authoredFramePoint(sprite, { x, y })));
         }
         if (isBeholderRanged(this.getName(), this.oneShotAnim?.stateName ?? "")) {
             const state = this.oneShotAnim!.stateName as "attack" | "attack_up" | "attack_down";
             const eye = animationAtlases["Beholder Ranged"][state].projectileOrigin as HoCMath.XY;
-            return parent.toLocal(
-                sprite.toGlobal({
-                    x: eye.x - sprite.anchor.x * sprite.texture.width,
-                    y: eye.y - sprite.anchor.y * sprite.texture.height,
-                }),
-            );
+            return parent.toLocal(sprite.toGlobal(authoredFramePoint(sprite, eye)));
         }
 
         if (
@@ -9648,26 +9525,14 @@ export class RenderableUnit extends Unit {
                         ? "Elf Lab"
                         : "Dryad Lab"
             ]?.[this.oneShotAnim.stateName]?.projectileOrigin as HoCMath.XY | undefined;
-            if (origin)
-                return parent.toLocal(
-                    sprite.toGlobal({
-                        x: origin.x - sprite.anchor.x * sprite.texture.width,
-                        y: origin.y - sprite.anchor.y * sprite.texture.height,
-                    }),
-                );
+            if (origin) return parent.toLocal(sprite.toGlobal(authoredFramePoint(sprite, origin)));
         }
 
         if (this.creatureAnimationLabPreviewEnabled && this.getName() === CENTAUR_UNIT_NAME && this.oneShotAnim) {
             const state = this.oneShotAnim.stateName;
             if (["attack", "attack_up", "attack_down"].includes(state)) {
                 const hand = animationAtlases["Centaur Lab"]?.[state]?.projectileOrigin as HoCMath.XY | undefined;
-                if (hand)
-                    return parent.toLocal(
-                        sprite.toGlobal({
-                            x: hand.x - sprite.anchor.x * sprite.texture.width,
-                            y: hand.y - sprite.anchor.y * sprite.texture.height,
-                        }),
-                    );
+                if (hand) return parent.toLocal(sprite.toGlobal(authoredFramePoint(sprite, hand)));
             }
         }
 
@@ -9686,12 +9551,7 @@ export class RenderableUnit extends Unit {
                     : stateName === "attack_up"
                       ? { x: 400, y: 105 } // Raised crossbow rail at release, in the native 512px frame.
                       : { x: 425, y: stateName === "attack_down" ? 295 : 230 };
-            return parent.toLocal(
-                sprite.toGlobal({
-                    x: muzzle.x - sprite.anchor.x * sprite.texture.width,
-                    y: muzzle.y - sprite.anchor.y * sprite.texture.height,
-                }),
-            );
+            return parent.toLocal(sprite.toGlobal(authoredFramePoint(sprite, muzzle)));
         }
 
         if (this.getName() === ORC_UNIT_NAME && isOrcRangedAttack(this.oneShotAnim?.stateName)) {
@@ -9701,12 +9561,7 @@ export class RenderableUnit extends Unit {
                     : this.oneShotAnim?.stateName === "attack_down"
                       ? { x: 1008, y: 510 }
                       : { x: 1008, y: 415 };
-            return parent.toLocal(
-                sprite.toGlobal({
-                    x: hand.x - sprite.anchor.x * sprite.texture.width,
-                    y: hand.y - sprite.anchor.y * sprite.texture.height,
-                }),
-            );
+            return parent.toLocal(sprite.toGlobal(authoredFramePoint(sprite, hand)));
         }
         const bounds = sprite.getBounds();
         if (bounds.width <= 1 || bounds.height <= 1) return this.getVisualCenter(gs);
@@ -9763,7 +9618,7 @@ export class RenderableUnit extends Unit {
             if (spriteBounds.width > 0 && spriteBounds.height > 0) {
                 const parentScale = inheritedAbsoluteScale(worldRoot, this.inheritedScaleScratch);
                 this.inheritedScaleScratch = parentScale;
-                const margin = Math.max(2, Math.floor(this.badgeDrawState!.iconSide * 0.04));
+                const margin = stackFlagClearance(this.badgeDrawState!.iconSide);
                 const anchor = worldRoot.toLocal({
                     x: spriteBounds.x + spriteBounds.width * 0.5,
                     y: stableDamagePredictionBadgeScreenTop(
@@ -10738,6 +10593,73 @@ export class RenderableUnit extends Unit {
         this.unicornBlindnessFlash = { onComplete };
         return true;
     }
+    /** The image the body is drawn from; changes when an animation switches atlases (or back to the rest pose). */
+    public getBodyTextureSource(): Texture["source"] | undefined {
+        return this.sprite?.texture?.source;
+    }
+    /** The board's current source frames and real-time holds, for packaging the native client. */
+    public getAnimationAtlasPlayback(kind: "idle" | "walk" | "action"):
+        | {
+              frames: readonly Texture[];
+              holdsMs: readonly number[];
+              footAnchorY: number;
+              walk?: {
+                  first: number;
+                  last: number;
+                  frameDistance: number;
+                  introDistance?: number;
+                  keepsPhaseAtRest?: boolean;
+              };
+          }
+        | undefined {
+        if (kind === "action") {
+            const action = this.oneShotAnim;
+            if (!action) return undefined;
+            const scale = 4 / this.oneShotTickScale();
+            return {
+                frames: action.frames,
+                holdsMs: action.frames.map((_, i) => (action.frameDurationsMs?.[i] ?? action.durationPerFrame) * scale),
+                footAnchorY: action.footAnchorY,
+            };
+        }
+        if (kind === "walk") {
+            const walk = this.walkAnim;
+            if (!walk) return undefined;
+            if (this.getName() === "Tsar Cannon" && this.creatureAnimationLabPreviewEnabled) {
+                const atlas = this.texResolver(CANNON_WHEEL_ATLAS_KEY);
+                if (atlas && atlas !== Texture.EMPTY && this.sprite?.texture.source === atlas.source) {
+                    const frames = cannonWheelFrames(atlas);
+                    const frameDistance = CREATURE_WALK_CYCLE_DISTANCE_CELLS / frames.length;
+                    return {
+                        frames,
+                        holdsMs: frames.map(() => (walk.durationPerFrameMs * walk.frames.length) / frames.length),
+                        footAnchorY: this.sprite.anchor.y,
+                        walk: { first: 0, last: frames.length - 1, frameDistance, keepsPhaseAtRest: true },
+                    };
+                }
+            }
+            const first = walk.loopStartFrame;
+            const last = walk.loopEndFrame;
+            return {
+                frames: walk.frames,
+                holdsMs: walk.frames.map((_, i) => walk.frameDurationsMs?.[i] ?? walk.durationPerFrameMs),
+                footAnchorY: walk.footAnchorY,
+                walk: {
+                    first,
+                    last,
+                    frameDistance: this.walkCadence(this.getName(), last - first + 1).frameDistance,
+                    introDistance: walk.introDistanceCells,
+                },
+            };
+        }
+        const frames = this.selectionAnimFrames;
+        if (!frames?.length) return undefined;
+        return {
+            frames,
+            holdsMs: frames.map((_, i) => this.selectionAnimFrameDurationsMs?.[i] ?? this.selectionAnimFrameDurationMs),
+            footAnchorY: this.selectionAnimFootAnchorY,
+        };
+    }
     public hasAnimationState(stateName: string): boolean {
         if (this.angelLabReactionConfig(stateName)) return true;
         if (this.creatureAnimationLabPreviewEnabled && this.getName() === "Angel" && stateName === "idle")
@@ -11444,6 +11366,12 @@ export class RenderableUnit extends Unit {
             this.oneShotAnim.durationPerFrame *= scale;
             this.oneShotAnim.frameDurationsMs = this.oneShotAnim.frameDurationsMs?.map((ms) => ms * scale);
         }
+        if (props.name === "Elf" && /^attack(?:_up|_down)?$/.test(stateName)) {
+            this.oneShotAnim.durationPerFrame /= ELF_RANGED_ATTACK_PLAYBACK_RATE;
+            this.oneShotAnim.frameDurationsMs = this.oneShotAnim.frameDurationsMs?.map(
+                (ms) => ms / ELF_RANGED_ATTACK_PLAYBACK_RATE,
+            );
+        }
         if (stateName === "hit") {
             // Apply after all creature-specific timing, including authored uneven frame durations.
             // Intentional main parity: Pegasus uses the same final hit-reaction multiplier as
@@ -11953,7 +11881,18 @@ export class RenderableUnit extends Unit {
         if (!this.oneShotAnim || !this.sprite) return;
 
         const anim = this.oneShotAnim;
-        if (anim.externallyDriven) return;
+        if (anim.externallyDriven) {
+            // A disc that never came back must not keep Zena throwing. Only its catch ends the held cel, and
+            // while she holds it she is drawn at the attack-foreground depth. In game 53fc3c23, two minutes
+            // after a throw the owner did not watch (the tab was in the background), she still stood frozen
+            // empty-handed in front of the Wandering Mage below her, his stack badge included.
+            if (
+                anim.zenaHeldSinceMs !== undefined &&
+                performance.now() - anim.zenaHeldSinceMs > ZENA_CHAKRAM_HOLD_LIMIT_MS
+            )
+                this.catchZenaChakram();
+            return;
+        }
         anim.elapsed += dtMs;
 
         if (anim.elapsed >= (anim.frameDurationsMs?.[anim.frameIndex] ?? anim.durationPerFrame)) {
@@ -11970,7 +11909,7 @@ export class RenderableUnit extends Unit {
                     release();
                     if (this.oneShotAnim !== anim || anim.externallyDriven) return;
                 }
-                if (anim.frameIndex === 4 && anim.orcRelease) {
+                if (anim.frameIndex === ORC_AXE_RELEASE_FRAME && anim.orcRelease) {
                     this.applyOneShotFrame(anim);
                     const release = anim.orcRelease;
                     anim.orcRelease = undefined;
@@ -12084,6 +12023,8 @@ export class RenderableUnit extends Unit {
             this.syncCreaturePalette();
     }
     private releaseVisualLifecycleResources(): void {
+        this.takeFrozenTextureLease()?.();
+        this.frozenPose = undefined;
         this.cancelArbalesterRangedShot();
         this.cancelDryadRangedShot();
         this.arbalesterIdlePager?.dispose();
@@ -12218,14 +12159,6 @@ export class RenderableUnit extends Unit {
             this.whirlpoolAura.destroy({ children: true });
             this.whirlpoolAura = undefined;
         }
-        if (this.freezeCrust) {
-            this.freezeCrust.destroy({ children: true });
-            this.freezeCrust = undefined;
-        }
-        if (this.freezeLight) {
-            this.freezeLight.destroy({ children: true });
-            this.freezeLight = undefined;
-        }
         if (this.waterShieldBreakGfx) {
             this.waterShieldBreakGfx.destroy({ children: true });
             this.waterShieldBreakGfx = undefined;
@@ -12280,15 +12213,7 @@ export class RenderableUnit extends Unit {
         if (this.rosterCard) this.rosterCard.visible = false;
     }
     private badgeFlagPhase(): number {
-        if (this.badgeFlagPhaseValue === undefined) {
-            const id = this.getId();
-            let hash = 0;
-            for (let i = 0; i < id.length; i++) {
-                hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
-            }
-            this.badgeFlagPhaseValue = ((hash % 1000) / 1000) * Math.PI * 2;
-        }
-        return this.badgeFlagPhaseValue;
+        return (this.badgeFlagPhaseValue ??= stackFlagPhase(this.getId()));
     }
     private drawBadgeFlag(
         flag: Graphics,
@@ -12309,14 +12234,15 @@ export class RenderableUnit extends Unit {
         this.badgeFlagTopY = topY;
         this.badgeFlagBottomY = bottomY;
         this.badgeFlagXs = xs;
+        const cyclopsLabWave = this.creatureAnimationLabPreviewEnabled && this.getName() === "Cyclops";
         for (let i = 0; i <= FLAG_WAVE_SEGMENTS; i++) {
             const u = i / FLAG_WAVE_SEGMENTS;
             // Cyclops keeps the count cloth moving during his active turn in the animation lab.
-            const cyclopsLabWave = this.creatureAnimationLabPreviewEnabled && this.getName() === "Cyclops";
             const offset =
                 this.isActiveTurn && !cyclopsLabWave
                     ? 0
-                    : flagWaveOffset(u, t, phase, g.flagHeight) * (cyclopsLabWave ? 1.45 : 1);
+                    : flagWaveOffset(u, t, phase, g.flagHeight) *
+                      (cyclopsLabWave ? battlefieldStackFlag.wave.cyclopsScale : 1);
             xs[i] = g.bannerLeft + span * u;
             topY[i] = g.bannerTop + offset * FLAG_WAVE_TOP_FACTOR;
             bottomY[i] = g.bannerBottom + offset;
@@ -12331,39 +12257,30 @@ export class RenderableUnit extends Unit {
 
         flag.clear();
         traceBadgeFlag(flag, g, xs, topY, bottomY, notchTipY);
-        // A personal tint brings its own three stops, so a chosen banner keeps the cloth shading the two
-        // authored ones have instead of falling back to the flat fill below.
-        const personalGradient = personalArmyFlagGradient(teamColor);
-        const teamGradient =
-            personalGradient ??
-            (teamColor === TEAM_COLOR_GREEN
-                ? GREEN_ARMY_FLAG_GRADIENT
-                : teamColor === TEAM_COLOR_RED
-                  ? RED_ARMY_FLAG_GRADIENT
-                  : undefined);
-        flag.fill(teamGradient ?? { color: teamColor, alpha: 1 });
+        flag.fill(battlefieldFlagGradient(teamColor) ?? { color: teamColor, alpha: 1 });
 
         // Ten-percent shade under the digits increases local contrast without looking like a separate badge
         // or changing the team's red/green identity. The inset is larger than the cloth-wave amplitude, so
         // this rigid readability panel always remains inside the moving silhouette.
-        const numberPanelLeft = g.bannerLeft + 2;
-        const numberPanelRight = g.bannerRight - g.notchDepth - 1;
+        const cloth = battlefieldStackFlag.cloth;
+        const numberPanelLeft = g.bannerLeft + cloth.panelLeft;
+        const numberPanelRight = g.bannerRight - g.notchDepth - cloth.panelRight;
         flag.roundRect(
             numberPanelLeft,
-            g.bannerTop + 2,
+            g.bannerTop + cloth.panelY,
             numberPanelRight - numberPanelLeft,
-            g.bannerBottom - g.bannerTop - 4,
-            1,
-        ).fill({ color: 0x000000, alpha: 0.1 });
+            g.bannerBottom - g.bannerTop - cloth.panelY * 2,
+            cloth.panelRadius,
+        ).fill({ color: 0x000000, alpha: cloth.panelAlpha });
 
         // Highlight along the top hem — it follows the wave, which is most of what sells the cloth as
         // curved rather than as a rectangle sliding up and down.
-        const hemInset = Math.max(1, g.flagHeight * 0.05);
+        const hemInset = Math.max(cloth.minHemInset, g.flagHeight * cloth.hemInset);
         flag.moveTo(xs[0] + hemInset, topY[0] + hemInset);
         for (let i = 1; i <= last; i++) {
             flag.lineTo(xs[i] - (i === last ? hemInset : 0), topY[i] + hemInset);
         }
-        flag.stroke({ width: 0.75, color: 0xffffff, alpha: 0.32, cap: "round" });
+        flag.stroke({ width: cloth.hemWidth, color: 0xffffff, alpha: cloth.hemAlpha, cap: "round" });
 
         // Trace the animated silhouette once more and draw the gold edge last. `pixelLine` keeps the contour
         // at one physical screen pixel instead of letting the board/camera scale squeeze the 0.75-local-pixel
@@ -12396,10 +12313,13 @@ export class RenderableUnit extends Unit {
             return;
         }
 
-        const arrowHeight = Math.max(8, geometry.flagHeight * 0.82) * ACTIVE_TURN_POINTER_SIZE_SCALE;
-        const arrowHalfWidth = Math.max(4, geometry.headerWidth * 0.16) * ACTIVE_TURN_POINTER_SIZE_SCALE;
-        const shaftHalfWidth = arrowHalfWidth * 0.42;
-        const headHeight = arrowHeight * 0.47;
+        const style = battlefieldStackFlag.pointer;
+        const arrowHeight =
+            Math.max(style.minHeight, geometry.flagHeight * style.height) * ACTIVE_TURN_POINTER_SIZE_SCALE;
+        const arrowHalfWidth =
+            Math.max(style.minHalfWidth, geometry.headerWidth * style.halfWidth) * ACTIVE_TURN_POINTER_SIZE_SCALE;
+        const shaftHalfWidth = arrowHalfWidth * style.shaft;
+        const headHeight = arrowHeight * style.head;
         const flagGap = activeTurnPointerGap(geometry.flagHeight, geometry.headerWidth);
         const timeSeconds = nowMs / 1000;
         const activeGlow = activeFlagGlowAlphaForTime(timeSeconds);
@@ -12425,11 +12345,11 @@ export class RenderableUnit extends Unit {
 
             pointer.clear();
             traceActiveTurnPointer(pointer, shaftHalfWidth, arrowHalfWidth, arrowHeight, headHeight);
-            pointer.fill({ color: ACTIVE_TURN_GOLD_COLOR, alpha: 1 });
+            pointer.fill({ color: style.fill, alpha: 1 });
             traceActiveTurnPointer(pointer, shaftHalfWidth, arrowHalfWidth, arrowHeight, headHeight);
             pointer.stroke({
                 width: 1,
-                color: 0x100d08,
+                color: style.border,
                 alpha: 1,
                 join: "miter",
                 pixelLine: true,
@@ -12485,14 +12405,18 @@ export class RenderableUnit extends Unit {
         }
         if (!this.badgeContainer) {
             this.badgeContainer = new Container();
+            this.badgeContainer.label = "stack-count-flag";
             // Keep the response emblem behind the flag through deterministic child order. Enabling local
             // z-index sorting here can either raise it over the cloth or drop it out of the rendered batch.
             this.badgeContainer.sortableChildren = false;
             this.badgeHeader = new Graphics();
             this.badgeFlagGlow = new Graphics();
+            this.badgeFlagGlow.label = "stack-count-pointer-glow";
             this.badgeFlagGlow.blendMode = "add";
             this.badgeFlag = new Graphics();
+            this.badgeFlag.label = "stack-count-cloth";
             this.activeTurnPointer = new Graphics();
+            this.activeTurnPointer.label = "stack-count-pointer";
             this.badgeText = new Text({
                 text: "0",
                 style: new TextStyle({
@@ -12563,7 +12487,11 @@ export class RenderableUnit extends Unit {
                   (personalArmyPresetFor(props.team)?.color ?? resolveTeamColor(props.team));
         // The board camera is deliberately flatter on Y than X. Compensate the ribbon's height so it keeps
         // the intended horizontal Heroes-IV proportions on screen.
-        const parentScaleRatio = Math.max(0.75, Math.min(2.5, parentScale.x / Math.max(0.01, parentScale.y)));
+        const sizing = battlefieldStackFlag.size;
+        const parentScaleRatio = Math.max(
+            sizing.minAspect,
+            Math.min(sizing.maxAspect, parentScale.x / Math.max(0.01, parentScale.y)),
+        );
         const previousDrawState = this.badgeDrawState;
         const needsRedraw =
             !previousDrawState ||
@@ -12579,23 +12507,28 @@ export class RenderableUnit extends Unit {
             const baseCellSide = gs.getCellSize();
             // Variant 5: one tiny horizontal count ribbon, including a shallow cut-out at its right edge.
             // There is intentionally no second cloth piece and no stack-power geometry.
-            const headerWidth = Math.max(29, Math.floor(baseCellSide * 0.42));
-            const headerHeight = Math.max(13, Math.floor(baseCellSide * 0.2)) * parentScaleRatio;
-            const notchDepth = Math.max(3, Math.floor(headerWidth * 0.14));
+            const headerWidth = Math.max(sizing.minWidth, Math.floor(baseCellSide * sizing.width));
+            const headerHeight =
+                Math.max(sizing.minHeight, Math.floor(baseCellSide * sizing.height)) * parentScaleRatio;
+            const notchDepth = Math.max(sizing.minNotch, Math.floor(headerWidth * sizing.notch));
+            const numbers = battlefieldStackFlag.text;
             const preferredFontSize = Math.max(
-                11,
-                Math.floor(baseCellSide * 0.2),
-                Math.ceil(9 / Math.max(0.01, parentScale.x)),
+                numbers.minPreferred,
+                Math.floor(baseCellSide * sizing.height),
+                Math.ceil(numbers.minScreen / Math.max(0.01, parentScale.x)),
             );
-            const usableTextWidth = (headerWidth - notchDepth) * 0.84;
-            const estimatedTextWidth = Math.max(1, label.length * preferredFontSize * 0.62);
+            const usableTextWidth = (headerWidth - notchDepth) * numbers.usableWidth;
+            const estimatedTextWidth = Math.max(1, label.length * preferredFontSize * numbers.estimatedGlyphWidth);
             const fittedFontSize = Math.max(
-                8,
+                numbers.minFitted,
                 Math.floor(preferredFontSize * Math.min(1, usableTextWidth / estimatedTextWidth)),
             );
             // Three-digit amounts are the common battlefield case and should fill the compact inner frame.
             // Keep shorter/longer labels on the established scale so only 100-999 receives this enlargement.
-            const fs = fittedFontSize * (label.length === 3 ? 1.45 : 1.15) * 1.06;
+            const fs =
+                fittedFontSize *
+                (label.length === 3 ? numbers.threeDigitScale : numbers.normalScale) *
+                numbers.sizeScale;
 
             text.style = new TextStyle({
                 fill: 0xffffff,
@@ -12604,15 +12537,15 @@ export class RenderableUnit extends Unit {
                 fontFamily: BOARD_FONT_FAMILY,
                 dropShadow: {
                     color: "#000000",
-                    blur: 1,
-                    angle: Math.PI / 4,
-                    distance: 1,
+                    blur: numbers.shadowBlur,
+                    angle: numbers.shadowAngle,
+                    distance: numbers.shadowDistance,
                 },
             });
             text.text = label;
             // Shift the digits away from the right-hand notch so the visible cloth, not the bounding box,
             // determines their optical centre.
-            text.position.set(-notchDepth * 0.18, 0);
+            text.position.set(-notchDepth * numbers.notchOffset, 0);
             this.badgeDrawState = {
                 iconSide,
                 label,
@@ -12630,7 +12563,7 @@ export class RenderableUnit extends Unit {
                     notchDepth,
                     flagHeight: headerHeight,
                     borderWidth: 0.75,
-                    borderColor: 0xb08a45,
+                    borderColor: battlefieldStackFlag.cloth.border,
                     borderAlpha: 1,
                     headerWidth,
                     headerHeight,
@@ -12652,7 +12585,7 @@ export class RenderableUnit extends Unit {
         this.drawActiveTurnPointer(activeTurnPointer, flagGlow, geometry, needsRedraw, now);
         // Other active-turn flags stay static; Cyclops's lab flag keeps its cloth wave.
         const renderedBadgeScale = this.badgeEmphasisScale;
-        const margin = Math.max(2, Math.floor(iconSide * 0.04));
+        const margin = stackFlagClearance(iconSide);
         let x: number;
         let y: number;
         if (this.oneShotAnim && this.oneShotBadgePosition) {
@@ -13029,6 +12962,10 @@ export class RenderableUnit extends Unit {
     private isSkippingForDisplay(): boolean {
         return this.presentedCombatStatus()?.skipping ?? (this.skippingThisTurnSynced || this.isSkippingThisTurn());
     }
+    /** A living, shown creature under Paralysis (as presented: it appears at the hit's contact, not earlier). */
+    public isParalysisWashShown(): boolean {
+        return !this.isDead() && this.getDisplayedAmount() > 0 && this.hasPresentedStatus("Paralysis");
+    }
     private shouldShowImmobilizedIndicator(): boolean {
         // Share the engine predicate: paralysis, whirlpool, and the authoritative Web movement lock.
         return this.presentedCombatStatus()?.immobilized ?? !this.canMove();
@@ -13141,7 +13078,13 @@ export class RenderableUnit extends Unit {
         this.recoilWindup = false;
         this.recoilDurationMs = 220;
     }
-    public applyHitReaction(dx: number, dy: number): void {
+    public applyHitReaction(dx: number, dy: number, preserveAction = false): void {
+        if (preserveAction && this.hasUnfinishedCombatAnimation()) {
+            // A returning spell can hit during cast or attack recovery. Move the body without replacing
+            // the active clip, which still owns its release and completion callbacks.
+            this.startDamageRecoil(dx, dy);
+            return;
+        }
         const props = this.getUnitProperties();
         const unitName = props.name;
         if (
@@ -13156,15 +13099,14 @@ export class RenderableUnit extends Unit {
         ) {
             // Peasant's authored hit already contains the full recoil. Play it without adding the
             // generic world-space displacement/shake that would slide its floor-locked boots.
-            if (
+            const played =
                 this.hasAnimationState("hit") &&
                 !this.isPlayingOneShotAnimation("death") &&
                 !this.isPlayingOneShotAnimation("hit") &&
-                !this.isPlayingForegroundAttackAnimation()
-            ) {
+                !this.isPlayingForegroundAttackAnimation() &&
                 this.playOneShotAnimation("hit");
-            }
-            this.clearGenericCombatRecoil();
+            if (preserveAction && !played) this.startDamageRecoil(dx, dy);
+            else this.clearGenericCombatRecoil();
             return;
         }
         // Receiving damage preserves the last deliberate movement/attack facing.
@@ -13173,6 +13115,9 @@ export class RenderableUnit extends Unit {
         if (this.hasAnimationState("hit") && !this.isPlayingOneShotAnimation("death")) {
             this.playOneShotAnimation("hit");
         }
+        this.startDamageRecoil(dx, dy);
+    }
+    private startDamageRecoil(dx: number, dy: number): void {
         this.recoilStartMs = performance.now();
         this.recoilDx = dx * 0.5;
         this.recoilDy = dy * 0.5;
@@ -13181,12 +13126,14 @@ export class RenderableUnit extends Unit {
         this.recoilWindup = false;
         this.recoilDurationMs = 330;
     }
+    public playMissStealth(): void {
+        if (isAiSearchSimulating() || this.isDestroyed || this.isPlayingOneShotAnimation("death")) return;
+        this.missStealthStartMs = performance.now();
+    }
     public playDodgeAnimation(dx: number, dy: number): void {
         if (!this.sprite || this.isDestroyed) return;
         if (this.isPlayingOneShotAnimation("death")) return;
-        // A missed retaliation still shows MISS, but must not replace the outgoing attack/cast.
-        // Replacing its one-shot discards the completion callback and stalls the turn until timeout.
-        // Keep the full dodge for passive recipients and later strikes after recovery finishes.
+        // A dodge preview cannot interrupt an attack or cast that still has a completion callback.
         if (
             this.oneShotAnim &&
             !this.oneShotAnim.finished &&
@@ -13399,11 +13346,6 @@ export class RenderableUnit extends Unit {
         this.effectFlashColor = 0xffd94d;
     }
     private currentEffectTint(now = performance.now()): number {
-        // Frozen (Blacksmith's "Freeze" status): a persistent icy-blue cast so the unit visibly reads as
-        // encased in ice, overriding any transient buff/debuff flash for as long as the freeze holds.
-        if (this.hasPresentedStatus("Freeze")) {
-            return 0x8ec6ff;
-        }
         if (!this.effectFlashStartMs) return 0xffffff;
         const DURATION = 650;
         const t = (now - this.effectFlashStartMs) / DURATION;
@@ -13565,13 +13507,24 @@ export class RenderableUnit extends Unit {
         );
         return buffsCollapsed || debuffsCollapsed;
     }
+    /**
+     * Where this unit's figure sits in the depth-sorted units layer, for an effect that stands in for the body
+     * (the Infest hatch) and must be covered by the creatures in front of it, as the body would be.
+     */
+    public getVisualDepth(): { container: Container; zIndex: number } | undefined {
+        const sprite = this.sprite;
+        return sprite && !sprite.destroyed && sprite.parent
+            ? { container: sprite.parent, zIndex: sprite.zIndex }
+            : undefined;
+    }
     public getShatterInfo(): {
         texture: Texture;
         x: number;
         y: number;
         scaleX: number;
         scaleY: number;
-        frozenShellHalf?: number;
+        frozen: boolean;
+        rotation: number;
     } | null {
         const s = this.sprite;
         if (!s || !s.texture) return null;
@@ -13586,24 +13539,38 @@ export class RenderableUnit extends Unit {
         // full-body model is the foot line (~0.95 of the frame) rather than the middle of the art.
         // Reading the live sprite covers both, and every later placement refinement, for free — the
         // effect already took its SCALE from here for exactly that reason.
-        const frame = s.texture.frame;
-        const offsetX = (0.5 - s.anchor.x) * frame.width * s.scale.x;
-        const offsetY = (0.5 - s.anchor.y) * frame.height * s.scale.y;
-        const cos = Math.cos(s.rotation);
-        const sin = Math.sin(s.rotation);
-        const freezeBounds = this.freezeCrust?.getLocalBounds();
-        const frozenShellHalf =
-            freezeBounds && freezeBounds.width > 1 && freezeBounds.height > 1
-                ? Math.max(freezeBounds.width, freezeBounds.height) * 0.5
-                : undefined;
+        const pose = this.frozenPose;
+        const texture = pose?.texture ?? s.texture;
+        const rotation = pose?.rotation ?? s.rotation;
+        const frame = pose ? texture.orig : texture.frame;
+        const offsetX = (0.5 - (pose?.anchorX ?? s.anchor.x)) * frame.width * s.scale.x;
+        const offsetY = (0.5 - (pose?.anchorY ?? s.anchor.y)) * frame.height * s.scale.y;
+        const cos = Math.cos(rotation);
+        const sin = Math.sin(rotation);
         return {
-            texture: s.texture,
+            texture,
             x: s.x + offsetX * cos - offsetY * sin,
             y: s.y + offsetX * sin + offsetY * cos,
             scaleX: s.scale.x,
             scaleY: s.scale.y,
-            frozenShellHalf,
+            frozen: pose !== undefined,
+            rotation,
         };
+    }
+    public takeFrozenTextureLease(): (() => void) | undefined {
+        const pose = this.frozenPose;
+        const release = pose?.releaseTexture;
+        if (pose) pose.releaseTexture = undefined;
+        return release;
+    }
+    private restoreFrozenPose(scaleX: number, scaleY: number): void {
+        const pose = this.frozenPose;
+        const sprite = this.sprite;
+        if (!pose || !sprite) return;
+        sprite.texture = pose.texture;
+        sprite.anchor.set(pose.anchorX, pose.anchorY);
+        sprite.scale.set(scaleX, scaleY);
+        sprite.rotation = pose.rotation;
     }
     private ensureStackPowerIndicator(
         _worldRoot: Container,
@@ -14440,7 +14407,8 @@ export class RenderableUnit extends Unit {
         // per-ability block, the description falls back to the flat power-0 value and reads "0%" everywhere.
         const blacksmithToolsAbility = this.getAbility("Blacksmith Tools");
         if (blacksmithToolsAbility) {
-            const { stun, nothing, double, frozen } = AllAbilities.getCraftChances(this.getLuck());
+            const tome = this.getBuffPower("Tome of Amplification") ?? 0;
+            const { stun, nothing, double, frozen } = AllAbilities.getCraftChances(this.getLuck(), tome);
             this.refreshAbiltyDescription(
                 blacksmithToolsAbility.getName(),
                 blacksmithToolsAbility
@@ -14577,6 +14545,8 @@ export class RenderableUnit extends Unit {
 }
 
 export const SQUIRE_WALK_HORIZONTAL_SCALE_MULTIPLIER = 426 / 408 / SQUIRE_WALK_VISIBLE_SCALE_MULTIPLIER;
+
+export { refreshedIdlePhaseRatio } from "../settings/idleTiming";
 
 export {
     SCAVENGER_BATTLEFIELD_VERTICAL_LIFT_FRACTION,

@@ -6,19 +6,59 @@ type RankedSnapshotOrder = {
     serverTimeMs: number;
 };
 
-/** A poll can win the race against both SSE and the submit response. Present its new journal
- * before hydration advances the scene's sequence and makes the delayed record look redundant. */
+export interface RankedRecordPlayback {
+    tail: Promise<void>;
+    records: Map<number, Promise<boolean>>;
+    recoverySequence?: number;
+}
+
+/** A live action may arrive over several channels. All deliveries share one presentation result. */
+export function enqueueRankedRecordPlayback(
+    playback: RankedRecordPlayback,
+    sequence: number,
+    present: () => Promise<boolean>,
+): Promise<boolean> {
+    const existing = playback.records.get(sequence);
+    if (existing) return existing;
+
+    const result = playback.tail
+        .then(present)
+        .catch(() => false)
+        .then((presented) => {
+            // A failed presentation may already have walked the unit. Recover from a checkpoint
+            // that includes this action so a later delivery cannot restart the route.
+            if (!presented) playback.recoverySequence = Math.max(playback.recoverySequence ?? sequence, sequence);
+            return presented;
+        });
+    playback.records.set(sequence, result);
+    playback.tail = result.then(() => undefined);
+    return result;
+}
+
+/** Present the journal in order, including the entry delivered alongside an SSE or action response. */
 export async function playMissingRankedSnapshotRecords(
     next: PlaySnapshot,
     current: RankedSnapshotOrder | null,
     play: (entry: PlaySnapshot["journalTail"][number], stateAfter?: PlaySnapshot) => Promise<boolean>,
+    deliveredEntry?: PlaySnapshot["journalTail"][number],
 ): Promise<boolean> {
-    if (!current || next.gameId !== current.gameId || next.latestSequence <= current.latestSequence) return false;
-    const entries = [...new Map(next.journalTail.map((entry) => [entry.sequence, entry])).values()]
-        .filter((entry) => entry.sequence > current.latestSequence && entry.sequence <= next.latestSequence)
-        .sort((a, b) => a.sequence - b.sequence);
+    const currentSequence = current?.gameId === next.gameId ? current.latestSequence : undefined;
+    const entries = new Map<number, PlaySnapshot["journalTail"][number]>();
+    if (currentSequence !== undefined && next.latestSequence > currentSequence) {
+        for (const entry of next.journalTail) {
+            if (entry.sequence > currentSequence && entry.sequence <= next.latestSequence)
+                entries.set(entry.sequence, entry);
+        }
+    }
+    if (
+        deliveredEntry &&
+        deliveredEntry.sequence <= next.latestSequence &&
+        (currentSequence === undefined || deliveredEntry.sequence >= currentSequence)
+    ) {
+        entries.set(deliveredEntry.sequence, deliveredEntry);
+    }
     let terminalPresented = false;
-    for (const entry of entries) {
+    for (const entry of [...entries.values()].sort((a, b) => a.sequence - b.sequence)) {
         // Intermediate actions must not inherit the final snapshot's sequence or post-action stats.
         const terminal = entry.sequence === next.latestSequence;
         const played = await play(entry, terminal ? next : undefined);

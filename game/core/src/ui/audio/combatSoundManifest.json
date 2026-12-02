@@ -28,8 +28,8 @@
             "revision": "32b02ce2d9"
         },
         "hurt": {
-            "durationMs": 565,
-            "revision": "2438872dec"
+            "durationMs": 729,
+            "revision": "4b5ef3f05e"
         }
     },
     "Arbalester": {
@@ -68,8 +68,8 @@
     "Healer": {
         "slug": "healer",
         "attack": {
-            "durationMs": 685,
-            "revision": "bf4025e21f"
+            "durationMs": 214,
+            "revision": "d55eb09a3c"
         },
         "hurt": {
             "durationMs": 514,
@@ -109,8 +109,8 @@
     "Griffin": {
         "slug": "griffin",
         "attack": {
-            "durationMs": 800,
-            "revision": "85bac4175e"
+            "durationMs": 1185,
+            "revision": "72f5ceaa43"
         },
         "hurt": {
             "durationMs": 620,
@@ -120,8 +120,8 @@
     "Monk": {
         "slug": "monk",
         "attack": {
-            "durationMs": 715,
-            "revision": "f309019c50"
+            "durationMs": 1019,
+            "revision": "129bc549d5"
         },
         "hurt": {
             "durationMs": 620,
@@ -135,8 +135,8 @@
             "revision": "18f1a89d93"
         },
         "hurt": {
-            "durationMs": 380,
-            "revision": "748c10e783"
+            "durationMs": 835,
+            "revision": "0c547dc360"
         }
     },
     "Angel": {
@@ -194,8 +194,8 @@
             "revision": "64a4a7f496"
         },
         "hurt": {
-            "durationMs": 680,
-            "revision": "05d80a8628"
+            "durationMs": 1104,
+            "revision": "9431712680"
         },
         "move": {
             "durationMs": 1240,
@@ -211,6 +211,10 @@
         "hurt": {
             "durationMs": 329,
             "revision": "7bbe5bce9b"
+        },
+        "move": {
+            "durationMs": 1550,
+            "revision": "b6dcb91b43"
         }
     },
     "White Tiger": {
@@ -296,17 +300,6 @@
         "hurt": {
             "durationMs": 925,
             "revision": "6570844bef"
-        }
-    },
-    "Phoenix": {
-        "slug": "phoenix",
-        "attack": {
-            "durationMs": 1185,
-            "revision": "72f5ceaa43"
-        },
-        "hurt": {
-            "durationMs": 620,
-            "revision": "b00e215e10"
         }
     },
     "Faerie Dragon": {
@@ -456,8 +449,8 @@
     "Goblin Knight": {
         "slug": "goblin-knight",
         "attack": {
-            "durationMs": 575,
-            "revision": "c1a87b6f95"
+            "durationMs": 734,
+            "revision": "5e1a7d54ec"
         },
         "hurt": {
             "durationMs": 650,
@@ -530,8 +523,8 @@
     "Nightmare": {
         "slug": "nightmare",
         "attack": {
-            "durationMs": 635,
-            "revision": "2ff46e0069"
+            "durationMs": 699,
+            "revision": "72fef724c3"
         },
         "hurt": {
             "durationMs": 940,
@@ -595,7 +588,7 @@
         },
         "idle": {
             "durationMs": 5414,
-            "revision": "96fa47a10d"
+            "revision": "529ed36821"
         }
     },
     "Nomad": {
@@ -627,8 +620,8 @@
             "revision": "b6a0c4d06e"
         },
         "hurt": {
-            "durationMs": 769,
-            "revision": "785d58fec0"
+            "durationMs": 979,
+            "revision": "345ed30f5e"
         }
     },
     "Wyvern": {
@@ -678,12 +671,12 @@
     "Thunderbird": {
         "slug": "thunderbird",
         "attack": {
-            "durationMs": 785,
-            "revision": "8f0f09df49"
+            "durationMs": 1154,
+            "revision": "63c9ab08f6"
         },
         "hurt": {
-            "durationMs": 1039,
-            "revision": "8bedb7f8f5"
+            "durationMs": 1174,
+            "revision": "3d30c6d521"
         }
     },
     "Behemoth": {

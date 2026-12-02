@@ -55,7 +55,7 @@ describe("isAuraEffectName / animatableEffectNames", () => {
         expect([...names]).toEqual(["Sadness", "Quagmire"]);
     });
 
-    test("continuous aura and army attack bonuses yield an empty animatable set", () => {
+    test("continuous auras and army blessings do not pop or tint the unit when refreshed", () => {
         expect(
             animatableEffectNames([
                 "Luck",
@@ -66,8 +66,18 @@ describe("isAuraEffectName / animatableEffectNames", () => {
                 "Tie up the Horses Blessing",
                 "Pegasus Might Blessing",
                 "Wolf Trail Blessing",
+                "Angelic Host Blessing",
+                "Arcane Ward Blessing",
+                "Warding Mane Blessing",
+                "Arrows Wingshield Blessing",
+                "Rallying Volley Blessing",
+                "Ember Covenant Blessing",
             ]).size,
         ).toBe(0);
+        const refreshed = animatableEffectNames(["Arrows Wingshield Blessing", "Warding Mane Blessing"]);
+        const diff = diffUnitEffects(new Set(), new Set(), new Set(), refreshed);
+        expect(diff.newBuffs).toEqual([]);
+        expect(diff.flash).toBe("none");
     });
 
     test("the passive 'Pegasus Light' team mark is never animated (not an aura, but still excluded)", () => {
@@ -199,12 +209,12 @@ describe("diffUnitEffects", () => {
 
     test("an aura gained as a unit moves into range does NOT pop (filtered before diff)", () => {
         // Raw buff lists as the scene would read them, using the REAL applied effect names (short, no
-        // " Aura" suffix): the unit moves into a Luck aura, but also gets a real cast buff (Blessing).
-        // Only Blessing should animate — the aura effect is filtered out.
+        // " Aura" suffix): the unit moves into a Luck aura and gains the Hidden buff.
+        // The generic pop draws Hidden.
         const prevBuffs = animatableEffectNames(["War Anger"]); // already standing in an aura
-        const currentBuffs = animatableEffectNames(["War Anger", "Luck", "Blessing"]);
+        const currentBuffs = animatableEffectNames(["War Anger", "Luck", "Hidden"]);
         const diff = diffUnitEffects(set(), prevBuffs, set(), currentBuffs);
-        expect(diff.newBuffs).toEqual(["Blessing"]);
+        expect(diff.newBuffs).toEqual(["Hidden"]);
         expect(diff.flash).toBe("buff");
     });
 });

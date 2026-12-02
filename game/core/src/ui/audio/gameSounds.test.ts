@@ -8,12 +8,15 @@ import { createCombatSoundPlayer } from "./combatSounds";
 test("provided effects ship both measured codecs with matching cache revisions", () => {
     expect(Object.keys(manifest).sort()).toEqual([
         "blacksmith_cast",
+        "ember_covenant_dissolve",
         "heal",
+        "last_fuse_explosion",
         "miss",
         "place_unit",
         "resurrection",
         "spellbook_close",
         "spellbook_open",
+        "split",
         "summon",
         "water_shield_dissolve",
     ]);

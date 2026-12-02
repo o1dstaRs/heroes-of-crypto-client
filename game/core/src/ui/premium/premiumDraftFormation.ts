@@ -1,6 +1,6 @@
 import {
     AbilityFactory,
-    applyTacticalSplitPlacement,
+    applyPremiumSplitPlacement,
     createAIStrategy,
     creatureInfo,
     DEFAULT_AI_VERSION,
@@ -14,16 +14,15 @@ import {
     HoCLib,
     PathHelper,
     PlacementPositionType,
-    planA19SupportSplits,
+    planA19PremiumSplits,
     RectanglePlacement,
-    tacticalSplitUnitFromUnit,
     TeamVals,
     ToFactionName,
     Unit,
     UnitsHolder,
     UnitVals,
     type Augment,
-    type ITacticalSplitStack,
+    type IPremiumSplitStack,
     type SpecificSynergy,
     type TeamType,
 } from "@heroesofcrypto/common";
@@ -35,6 +34,7 @@ import {
     type Point,
     type PublicInput,
 } from "../../../../heroes-of-crypto-common/src/ai/placement/layout";
+import { protectSatyrHelpingHandPlacement } from "../../../../heroes-of-crypto-common/src/ai/placement/satyr_helping_hand";
 import { chooseA19TerrainPlacement } from "../../../../heroes-of-crypto-common/src/ai/placement/terrain_reflection";
 
 export interface PremiumDraftFormation {
@@ -42,14 +42,14 @@ export interface PremiumDraftFormation {
     bodies: Body[];
     positions: Point[];
     /** The split-off stacks in planner order, as the server records them for split placement. */
-    splitStacks: ITacticalSplitStack[];
+    splitStacks: IPremiumSplitStack[];
 }
 
 /**
  * Run the shipped placement strategy on detached, public-only draft units. Nothing is applied to the match.
  * With `withSplits`, spare Placement/Nature stack slots are first spent on the tactical splits Premium's
- * "Arrange army" makes on the server (`premiumApply` → `planAiTacticalSplits`): `planA19SupportSplits` over
- * this army only, capped by `getNumberOfUnitsAvailableForPlacement`, then `applyTacticalSplitPlacement`.
+ * "Arrange army" makes on the server: `planA19PremiumSplits` over
+ * this army only, capped by `getNumberOfUnitsAvailableForPlacement`, then `applyPremiumSplitPlacement`.
  */
 export function recommendPremiumDraftFormation(
     input: PublicInput,
@@ -133,14 +133,12 @@ export function recommendPremiumDraftFormation(
         let bodies = input.bodies.map((body) => ({ ...body }));
         let starts = [...baseline];
         let { grid, holder, own } = army(bodies, starts);
-        const splitStacks: ITacticalSplitStack[] = [];
+        const splitStacks: IPremiumSplitStack[] = [];
         if (withSplits) {
             // The planner the server picks for a Premium (human, non-persistent) seat on the default v0.8 AI,
             // over this army's own detached stacks and the same stack capacity rule.
-            const plans = planA19SupportSplits(
-                own.map(tacticalSplitUnitFromUnit),
-                fight.getNumberOfUnitsAvailableForPlacement(team),
-            );
+            const maximumStacks = fight.getNumberOfUnitsAvailableForPlacement(team);
+            const plans = planA19PremiumSplits(own, maximumStacks, team, input.enemyIds);
             const children: Body[] = [];
             const childStarts: Point[] = [];
             for (const plan of plans) {
@@ -209,7 +207,7 @@ export function recommendPremiumDraftFormation(
         // Server order (strategyPlaceTeam): strategy layout, then the split-stack overlay, then the learned
         // final placement and terrain reflection below.
         const split = splitStacks.length
-            ? applyTacticalSplitPlacement(
+            ? applyPremiumSplitPlacement(
                   rotated,
                   bodies.map((body) => ({
                       id: body.id,
@@ -244,6 +242,7 @@ export function recommendPremiumDraftFormation(
                 { ...envelope, gridSettings: settings, publicMapSeed },
                 final,
             ).positions;
+        final = protectSatyrHelpingHandPlacement(own, envelope, final);
         const positions = bodies.map((body) => final.get(body.id)!);
         return positions.every(Boolean) && valid({ ...input, bodies }, positions)
             ? { bodies, positions, splitStacks }

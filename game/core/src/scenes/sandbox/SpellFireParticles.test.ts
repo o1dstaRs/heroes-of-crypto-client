@@ -328,3 +328,19 @@ test("Fireforged bursts reject bad impact points and remain finite for vertical,
     expect(layer.active).toBe(false);
     layer.clear();
 });
+
+test("a new Fireforged hit replaces the same victim's active blade flare", () => {
+    const { root, layer, at } = fixture();
+    const center = footprint.center;
+    const cuts = () => root.children[0].children.filter((child) => !(child instanceof Sprite) && child.visible).length;
+    layer.swordImpact(center, 64, undefined, "victim");
+    at(70);
+    expect(cuts()).toBe(1);
+    layer.swordImpact(center, 64, undefined, "victim");
+    at(140);
+    expect(cuts()).toBe(1);
+    layer.swordImpact({ x: center.x + 100, y: center.y }, 64, undefined, "other");
+    at(200);
+    expect(cuts()).toBe(2);
+    layer.clear();
+});

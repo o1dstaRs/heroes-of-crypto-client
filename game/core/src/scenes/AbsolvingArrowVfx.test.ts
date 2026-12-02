@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 import { Container, Text } from "pixi.js";
 import type { GridSettings, IVisibleDamage, UnitsHolder } from "@heroesofcrypto/common";
 
@@ -30,7 +30,7 @@ const setup = () => {
         unitsHolder: { getAllUnits: () => units },
         isSceneDestroyed: () => false,
         combatVisuals: {
-            spawnCommonFlagPop: () => {},
+            spawnCommonFlagPop: mock(() => {}),
             showCleanse: (position: { x: number }) => cleanses.push(position.x === 25 ? "near" : "far"),
         },
     });
@@ -69,15 +69,18 @@ describe("Absolving Arrow success VFX", () => {
         scene.showAbsolvingArrowVfx(damage);
         expect(cleanses).toEqual(["near", "far"]);
         expect(flashes).toEqual(["near", "far"]);
+        expect(scene.combatVisuals.spawnCommonFlagPop).not.toHaveBeenCalled();
     });
 
     test("has no VFX for missing results or unsuccessful removals", () => {
-        const { progress, damage, lifted, cleanses } = setup();
+        const { progress, scene, damage, lifted, cleanses, flashes } = setup();
         damage.absolutions = undefined;
         expect(progress()).toBeUndefined();
         damage.absolutions = [lifted("near", [])];
         expect(progress()).toBeUndefined();
+        scene.showAbsolvingArrowVfx(damage);
         expect(cleanses).toEqual([]);
+        expect(flashes).toEqual([]);
     });
 
     test("playing the same recorded attack again presents its cleanses again", () => {

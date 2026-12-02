@@ -15,8 +15,10 @@ import { HOC_NUMERIC_ARIAL_FONT_FAMILY } from "../fontFamilies";
 import { images } from "../generated/image_imports";
 import {
     advanceLoadingProgress,
+    displayedLoadingProgress,
     LOADING_EXIT_FADE_MS,
     LOADING_EXIT_SWEEP_MS,
+    LOADING_STARTUP_PROGRESS,
     loadingExitFrame,
 } from "../pixi/loadingProgress";
 import {
@@ -123,6 +125,9 @@ export class LoadingScreen extends Container {
     private fireScrubFrame = 0;
     private progress = 0;
     private progressTarget = 0;
+    private easedWorkProgress = 0;
+    private progressClock?: { elapsedMs: number; minimumDurationMs: number };
+    private progressTicker = Ticker.shared;
     private progressAnimating = false;
     private exit?: {
         from: number;
@@ -635,7 +640,7 @@ export class LoadingScreen extends Container {
         // A background tab runs no frames; finish on a timer then, as the minimum-duration wait does.
         const fallback = setTimeout(() => this.endExit(), LOADING_EXIT_SWEEP_MS + LOADING_EXIT_FADE_MS + 500);
         this.exit = { from: this.progress, elapsedMs: 0, resolve, promise, fallback };
-        Ticker.shared.add(this.advanceExit, this);
+        this.progressTicker.add(this.advanceExit, this);
         return promise;
     }
     private advanceExit(ticker: Ticker): void {
@@ -651,25 +656,54 @@ export class LoadingScreen extends Container {
     private endExit(): void {
         const exit = this.exit;
         if (!exit) return;
-        Ticker.shared.remove(this.advanceExit, this);
+        this.progressTicker.remove(this.advanceExit, this);
         clearTimeout(exit.fallback);
         exit.resolve();
+    }
+    public startProgress(minimumDurationMs: number, ticker = Ticker.shared): void {
+        const firstFrameMs = 1000 / 60;
+        this.progressTicker = ticker;
+        if (minimumDurationMs > 0) {
+            this.progressClock = { elapsedMs: firstFrameMs, minimumDurationMs };
+            // Draw completed setup on the first paint, even if initializing the renderer delays the next tick.
+            this.easedWorkProgress = LOADING_STARTUP_PROGRESS;
+            this.setProgress(displayedLoadingProgress(LOADING_STARTUP_PROGRESS, firstFrameMs, minimumDurationMs));
+        } else {
+            this.setProgress(advanceLoadingProgress(0, LOADING_STARTUP_PROGRESS, firstFrameMs));
+        }
+        this.animateProgress(LOADING_STARTUP_PROGRESS);
     }
     public animateProgress(value: number): void {
         if (this.destroyed || this.exit || !Number.isFinite(value)) return;
         this.progressTarget = Math.max(this.progress, this.progressTarget, Math.min(1, value));
         if (this.progressAnimating || this.progressTarget === this.progress) return;
         this.progressAnimating = true;
-        Ticker.shared.add(this.advanceProgress, this);
+        this.progressTicker.add(this.advanceProgress, this);
     }
     private advanceProgress(ticker: Ticker): void {
-        const next = advanceLoadingProgress(this.progress, this.progressTarget, ticker.deltaMS);
-        if (next !== this.progress) this.setProgress(next);
-        if (next >= this.progressTarget) this.stopProgressAnimation();
+        const deltaMs = ticker.deltaMS;
+        if (!Number.isFinite(deltaMs) || deltaMs <= 0) return;
+        this.easedWorkProgress = advanceLoadingProgress(
+            Math.max(this.progress, this.easedWorkProgress),
+            this.progressTarget,
+            deltaMs,
+        );
+        const clock = this.progressClock;
+        if (clock) {
+            clock.elapsedMs += Math.min(50, deltaMs);
+            if (clock.elapsedMs >= clock.minimumDurationMs) this.progressClock = undefined;
+        }
+        // Smooth asset arrivals before applying the clock. Easing the paced value would make the
+        // beginning of a fast load lag behind the clock even when the next work is already complete.
+        const next = clock
+            ? displayedLoadingProgress(this.easedWorkProgress, clock.elapsedMs, clock.minimumDurationMs)
+            : this.easedWorkProgress;
+        if (next > this.progress) this.setProgress(next);
+        if (!this.progressClock && this.progress >= this.progressTarget) this.stopProgressAnimation();
     }
     private stopProgressAnimation(): void {
         if (!this.progressAnimating) return;
-        Ticker.shared.remove(this.advanceProgress, this);
+        this.progressTicker.remove(this.advanceProgress, this);
         this.progressAnimating = false;
     }
     public setProgress(value: number): void {

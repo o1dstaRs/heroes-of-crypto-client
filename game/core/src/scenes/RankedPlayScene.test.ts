@@ -44,6 +44,7 @@ import {
     rankedUnitStartHealth,
     multiHitSceneLogLines,
     restoreRankedStepsMoraleMultiplier,
+    RankedPlayScene,
     centeredPlacementColumnCells,
     centeredPlacementLineCells,
     placementFootprintOfUnitState,
@@ -54,7 +55,8 @@ import {
     spellOutcomeSceneLogLines,
 } from "./RankedPlayScene";
 import { RenderableUnit } from "./RenderableUnit";
-import { shouldDisplayAppliedBuff } from "../pixi/PixiScene";
+import { PixiScene, shouldDisplayAppliedBuff } from "../pixi/PixiScene";
+import type { SandboxReplayActionRecord } from "../replay/sandbox_replay";
 
 const unitState = (overrides: Partial<AuthoritativeUnitState>): AuthoritativeUnitState => ({
     id: "unit",
@@ -95,6 +97,26 @@ const placementSnapshot = (units: AuthoritativeUnitState[]): AuthoritativeGameSn
     centerDried: false,
     units,
     upNext: [],
+});
+
+test("a ranked snapshot restores the Triumphant Roar count to the unit card", () => {
+    const unit = unitState({
+        buffs: ["Triumphant Roar"],
+        buffLaps: [15],
+        buffDescriptions: ["+3 Attack from enemy stacks destroyed.;3;"],
+    });
+    const state = authoritativeSnapshotToSandboxSceneState({
+        ...placementSnapshot([unit]),
+        phase: 2,
+        fightStarted: true,
+    });
+    expect(PixiScene.prototype.getUnitVisibleImpact(state.units[0].properties).buffs).toEqual([
+        expect.objectContaining({
+            name: "Triumphant Roar",
+            stacks: 3,
+            description: "+3 Attack from enemy stacks destroyed.",
+        }),
+    ]);
 });
 
 describe("ranked barrel placement permissions", () => {
@@ -1117,6 +1139,115 @@ describe("ranked placement scene state", () => {
         expect(applyRankedUnitSnapshotStats(liveUnit, snapshotProperties(2.8))).toBe(false);
     });
 
+    test("syncs zero luck when Misfortune lands on a unit with Luck Blessing", () => {
+        const snapshotProperties = (luck: number, misfortune = false) =>
+            authoritativeSnapshotToSandboxSceneState({
+                ...placementSnapshot([
+                    unitState({
+                        luck,
+                        buffs: ["Luck Blessing"],
+                        buffLaps: [15],
+                        debuffs: misfortune ? ["Misfortune"] : [],
+                        debuffLaps: misfortune ? [2] : [],
+                    }),
+                ]),
+                fightStarted: true,
+            }).units[0]!.properties;
+        const effectFactory = new EffectFactory();
+        const liveUnit = RenderableUnit.fromBase(
+            Unit.createUnit(
+                snapshotProperties(6),
+                new GridSettings(16, 1600, 0, 1600, 0, 0, 0),
+                TeamVals.LEFT,
+                UnitVals.CREATURE,
+                new AbilityFactory(effectFactory),
+                effectFactory,
+                false,
+            ),
+            undefined as never,
+        );
+        expect(liveUnit.getLuck()).toBe(6);
+
+        const cursed = snapshotProperties(0, true);
+        expect(applyRankedUnitSnapshotStats(liveUnit, cursed)).toBe(true);
+        liveUnit.adjustBaseStats(true, 1, 0, 0, 0, 0, 0, 1);
+        expect(liveUnit.getLuck()).toBe(0);
+        expect(liveUnit.getUnitProperties()).toMatchObject({
+            luck: 0,
+            luck_mod: 0,
+            applied_buffs: ["Luck Blessing"],
+            applied_debuffs: ["Misfortune"],
+        });
+        expect(applyRankedUnitSnapshotStats(liveUnit, cursed)).toBe(false);
+
+        expect(applyRankedUnitSnapshotStats(liveUnit, snapshotProperties(6))).toBe(true);
+        expect(liveUnit.getLuck()).toBe(6);
+    });
+
+    test("presents authoritative luck at Misfortune's replay impact for each actual recipient", () => {
+        const stateFor = (...units: AuthoritativeUnitState[]) =>
+            authoritativeSnapshotToSandboxSceneState({ ...placementSnapshot(units), fightStarted: true });
+        const target = unitState({ id: "target", luck: 6, buffs: ["Luck Blessing"], buffLaps: [15] });
+        const caster = unitState({ id: "caster", team: TeamVals.RIGHT, luck: 2 });
+        const resisted = unitState({ id: "resisted", luck: 4 });
+        const effectFactory = new EffectFactory();
+        const gridSettings = new GridSettings(16, 1600, 0, 1600, 0, 0, 0);
+        const abilityFactory = new AbilityFactory(effectFactory);
+        const units = new Map(
+            stateFor(target, caster, resisted).units.map(({ properties }) => [
+                properties.id,
+                RenderableUnit.fromBase(
+                    Unit.createUnit(
+                        properties,
+                        gridSettings,
+                        properties.team,
+                        UnitVals.CREATURE,
+                        abilityFactory,
+                        effectFactory,
+                        false,
+                    ),
+                    undefined as never,
+                ),
+            ]),
+        );
+        const luckyTarget = units.get(target.id)!;
+        const scene = Object.assign(Object.create(RankedPlayScene.prototype), {
+            unitsHolder: { getAllUnits: () => units },
+            refreshUnits: () => undefined,
+            sc_selectedUnitProperties: luckyTarget.getUnitProperties(),
+        }) as { onReplaySpellImpact(record: SandboxReplayActionRecord): void };
+        const record: SandboxReplayActionRecord = {
+            action: { type: "cast_spell", casterId: caster.id, targetId: target.id, spellName: "Misfortune" },
+            sequence: 2,
+            clientTimeMs: 0,
+            events: [
+                {
+                    type: "effects_applied",
+                    applications: [
+                        { unitId: target.id, name: "Misfortune", kind: "debuff", laps: 3 },
+                        { unitId: caster.id, name: "Misfortune", kind: "debuff", laps: 3 },
+                        { unitId: resisted.id, name: "Misfortune", kind: "debuff", resisted: true },
+                    ],
+                },
+            ],
+            stateAfter: stateFor(
+                { ...target, luck: 0, debuffs: ["Misfortune"], debuffLaps: [3] },
+                { ...caster, luck: -10, debuffs: ["Misfortune"], debuffLaps: [3] },
+                { ...resisted, luck: 5 },
+            ),
+        };
+
+        scene.onReplaySpellImpact({ ...record, stateAfter: stateFor(target, caster, resisted) });
+        expect(luckyTarget.getLuck()).toBe(6);
+        expect(luckyTarget.getUnitProperties().applied_debuffs).not.toContain("Misfortune");
+
+        scene.onReplaySpellImpact(record);
+        expect(luckyTarget.getLuck()).toBe(0);
+        expect(luckyTarget.getUnitProperties().applied_debuffs).toContain("Misfortune");
+        expect(units.get(caster.id)?.getLuck()).toBe(-10);
+        expect(units.get(resisted.id)?.getLuck()).toBe(4);
+    });
+
     test("syncs authoritative base armor (Bitter Experience gains) without rebuilding the unit", () => {
         const snapshotProperties = (baseArmor: number) =>
             authoritativeSnapshotToSandboxSceneState({
@@ -1719,6 +1850,21 @@ describe("ranked multi-hit scene log", () => {
         expect(multiHitSceneLogLines(secondAbsorbed, "Berserker", "Peasant", "⚔️", "🟢")).toEqual([
             "🟢 Berserker ⚔️ Peasant (7)",
             "🟢 Berserker ⚔️ Peasant (0)",
+        ]);
+    });
+
+    test("logs the missed opening punch separately from the landed follow-up", () => {
+        const damage = {
+            amount: 7,
+            hits: [
+                { amount: 0, unitsDied: 0, missed: true },
+                { amount: 7, unitsDied: 1 },
+            ],
+        } as never;
+
+        expect(multiHitSceneLogLines(damage, "Berserker", "Peasant", "⚔️", "🟢")).toEqual([
+            "🟢 Berserker misses ⚔️ on Peasant",
+            "🟢 Berserker ⚔️ Peasant (7) 💀 1",
         ]);
     });
 

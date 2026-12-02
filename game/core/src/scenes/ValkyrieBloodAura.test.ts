@@ -168,7 +168,6 @@ test("selected/hovered War Anger dispatches blood only for Valkyrie and leaves t
     type Draw = (
         g: Graphics,
         p: typeof center,
-        attack: number,
         auras: { range: number; isBuff: boolean }[],
         footprint: { width: number; height: number },
         gs: GridSettings,
@@ -178,18 +177,18 @@ test("selected/hovered War Anger dispatches blood only for Valkyrie and leaves t
         narrowing: number,
         ctx: { arachnaWebAuraContainer: Container },
     ) => void;
-    const draw = (SandboxDrawer as unknown as { drawAuraAndAttackRanges: Draw }).drawAuraAndAttackRanges;
+    const draw = (SandboxDrawer as unknown as { drawAuraRanges: Draw }).drawAuraRanges;
     const fill = spyOn(g, "fill");
-    draw(g, center, 0, [{ range: 2, isBuff: false }], footprint, gs, 0, 1, { name: "Valkyrie", id: "v" }, 0, {
+    draw(g, center, [{ range: 2, isBuff: false }], footprint, gs, 0, 1, { name: "Valkyrie", id: "v" }, 0, {
         arachnaWebAuraContainer: root,
     });
     expect(root.children.map((c) => c.label)).toEqual(["valkyrie-blood-aura", "valkyrie-blood-spray"]);
     expect(fill).not.toHaveBeenCalled();
-    draw(g, center, 0, [{ range: 2, isBuff: false }], footprint, gs, 0, 1, { name: "Valkyrie", id: "v" }, 0, {
+    draw(g, center, [{ range: 2, isBuff: false }], footprint, gs, 0, 1, { name: "Valkyrie", id: "v" }, 0, {
         arachnaWebAuraContainer: root,
     });
     expect(root.children).toHaveLength(2);
-    draw(g, center, 0, [{ range: 2, isBuff: false }], footprint, gs, 0, 1, { name: "White Tiger", id: "t" }, 0, {
+    draw(g, center, [{ range: 2, isBuff: false }], footprint, gs, 0, 1, { name: "White Tiger", id: "t" }, 0, {
         arachnaWebAuraContainer: root,
     });
     expect(root.children.map((c) => c.label)).toContain("white-tiger-paw-aura");

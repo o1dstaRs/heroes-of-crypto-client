@@ -1,9 +1,10 @@
 import { GlProgram, Mesh, MeshGeometry, Shader, Sprite } from "pixi.js";
 import { waterShieldFragment, waterShieldVertex } from "./WaterShieldShader";
 import { WaterShieldRefractionFilter } from "./WaterShieldRefractionFilter";
+import { WATER_SHIELD_BREAK_MS, WATER_SHIELD_FILM_SECONDS, WATER_SHIELD_LAYOUT } from "./waterShieldTiming";
 
-const MARGIN = 0.055;
-export const WATER_SHIELD_BREAK_MS = 2200;
+const MARGIN = WATER_SHIELD_LAYOUT.margin;
+export { WATER_SHIELD_BREAK_MS } from "./waterShieldTiming";
 
 /** Two owned local quads and one local scene-refraction filter; shared creature art remains untouched. */
 export class WaterShieldVisual {
@@ -14,7 +15,7 @@ export class WaterShieldVisual {
     private readonly refractionFilters: WaterShieldRefractionFilter[];
     private burstSprite?: Sprite;
     private burstStarted?: number;
-    private groundY = 0.94;
+    private groundY: number = WATER_SHIELD_LAYOUT.restingFloor;
     private width = 0;
     private height = 0;
     private anchorX = NaN;
@@ -44,10 +45,10 @@ export class WaterShieldVisual {
             resources: {
                 water: {
                     uTime: { value: 0, type: "f32" },
-                    uRadiusX: { value: 0.405, type: "f32" },
+                    uRadiusX: { value: WATER_SHIELD_LAYOUT.radiusX, type: "f32" },
                     uFront: { value: front ? 1 : 0, type: "f32" },
                     uBurst: { value: -1, type: "f32" },
-                    uGroundY: { value: 0.94, type: "f32" },
+                    uGroundY: { value: WATER_SHIELD_LAYOUT.restingFloor, type: "f32" },
                 },
             },
         });
@@ -105,8 +106,9 @@ export class WaterShieldVisual {
             // Input is already projected onto the painted floor; do not project it a second time.
             const localFloor = ground ? frozen.localTransform.applyInverse(ground) : undefined;
             this.groundY = localFloor
-                ? (localFloor.y / frozen.texture.orig.height + frozen.anchor.y - 0.515) / 0.495
-                : 0.94;
+                ? (localFloor.y / frozen.texture.orig.height + frozen.anchor.y - WATER_SHIELD_LAYOUT.centerY) /
+                  WATER_SHIELD_LAYOUT.radiusY
+                : WATER_SHIELD_LAYOUT.restingFloor;
             this.burstStarted = startedMs;
         }
         this.update(this.burstSprite!, nowMs, cellWidth, elapsed / 1000);
@@ -123,14 +125,14 @@ export class WaterShieldVisual {
             return;
         }
         if (burstAge < 0) this.burstStarted = undefined;
-        const refracting = burstAge < 0.4;
+        const refracting = burstAge < WATER_SHIELD_FILM_SECONDS;
         if (!!this.front.filters?.length !== refracting)
             this.front.filters = refracting ? this.refractionFilters : null;
         const texture = sprite.texture;
         const w = texture.orig.width;
         const h = texture.orig.height;
-        const margin = burstAge >= 0 ? 0.95 : MARGIN;
-        const marginY = burstAge >= 0 ? 0.3 : MARGIN;
+        const margin = burstAge >= 0 ? WATER_SHIELD_LAYOUT.burstMarginX : MARGIN;
+        const marginY = burstAge >= 0 ? WATER_SHIELD_LAYOUT.burstMarginY : MARGIN;
         const changed =
             margin !== this.margin ||
             w !== this.width ||
@@ -175,8 +177,11 @@ export class WaterShieldVisual {
             const worldWidth = w * Math.abs(sprite.scale.x);
             uniforms.uRadiusX =
                 cellWidth !== undefined && cellWidth > 0 && worldWidth > 0
-                    ? Math.min(0.405, (cellWidth / worldWidth) * 0.475)
-                    : 0.405;
+                    ? Math.min(
+                          WATER_SHIELD_LAYOUT.radiusX,
+                          (cellWidth / worldWidth) * WATER_SHIELD_LAYOUT.maxCellRadius,
+                      )
+                    : WATER_SHIELD_LAYOUT.radiusX;
         }
         this.refraction.update(sprite, nowMs, this.front.shader!.resources.water.uniforms.uRadiusX, burstAge);
         this.margin = margin;

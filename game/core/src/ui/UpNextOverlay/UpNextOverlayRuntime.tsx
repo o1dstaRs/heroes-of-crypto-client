@@ -10,7 +10,7 @@ import { usePixiManager } from "../../pixi/PixiGameManager";
 import { CreaturePortraitImage } from "../CreaturePortraitImage";
 import { UNIT_NAME_TO_ID } from "../unit_ui_constants";
 import { resolveUnitImage } from "../unitImage";
-import { getTeamFlagBackground, TeamAmountFlag } from "../TeamAmountFlag";
+import { getTeamFlagBackground, TEAM_AMOUNT_FLAG_HEIGHT, TeamAmountFlag, teamAmountFlagWidth } from "../TeamAmountFlag";
 import { ACTIVE_TURN_QUEUE_PULSE_MAX_SCALE, useSynchronizedActiveTurnQueuePulse } from "../activeTurnQueuePulse";
 import { upNextWideSmokyChainsBackgroundSurface } from "../upNextBackground";
 import {
@@ -18,13 +18,15 @@ import {
     type IQueueScrollState,
     queueScrollLeftForPointer,
     queueScrollState,
-    queueWheelDelta,
+    scrollQueueFromWheel,
     upNextQueueCardWidth,
     upNextQueueFit,
 } from "./upNextQueueLayout";
 import { hocColors, hocDisplayFontFamily } from "../hocTheme";
 import { AltExitStrip } from "../exitRules/AltExitStrip";
 import type { IExitStanding } from "../exitRules/exitRulesModel";
+import { t, tf } from "../../i18n/i18n";
+
 const stopImg = new URL("../../../images/stop.webp", import.meta.url).toString();
 const hourglassImg = new URL("../../../images/hourglass.webp", import.meta.url).toString();
 
@@ -181,20 +183,23 @@ export const UpNextOverlay: React.FC<{ exitStanding?: IExitStanding }> = ({ exit
                 setAltPressed(false);
             }
         };
+        const handleWindowBlur = () => setAltPressed(false);
 
         window.addEventListener("keydown", handleKeyDown);
         window.addEventListener("keyup", handleKeyUp);
+        window.addEventListener("blur", handleWindowBlur);
 
         return () => {
             window.removeEventListener("keydown", handleKeyDown);
             window.removeEventListener("keyup", handleKeyUp);
+            window.removeEventListener("blur", handleWindowBlur);
         };
     }, []);
 
     const visibleUnits: IVisibleUnit[] = visibleState.upNext ?? [];
     const displayedUnits = [...visibleUnits].reverse();
     const activeUnitId = displayedUnits[0]?.id;
-    const overlayVisible = altPressed && visibleState.lapNumber > 0;
+    const overlayVisible = altPressed && visibleState.lapNumber > 0 && !visibleState.hasFinished;
     const activeTurnPulseRef = useSynchronizedActiveTurnQueuePulse(activeUnitId, overlayVisible);
 
     const topBand = unitsOverlayTopBandLayout(window.innerWidth, window.innerHeight);
@@ -256,14 +261,7 @@ export const UpNextOverlay: React.FC<{ exitStanding?: IExitStanding }> = ({ exit
                 event.clientX <= bounds.right &&
                 event.clientY >= bounds.top &&
                 event.clientY <= bounds.bottom;
-            if (!overPanel) return;
-            const maxScroll = row.scrollWidth - row.clientWidth;
-            if (maxScroll <= 1) return;
-            const delta = queueWheelDelta(event.deltaX, event.deltaY, event.deltaMode, row.clientWidth);
-            if (delta === 0) return;
-            row.scrollLeft += delta;
-            event.preventDefault();
-            event.stopPropagation();
+            if (overPanel) scrollQueueFromWheel(row, event);
         };
         window.addEventListener("wheel", onWheel, { capture: true, passive: false });
         window.addEventListener("resize", handleQueueScroll);
@@ -330,7 +328,7 @@ export const UpNextOverlay: React.FC<{ exitStanding?: IExitStanding }> = ({ exit
                         textShadow: "0 2px 4px rgba(0, 0, 0, 0.95)",
                     }}
                 >
-                    LAP {visibleState.lapNumber}
+                    {tf("LAP {number}", { number: visibleState.lapNumber })}
                 </Typography>
             </Box>
             <Stack
@@ -345,6 +343,8 @@ export const UpNextOverlay: React.FC<{ exitStanding?: IExitStanding }> = ({ exit
                     maxWidth: needsScroll ? "100%" : "none",
                     overflowX: needsScroll ? "auto" : "visible",
                     overflowY: needsScroll ? "hidden" : "visible",
+                    overscrollBehaviorX: "contain",
+                    touchAction: "pan-x pinch-zoom",
                     flexShrink: 0,
                     // The queue draws its OWN bar (QueueScrollBar, below) and hides the native one. A
                     // styled ::-webkit-scrollbar is an OVERLAY on macOS: it claims no layout space and
@@ -360,6 +360,12 @@ export const UpNextOverlay: React.FC<{ exitStanding?: IExitStanding }> = ({ exit
             >
                 {displayedUnits.map((unit) => {
                     const isActiveTurn = unit.id === activeUnitId;
+                    const innerWidth = cardWidth - 2;
+                    const flagWidth = teamAmountFlagWidth(unit.amount);
+                    const flagScale = Math.min(1.4, innerWidth / flagWidth);
+                    const statusTop =
+                        flagWidth * flagScale + 22 > innerWidth ? TEAM_AMOUNT_FLAG_HEIGHT * flagScale + 2 : 0;
+                    const statusSize = Math.max(0, Math.min(20, cardHeight - statusTop - 13));
 
                     return (
                         <Box
@@ -436,34 +442,26 @@ export const UpNextOverlay: React.FC<{ exitStanding?: IExitStanding }> = ({ exit
                                             isAura={false}
                                         />
                                     </Box>
-                                    {unit.isSkipping ? (
+                                    {(unit.isSkipping || unit.isOnHourglass) && (
                                         <img
-                                            src={stopImg}
-                                            alt="Skipping"
+                                            src={unit.isSkipping ? stopImg : hourglassImg}
+                                            alt={unit.isSkipping ? t("Skipping") : t("On Hourglass")}
                                             style={{
                                                 position: "absolute",
-                                                top: 0,
+                                                top: statusTop,
                                                 left: 0,
-                                                width: "20px",
-                                                height: "20px",
+                                                width: statusSize,
+                                                height: statusSize,
                                                 zIndex: 2,
                                             }}
                                         />
-                                    ) : unit.isOnHourglass ? (
-                                        <img
-                                            src={hourglassImg}
-                                            alt="On Hourglass"
-                                            style={{
-                                                position: "absolute",
-                                                top: 0,
-                                                left: 0,
-                                                width: "20px",
-                                                height: "20px",
-                                                zIndex: 2,
-                                            }}
-                                        />
-                                    ) : null}
-                                    <TeamAmountFlag amount={unit.amount} teamType={unit.teamType} />
+                                    )}
+                                    <TeamAmountFlag
+                                        amount={unit.amount}
+                                        teamType={unit.teamType}
+                                        right="0px"
+                                        scale={flagScale}
+                                    />
                                 </Box>
                             </Box>
                         </Box>

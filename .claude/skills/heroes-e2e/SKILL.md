@@ -1,6 +1,6 @@
 ---
 name: heroes-e2e
-description: Start a local end-to-end Heroes of Crypto match and generate browser join links. Supports human-vs-human multiplayer (real pick/ban through play, two links GREEN/LOWER + RED/UPPER) and single-human "Play vs AI" (one link, AI opponent drives picks/placement/fight). Use when the user asks to start an e2e game, test multiplayer, or play/test against the AI.
+description: Start a local end-to-end Heroes of Crypto match and generate browser join links. Supports human-vs-human multiplayer (real pick/ban through play, two links GREEN/LEFT + RED/RIGHT) and single-human "Play vs AI" (one link, AI opponent drives picks/placement/fight). Use when the user asks to start an e2e game, test multiplayer, or play/test against the AI.
 ---
 
 # Heroes of Crypto — Local E2E Multiplayer (pick-phase)
@@ -12,11 +12,11 @@ auto-logs-in as its player and lands directly in the match.
 ## Stack
 
 ```
-ArangoDB + Redis (Docker)  ->  server :3001  ->  game client :5174
+PostgreSQL + Redis (Docker)  ->  server :3001  ->  game client :5174
 ```
 
-- **ArangoDB** (`hoc-arangodb`, :8529, root/`ChangeMe`) — persistence. Server creates
-  the `cryptopulse` db + all `*Test1` collections on first boot.
+- **PostgreSQL** (`hoc-e2e-postgres`, :15432 on loopback) — persistence. The harness creates
+  the `heroes_e2e` database and installs the server's schema before booting the API.
 - **Redis** (`hoc-redis`, :6379) — started by the helper for configured session, queue, and
   SSE pub/sub features.
 - **server** — `bun index.ts` in `heroes-of-crypto-server`.
@@ -26,7 +26,7 @@ ArangoDB + Redis (Docker)  ->  server :3001  ->  game client :5174
 
 `simple_client/create_pick_match.ts`:
 1. Seeds two **active** players directly in the DB (bcrypt password via the server's
-   `hashPassword`) — Green=LOWER, Red=UPPER — each with `inGameId` set.
+   `hashPassword`) — Green=LEFT (team 2), Red=RIGHT (team 1) — each with `inGameId` set.
 2. Inserts a `CONFIRMING` game linking them.
 3. Logs both in over HTTP and POSTs `/v1/game/confirm/<gameId>` for each. Final confirmation
    promotes the game to `PICK` (GameStatus.PICK=2) and creates its Pick document. The ranked
@@ -121,14 +121,14 @@ Each `match` run creates a fresh game + fresh players; re-run for a new match.
 
 ## Requirements / gotchas
 
-- Repos side by side under `"$HOME/Workplace"` (`heroes-of-crypto-client`, `heroes-of-crypto-server`).
-  Override with `HOC_CLIENT_DIR` / `HOC_SERVER_DIR`.
+- Check out `heroes-of-crypto-client` and `heroes-of-crypto-server` side by side, or set
+  `HOC_CLIENT_DIR` and `HOC_SERVER_DIR`.
 - A working Docker-compatible CLI and runtime, such as Docker Desktop, with host port forwarding
-  for ArangoDB (:8529) and Redis (:6379).
+  for PostgreSQL (:15432) and Redis (:6379).
 - `timeout` is not installed on macOS by default — don't rely on it in probes.
-- Team colors: **LOWER = Green (team 2)**, **UPPER = Red (team 1)**.
+- Team colors: **LEFT = Green (team 2)**, **RIGHT = Red (team 1)**.
 
 ## Tuning
 
-Edit `simple_client/create_pick_match.ts`: starting creatures (`lowerCreatureIds` /
-`upperCreatureIds` are applied later in the play phase), password, emails.
+Edit `simple_client/create_pick_match.ts`: starting creatures (`leftCreatureIds` /
+`rightCreatureIds` are applied later in the play phase), password, emails.

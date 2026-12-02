@@ -54,6 +54,16 @@ export const queueWheelDelta = (deltaX: number, deltaY: number, deltaMode = 0, p
     return raw;
 };
 
+export function scrollQueueFromWheel(row: HTMLDivElement, event: WheelEvent): void {
+    if (event.ctrlKey || row.scrollWidth <= row.clientWidth + 1) return;
+    const { deltaMode, deltaX, deltaY } = event;
+    const delta = queueWheelDelta(deltaX, deltaY, deltaMode, row.clientWidth);
+    if (delta === 0) return;
+    row.scrollLeft += delta;
+    event.preventDefault();
+    event.stopPropagation();
+}
+
 /**
  * Scroll offset that puts the thumb under the pointer. `thumb` is the same fraction the drawn bar uses,
  * so a drag tracks the gold thumb instead of jumping ahead of it.

@@ -12,7 +12,7 @@
  *
  *   /preview/placement                -> green (lower) seat, normal map
  *   /preview/placement?team=upper     -> the red seat
- *   /preview/placement?map=cemetery   -> also: lava (anything else is the normal map)
+ *   /preview/placement?map=barrels    -> also: lava (normal is the default)
  */
 import { GridVals, TeamType, TeamVals } from "@heroesofcrypto/common";
 import React, { useMemo } from "react";
@@ -23,7 +23,7 @@ import { RankedGameView } from "./RankedGameView";
 
 export const PlacementStepPreview: React.FC<{ windowSize: IWindowSize }> = ({ windowSize }) => {
     const params = new URLSearchParams(window.location.search);
-    const userTeam = (params.get("team")?.toLowerCase() === "upper" ? TeamVals.RIGHT : TeamVals.LEFT) as TeamType;
+    const userTeam = (params.get("team")?.toLowerCase() === "right" ? TeamVals.RIGHT : TeamVals.LEFT) as TeamType;
     const gridType = PREVIEW_PLACEMENT_MAPS[params.get("map")?.toLowerCase() ?? ""] ?? GridVals.NORMAL;
 
     // Seeded during render, before RankedGameView's first snapshot fetch runs — an effect would land after

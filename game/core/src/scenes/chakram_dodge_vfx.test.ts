@@ -80,7 +80,8 @@ const makeScene = () => {
         },
         combatVisuals: {
             showFloatingDamage: record("damage"),
-            showMissLabel: record("miss"),
+            showMissLabel: (_center: unknown, _direction: unknown, target?: { getId: () => string }) =>
+                calls.push({ visual: "miss", unitId: target?.getId() ?? "" }),
             spawnBloodSpray: record("blood"),
             spawnSlash: record("slash"),
         },

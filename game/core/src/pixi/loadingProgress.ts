@@ -1,4 +1,7 @@
 export const MINIMUM_LOADING_SCREEN_DURATION_MS = 2000;
+// The renderer and the loading artwork are ready as soon as the cover can be drawn.
+export const LOADING_STARTUP_PROGRESS = 0.08;
+export const LOADING_STARTUP_RAMP_MS = 250;
 
 export function minimumLoadingScreenDurationMs(sceneTitle: string): number {
     return sceneTitle === "Sandbox" ? MINIMUM_LOADING_SCREEN_DURATION_MS : 0;
@@ -19,16 +22,19 @@ export function advanceLoadingProgress(current: number, target: number, deltaMs:
 }
 
 /**
- * Keep the loading screen visible for at least the minimum duration without letting its indicator
- * get ahead of the work that has actually completed.
+ * Give the opening of the timed sweep a head start and taper it out over the rest of the duration.
+ * The bar still cannot pass the work that has actually completed.
  */
 export function displayedLoadingProgress(
     actualProgress: number,
     elapsedMs: number,
     minimumDurationMs = MINIMUM_LOADING_SCREEN_DURATION_MS,
 ): number {
-    const durationProgress = minimumDurationMs <= 0 ? 1 : elapsedMs / minimumDurationMs;
-    return Math.min(clampProgress(actualProgress), clampProgress(durationProgress));
+    if (minimumDurationMs <= 0) return clampProgress(actualProgress);
+    const linear = clampProgress(elapsedMs / minimumDurationMs);
+    const opening = 1 - (1 - clampProgress(elapsedMs / LOADING_STARTUP_RAMP_MS)) ** 3;
+    const paced = linear + LOADING_STARTUP_PROGRESS * opening * (1 - linear);
+    return Math.min(clampProgress(actualProgress), paced);
 }
 
 /** The longest the bar takes to sweep from empty to full once loading is done; a nearly full bar takes less. */

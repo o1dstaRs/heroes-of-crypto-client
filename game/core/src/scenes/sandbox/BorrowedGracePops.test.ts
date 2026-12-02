@@ -1,6 +1,6 @@
 import { OVERHEAD_EFFECT_PLAYBACK_SPEED } from "../../settings/statusEffectTiming";
 import { expect, spyOn, test } from "bun:test";
-import { Assets, Container, Sprite, Texture, TextureSource } from "pixi.js";
+import { Assets, Container, Graphics, Sprite, Texture, TextureSource } from "pixi.js";
 import type { GameEvent, IVisibleDamage } from "@heroesofcrypto/common";
 import { animationAtlases } from "../../generated/animation_atlases";
 import { isProductionOmittedAssetKey, isLazyCombatEffectAssetKey } from "../../pixi/imageAssetTiers";
@@ -10,9 +10,13 @@ import { borrowedGraceTransfers, borrowedGraceBuffsByThief } from "./borrowedGra
 test("only authoritative transfers reveal the exact buff, with independent counter-shot ownership", () => {
     const forward = { thiefId: "monk", targetId: "enemy", buffName: "Blessing" };
     const backward = { thiefId: "enemy", targetId: "monk", buffName: "Spiritual Armor" };
-    const damage = { buffsStolen: [forward, forward, backward] } as IVisibleDamage;
-    expect(borrowedGraceTransfers(damage, "monk")).toEqual([forward]);
+    const repeated = { ...forward, hitIndex: 1 };
+    const damage = { buffsStolen: [forward, forward, backward, repeated, repeated] } as IVisibleDamage;
+    expect(borrowedGraceTransfers(damage, "monk")).toEqual([forward, repeated]);
     expect(borrowedGraceTransfers(damage, "enemy")).toEqual([backward]);
+    expect(borrowedGraceTransfers(damage, "monk", 0)).toEqual([forward]);
+    expect(borrowedGraceTransfers(damage, "monk", 1)).toEqual([repeated]);
+    expect(borrowedGraceTransfers(damage, "enemy", 1)).toEqual([]);
     expect(borrowedGraceTransfers({} as IVisibleDamage)).toEqual([]);
     expect(borrowedGraceTransfers(undefined)).toEqual([]);
     const owned = borrowedGraceBuffsByThief([{ type: "unit_attacked", damage } as GameEvent]);
@@ -32,7 +36,10 @@ test("nine hand cels finish before the buff phase; the sheet is shipped and load
     expect(elapsed).toBe(1000);
     expect(meta.frameCount).toBe(9);
     expect(meta.loopDurationMs).toBe(1000);
-    expect(borrowedGracePose(1000).reveal).toBe(true);
+    expect(borrowedGracePose(1000)).toMatchObject({ reveal: true, haloAlpha: 0 });
+    expect(borrowedGracePose(1100).haloAlpha).toBeGreaterThan(0.5);
+    expect(borrowedGracePose(1300).haloRadius).toBeGreaterThan(borrowedGracePose(1100).haloRadius);
+    expect(borrowedGracePose(1700).haloAlpha).toBe(0);
     expect(borrowedGracePose(1999).finished).toBe(false);
     expect(borrowedGracePose(2000).finished).toBe(true);
     expect(isProductionOmittedAssetKey("vfx_borrowed_grace_pop_atlas")).toBe(false);
@@ -65,15 +72,16 @@ test("hand stays on the victim, then the actual card follows the rebuilt monk fl
         const [enemy, recipient] = root.children;
         expect(enemy.visible).toBe(true);
         expect(recipient.visible).toBe(false);
-        const card = recipient.children[0] as Sprite;
+        const [halo, card] = recipient.children as [Graphics, Sprite];
         expect(card.texture).toBe(Texture.WHITE);
+        expect(halo.context.instructions).toHaveLength(0);
         now = 600;
         victim = { x: 120, y: 250 };
         layer.update(0);
         expect(enemy.x).toBe(120);
         expect(enemy.scale.y).toBeCloseTo(-1.6);
         expect(flashes).toBe(0);
-        now = 1100;
+        now = 720;
         monk = { x: 550, y: 420 };
         layer.update(0);
         expect(enemy.visible).toBe(false);
@@ -81,6 +89,7 @@ test("hand stays on the victim, then the actual card follows the rebuilt monk fl
         expect(recipient.x).toBe(550);
         expect(recipient.y).toBeCloseTo(420 + 64 * 0.72);
         expect(card.alpha).toBeGreaterThan(0);
+        expect(halo.context.instructions).toHaveLength(2);
         expect(flashes).toBe(1);
         layer.update(0);
         expect(flashes).toBe(1);
@@ -92,15 +101,20 @@ test("hand stays on the victim, then the actual card follows the rebuilt monk fl
         await layer.spawn(
             victim,
             64,
-            Texture.WHITE,
+            Promise.resolve(undefined),
             () => victim,
             () => monk,
             () => flashes++,
         );
+        const [fallbackHalo, emptyCard] = root.children[1].children as [Graphics, Sprite];
+        now = 2720;
+        layer.update(0);
+        expect(fallbackHalo.context.instructions).toHaveLength(2);
+        expect(emptyCard.texture).toBe(Texture.EMPTY);
         monk = undefined;
         layer.update(0);
         expect(layer.active).toBe(false);
-        expect(flashes).toBe(1);
+        expect(flashes).toBe(2);
         expect(Texture.WHITE.destroyed).toBe(false);
     } finally {
         layer.clear();

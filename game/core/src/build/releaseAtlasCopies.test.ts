@@ -122,8 +122,22 @@ test("a pinned half-size release copy ships in place of its master, never under 
     expect(readFileSync(path.join(f.root, "images/example_attack_atlas.webp"))).toEqual(half);
     // The master is untouched and the derived file does not appear as an extra image.
     expect(readFileSync(path.join(f.root, "art/output/example/atlas/example_attack_atlas.webp"))).toEqual(f.atlas);
-    // A derived file that no longer matches its pin is refused instead of shipped.
-    catalog(pin(Buffer.from("a different revision")));
+    writeFileSync(file, "a different revision");
+    const installed = Bun.spawnSync({
+        cmd: [
+            process.execPath,
+            "-e",
+            `import { installHalfBodyAtlases } from "./scripts/install_half_body_atlases.ts";
+             console.log(JSON.stringify(installHalfBodyAtlases("images", "art/output", undefined, { reuseVerifiedInstalled: true })));`,
+        ],
+        cwd: f.root,
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    expect(installed.exitCode, installed.stderr.toString()).toBe(0);
+    expect(JSON.parse(installed.stdout.toString())).toEqual({ installed: 1, missing: [] });
+    expect(readFileSync(path.join(f.root, "images/example_attack_atlas.webp"))).toEqual(half);
+    // The release build must still reject its incorrect canonical source, even with the right bytes installed.
     const refused = f.run(["--copy-only"]);
     expect(refused.exitCode).not.toBe(0);
     expect(refused.stderr.toString()).toContain("does not match its pinned release copy");

@@ -4,8 +4,6 @@
  * drop must not rewind a newer one that is still in flight.
  */
 
-export const OPTIMISTIC_PLACEMENT_HOLD_MS = 1500;
-
 export interface PlacementUnitView {
     id: string;
     team: number;
@@ -78,9 +76,20 @@ export const placementSnapshotWouldRewind = (
     return differs;
 };
 
-export const shouldHoldOptimisticPlacement = (input: {
-    now: number;
-    holdUntil: number;
-    forceRebuild: boolean;
-    wouldRewind: boolean;
-}): boolean => !input.forceRebuild && input.wouldRewind && input.now < input.holdUntil;
+export interface PlacementBarrelView {
+    team: number;
+    index: number;
+    cell: { x: number; y: number };
+}
+
+const barrelsKey = (barrels: readonly PlacementBarrelView[]): string =>
+    barrels
+        .map((barrel) => `${barrel.team}:${barrel.index}:${barrel.cell.x}:${barrel.cell.y}`)
+        .sort()
+        .join("|");
+
+/** True when the board already stands every barrel where the snapshot does, in any order. */
+export const sameArtifactBarrels = (
+    live: readonly PlacementBarrelView[],
+    snapshot: readonly PlacementBarrelView[],
+): boolean => barrelsKey(live) === barrelsKey(snapshot);
