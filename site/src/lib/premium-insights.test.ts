@@ -60,7 +60,7 @@ test("snapshot highlights compare units within level and never headline tiny sam
     expect(result.unitLaggards).toEqual([]);
     expect(JSON.stringify(data)).toBe(before);
     const html = renderPremiumInsights(data, catalog, view);
-    expect(html).toContain("Current meta");
+    expect(html).toContain("Simulated meta");
     expect(html).not.toContain("Snapshot results");
     expect(html).toContain("Overlapping intervals do not establish a winner");
     expect(html).toContain('data-add-crew="3"');
@@ -90,6 +90,10 @@ test("matchup groups retain own/opponent direction, support and unresolved inter
     expect(result.unresolved.map((row) => row.ids)).toEqual([[3, 4]]);
     const html = renderPremiumMatchups(data, catalog, view);
     expect(html).toContain("Griffin");
+    // One portrait per listed opponent the catalog knows (favorable, difficult and unresolved).
+    expect(html.match(/<li><span class="portrait premium-portrait">/g)).toHaveLength(
+        [1, 2, 4].filter((id) => catalog.units[id]).length,
+    );
     expect(html).toContain("65.0%");
     expect(html).toContain("35.0%");
     expect(html).toContain("full armies that contained the two units on opposite sides");

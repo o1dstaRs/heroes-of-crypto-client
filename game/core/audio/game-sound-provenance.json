@@ -344,30 +344,168 @@
                 "bursts_to_review": 0,
                 "raw_duration_ms": 2093,
                 "leading_trim_ms": 0,
-                "trailing_trim_ms": 423,
+                "trailing_trim_ms": 693,
                 "raw_rms_db": -17.01,
-                "raw_peak_db": 3.51
+                "raw_peak_db": 3.51,
+                "end_cut": {
+                    "end_ms": 1400,
+                    "fade_out_ms": 400
+                }
             },
             "time_stretch_factor": 1.0,
             "max_duration_ms": 2500,
             "encoded": {
                 "webm": {
-                    "lufs": -20.25,
-                    "true_peak_db": -3.89,
-                    "bytes": 12496,
-                    "duration_ms": 1670,
+                    "lufs": -20.23,
+                    "true_peak_db": -4.14,
+                    "bytes": 9921,
+                    "duration_ms": 1240,
                     "leading_quiet_ms": 0,
                     "trailing_quiet_ms": 0,
-                    "rms_db": -22.08
+                    "rms_db": -21.4
                 },
                 "mp3": {
-                    "lufs": -20.6,
-                    "true_peak_db": -3.85,
-                    "bytes": 20780,
-                    "duration_ms": 1670,
+                    "lufs": -20.58,
+                    "true_peak_db": -4.12,
+                    "bytes": 15596,
+                    "duration_ms": 1240,
                     "leading_quiet_ms": 0,
                     "trailing_quiet_ms": 0,
-                    "rms_db": -22.5
+                    "rms_db": -21.74
+                }
+            }
+        },
+        {
+            "id": "split",
+            "source": {
+                "title": "Igniting gas fire (Large)",
+                "author": "Gamemaster Audio",
+                "source_site": "https://uppbeat.io/",
+                "selection": "Explicitly selected by the user for a stack split that lands on the board",
+                "license": "License receipt not included in the supplied file",
+                "kind": "user-provided",
+                "filename": "igniting-gas-fire-large-gamemaster-audio-faster-1-00-00.mp3",
+                "sha256": "368d540fc6f982a1066b445fdc6f13d775c20a6da2d837ededd632c244fcc258",
+                "score": 0.4167,
+                "bursts_to_review": 0,
+                "raw_duration_ms": 413,
+                "leading_trim_ms": 1,
+                "trailing_trim_ms": 173,
+                "raw_rms_db": -13.31,
+                "raw_peak_db": 3.24
+            },
+            "time_stretch_factor": 1.0,
+            "max_duration_ms": 1000,
+            "encoded": {
+                "webm": {
+                    "lufs": -20.33,
+                    "true_peak_db": -4.05,
+                    "bytes": 2820,
+                    "duration_ms": 230,
+                    "leading_quiet_ms": 0,
+                    "trailing_quiet_ms": 0,
+                    "rms_db": -18.99
+                },
+                "mp3": {
+                    "lufs": -20.66,
+                    "true_peak_db": -4.44,
+                    "bytes": 3500,
+                    "duration_ms": 230,
+                    "leading_quiet_ms": 0,
+                    "trailing_quiet_ms": 0,
+                    "rms_db": -19.32
+                }
+            }
+        },
+        {
+            "id": "ember_covenant_dissolve",
+            "source": {
+                "title": "Swoosh - flame sizzle",
+                "author": "Gregor Quendel",
+                "source_site": "https://uppbeat.io/",
+                "selection": "Explicitly selected by the user for the Hydra's Ember Covenant shield dissolving: the first part, the swoosh and its sizzle before the second burst at 2.0 s",
+                "license": "License receipt not included in the supplied file",
+                "kind": "user-provided",
+                "filename": "swoosh-flame-sizzle-gregor-quendel-1-00-02.mp3",
+                "sha256": "110fa2e3168798ed2377a2f60bca3bf73a24fcdc4941d642244fad9dc0b82247",
+                "score": -0.0081,
+                "bursts_to_review": 2,
+                "raw_duration_ms": 2619,
+                "leading_trim_ms": 26,
+                "trailing_trim_ms": 669,
+                "raw_rms_db": -20.99,
+                "raw_peak_db": -3.03,
+                "end_cut": {
+                    "end_ms": 1950,
+                    "fade_out_ms": 400
+                }
+            },
+            "time_stretch_factor": 1.0,
+            "max_duration_ms": 2500,
+            "encoded": {
+                "webm": {
+                    "lufs": -20.27,
+                    "true_peak_db": -3.77,
+                    "bytes": 15645,
+                    "duration_ms": 1800,
+                    "leading_quiet_ms": 1,
+                    "trailing_quiet_ms": 0,
+                    "rms_db": -20.24
+                },
+                "mp3": {
+                    "lufs": -20.61,
+                    "true_peak_db": -4.39,
+                    "bytes": 22220,
+                    "duration_ms": 1800,
+                    "leading_quiet_ms": 1,
+                    "trailing_quiet_ms": 0,
+                    "rms_db": -20.6
+                }
+            }
+        },
+        {
+            "id": "last_fuse_explosion",
+            "source": {
+                "title": "Muddy explosion",
+                "author": "GFX Sounds",
+                "source_site": "https://uppbeat.io/",
+                "selection": "Explicitly selected by the user for the Last Fuse explosion: the blast from its onset at 0.48 s and its wet splatter, cut at 2.3 s",
+                "license": "License receipt not included in the supplied file",
+                "kind": "user-provided",
+                "filename": "muddy-explosion-gfx-sounds-wet-mud-explosion-4-4-0m06s.mp3",
+                "sha256": "163654ae9a3abe6fcf622eaa3a41fd46167abc64d34f0bf225bbed11a6d93f10",
+                "score": -0.1125,
+                "bursts_to_review": 2,
+                "raw_duration_ms": 6000,
+                "leading_trim_ms": 496,
+                "trailing_trim_ms": 3700,
+                "raw_rms_db": -26.28,
+                "raw_peak_db": -5.91,
+                "end_cut": {
+                    "end_ms": 2300,
+                    "fade_out_ms": 500
+                }
+            },
+            "time_stretch_factor": 1.0,
+            "max_duration_ms": 2500,
+            "encoded": {
+                "webm": {
+                    "lufs": -20.28,
+                    "true_peak_db": -3.89,
+                    "bytes": 15111,
+                    "duration_ms": 1724,
+                    "leading_quiet_ms": 1,
+                    "trailing_quiet_ms": 0,
+                    "rms_db": -21.61
+                },
+                "mp3": {
+                    "lufs": -20.75,
+                    "true_peak_db": -3.96,
+                    "bytes": 21356,
+                    "duration_ms": 1724,
+                    "leading_quiet_ms": 1,
+                    "trailing_quiet_ms": 0,
+                    "rms_db": -22.06
                 }
             }
         }

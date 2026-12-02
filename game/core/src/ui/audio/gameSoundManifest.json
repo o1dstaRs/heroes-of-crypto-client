@@ -32,7 +32,19 @@
         "revision": "836aaf98a0"
     },
     "water_shield_dissolve": {
-        "durationMs": 1670,
-        "revision": "add0b070be"
+        "durationMs": 1240,
+        "revision": "73bcc579d0"
+    },
+    "split": {
+        "durationMs": 230,
+        "revision": "4e08bcc931"
+    },
+    "ember_covenant_dissolve": {
+        "durationMs": 1800,
+        "revision": "7a516f212d"
+    },
+    "last_fuse_explosion": {
+        "durationMs": 1724,
+        "revision": "58b49fc681"
     }
 }

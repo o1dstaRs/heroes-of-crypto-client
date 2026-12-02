@@ -32,6 +32,7 @@ import type { PremiumSearchPrompt } from "./PremiumSearch";
 import { premiumSourceHref } from "./premiumSourceHref";
 import { usePremiumCapability } from "./usePremiumPreference";
 import { usePremiumSandboxState } from "./usePremiumSandboxState";
+import { t } from "../../i18n/i18n";
 
 interface BriefingRequest {
     question: string;
@@ -249,6 +250,7 @@ export const PremiumGuide: React.FC<{
         void prepare(prompt.question, prompt.focus);
     }, [prompt, available, anchor, gameId, location.pathname, accountKey, prepare]);
     if (!available || !anchor) return null;
+    const inDraft = anchor.hasAttribute("data-premium-search-draft-slot");
     const preparePlan = () => {
         const current = inSandbox ? (sandbox.refresh() ?? sandbox.state ?? emptySandbox) : undefined;
         const next = premiumBriefingPlan(matchVersion?.stage, current, gameId ? undefined : activity);
@@ -273,7 +275,7 @@ export const PremiumGuide: React.FC<{
                 component="button"
                 ref={buttonRef}
                 type="button"
-                aria-label="Open Premium guide"
+                aria-label={t("Open Premium guide")}
                 aria-haspopup="dialog"
                 aria-expanded={open}
                 aria-controls={open ? id : undefined}
@@ -284,16 +286,16 @@ export const PremiumGuide: React.FC<{
                     border: 0,
                     p: 0,
                     px: 0.5,
-                    minHeight: 36,
-                    width: "100%",
+                    minHeight: inDraft ? 28 : 36,
+                    width: inDraft ? "auto" : "100%",
                     display: "inline-flex",
                     alignItems: "center",
                     justifyContent: "center",
                     gap: 0.75,
                     color: "var(--hoc-premium-accent)",
                     fontFamily: hocFontFamily,
-                    fontSize: compact ? "0.8125rem" : "0.875rem",
-                    fontWeight: 500,
+                    fontSize: inDraft ? 14 : compact ? "0.8125rem" : "0.875rem",
+                    fontWeight: inDraft ? 600 : 500,
                     lineHeight: 1.4,
                     whiteSpace: "nowrap",
                     cursor: "var(--hoc-cursor-interactive), pointer",
@@ -309,8 +311,10 @@ export const PremiumGuide: React.FC<{
                     },
                 }}
             >
-                <PremiumIcon size={18} />
-                <span className="premium-guide-label">Premium guide</span>
+                {!inDraft && <PremiumIcon size={18} />}
+                <span className={inDraft ? undefined : "premium-guide-label"}>
+                    {t(inDraft ? "Ask Premium" : "Premium guide")}
+                </span>
             </Box>
             <Popper
                 open={open}
@@ -369,7 +373,7 @@ export const PremiumGuide: React.FC<{
                             </Typography>
                         </Box>
                         <IconButton
-                            aria-label="Close Premium guide"
+                            aria-label={t("Close Premium guide")}
                             variant="plain"
                             size="sm"
                             onClick={() => {
@@ -388,7 +392,7 @@ export const PremiumGuide: React.FC<{
                             {matchChanged && lastRequest && (
                                 <Box sx={{ borderLeft: "2px solid #bd8c55", pl: 1 }}>
                                     <Typography role="status" level="body-xs" sx={{ color: "#d5b591" }}>
-                                        The position changed since this plan.
+                                        {t("The position changed since this plan.")}
                                     </Typography>
                                     <PremiumButton
                                         startDecorator={null}
@@ -451,7 +455,7 @@ export const PremiumGuide: React.FC<{
                                     }}
                                     sx={{ alignSelf: "flex-start", px: 0, minHeight: 26, fontSize: 12 }}
                                 >
-                                    Stop
+                                    {t("Stop")}
                                 </PremiumButton>
                             )}
                             {focus && !busy && (
@@ -462,7 +466,7 @@ export const PremiumGuide: React.FC<{
                                     onClick={preparePlan}
                                     sx={{ alignSelf: "flex-start", px: 0, minHeight: 26, fontSize: 12 }}
                                 >
-                                    Back to battle plan
+                                    {t("Back to battle plan")}
                                 </PremiumButton>
                             )}
                             {answer && !busy && !matchChanged && !focus && (
@@ -473,12 +477,12 @@ export const PremiumGuide: React.FC<{
                                     onClick={preparePlan}
                                     sx={{ alignSelf: "flex-start", px: 0, minHeight: 26, fontSize: 12 }}
                                 >
-                                    Refresh plan
+                                    {t("Refresh plan")}
                                 </PremiumButton>
                             )}
                             {evidenceAvailable === false && (
                                 <Typography level="body-xs" sx={{ color: "#b99d80" }}>
-                                    Battle statistics are unavailable for this briefing.
+                                    {t("Battle statistics are unavailable for this briefing.")}
                                 </Typography>
                             )}
                             {(sources.length > 0 || evidence.length > 0) && (
@@ -487,7 +491,7 @@ export const PremiumGuide: React.FC<{
                                     sx={{ borderTop: "1px solid #96714d44", pt: 1, fontSize: 11, color: "#c9ad8e" }}
                                 >
                                     <Box component="summary" sx={{ cursor: "pointer" }}>
-                                        Battle data & sources
+                                        {t("Battle data & sources")}
                                     </Box>
                                     {sources.map((source) => {
                                         const href = premiumSourceHref(source.href);
@@ -541,7 +545,7 @@ export const PremiumGuide: React.FC<{
                             textUnderlineOffset: 3,
                         }}
                     >
-                        Questions and comparisons on the website ↗
+                        {t("Questions and comparisons on the website ↗")}
                     </Box>
                 </Box>
             </Popper>

@@ -34,15 +34,17 @@ function fixture(cells = [{ x: 4, y: 5 }]) {
         spawnFireBurn: mock(() => undefined),
         showFloatingDamage: mock(() => undefined),
     };
+    const hoverManager = { clearSpellTrajectory: mock(() => undefined) };
     const scene = Object.assign(Object.create(Sandbox.prototype), {
         sc_sceneSettings: { getGridSettings: () => gs },
         isSceneDestroyed: () => false,
         combatVisuals: visuals,
+        hoverManager,
         unitsHolder: { getAllUnits: () => new Map([["target", { getCells: () => cells }]]) },
         showFleshShieldAbsorbedDamage: mock(() => undefined),
         showShieldAbsorbs: mock(() => undefined),
     });
-    return { scene, visuals };
+    return { scene, visuals, hoverManager };
 }
 test("ring is one footprint-centred burst even with no damaged victims", () => {
     const cells = [
@@ -190,8 +192,9 @@ test("Fire Strike emits one book-anchored arrow and no premature legacy burn", (
     expect(visuals.spawnFireBurn).not.toHaveBeenCalled();
 });
 
-test("Fireball without a flight origin falls back to one filled contact burst", () => {
-    const { scene, visuals } = fixture();
+test("Fireball without a flight origin clears its aim and falls back to one filled contact burst", () => {
+    const { scene, visuals, hoverManager } = fixture();
+    visuals.spawnFireball.mockImplementation(() => expect(hoverManager.clearSpellTrajectory).toHaveBeenCalledTimes(1));
     scene.renderSpellDamageVfx([
         { ...event("Fireball"), damaged: [{ unitId: "other", position: { x: 288, y: 352 }, amount: 7, unitsDied: 0 }] },
     ]);

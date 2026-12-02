@@ -94,11 +94,65 @@
             "source_filename": "object-hits-water-betacut-1-00-02.mp3",
             "target_duration_ms": 2450,
             "max_duration_ms": 2500,
+            "end_cut": {
+                "end_ms": 1400,
+                "fade_out_ms": 400
+            },
             "source_metadata": {
                 "title": "Object hits water",
                 "author": "betacut",
                 "source_site": "https://uppbeat.io/",
                 "selection": "Explicitly selected by the user for the Mermaid's Water Shield dissolving",
+                "license": "License receipt not included in the supplied file"
+            }
+        },
+        {
+            "id": "split",
+            "label": "Stack split on the board",
+            "source_filename": "igniting-gas-fire-large-gamemaster-audio-faster-1-00-00.mp3",
+            "target_duration_ms": 950,
+            "max_duration_ms": 1000,
+            "source_metadata": {
+                "title": "Igniting gas fire (Large)",
+                "author": "Gamemaster Audio",
+                "source_site": "https://uppbeat.io/",
+                "selection": "Explicitly selected by the user for a stack split that lands on the board",
+                "license": "License receipt not included in the supplied file"
+            }
+        },
+        {
+            "id": "ember_covenant_dissolve",
+            "label": "Hydra Ember Covenant dissolve",
+            "source_filename": "swoosh-flame-sizzle-gregor-quendel-1-00-02.mp3",
+            "target_duration_ms": 2000,
+            "max_duration_ms": 2500,
+            "end_cut": {
+                "end_ms": 1950,
+                "fade_out_ms": 400
+            },
+            "source_metadata": {
+                "title": "Swoosh - flame sizzle",
+                "author": "Gregor Quendel",
+                "source_site": "https://uppbeat.io/",
+                "selection": "Explicitly selected by the user for the Hydra's Ember Covenant shield dissolving: the first part, the swoosh and its sizzle before the second burst at 2.0 s",
+                "license": "License receipt not included in the supplied file"
+            }
+        },
+        {
+            "id": "last_fuse_explosion",
+            "label": "Last Fuse explosion",
+            "source_filename": "muddy-explosion-gfx-sounds-wet-mud-explosion-4-4-0m06s.mp3",
+            "target_duration_ms": 2000,
+            "max_duration_ms": 2500,
+            "end_cut": {
+                "end_ms": 2300,
+                "fade_out_ms": 500
+            },
+            "source_metadata": {
+                "title": "Muddy explosion",
+                "author": "GFX Sounds",
+                "source_site": "https://uppbeat.io/",
+                "selection": "Explicitly selected by the user for the Last Fuse explosion: the blast from its onset at 0.48 s and its wet splatter, cut at 2.3 s",
                 "license": "License receipt not included in the supplied file"
             }
         }

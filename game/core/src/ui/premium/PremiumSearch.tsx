@@ -77,10 +77,14 @@ export const PremiumSearchProvider: React.FC<{ children: React.ReactNode }> = ({
 };
 
 /** Inline placement panels reserve space for the guide; the sandbox row anchors it beside Invite. */
-export const PremiumSearchSlot: React.FC<{ inline?: boolean }> = ({ inline = false }) => {
+export const PremiumSearchSlot: React.FC<{ inline?: boolean; draft?: boolean }> = ({
+    inline = false,
+    draft = false,
+}) => {
     const setAnchor = useContext(SetAnchorContext);
     const visible = usePremiumSearchVisible();
     const ref = useRef<HTMLDivElement>(null);
+    const inFlow = inline || draft;
     useLayoutEffect(() => {
         setAnchor(ref.current);
         return () => setAnchor(null);
@@ -88,14 +92,15 @@ export const PremiumSearchSlot: React.FC<{ inline?: boolean }> = ({ inline = fal
     return (
         <div
             ref={ref}
+            data-premium-search-draft-slot={draft || undefined}
             style={{
-                position: inline ? "relative" : "absolute",
-                right: inline ? undefined : "calc(100% + 12px)",
-                bottom: inline ? undefined : 0,
-                width: inline ? "min(8.25rem, 100%)" : "7.875rem",
-                height: "max(36px, 2.25rem)",
-                containerType: "inline-size",
-                display: inline && !visible ? "none" : "flex",
+                position: inFlow ? "relative" : "absolute",
+                right: inFlow ? undefined : "calc(100% + 12px)",
+                bottom: inFlow ? undefined : 0,
+                width: draft ? undefined : inline ? "min(8.25rem, 100%)" : "7.875rem",
+                height: draft ? undefined : "max(36px, 2.25rem)",
+                containerType: draft ? undefined : "inline-size",
+                display: inFlow && !visible ? "none" : "flex",
                 flexShrink: 0,
                 alignSelf: inline ? "flex-start" : undefined,
                 alignItems: "flex-end",
@@ -120,6 +125,7 @@ export const PremiumSearchDockSlot: React.FC<{ compact?: boolean; inline?: boole
     return (
         <Box
             ref={ref}
+            data-premium-search-dock-slot
             sx={{
                 position: inline ? "relative" : "absolute",
                 right: inline ? undefined : "calc(100% + 10px)",

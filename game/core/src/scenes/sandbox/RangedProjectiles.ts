@@ -1,5 +1,14 @@
 import { CyclopsStoneFracture } from "./CyclopsStoneFracture";
 import { readCyclopsImpactMode, type CyclopsImpactMode } from "./CyclopsFracturePhysics";
+import {
+    ARBALESTER_BOLT_SPEED_MULTIPLIER,
+    CANNON_PIERCING_FLIGHT_MULTIPLIER,
+    CHAKRAM_FLIGHT_SPEED,
+    MEDUSA_SERPENT_ANCHOR,
+    ORC_AXE_FLIGHT_SPEED,
+    RANGED_FLIGHT_SPEED,
+    RANGED_PROJECTILE_TEXTURE_KEYS as ART,
+} from "./rangedProjectileAssets";
 import { Assets, Container, Graphics, Matrix, Rectangle, Sprite, Texture } from "pixi.js";
 import { GridSettings, HoCMath } from "@heroesofcrypto/common";
 import { images } from "../../generated/image_imports";
@@ -10,10 +19,10 @@ import {
     cannonContactCenter,
     cannonExplosionFrame,
     cannonFlightFrame,
+    CANNON_BALL_FLIGHT_SPEED,
     CANNON_FLIGHT_FRAME_SIZE,
     CANNON_FLIGHT_BALL_DIAMETER,
     CANNON_FLIGHT_BALL_ANCHOR,
-    CANNON_FLIGHT_SPEED_MULTIPLIER,
     CANNON_EXPLOSION_SPEED_MULTIPLIER,
     CANNON_EXPLOSION_RADIUS_SCALE,
 } from "../TsarCannonImpact";
@@ -191,13 +200,6 @@ interface ICannonExplosion {
 
 // --- Tuning ---
 const PROJECTILE_Z = 1950; // above the units container (z=1000), below floating numbers (z=2000)
-// speed = cellSize * factor. Unit walking uses ~16 (=4 cells/real-sec); projectiles fly ~4x that.
-const PROJECTILE_SPEED_FACTOR = 64; // ~16 cells/real-second — snappy
-// The chakram flies slower than a bolt on purpose: its whole show is the ricochet path, and at bolt
-// speed the eye can't follow which victim it curls to next. Slow enough to track, fast enough to cut.
-const CHAKRAM_SPEED_FACTOR = 42; // ~10.5 cells/real-second
-/** The Arbalester's heavy bolt is loosed 20% faster than an ordinary shot. */
-const ARBALESTER_BOLT_SPEED_MULTIPLIER = 1.2;
 const BIG_RADIUS_FACTOR = 0.32; // cannonball radius relative to cell
 const BIG_ARC_FACTOR = 0.4; // cannonball lob height relative to cell
 const BOLT_LEN_FACTOR = 0.55; // default bolt length relative to cell
@@ -270,7 +272,7 @@ export class RangedProjectiles {
     }
     private async ensureProjectileTexture(opts: IFireProjectileOptions): Promise<void> {
         if (opts.chakram && !this.zenaChakramSparkFrames && !this.zenaChakramTexture) {
-            const url = images.zena_chakram_sparks_v16;
+            const url = images[ART.zena];
             try {
                 const atlas = await Assets.load<Texture>(url);
                 if (this.destroyed) {
@@ -295,7 +297,7 @@ export class RangedProjectiles {
         }
         if (opts.medusaArmSerpent) {
             if (this.medusaArmSerpentFrames) return;
-            const url = images.medusa_lab_projectile_atlas;
+            const url = images[ART.medusa];
             try {
                 const atlas = await Assets.load<Texture>(url);
                 if (this.destroyed) {
@@ -334,25 +336,25 @@ export class RangedProjectiles {
             : opts.dryadArrow
               ? {
                     current: this.dryadArrowTexture,
-                    url: images.dryad_lab_arrow,
+                    url: images[ART.dryadArrow],
                     assign: (texture: Texture) => (this.dryadArrowTexture = texture),
                 }
               : opts.orcAxe
                 ? {
                       current: this.orcThrowingAxeTexture,
-                      url: images.orc_throwing_axe,
+                      url: images[ART.orc],
                       assign: (texture: Texture) => (this.orcThrowingAxeTexture = texture),
                   }
                 : opts.arbalesterBolt
                   ? {
                         current: this.arbalesterCyanBoltTexture,
-                        url: images.arbalester_cyan_bolt,
+                        url: images[ART.arbalester],
                         assign: (texture: Texture) => (this.arbalesterCyanBoltTexture = texture),
                     }
                   : opts.centaurSpear
                     ? {
                           current: this.centaurSpearTexture,
-                          url: images.centaur_spear_variant_4,
+                          url: images[ART.centaur],
                           assign: (texture: Texture) => (this.centaurSpearTexture = texture),
                       }
                     : opts.dryadDart
@@ -364,7 +366,7 @@ export class RangedProjectiles {
                       : opts.beholderEye
                         ? {
                               current: this.beholderPurpleEyeTexture,
-                              url: images.beholder_purple_eye_orb,
+                              url: images[ART.beholder],
                               assign: (texture: Texture) => (this.beholderPurpleEyeTexture = texture),
                           }
                         : opts.elfArrow
@@ -382,13 +384,13 @@ export class RangedProjectiles {
                             : opts.cyclopsRock
                               ? {
                                     current: this.cyclopsHeavyBoulderTexture,
-                                    url: images.cyclops_lab_boulder,
+                                    url: images[ART.cyclops],
                                     assign: (texture: Texture) => (this.cyclopsHeavyBoulderTexture = texture),
                                 }
                               : opts.monkOrb
                                 ? {
                                       current: this.monkSolarOrbTexture,
-                                      url: images.monk_solar_orb,
+                                      url: images[ART.monk],
                                       assign: (texture: Texture) => (this.monkSolarOrbTexture = texture),
                                   }
                                 : opts.tsarCannonball
@@ -397,7 +399,7 @@ export class RangedProjectiles {
                                             ? this.tsarCannonIronBallTexture
                                             : this.tsarCannonMoltenBallTexture,
                                         url: opts.labIronCannonball
-                                            ? images.vfx_tsar_cannon_flight_v21_atlas
+                                            ? images[ART.tsarCannon]
                                             : images.tsar_cannon_molten_ball,
                                         assign: (texture: Texture) => {
                                             if (opts.labIronCannonball) this.tsarCannonIronBallTexture = texture;
@@ -407,13 +409,13 @@ export class RangedProjectiles {
                                   : opts.gargantuanRock
                                     ? {
                                           current: this.gargantuanHeldStoneTexture,
-                                          url: images.gargantuan_held_stone_v4,
+                                          url: images[ART.gargantuan],
                                           assign: (texture: Texture) => (this.gargantuanHeldStoneTexture = texture),
                                       }
                                     : !opts.big && !opts.chakram && !opts.vine
                                       ? {
                                             current: this.armorPiercingBoltTexture,
-                                            url: images.armor_piercing_bolt,
+                                            url: images[ART.bolt],
                                             assign: (texture: Texture) => (this.armorPiercingBoltTexture = texture),
                                         }
                                       : undefined;
@@ -531,18 +533,16 @@ export class RangedProjectiles {
                 speed:
                     cell *
                     (opts.labIronCannonball
-                        ? 16 * CANNON_FLIGHT_SPEED_MULTIPLIER
-                        : opts.medusaArmSerpent
-                          ? PROJECTILE_SPEED_FACTOR
-                          : opts.dryadArrow
-                            ? PROJECTILE_SPEED_FACTOR
-                            : opts.orcAxe
-                              ? 52.2
-                              : opts.chakram
-                                ? CHAKRAM_SPEED_FACTOR
-                                : PROJECTILE_SPEED_FACTOR) *
+                        ? CANNON_BALL_FLIGHT_SPEED
+                        : opts.medusaArmSerpent || opts.dryadArrow
+                          ? RANGED_FLIGHT_SPEED
+                          : opts.orcAxe
+                            ? ORC_AXE_FLIGHT_SPEED
+                            : opts.chakram
+                              ? CHAKRAM_FLIGHT_SPEED
+                              : RANGED_FLIGHT_SPEED) *
                     // Through Shot is 20% faster; distance progress keeps all pierced impacts with the projectile.
-                    (opts.cannonPiercing ? 1.2 : 1) *
+                    (opts.cannonPiercing ? CANNON_PIERCING_FLIGHT_MULTIPLIER : 1) *
                     (opts.arbalesterBolt ? ARBALESTER_BOLT_SPEED_MULTIPLIER : 1),
                 big: opts.big,
                 arc: opts.big ? cell * BIG_ARC_FACTOR : 0,
@@ -634,7 +634,7 @@ export class RangedProjectiles {
                     this.medusaArmSerpentFrames[0],
                     opts.serpentLength ?? cell * 0.65,
                 );
-                projectile.sprite.anchor.set(0.04, 0.5);
+                projectile.sprite.anchor.set(MEDUSA_SERPENT_ANCHOR.x, MEDUSA_SERPENT_ANCHOR.y);
             }
             // The shaft is subpixel at board scale. Keep its held length while giving the
             // flying arrow enough thickness to survive minification against the floor.

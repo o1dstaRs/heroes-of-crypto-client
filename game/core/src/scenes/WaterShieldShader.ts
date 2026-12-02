@@ -1,4 +1,5 @@
 import { waterShieldSprayFunctions } from "./WaterShieldSprayShader";
+import { WATER_SHIELD_FILM_SECONDS, WATER_SHIELD_LAYOUT } from "./waterShieldTiming";
 
 /** Transparent liquid shell; a separate local filter refracts the actual scene behind it. */
 export const waterShieldVertex = /* glsl */ `#version 300 es
@@ -19,7 +20,9 @@ void main(){
 
 /** Shared optical surface: geometry and background displacement must use the same waves. */
 export const waterSurfaceFunctions = /* glsl */ `
-vec2 waterPoint(vec2 uv,float radius){return (uv-vec2(.48,.515))/vec2(radius,.495);}
+vec2 waterPoint(vec2 uv,float radius){
+    return (uv-vec2(${WATER_SHIELD_LAYOUT.centerX},${WATER_SHIELD_LAYOUT.centerY}))/vec2(radius,${WATER_SHIELD_LAYOUT.radiusY});
+}
 vec3 waterWaves(vec2 p,float t){
     float a=dot(p,vec2(4.3,3.1))-t*1.14;
     float b=dot(p,vec2(-3.4,5.2))+t*.89;
@@ -40,29 +43,30 @@ float waterTear(vec2 p,float age){
 float waterRemaining(vec2 p,float age){
     if(age<0.)return 1.;
     float tear=waterTear(p,age);
-    return smoothstep(-.025,.025,tear)*(1.-smoothstep(.20,.40,age));
+    return smoothstep(-.025,.025,tear)*(1.-smoothstep(.20,${WATER_SHIELD_FILM_SECONDS},age));
 }`;
 
-export const waterShieldFragment = /* glsl */ `#version 300 es
-precision highp float;
-in vec2 vUV;
-in vec4 vColor;
-out vec4 finalColor;
-uniform float uTime;
-uniform float uRadiusX;
-uniform float uFront;
-uniform float uBurst;
-uniform float uGroundY;
+export const waterRefractionFunctions = /* glsl */ `
+vec2 waterDisplacement(vec2 p,float surface,vec2 slope){
+    float z=sqrt(max(0.,1.-min(surface*surface,1.)));
+    float gate=1.-smoothstep(.80,1.,surface);
+    return (-p*.10+slope*.32)*z*gate;
+}
+float waterDisplacedMask(vec2 p,float t){
+    float surface=length(p)-waterWaves(p,t).x;
+    return 1.-smoothstep(.97,1.,surface);
+}
+`;
 
+export const waterShieldMaterial = (backend: "webgl" | "metal"): string => /* glsl */ `
 ${waterSurfaceFunctions}
-${waterShieldSprayFunctions}
+${waterShieldSprayFunctions(backend)}
 float sq(float x){return x*x;}
-void main(){
-    float t=uTime;
+vec4 waterShieldFilm(vec2 uv,float t,float radiusX,float front,float burst,float groundY){
     // An enclosed ellipsoid, independent of the creature silhouette. The cap stays below the flag.
-    vec2 p=waterPoint(vUV,uRadiusX);
+    vec2 p=waterPoint(uv,radiusX);
     // Once the shell is gone, avoid evaluating its material or retaining a scene-color copy.
-    if(uBurst>=.40){finalColor=waterSpray(p,uBurst,uGroundY,uFront)*vColor;return;}
+    if(burst>=${WATER_SHIELD_FILM_SECONDS})return waterSpray(p,burst,groundY,front);
     vec3 waves=waterWaves(p,t);
     float wave=waves.x;
     vec2 slope=waves.yz;
@@ -71,7 +75,7 @@ void main(){
     float surface=r-wave;
     float aa=max(fwidth(surface),.002);
     float mask=1.-smoothstep(1.-aa,1.+aa,surface);
-    if(mask<.001 && uBurst<0.){finalColor=vec4(0.);return;}
+    if(mask<.001 && burst<0.)return vec4(0.);
     float z=sqrt(max(.0001,1.-sq(min(surface,.9999))));
     vec3 n=normalize(vec3(p-slope*1.8,z));
     vec3 view=vec3(0.,0.,1.);
@@ -125,27 +129,42 @@ void main(){
         +vec3(.33,.85,.94)*(sheet*.16+cap*.13)+vec3(.78,.97,1.)*(sheetLip*.27+foot*.22);
     vec3 color=(water*base+light+vec3(.23,.72,.82)*fresnel*.43)/max(opacity,.001);
     // Rear hemisphere is subdued and fully occluded by the real sprite.
-    opacity*=mix(.14,.62,uFront);
+    opacity*=mix(.14,.62,front);
     opacity=clamp(opacity,0.,.84);
     vec3 rgb=color*opacity;
-    float beadOpacity=clamp((beads*.26+beadLight*.79)*uFront,0.,.62);
+    float beadOpacity=clamp((beads*.26+beadLight*.79)*front,0.,.62);
     rgb=rgb*(1.-beadOpacity)+vec3(.69,.95,1.)*beadOpacity;
     opacity=opacity+(1.-opacity)*beadOpacity;
     // A clear viewing window across the face and torso, with the original wet edge left intact.
     float clarity=mix(.06,1.,smoothstep(.55,.91,surface));
     rgb*=clarity;
     opacity*=clarity;
-    float remaining=waterRemaining(p,uBurst);
+    float remaining=waterRemaining(p,burst);
     vec4 film=vec4(rgb,opacity)*mask*remaining;
-    if(uBurst>=0.){
-        float age=uBurst;
+    if(burst>=0.){
+        float age=burst;
         float tear=waterTear(p,age);
         float retract=exp(-sq(tear/max(.045,fwidth(tear))))*mask
             *(1.-smoothstep(.20,.38,age))*.56;
-        float rimAlpha=retract*mix(.28,1.,uFront);
+        float rimAlpha=retract*mix(.28,1.,front);
         film=vec4(vec3(.64,.91,.98)*rimAlpha,rimAlpha)+film*(1.-rimAlpha);
-        vec4 spray=waterSpray(p,age,uGroundY,uFront);
+        vec4 spray=waterSpray(p,age,groundY,front);
         film=spray+film*(1.-spray.a);
     }
-    finalColor=film*vColor;
+    return film;
+}`;
+
+export const waterShieldFragment = /* glsl */ `#version 300 es
+precision highp float;
+in vec2 vUV;
+in vec4 vColor;
+out vec4 finalColor;
+uniform float uTime;
+uniform float uRadiusX;
+uniform float uFront;
+uniform float uBurst;
+uniform float uGroundY;
+${waterShieldMaterial("webgl")}
+void main(){
+    finalColor=waterShieldFilm(vUV,uTime,uRadiusX,uFront,uBurst,uGroundY)*vColor;
 }`;

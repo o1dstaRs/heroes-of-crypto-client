@@ -608,6 +608,7 @@ describe("pixi texture bundle split", () => {
             "fire_breath_256",
             "predatory_assimilation_256",
             "crafted_frozen_sword_256",
+            "triumphant_roar_256",
         ]) {
             expect(isLazyAbilityAssetKey(key)).toBe(true);
             expect(lazyAbilityAssets[key]).toBeDefined();
@@ -621,7 +622,7 @@ describe("pixi texture bundle split", () => {
             expect(lazyAbilityAssets[key]).toBeUndefined();
             expect(core[key]).toBeUndefined();
         }
-        expect(Object.keys(lazyAbilityAssets)).toHaveLength(102);
+        expect(Object.keys(lazyAbilityAssets)).toHaveLength(103);
     });
 
     test("loads spell and status cards only when the current scene requests them", () => {

@@ -5,7 +5,7 @@ import { Sandbox } from "./Sandbox";
 import { RankedPlayScene } from "./RankedPlayScene";
 import { CombatVisuals } from "./sandbox/CombatVisuals";
 import type { RenderableUnit } from "./RenderableUnit";
-import { cyclopsMultiKillTargets } from "./sandbox/cyclopsMultiKill";
+import { cyclopsRangedKillTargets } from "./sandbox/cyclopsRangedKills";
 
 const adapter = DOMAdapter.get();
 beforeAll(() =>
@@ -93,7 +93,7 @@ const fixture = (ranked = false) => {
             ["b", 3],
         ]);
         const deadIds = new Set(hits.filter((hit) => hit.unitsDied >= 3).map((hit) => hit.unitId));
-        const targets = cyclopsMultiKillTargets(attacker, [hits], amounts, deadIds, units);
+        const targets = cyclopsRangedKillTargets(attacker, [hits], amounts, deadIds, units);
         return scene.playAreaThrowImpact(attacker, hits, {
             damage: { amount: 100, splash: hits },
             hitIndex: 0,
@@ -131,7 +131,7 @@ test.each([false, true])(
             expect(roots.every((root) => !root.destroyed)).toBe(true);
             f.visuals.update(0.25);
             const mesh = roots[0].children.find((child) => child.label === "meat-fragments") as Mesh;
-            expect(mesh.shader!.resources.goreUniforms.uniforms.uTime).toBe(0.25);
+            expect(mesh.shader!.resources.goreUniforms.uniforms.uTime).toBeCloseTo(0.275);
             f.visuals.clear();
             expect(roots.every((root) => root.destroyed)).toBe(true);
             expect(f.texture.destroyed).toBe(false);
@@ -141,12 +141,12 @@ test.each([false, true])(
     },
 );
 
-test("one destroyed stack and one wounded stack keep their ordinary death and hit animations", async () => {
+test("one destroyed stack fragments while a surviving stack plays its hit animation", async () => {
     const f = fixture();
     try {
         await f.impact([f.hit("a"), f.hit("b", 1)]);
-        expect(f.world.children).toHaveLength(0);
-        expect(f.a.playOneShotAnimation).toHaveBeenCalled();
+        expect(f.world.children).toHaveLength(1);
+        expect(f.a.playOneShotAnimation).not.toHaveBeenCalled();
         expect(f.scene.playReplayOneShot).toHaveBeenCalledWith(f.b, "hit", 3000, true);
     } finally {
         f.cleanup();

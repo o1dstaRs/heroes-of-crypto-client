@@ -25,7 +25,7 @@ void main(void) {
 }
 `;
 const patchIndices = Array.from({ length: 12 }, (_, index) => index);
-const fragment = /* glsl */ `
+export const WOLF_REACTION_FRAGMENT = /* glsl */ `
 in vec2 vTextureCoord;
 in vec2 vBodyCoord;
 out vec4 finalColor;
@@ -63,7 +63,7 @@ class WolfReactionFilter extends Filter {
     private pose = -1;
     public constructor(private readonly sprite: Sprite) {
         super({
-            glProgram: GlProgram.from({ vertex, fragment }),
+            glProgram: GlProgram.from({ vertex, fragment: WOLF_REACTION_FRAGMENT }),
             resolution: "inherit",
             antialias: "inherit",
             padding: 0,

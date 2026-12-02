@@ -12,6 +12,11 @@ The retired Death roster (Skeleton, Imp, Zombie, and Dark Champion) has no creat
 combat audio entries. Both report generation and cached-report recovery filter against the current
 sound roster, so older local audition data cannot bring those rows back.
 
+A creature listed in `creatures.json` without a `CreatureVals` id is not in the game yet and needs no
+sounds. The Phoenix is one: its sounds were removed, and its generated attack screech
+(`pPa8h8wSR18nr4YNoAM0`) became the Griffin's attack at the owner's request. The design now gives that
+prompt to the Griffin, so a full run selects the same take for it.
+
 Inspect the creature's complete portrait and current battlefield figure before authoring a
 prompt. Resolve their canonical keys in `src/pixi/creaturePortraitAssetKeys.ts` and
 `src/pixi/battlefieldTextureKeys.ts`; record the inspected keys and physical attack basis in
@@ -55,7 +60,8 @@ The mastering pipeline:
 4. Match perceived loudness to −20 LUFS. Measure eight consecutive repetitions **only for analysis**,
    because R128's 400 ms block cannot measure the shortest isolated effects reliably. The exported
    sound contains one event. These measurements are for consistent comparison of this library,
-   rather than a claim about an isolated sub-400 ms clip's broadcast loudness.
+   rather than a claim about an isolated sub-400 ms clip's broadcast loudness. A sound the owner chose to
+   sit quieter records a negative `level_db` in its selected source and is mastered to −20 LUFS plus that.
 5. Apply gain and oversampled peak limiting, then encode both formats. Decode and measure both outputs
    as repeated PCM so MP3 encoder padding cannot bias the measurement;
    compensate for codec overshoot until each is within 0.75 LUFS of target and at most −3 dBTP.
@@ -188,17 +194,20 @@ excerpt hashes, so later mastering uses the same selected event.
 | Abomination attack                           | `punch-blood-crunch-betacut-1-00-01.mp3`                                                                                                                                                           |
 | Valkyrie attack                              | `crowbar-swing-attack-joshua-chivers-1-00-00.mp3`                                                                                                                                                  |
 | Tsar Cannon attack                           | `cannon-fired-gamemaster-audio-4-4-00-01.mp3`                                                                                                                                                      |
+| Tsar Cannon hurt                             | `temple-lock-mechanism-engaging-gfx-sounds-temple-lock-puzzle-mechanism-2-0m01s.mp3` (quiet tail trimmed)                                                                                          |
 | Mantis attack                                | `combat-bloody-hit-epic-stock-media-1-00-00.mp3`                                                                                                                                                   |
 | Mermaid attack                               | `whoosh-splash-betacut-1-00-01.mp3`                                                                                                                                                                |
 | Mermaid hurt                                 | `splash-small-movement-in-water-mechanical-wave-11-00-02.mp3`                                                                                                                                      |
 | Elf attack                                   | `punch-block-hit-gfx-sounds-1-00-00.mp3`                                                                                                                                                           |
 | Black Dragon attack                          | Blast and natural fade, 0.041–1.616 s of `swoosh-dragon-breathing-fire-gregor-quendel-1-00-02.mp3`                                                                                                 |
 | Wolf attack                                  | Opening snarl, 0–0.610 s of `wolf-attack-growl-gfx-sounds-2-2-00-03.mp3`                                                                                                                           |
+| Wolf hurt                                    | `dog-growl-small-aggressive-doug-organ-dog-play-growl-05-1-0m01s.mp3` (silent lead-in and tail trimmed)                                                                                            |
 | Wyvern attack                                | `gore-blood-splatter-epic-stock-media-1-00-01.mp3`                                                                                                                                                 |
 | Nomad attack                                 | `sword-stab-flesh-joshua-chivers-1-00-01.mp3`                                                                                                                                                      |
 | Squire attack                                | `metal-weapon-impact-heavy-joshua-chivers-1-1-00-00.mp3`                                                                                                                                           |
 | Berserker attack                             | `sword-stab-puncture-flesh-joshua-chivers-1-00-01.mp3`                                                                                                                                             |
 | Champion attack                              | `bullet-impacting-flesh-gamemaster-audio-5-5-00-00.mp3`                                                                                                                                            |
+| Healer attack                                | `slap-in-the-face-gamemaster-audio-1-00-00.mp3`                                                                                                                                                    |
 | Healer hurt                                  | `ouch-female-gfx-sounds-2-2-00-00.mp3`                                                                                                                                                             |
 | Champion hurt                                | `groan-painful-male-smartsound-fx-1-00-00.mp3`                                                                                                                                                     |
 | Zena attack                                  | `whoosh-blade-throw-joshua-chivers-1-00-01.mp3`                                                                                                                                                    |
@@ -210,27 +219,33 @@ excerpt hashes, so later mastering uses the same selected event.
 | Arachna Queen hurt                           | `spider-monster-scream-epic-stock-media-1-00-00.mp3`                                                                                                                                               |
 | Arachna Spider hurt                          | `spider-monster-growl-epic-stock-media-1-00-01.mp3`                                                                                                                                                |
 | White Tiger attack                           | Last growl, 4.080–5.500 s of `lion-attacking-growl-gfx-sounds-2-2-00-05.mp3`                                                                                                                       |
-| Thunderbird hurt                             | Opening 0–1.050 s of `tropical-bird-squawk-ra-music-1-00-03.mp3`                                                                                                                                   |
+| Thunderbird attack                           | The scream, 1.640–2.800 s of `hawk-attack-gfx-sounds-1-00-07.mp3` (wind before it left out), 300 ms fade-out                                                                                       |
+| Thunderbird hurt                             | `hawk-scream-epic-stock-media-1-00-01.mp3` (silent lead-in and tail trimmed)                                                                                                                       |
 | Unicorn hurt                                 | `horse-whinny-cartoon-squeal-epic-stock-media-farmgameanimalhorsecartoonwhinnyneigh1-1-0m01s.mp3`                                                                                                  |
 | Hydra attack                                 | Opening 0.050–1.400 s of `snake-hissing-long-smartsound-fx-animal-snake-snake-large-02-1-0m02s.mp3`                                                                                                |
+| Nightmare attack                             | `horse-snorting-epic-stock-media-1-00-00.mp3`                                                                                                                                                      |
+| Goblin Knight attack                         | `sword-swing-clash-joshua-chivers-1-00-01.mp3`                                                                                                                                                     |
+| Peasant hurt                                 | `male-yell-angry-joshua-chivers-1-00-00.mp3`                                                                                                                                                       |
 | Champion, Unicorn, Nightmare movement        | 1.350–2.820 s of `horse-galloping-ambient-loop-bosnow-1-00-16.mp3`                                                                                                                                 |
 | Arachna Queen, Arachna Spider movement       | 0.850–2.270 s of `insects-skittering-scratching-gfx-sounds-insect-creature-fast-movement-sharp-1-0m02s.mp3`                                                                                        |
 | Hyena attack                                 | `beast-bite-joshua-chivers-3-3-00-01.mp3`                                                                                                                                                          |
-| Hyena hurt                                   | Opening snarl, 0–0.780 s of `beast-bite-joshua-chivers-3-3-00-01.mp3` (before the two jaw snaps)                                                                                                   |
+| Hyena hurt                                   | First grunt and its decay, 0–1.060 s of `monster-roar-guttural-grunting-ra-music-1-00-03.mp3` (before the second grunt)                                                                            |
 | Trent attack                                 | `zombie-death-impact-gfx-sounds-1-00-00.mp3`                                                                                                                                                       |
 | Trent hurt                                   | `tree-monster-painful-groan-epic-stock-media-1-00-01.mp3`                                                                                                                                          |
 | Battle Mage, Healer, Wandering Mage movement | Four footsteps, 0.520–2.050 s of `footsteps-walking-on-parquet-floor-hard-slippers-vadi-sound-2-2-00-02.mp3`, cut one step period apart and kept whole (`keep_edges`) so the loop keeps its rhythm |
 | Centaur movement                             | Four steps, 3.160–6.080 s of `footsteps-walking-on-concrete-boots-gfx-sounds-2-2-00-15.mp3`, played 2× faster with pitch preserved, kept whole (`keep_edges`)                                      |
 | Magic Dragon movement                        | First wing swoosh, 0–1.200 s of `swoosh-dragon-flight-gregor-quendel-1-00-03.mp3`                                                                                                                  |
 | Wolf movement                                | Two leaf-crunch steps, 0.180–1.420 s of `footsteps-walking-on-wet-leaves-vadi-sound-1-00-06.mp3`, kept whole (`keep_edges`)                                                                        |
+| Leprechaun movement                          | Three steps, 0.636–2.186 s of `footsteps-walk-on-concrete-floor-vadi-sound-4-4-00-04.mp3`, kept whole (`keep_edges`)                                                                               |
 | Mermaid movement                             | `splash-small-rock-thrown-in-water-mechanical-wave-15-00-01.mp3`                                                                                                                                   |
 | Mantis movement                              | Continuous chirping, 0–1.300 s of `insectoid-monster-chirping-gfx-sounds-2-2-00-01.mp3`                                                                                                            |
+| Monk attack (ranged)                         | Peak and shimmer tail, 0.740–1.800 s of `whoosh-magic-shimmer-roy-s-noise-2-2-00-09.mp3` (melee uses the Battle Mage attack)                                                                       |
 | Battle Mage attack (melee)                   | `punch-body-hit-joshua-chivers-2-2-00-00.mp3`                                                                                                                                                      |
 | Battle Mage hurt                             | `combat-male-punch-groan-gfx-sounds-1-1-00-00.mp3`                                                                                                                                                 |
 | Behemoth attack                              | `anime-punch-cinematic-gfx-sounds-1-1-00-01.mp3`                                                                                                                                                   |
 | Behemoth hurt                                | Opening growl, 0–0.775 s of `monkey-growl-gfx-sounds-1-1-00-02.mp3` (before its brighter second phrase)                                                                                            |
 | Behemoth idle (turn loop)                    | `monkey-growling-aggressively-felix-blume-1-00-04.mp3`                                                                                                                                             |
-| Wolf Rider idle (turn loop)                  | `werewolf-howl-distant-dark-locran-2-2-00-07.mp3` (silent lead-in and tail trimmed)                                                                                                                |
+| Wolf Rider idle (turn loop)                  | `werewolf-howl-distant-dark-locran-2-2-00-07.mp3` (silent lead-in and tail trimmed), at 60% volume (`level_db` −4.44)                                                                              |
 | Black Dragon idle (turn loop)                | `t-rex-breathing-epic-stock-media-1-00-06.mp3`                                                                                                                                                     |
 
 **Turn idle loops.** The optional `idle` role loops for the active creature while its turn waits for a
@@ -262,8 +277,8 @@ a missed first blow and a simultaneous counterattack. Ranked playback inherits t
 
 ## Provided game effects
 
-`game-sound-design.json` maps the supplied spellbook open/close, resurrection, unit placement,
-heal, Blacksmith casting, summoning, and miss recordings to event names and duration budgets. Import local files once:
+`game-sound-design.json` maps the supplied spellbook open/close, resurrection, unit placement, split,
+heal, Blacksmith casting, summoning, miss, Water Shield, Ember Covenant and Last Fuse recordings to event names and duration budgets. Import local files once:
 
 ```sh
 python3 game/core/scripts/prepare_game_audio.py --source-dir "$HOME/Downloads"
@@ -280,8 +295,12 @@ Final files live in `public/audio/events` and revisions in `src/ui/audio/gameSou
 The main `tmp/audio/review.html` includes shared effects under the **Game effects** filter;
 `tmp/audio/game-sound-review.html` also remains available. Originals are playable when cached locally.
 Playback uses the same Web Audio effects bus as creature sounds. The spellbook fires only on
-an actual open/close transition, including Escape, outside click, and picking a spell. Valid
-placement and split gestures play the placement effect. Positive healing plays once per group;
+an actual open/close transition, including Escape, outside click, and picking a spell. A valid
+placement or Clone plays the placement effect. A split plays Gamemaster Audio's
+`igniting-gas-fire-large-gamemaster-audio-faster-1-00-00.mp3` (`split`, 0.230 seconds) only once the new
+stack is on the board: in the sandbox after the engine accepts it (dragging or the SPLIT button), and
+in ranked or co-op after the server accepts it and the board updates, never when the request is sent or
+rejected. Positive healing plays once per group;
 fully resisted healing stays quiet. Both an Angel's resurrection cast and passive self-resurrection
 use the shared resurrection VFX trigger in sandbox and ranked replay.
 
@@ -296,8 +315,23 @@ attack cue. Both use the shared effects bus, mute/volume controls, and scene can
 
 The Mermaid's Water Shield dissolving (the burst when the shield absorbs a hit and breaks, and the
 animation lab's dissolve preview) plays betacut's `object-hits-water-betacut-1-00-02.mp3` once, as the
-`water_shield_dissolve` game sound (1.670 seconds; speed and pitch kept). Dying with the shield up is not a
-dissolve and stays quiet.
+`water_shield_dissolve` game sound (1.240 seconds; speed and pitch kept). Its watery tail is shortened:
+the recording stops at 1.4 seconds with a 400 ms fade (`end_cut` in `audio/game-sound-design.json`).
+Dying with the shield up is not a dissolve and stays quiet.
+
+The Hydra's Ember Covenant breaking (its army's rings dissolving, from an absorbed hit or the
+blessing running out) plays the first part of Gregor Quendel's
+`swoosh-flame-sizzle-gregor-quendel-1-00-02.mp3` once for the whole army, as the
+`ember_covenant_dissolve` game sound: the swoosh and its sizzle, cut at 1.95 seconds with a 400 ms
+fade before the recording's second burst (1.800 seconds; speed and pitch kept). It is triggered by
+`EmberCovenantRings` in sandbox and ranked alike. A carrier dying or leaving the board with its ring
+up stays quiet.
+
+Each Last Fuse explosion plays GFX Sounds' `muddy-explosion-gfx-sounds-wet-mud-explosion-4-4-0m06s.mp3`
+as the `last_fuse_explosion` game sound: the blast from its onset and its wet splatter, cut at 2.3 seconds
+of the recording with a 500 ms fade (1.724 seconds; speed and pitch kept). `LastFuseVfx` triggers it when a
+blast actually starts, so chained explosions are heard one after another at their 0.18-second delays,
+simultaneous ones once, and the hits on neighbouring stacks add no sound of their own.
 
 All positive `unit_summoned` events use
 `magic-whoosh-ethereal-harp-swirl-bosnow-harp-magic-whoosh-1-0m03s.mp3`, trimmed to 2.092 seconds.
@@ -309,7 +343,9 @@ Fireball casts use
 `magic-fire-spell-fiery-impactful-epic-stock-media-questgamemagicfirespellflamecasthit3-1-0m03s.mp3`
 (2.430 seconds). Fire Strike casts (Battle Mage is its only caster) separately use GFX Sounds'
 `fire-torch-whoosh-movement-gfx-sounds-1-00-01.mp3` (0.694 seconds after trimming its quiet tail).
-Both trim quiet edges without speed or pitch changes, use the 2.5-second spell budget,
+Meteor Shower casts use Gamemaster Audio's `lightning-strike-with-sparks-gamemaster-audio-4-4-00-02.mp3`
+(2.074 seconds after trimming its quiet tail); Meteorite, Battle Mage's version, has no sound of its own.
+All three trim quiet edges without speed or pitch changes, use the 2.5-second spell budget,
 and play once for an accepted cast in manual, AI/Premium, and authoritative replay paths.
 Listen to these in their spell rows on `tmp/audio/review.html`, alongside the shared summon effect.
 

@@ -1,19 +1,43 @@
 import type { GameEvent, IVisibleDamage } from "@heroesofcrypto/common";
+import { blacksmithRuneFlagKind } from "../blacksmithFlagEffects";
+import { lifeBuffFlagKind } from "../effect_pops";
 import { ogreSpellFlagKind } from "../ogreSpellFlagEffects";
+import { satyrSpellFlagKind } from "../satyrSpellFlagEffects";
+
+/** Radii and stroke widths are fractions of a cell. Duration is a fraction of the receipt cue. */
+export const BORROWED_GRACE_HALO = {
+    gold: 0xffe1a0,
+    green: 0x87e5b1,
+    startRadius: 0.29,
+    endRadius: 0.53,
+    spread: 0.045,
+    stroke: 0.018,
+    duration: 0.68,
+    fadeIn: 0.12,
+};
 
 /** Reuse the buff's authored flag animation for the second phase of the transfer. */
 export function borrowedGraceFlagKind(buffName: string) {
     if (buffName === "Battle Roar") return "battle_roar" as const;
     if (buffName === "Empower") return "empower" as const;
     if (buffName === "Made of Fire") return "made_of_fire" as const;
-    return ogreSpellFlagKind(buffName);
+    if (buffName === "Fireforged Sword") return "mage_fireforged" as const;
+    if (buffName === "Wind Flow") return "wind_flow" as const;
+    return (
+        lifeBuffFlagKind(buffName) ??
+        satyrSpellFlagKind(buffName) ??
+        ogreSpellFlagKind(buffName) ??
+        blacksmithRuneFlagKind(buffName)
+    );
 }
 
-export function borrowedGraceTransfers(damage?: IVisibleDamage, thiefId?: string) {
+export function borrowedGraceTransfers(damage?: IVisibleDamage, thiefId?: string, hitIndex?: number) {
     const seen = new Set<string>();
     return (damage?.buffsStolen ?? []).filter((entry) => {
         if (!entry.buffName || entry.thiefId === entry.targetId || (thiefId && entry.thiefId !== thiefId)) return false;
-        const key = JSON.stringify([entry.thiefId, entry.targetId, entry.buffName]);
+        const volley = entry.hitIndex ?? 0;
+        if (hitIndex !== undefined && volley !== hitIndex) return false;
+        const key = JSON.stringify([entry.thiefId, entry.targetId, entry.buffName, volley]);
         if (seen.has(key)) return false;
         seen.add(key);
         return true;

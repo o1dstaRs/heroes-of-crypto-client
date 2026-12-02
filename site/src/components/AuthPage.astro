@@ -1,7 +1,7 @@
 ---
-import { content, links, localPath, type Language } from "../lib/site-data";
-import SandboxLink from "./SandboxLink.astro";
-import "../styles/auth-google.css";
+import BaseLayout from "../layouts/BaseLayout.astro";
+import { content, languageSwitchPath, links, localPath, type Language } from "../lib/site-data";
+import "../../../game/core/src/ui/auth/authExperience.css";
 
 export type AuthMode = "login" | "register" | "verify" | "forgot-password" | "reset-password" | "new-password";
 
@@ -13,7 +13,7 @@ interface Props {
 const { lang, mode } = Astro.props;
 const copy = content[lang];
 const auth = copy.auth;
-const normalizedMode = mode === "new-password" ? "reset-password" : mode;
+const action = mode === "new-password" ? "reset-password" : mode;
 const titles = {
     login: auth.loginTitle,
     register: auth.registerTitle,
@@ -28,7 +28,6 @@ const descriptions = {
     "forgot-password": auth.forgotDescription,
     "reset-password": auth.resetDescription,
 };
-const action = normalizedMode;
 const successMessages = {
     login: auth.successLogin,
     register: auth.successRegister,
@@ -36,250 +35,190 @@ const successMessages = {
     "forgot-password": auth.successForgot,
     "reset-password": auth.successReset,
 };
-const passwordId = `${normalizedMode}-password`;
-const confirmPasswordId = `${normalizedMode}-confirm-password`;
-const rankedHref = links.rankedApp;
+const submitLabels = {
+    login: auth.loginAction,
+    register: auth.registerAction,
+    verify: auth.verifyAction,
+    "forgot-password": auth.forgotAction,
+    "reset-password": auth.resetAction,
+};
+const reset = action === "reset-password";
+const newPassword = reset || action === "register";
+const passwordFields = action === "login" || newPassword
+    ? [
+          { name: "password", label: reset ? auth.newPassword : auth.password, hint: newPassword },
+          ...(reset ? [{ name: "confirmPassword", label: auth.confirmPassword, hint: false }] : []),
+      ]
+    : [];
+const authPath = `${localPath(lang, "home")}auth/`;
 const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim() ?? "";
-const supportsGoogle = normalizedMode === "login" || normalizedMode === "register";
+const supportsGoogle = Boolean(googleClientId) && (action === "login" || action === "register");
+const otherLanguage = lang === "en" ? "ru" : "en";
 ---
 
-<section class="auth-section">
-    <div class="auth-shell">
-        <div class="auth-copy">
-            <a class="auth-logo" href={localPath(lang, "game")}>
-                <img src="/assets/images/home/logo/hocai_logo_96.png" alt="" width="38" height="38" />
-                <span>Heroes of Crypto</span>
-            </a>
-            <p class="eyebrow">{copy.nav.login}</p>
-            <h1>{titles[normalizedMode]}</h1>
-            <p>{descriptions[normalizedMode]}</p>
-            <div class="auth-mode-preview" aria-label={copy.play.startLabel}>
-                <a class="auth-mode-card" href={rankedHref}>
-                    <span>
-                        <img src="/assets/icons/navbar/joystick.svg" alt="" width="22" height="22" />
-                        <strong>{copy.play.rankedLabel}</strong>
-                    </span>
-                    <em>{copy.play.rankedHint}</em>
-                </a>
-                <SandboxLink class="auth-mode-card is-beta">
-                    <span>
-                        <img src="/assets/icons/navbar/settings.svg" alt="" width="22" height="22" />
-                        <strong>{copy.play.sandboxLabel}</strong>
-                    </span>
-                    <em>{copy.play.sandboxHint}</em>
-                </SandboxLink>
-            </div>
+<BaseLayout lang={lang} title={titles[action]} description={descriptions[action]} authPage>
+    <section class="hoc-auth-view" aria-labelledby="account-title">
+        <div class="hoc-auth-art" aria-hidden="true">
+            <img src="/assets/images/home/hero/moonlit_battle_armies_2048x1152.webp" alt="" fetchpriority="high" />
         </div>
+        <div class="hoc-auth-frame">
+            <form
+                class="hoc-auth-card hoc-auth-form"
+                method="post"
+                data-auth-action={action}
+                data-success-message={successMessages[action]}
+                data-google-success-message={auth.successGoogle}
+            >
+                <h1 id="account-title" class="hoc-auth-title">{titles[action]}</h1>
 
-        <form
-            class="auth-form"
-            data-auth-action={action}
-            data-success-message={successMessages[normalizedMode]}
-            data-google-success-message={auth.successGoogle}
-        >
-            <div class="auth-form-head">
-                <span>{copy.nav.login}</span>
-                <strong>{titles[normalizedMode]}</strong>
-            </div>
-            <div class="auth-status" data-auth-status hidden></div>
-
-            {
-                supportsGoogle && (
-                    <>
-                        <div
-                            class="auth-google"
-                            data-google-auth
-                            data-google-client-id={googleClientId}
-                            data-google-unavailable-message={auth.googleUnavailable}
-                        />
-                        <div class="auth-divider" aria-hidden="true">
-                            <span>{auth.orUseEmail}</span>
-                        </div>
-                    </>
-                )
-            }
-
-            {
-                normalizedMode === "register" && (
-                    <label>
-                        <span>{auth.username}</span>
-                        <input name="username" autocomplete="username" required />
-                    </label>
-                )
-            }
-
-            <label>
-                <span>{auth.email}</span>
-                <input name="email" type="email" autocomplete="email" required />
-            </label>
-
-            {
-                normalizedMode === "verify" && (
-                    <label>
-                        <span>{auth.code}</span>
-                        <input name="code" inputmode="numeric" autocomplete="one-time-code" minlength="6" required />
-                    </label>
-                )
-            }
-
-            {
-                normalizedMode === "reset-password" && (
-                    <label>
-                        <span>{auth.token}</span>
-                        <input name="token" autocomplete="one-time-code" minlength="64" maxlength="64" required />
-                    </label>
-                )
-            }
-
-            {
-                ["login", "register", "reset-password"].includes(normalizedMode) && (
-                    <label>
-                        <span>{auth.password}</span>
-                        <span class="password-field">
-                            <input id={passwordId} name="password" type="password" autocomplete={normalizedMode === "login" ? "current-password" : "new-password"} required />
-                            <button
-                                type="button"
-                                data-password-toggle={passwordId}
-                                data-show-label={auth.showPassword}
-                                data-hide-label={auth.hidePassword}
-                            >
-                                {auth.showPassword}
-                            </button>
-                        </span>
-                    </label>
-                )
-            }
-
-            {
-                normalizedMode === "reset-password" && (
-                    <label>
-                        <span>{auth.confirmPassword}</span>
-                        <span class="password-field">
-                            <input id={confirmPasswordId} name="confirmPassword" type="password" autocomplete="new-password" required />
-                            <button
-                                type="button"
-                                data-password-toggle={confirmPasswordId}
-                                data-show-label={auth.showPassword}
-                                data-hide-label={auth.hidePassword}
-                            >
-                                {auth.showPassword}
-                            </button>
-                        </span>
-                    </label>
-                )
-            }
-
-            <button class="button primary auth-submit" type="submit">
                 {
-                    normalizedMode === "login"
-                        ? auth.loginAction
-                        : normalizedMode === "register"
-                          ? auth.registerAction
-                          : normalizedMode === "verify"
-                            ? auth.verifyAction
-                            : normalizedMode === "forgot-password"
-                              ? auth.forgotAction
-                              : auth.resetAction
+                    (action === "verify" || action === "forgot-password" || reset) && (
+                        <p class="hoc-auth-note" data-reset-instructions={reset ? "" : undefined}>{descriptions[action]}</p>
+                    )
                 }
-            </button>
 
-            {
-                normalizedMode === "verify" && (
-                    <button
-                        class="button secondary auth-secondary"
-                        type="button"
-                        data-auth-request-code
-                        data-success-message={auth.successCode}
-                    >
-                        {auth.requestCodeAction}
-                    </button>
-                )
-            }
+                {
+                    supportsGoogle && (
+                        <>
+                            <div
+                                class="hoc-auth-google"
+                                data-google-auth
+                                data-google-client-id={googleClientId}
+                                data-google-unavailable-message={auth.googleUnavailable}
+                            />
+                            <p class="hoc-auth-divider">{auth.orUseEmail}</p>
+                        </>
+                    )
+                }
 
-            {
-                normalizedMode === "login" && (
-                    <div class="auth-links">
-                        <a href={`${localPath(lang, "home")}auth/forgot-password/`}>{auth.forgotPassword}</a>
-                        <span>
-                            {auth.noAccount} <a href={`${localPath(lang, "home")}auth/register/`}>{auth.goRegister}</a>
-                        </span>
-                    </div>
-                )
-            }
+                {
+                    action === "register" && (
+                        <label class="hoc-auth-field">
+                            {auth.username}
+                            <input name="username" autocomplete="username" autocapitalize="none" minlength="3" maxlength="42" required />
+                        </label>
+                    )
+                }
 
-            {
-                normalizedMode === "register" && (
-                    <div class="auth-links">
-                        <span>
-                            {auth.haveAccount} <a href={`${localPath(lang, "home")}auth/login/`}>{auth.goLogin}</a>
-                        </span>
-                        <span>
+                <label class="hoc-auth-field">
+                    {auth.email}
+                    <input
+                        name="email"
+                        type="email"
+                        autocomplete={action === "login" ? "username" : "email"}
+                        autocapitalize="none"
+                        spellcheck="false"
+                        required
+                    />
+                </label>
+
+                {
+                    action === "verify" && (
+                        <label class="hoc-auth-field">
+                            {auth.code}
+                            <input
+                                name="code"
+                                autocomplete="one-time-code"
+                                autocapitalize="characters"
+                                spellcheck="false"
+                                minlength="6"
+                                required
+                            />
+                        </label>
+                    )
+                }
+
+                {
+                    reset && (
+                        <label class="hoc-auth-field" data-reset-token>
+                            {auth.token}
+                            <input name="token" autocomplete="off" spellcheck="false" minlength="64" maxlength="64" required />
+                        </label>
+                    )
+                }
+
+                {
+                    passwordFields.map(({ name, label, hint }) => (
+                        <div class="hoc-auth-field">
+                            <label for={name}>{label}</label>
+                            <div class="hoc-auth-password">
+                                <input
+                                    id={name}
+                                    name={name}
+                                    type="password"
+                                    autocomplete={newPassword ? "new-password" : "current-password"}
+                                    aria-describedby={hint ? "password-requirements" : undefined}
+                                    required
+                                />
+                                <button
+                                    type="button"
+                                    class="hoc-auth-toggle"
+                                    aria-controls={name}
+                                    aria-label={auth.showPasswordLabel}
+                                    data-password-toggle={name}
+                                    data-show-label={auth.showPassword}
+                                    data-hide-label={auth.hidePassword}
+                                    data-show-accessible-label={auth.showPasswordLabel}
+                                    data-hide-accessible-label={auth.hidePasswordLabel}
+                                >
+                                    {auth.showPassword}
+                                </button>
+                            </div>
+                            {hint && <p id="password-requirements" class="hoc-auth-note">{auth.passwordRequirements}</p>}
+                        </div>
+                    ))
+                }
+
+                <button class="hoc-auth-primary" type="submit">{submitLabels[action]}</button>
+
+                <div class="hoc-auth-actions">
+                    {
+                        action === "login" ? (
+                            <>
+                                <a class="hoc-auth-link" href={`${authPath}register/`} data-auth-route>{auth.goRegister}</a>
+                                <a class="hoc-auth-link" href={`${authPath}forgot-password/`} data-auth-route>{auth.forgotPassword}</a>
+                            </>
+                        ) : (
+                            <>
+                                {action === "verify" && (
+                                    <button
+                                        class="hoc-auth-link"
+                                        type="button"
+                                        data-auth-request-code
+                                        data-success-message={auth.successCode}
+                                    >
+                                        {auth.requestCodeAction}
+                                    </button>
+                                )}
+                                {action === "forgot-password" && (
+                                    <a class="hoc-auth-link" href={`${authPath}reset-password/`} data-auth-route>{auth.goReset}</a>
+                                )}
+                                <a class="hoc-auth-link" href={`${authPath}login/`} data-auth-route>{auth.goLogin}</a>
+                            </>
+                        )
+                    }
+                </div>
+
+                {
+                    action === "register" && (
+                        <p class="hoc-auth-note">
                             {auth.termsPrefix} <a href={localPath(lang, "terms-of-service")}>{copy.nav.terms}</a> {auth.termsAnd}{" "}
                             <a href={localPath(lang, "privacy-policy")}>{copy.nav.privacy}</a>.
-                        </span>
-                    </div>
-                )
-            }
-
-            {
-                normalizedMode === "forgot-password" && (
-                    <div class="auth-links">
-                        <a href={`${localPath(lang, "home")}auth/login/`}>{auth.rememberPassword}</a>
-                        <a href={`${localPath(lang, "home")}auth/reset-password/`}>{auth.goReset}</a>
-                    </div>
-                )
-            }
-
-            {
-                normalizedMode === "reset-password" && (
-                    <div class="auth-links">
-                        <a href={`${localPath(lang, "home")}auth/login/`}>{auth.goLogin}</a>
-                    </div>
-                )
-            }
-
-            {
-                normalizedMode === "verify" && (
-                    <div class="auth-links">
-                        <a href={`${localPath(lang, "home")}auth/login/`}>{auth.goLogin}</a>
-                    </div>
-                )
-            }
-
-            <a class="button secondary auth-game-link" href={links.play}>
-                {auth.continueToGame}
-            </a>
-        </form>
-    </div>
-</section>
+                        </p>
+                    )
+                }
+                <p class="hoc-auth-status" data-auth-status role="status" hidden></p>
+            </form>
+            <div class="hoc-auth-nav">
+                <a href={languageSwitchPath(links.play, lang)}><span aria-hidden="true">←</span>{auth.continueToGame}</a>
+                <a href={languageSwitchPath(Astro.url.pathname, otherLanguage)} lang={otherLanguage} hreflang={otherLanguage} data-auth-language>
+                    {otherLanguage === "ru" ? "Русский" : "English"}
+                </a>
+            </div>
+        </div>
+    </section>
+</BaseLayout>
 
 <script>
     import "../lib/auth-client";
 </script>
-
-<style>
-    .auth-section--premium {
-        background: radial-gradient(ellipse at 14% 20%, #37201466, transparent 55%), #0c0a09;
-    }
-    .auth-section--premium .auth-shell {
-        gap: clamp(24px, 6vw, 80px);
-    }
-    .auth-section--premium .auth-copy h1 {
-        font: 400 clamp(42px, 6vw, 70px)/1.05 Georgia, serif;
-    }
-    .auth-section--premium .auth-copy .eyebrow,
-    .auth-section--premium .auth-mode-preview,
-    .auth-section--premium .auth-form-head,
-    .auth-section--premium .auth-game-link {
-        display: none;
-    }
-    .auth-section--premium .auth-form {
-        max-width: 540px;
-        overflow: visible;
-        padding: 0;
-        border: 0;
-        background: transparent;
-        box-shadow: none;
-        backdrop-filter: none;
-    }
-</style>

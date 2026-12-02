@@ -63,3 +63,28 @@ test("without spare capacity the projection keeps one whole stack per creature",
     }
     expect(totals(projectPremiumDraft(setupDraft(0)).own)).toEqual(amounts);
 });
+
+test("plans one-model Blacksmith rune casters with the main Dryad stack intact", () => {
+    const amounts = {
+        [CreatureVals.BLACKSMITH]: 114,
+        [CreatureVals.WHITE_TIGER]: 25,
+        [CreatureVals.ELF]: 26,
+        [CreatureVals.UNICORN]: 11,
+        [CreatureVals.GARGANTUAN]: 2,
+        [CreatureVals.DRYAD]: 91,
+    };
+    const plan = projectPremiumDraft({
+        ...setupDraft(2),
+        gameId: "7d3dd480-e574-44ba-9bc1-2b3ce3978c39",
+        picked: Object.keys(amounts).map(Number),
+        revealedMap: GridVals.BLOCK_CENTER,
+        setup: { placement: 2, augments: [{ kind: "Placement", value: 2 }], amounts },
+    });
+    expect(plan.own.filter((stack) => stack.split).map(({ name, amount, split }) => [name, amount, split])).toEqual(
+        Array.from({ length: 5 }, () => ["Blacksmith", 1, "rune"]),
+    );
+    expect(plan.own.filter(({ split }) => split === "rune").every(({ role }) => role === "Rune caster")).toBe(true);
+    expect(plan.own.filter(({ name }) => name === "Dryad").map(({ amount }) => amount)).toEqual([91]);
+    expect(totals(plan.own)).toEqual(amounts);
+    expect(plan.steps.find((step) => step.title === "Split stacks")?.text).toContain("Armor Rune and Weapon Rune");
+});

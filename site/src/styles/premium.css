@@ -1806,7 +1806,13 @@ body:has(.premium-page) .site-header {
     font-size: 13px;
 }
 .premium-insight-card li > div {
+    flex: 1;
     min-width: 0;
+}
+/* Opponent portraits in the unit matchup lists. */
+.premium-insight-card li > .portrait.premium-portrait {
+    width: 40px;
+    align-self: flex-start;
 }
 .premium-insight-card strong {
     overflow-wrap: anywhere;
@@ -2722,58 +2728,103 @@ body:has(.premium-page) .site-header {
     margin-bottom: 18px;
 }
 .premium-crew-synergy-choice {
-    margin: 0 0 18px;
+    margin: 0 0 22px;
 }
 .premium-crew-synergy-choice > header {
     display: flex;
-    gap: 8px;
-    align-items: center;
-    margin-bottom: 7px;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 12px;
+    margin-bottom: 8px;
+}
+.premium-crew-synergy-title {
+    display: grid;
+    gap: 5px;
 }
 .premium-crew-synergy-choice > header strong {
     color: var(--premium-bright);
     font-size: 12px;
     font-weight: 500;
 }
-.premium-crew-synergy-choice > header small {
-    margin-left: auto;
+.premium-crew-synergy-enemy {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.premium-crew-synergy-enemy small {
     color: var(--premium-muted);
     font-size: 10px;
+    line-height: 1;
+}
+.premium-crew-synergy-dots {
+    display: inline-flex;
+    gap: 4px;
+}
+.premium-crew-synergy-dots i {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1px #8c6a4699;
+}
+.premium-crew-synergy-dots i.on {
+    background: #d9a865;
+    box-shadow: 0 0 6px #d9a86566;
+}
+.premium-crew-synergy-enemy .premium-crew-synergy-dots i.on {
+    background: #c2614f;
+    box-shadow: 0 0 6px #c2614f55;
 }
 .premium-crew-synergy-choice [role="group"] {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    gap: 6px;
 }
 .premium-crew-synergy-choice [data-crew-synergy] {
-    padding: 8px 6px;
+    padding: 6px 8px 6px 6px;
     display: grid;
     grid-template-columns: 40px minmax(0, 1fr);
     align-content: start;
-    gap: 5px 8px;
+    gap: 3px 10px;
     text-align: left;
-    color: #d0b69e;
+    color: #a8927d;
     font: inherit;
     font-size: 11px;
     line-height: 1.5;
     cursor: pointer;
     background: transparent;
     border: 0;
-    border-bottom: 2px solid #72503355;
+    border-radius: 12px;
+    transition:
+        background 0.15s,
+        color 0.15s;
+}
+.premium-crew-synergy-choice [data-crew-synergy]:hover {
+    color: #d0b69e;
+    background: #ffffff06;
 }
 .premium-crew-synergy-icon {
     grid-row: 1 / span 2;
     width: 40px;
     height: 40px;
     object-fit: contain;
+    border-radius: 50%;
+    opacity: 0.55;
+    filter: saturate(0.6);
+    transition:
+        opacity 0.15s,
+        filter 0.15s,
+        box-shadow 0.15s;
 }
 .premium-crew-synergy-choice [data-crew-synergy] > span {
     min-width: 0;
 }
 .premium-crew-synergy-choice [data-crew-synergy][aria-pressed="true"] {
     color: #efd5b0;
-    background: #9c7e4312;
-    border-bottom-color: #c89863;
+}
+.premium-crew-synergy-choice [data-crew-synergy][aria-pressed="true"] .premium-crew-synergy-icon {
+    opacity: 1;
+    filter: none;
+    box-shadow: 0 0 0 2px #c89863aa;
 }
 .premium-crew-synergy-choice [data-crew-synergy]:focus-visible {
     outline: 2px solid #d7b485;
@@ -2790,13 +2841,85 @@ body:has(.premium-page) .site-header {
     font-size: 9px;
     font-style: normal;
 }
-.premium-crew-synergy-choice + .premium-crew-strategy {
+.premium-crew-synergy-choice + .premium-crew-strategy,
+.premium-crew-upgrades + .premium-crew-strategy {
     margin-top: 26px;
 }
-.premium-crew-faction-pick {
-    margin: 0 0 12px 46px;
+.premium-crew-upgrades {
+    margin-top: 8px;
+}
+.premium-crew-upgrades > p {
+    margin: 4px 0 10px;
+}
+.premium-crew-upgrade {
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+    padding: 3px 0;
+    color: #efd5b0;
+    font-size: 11px;
+}
+.premium-crew-upgrade img {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    object-fit: contain;
+    transition:
+        opacity 0.15s,
+        filter 0.15s;
+}
+.premium-crew-upgrade-off {
+    color: #a8927d;
+}
+.premium-crew-upgrade-off img {
+    opacity: 0.45;
+    filter: saturate(0.5);
+}
+.premium-crew-upgrade-dots {
+    display: inline-flex;
+    /* Three dots wide, so two-level rows start in the same column as three-level ones. */
+    width: 66px;
+}
+/* Each dot sits in a 22px button so it is easy to hit; clicking the top filled dot lowers the level by one. */
+.premium-crew-upgrades .premium-crew-upgrade-dots button {
+    position: relative;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+.premium-crew-upgrade-dots button::before {
+    content: "";
+    position: absolute;
+    inset: 6px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1px #8c6a4699;
+    transition:
+        background 0.15s,
+        box-shadow 0.15s;
+}
+.premium-crew-upgrade-dots button:hover::before {
+    box-shadow: inset 0 0 0 1px #d9a865;
+}
+.premium-crew-upgrade-dots button.on::before {
+    background: #d9a865;
+    box-shadow: 0 0 6px #d9a86566;
+}
+.premium-crew-upgrade-dots button.ai::after {
+    content: "";
+    position: absolute;
+    inset: 3px;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px #b7c694;
+}
+/* Two classes: `.premium-page button { font: inherit }` outranks one and blew the link up to body size. */
+.premium-crew-synergy-choice .premium-crew-faction-pick {
+    margin: 2px 0 0 6px;
     padding: 0;
     font-size: 10px;
+    font-weight: 500;
     text-align: left;
 }
 .premium-reference-unit {

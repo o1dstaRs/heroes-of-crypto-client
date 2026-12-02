@@ -8,18 +8,22 @@ import { renderToStaticMarkup } from "react-dom/server.node";
 import { PickBanContext, type PickBanContextType } from "../context/PickBanContextDefs";
 import { UNIT_ID_TO_NAME } from "../unit_ui_constants";
 
-const advice = { recommendation: "preserved" };
+const advice = { entitlement: { active: true }, recommendation: "preserved" };
 const premiumContext = createContext<typeof advice | undefined>(undefined);
 mock.module("../premium/PremiumAdvisor", () => ({
     PremiumContext: premiumContext,
     PremiumMark: () => <span data-recommendation={useContext(premiumContext)?.recommendation} />,
-    PremiumDraftBanner: ({ advice: current }: { advice: typeof advice }) => (
-        <div data-draft-advice={current.recommendation} />
+    PremiumDraftGuide: ({ advice: current, children }: { advice?: typeof advice; children: React.ReactNode }) => (
+        <div data-draft-advice={current?.recommendation}>{children}</div>
     ),
     usePremiumAdvisor: () => ({ advice }),
 }));
 mock.module("../premium/usePremiumPreference", () => ({ usePremiumCapability: () => true }));
 mock.module("../premium/PremiumSearchMatchContext", () => ({ useReportPremiumSearchMatch: () => {} }));
+mock.module("../premium/PremiumSearch", () => ({
+    usePremiumSearchVisible: () => false,
+    PremiumSearchSlot: () => null,
+}));
 mock.module("../auth/context/auth_context", () => ({ useAuthContext: () => ({}) }));
 mock.module("../MatchupOverlay", () => ({ PickMatchupOverlay: () => null }));
 mock.module("../CreaturePortraitImage", () => ({ CreaturePortraitImage: () => null }));
@@ -75,6 +79,10 @@ test("draft keeps its single commit action, card advice and contextual Premium g
     expect(html.match(/<button /g)).toHaveLength(1);
     expect(html.match(/data-recommendation="preserved"/g)).toHaveLength(3);
     expect(html).toContain('data-draft-advice="preserved"');
+    expect(html.indexOf('data-draft-advice="preserved"')).toBeGreaterThan(
+        html.indexOf('data-testid="draft-choice-zone"'),
+    );
+    expect(html.indexOf('data-draft-advice="preserved"')).toBeLessThan(html.indexOf("data-touch-draft-commit"));
     expect(html.match(/data-map-reveal="3"/g)).toHaveLength(1);
     expect(html).toContain("hocCommitAvailable");
 });
@@ -84,6 +92,7 @@ test("waiting for the opponent keeps a single disabled commit action", () => {
     expect(html.match(/<button /g)).toHaveLength(1);
     expect(html).toContain('disabled=""');
     expect(html).toContain("WAITING OPPONENT");
+    expect(html).not.toContain('data-recommendation="preserved"');
 });
 
 test("the live draft exposes the server's authorized future-level bans through its ban summary", () => {

@@ -99,18 +99,20 @@ test("shared artwork keeps barrel and smoke clocks continuous through repeated t
     body.destroy();
 });
 
-test("full-frame sprites follow travel and freeze without a wheel overlay", () => {
+test.each([6144, 3072])("%i px wheel sheets follow travel at the same size and freeze at rest", (side) => {
     const body = new Sprite(texture(768, 768)),
         base = texture(768, 768),
         relief = texture(1024, 1024),
-        atlas = texture(6144, 6144);
+        atlas = texture(side, side);
+    const tile = side / 8;
     new Container().addChild(body);
     const update = (time: number, phase?: number) => {
         syncCannonLabIdle(body, true, time, base, relief, phase, atlas);
         expect(body.texture.source).toBe(atlas.source);
         expect(body.texture.width).toBe(768);
         expect(body.filters![0].resources.uWheel).toBeUndefined();
-        return body.texture.frame.x / 768 + (body.texture.frame.y / 768) * 8;
+        expect(body.texture.frame.height).toBe(tile);
+        return body.texture.frame.x / tile + (body.texture.frame.y / tile) * 8;
     };
     expect(update(0, 0)).toBe(0);
     for (let i = 1; i <= 128; i++) expect(update(i * 10, (i * Math.PI) / 32)).toBe(i % 64);

@@ -51,6 +51,57 @@ const UNUSED_PRODUCTION_LEGACY_UI_ASSETS = new Set([
 
 /** Exact orphaned/source exports with no selector or direct runtime consumer. */
 const UNUSED_PRODUCTION_ASSETS = new Set([
+    // Superseded versions left in the core bundle, so every page (the app front page included) fetched
+    // them: 7.9 MB with no reader (2026-11-21 audit of the core bundle).
+    "abomination_idle_open_hand_v1",
+    "active_turn_ancient_runes_ring_oval_v1",
+    "active_turn_ancient_runes_ring_v1",
+    "active_turn_ancient_runes_ring_v2",
+    "active_turn_ancient_runes_ring_v3",
+    "arcane_ward_aura_256",
+    "cyclops_lab_idle_fullbody_v2_atlas",
+    "cyclops_lab_idle_fullbody_v3_atlas",
+    "cyclops_lab_idle_layers_atlas",
+    "deep_wounds_level_1_cuts_v1_1024",
+    "deep_wounds_level_1_cuts_v1_256",
+    "deep_wounds_level_1_cuts_v2_1024",
+    "deep_wounds_level_1_cuts_v2_256",
+    "deep_wounds_level_2_cuts_v1_1024",
+    "deep_wounds_level_2_cuts_v1_256",
+    "deep_wounds_level_2_cuts_v2_1024",
+    "deep_wounds_level_2_cuts_v2_256",
+    "deep_wounds_level_3_cuts_v1_1024",
+    "deep_wounds_level_3_cuts_v1_256",
+    "deep_wounds_level_3_cuts_v2_1024",
+    "deep_wounds_level_3_cuts_v2_256",
+    "immobilized_boot_forged",
+    "tombstone_tiles_64_atlas",
+    "trent_vine_growth_512",
+    "tsar_cannon_lab_chassis_v9",
+    "tsar_cannon_lab_idle_base_v5",
+    "tsar_cannon_lab_iron_ball_v18",
+    "tsar_cannon_lab_round_base_v12",
+    "tsar_cannon_lab_wheel_v9",
+    "vfx_griffin_question_bow_aura_v1",
+    "vfx_griffin_question_bow_aura_v2",
+    "vfx_griffin_question_bow_aura_v3",
+    "zena_chakram_sparks_v15",
+    // Effect sizes nothing loads, also in the core bundle: 3.2 MB. The Abomination hand aura lost its
+    // renderer in 85980917; Battle Roar and Unyielding Power play only their short full-size atlas, and
+    // the other pops load only their full-size (Angel Resurrection: full) atlas.
+    "vfx_abomination_hand_aura_atlas",
+    "vfx_abomination_hand_aura_atlas_half",
+    "vfx_abomination_hand_aura_atlas_quarter",
+    "vfx_angel_resurrection_pop_atlas_half",
+    "vfx_angel_resurrection_pop_atlas_quarter",
+    "vfx_backstab_pop_atlas_quarter",
+    "vfx_battle_roar_long_atlas",
+    "vfx_battle_roar_long_atlas_quarter",
+    "vfx_battle_roar_short_atlas_quarter",
+    "vfx_magic_reflection_pop_atlas_quarter",
+    "vfx_petrifying_gaze_pop_atlas_quarter",
+    "vfx_unyielding_power_curl_long_atlas",
+    "vfx_unyielding_power_curl_long_atlas_quarter",
     "accept_text",
     "ambient_fire_right_brazier_atlas",
     "banner_green",
@@ -208,6 +259,10 @@ export function isProductionOmittedEnvironmentAssetKey(key: string): boolean {
 
 export function isProductionOmittedUnreferencedAssetKey(key: string): boolean {
     if (CREATURE_PORTRAIT_ASSET_KEYS.has(key)) return false;
+    // Front-facing portrait previews lost their only selector when the main portraits were restored
+    // (b96e927d). Left in the map they fell into the core bundle: every fight fetched all 112 (33 MB,
+    // 1140x1536 each) for no consumer. They stay on Drive with the rest of the authoring history.
+    if (key.startsWith("portrait_aaa_front_")) return true;
     return isRetiredCreatureThumbnail(key) || UNUSED_PRODUCTION_ASSETS.has(key);
 }
 

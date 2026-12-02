@@ -2,6 +2,7 @@ import { Container, Graphics, Mesh, RopeGeometry, Texture, type Shader } from "p
 
 import type { HoCMath } from "@heroesofcrypto/common";
 
+import { vineThrowGrowthSeconds, VINE_THROW_WINDUP_MS } from "../../settings/vineThrowTiming";
 import { VineGrowthVfx } from "./VineGrowthVfx";
 import { createVineMaterialShader } from "./VineMaterialShader";
 
@@ -159,6 +160,12 @@ export class VineLayer {
     public getContainer(): Container {
         return this.container;
     }
+    public get active(): boolean {
+        return this.vines.size > 0 || this.previews.size > 0 || this.growthVfx.active;
+    }
+    public invalidateProjection(): void {
+        for (const vine of this.vines.values()) vine.projectionCellSize = 0;
+    }
     private static key(cell: { x: number; y: number }): number {
         return (cell.x << 8) | (cell.y & 0xff);
     }
@@ -169,7 +176,7 @@ export class VineLayer {
      * rather than vanishing on the spot.
      */
     /** Presentation only: never writes terrain into the authoritative fight store. */
-    public previewCast(cells: readonly HoCMath.XY[], impactDelayMs = 470, origin?: HoCMath.XY): void {
+    public previewCast(cells: readonly HoCMath.XY[], impactDelayMs = VINE_THROW_WINDUP_MS, origin?: HoCMath.XY): void {
         if (cells.length && origin) this.castOrigins.set(VineLayer.key(cells[0]), { ...origin });
         const now = performance.now();
         for (const cell of cells) {
@@ -557,7 +564,7 @@ export class VineLayer {
             // Expiration retracts the same front from the target back toward the caster.
             const alive = chain.some((cell) => cell.alive);
             const elapsed = this.time - chain[0].firstSeen;
-            const duration = (0.22 + chain.length * 0.065) / (1.4 * 1.5);
+            const duration = vineThrowGrowthSeconds(chain.length);
             const reveal = alive
                 ? Math.max(0, Math.min(1, elapsed / duration))
                 : Math.min(ribbon.reveal, Math.max(...chain.map((cell) => cell.presence)));

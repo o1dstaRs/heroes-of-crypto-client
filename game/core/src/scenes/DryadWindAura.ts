@@ -22,7 +22,7 @@ export function resetDryadWindAuras(container?: Container, now = performance.now
     }
 }
 
-/** Stationary range ribbon and decorative circular wind waves; shared by the lab and combat. */
+/** Circular wind waves with an inward range ribbon for the Peasant. */
 export function drawDryadWindAura(
     container: Container | undefined,
     center: HoCMath.XY,
@@ -39,27 +39,28 @@ export function drawDryadWindAura(
     let entries = owners.get(container);
     if (!entries) owners.set(container, (entries = new Map()));
     let entry = entries.get(ownerId);
-    if (entry?.meshes.some((mesh) => mesh.destroyed)) {
+    if (entry && (entry.meshes.length !== (inward ? 2 : 1) || entry.meshes.some((mesh) => mesh.destroyed))) {
         for (const mesh of entry.meshes) if (!mesh.destroyed) mesh.destroy();
         entries.delete(ownerId);
         entry = undefined;
     }
     const layout = auraProjectionKey(center, footprint, range, gs, narrowing);
     if (!entry || entry.layout !== layout) {
-        const ribbon = whiteTigerPawProjection(center, footprint, range, gs, narrowing);
         const field = arachnaWebProjection(center, footprint, range, gs, narrowing);
-        if (!ribbon || !field) {
+        const ribbon = inward ? whiteTigerPawProjection(center, footprint, range, gs, narrowing) : undefined;
+        if (!field || (inward && !ribbon)) {
             if (entry) for (const mesh of entry.meshes) mesh.visible = false;
             return;
         }
         const aspect = (range * 2 + footprint.width) / (range * 2 + footprint.height);
-        const projections = [field, ribbon];
+        const projections = ribbon ? [field, ribbon] : [field];
+        const perimeter = ribbon?.perimeter ?? 1;
         if (entry) {
             entry.meshes.forEach((mesh, i) => {
                 mesh.geometry.positions = projections[i].positions;
                 mesh.geometry.uvs = projections[i].uvs;
                 mesh.geometry.indices = projections[i].indices;
-                mesh.shader!.resources.aura.uniforms.uPerimeter = ribbon.perimeter;
+                mesh.shader!.resources.aura.uniforms.uPerimeter = perimeter;
                 mesh.shader!.resources.aura.uniforms.uAspect = aspect;
             });
             entry.layout = layout;
@@ -71,7 +72,7 @@ export function drawDryadWindAura(
             }
             const meshes = projections.map((projection, i) => {
                 const geometry = new MeshGeometry(projection);
-                const shader = createDryadWindShader(ribbon.perimeter, aspect, i === 0);
+                const shader = createDryadWindShader(perimeter, aspect, i === 0);
                 const mesh = new Mesh({ geometry, shader });
                 mesh.label = i === 0 ? "dryad-wind-waves" : "dryad-wind-perimeter";
                 mesh.eventMode = "none";

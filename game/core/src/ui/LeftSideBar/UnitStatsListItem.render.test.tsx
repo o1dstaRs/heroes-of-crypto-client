@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
-import { AttackVals, FactionVals, HoCConfig, TeamVals, type UnitProperties } from "@heroesofcrypto/common";
+import {
+    AttackVals,
+    FactionVals,
+    HoCConfig,
+    HoCConstants,
+    TeamVals,
+    type UnitProperties,
+} from "@heroesofcrypto/common";
 import { CacheProvider } from "@emotion/react";
 import createCache from "@emotion/cache";
 import { CssVarsProvider } from "@mui/joy/styles";
@@ -86,6 +93,17 @@ test("leaves the Bitter Experience count unknown when an older ranked server omi
     expect(ability.description).not.toContain("Current stacks:");
 });
 
+test.each([1, 3])("shows the Triumphant Roar buff's %i accumulated Attack points", (stacks) => {
+    const unit = HoCConfig.getCreatureConfig(TeamVals.LEFT, "Life", "Squire", "squire_512", 10);
+    unit.applied_buffs = [HoCConstants.TRIUMPHANT_ROAR];
+    unit.applied_buffs_laps = [HoCConstants.NUMBER_OF_LAPS_TOTAL];
+    unit.applied_buffs_descriptions = ["Earned Attack for the rest of the fight.;;"];
+    unit.applied_buffs_powers = [stacks];
+    const impact = (Object.create(PixiScene.prototype) as PixiScene).getUnitVisibleImpact(unit);
+    expect(impact.buffs[0]).toMatchObject({ smallTextureName: "triumphant_roar_256", stacks });
+    expect(renderedUnit(unit, impact)).toContain('aria-label="Current stacks: ' + stacks + '"');
+});
+
 test.each([{ shots: 6 }, { shots: 5 }, { shots: 0 }])(
     "shows $shots remaining shots alongside scrolls within the three-row stat grid",
     async ({ shots }) => {
@@ -146,6 +164,31 @@ test("new temporary statuses render before older effects, permanent bonuses and 
         .transform(new Response(renderedUnit(unit, impact)))
         .text();
     expect(icons).toEqual(["Spiritual Armor", "Riot", "Water Shield", "synergy", "Quagmire", "Weakness"]);
+});
+
+test("an effect tooltip keeps its whole description: a rune reads +2 attack, not +2 attac", async () => {
+    const unit = shooter(6);
+    unit.applied_buffs = ["Weapon Rune", "Armor Rune", "Riot"];
+    unit.applied_buffs_laps = [Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER, 5];
+    unit.applied_buffs_descriptions = ["+{} attack;2;", "+{} armor;1;", "Old attack buff.;"];
+    unit.applied_debuffs = [];
+    unit.applied_debuffs_laps = [];
+    unit.applied_debuffs_descriptions = [];
+    const impact = (Object.create(PixiScene.prototype) as PixiScene).getUnitVisibleImpact(unit);
+    const titles: string[] = [];
+    await new HTMLRewriter()
+        .on("[title]", {
+            element(element) {
+                const title = element.getAttribute("title")!;
+                if (/Rune|Riot/.test(title)) titles.push(title);
+            },
+        })
+        .transform(new Response(renderedUnit(unit, impact)))
+        .text();
+    expect(titles).toContain("Weapon Rune: +2 attack");
+    expect(titles).toContain("Armor Rune: +1 armor");
+    // A description that ends with a period still loses it before the remaining laps.
+    expect(titles.find((title) => title.startsWith("Riot: "))).toMatch(/^Riot: Old attack buff \(remaining /);
 });
 
 test.each(["Disguise", "Disguise Aura"])(

@@ -19,6 +19,7 @@ import {
     TeamType,
     ToFactionName,
     SynergyKeysToPower,
+    isGroundedByDebuffNames,
 } from "@heroesofcrypto/common";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import { Box } from "@mui/joy";
@@ -44,8 +45,16 @@ import {
     resolveLeftSidebarPortraitTuning,
     type LeftSidebarPortraitTuning,
 } from "../leftSidebarPortraitTuning";
-import { resolveLeftSidebarPortraitArt } from "../leftSidebarPortraitArt";
-import { resolveLeftSidebarPortraitAnimation, sidebarPortraitFirstFrame } from "../leftSidebarPortraitAnimation";
+import {
+    LEFT_SIDEBAR_ART_SCALE,
+    LEFT_SIDEBAR_ART_SCALE_X,
+    resolveLeftSidebarPortraitArt,
+} from "../leftSidebarPortraitArt";
+import {
+    leftSidebarPortraitPlayback,
+    resolveLeftSidebarPortraitAnimation,
+    sidebarPortraitFirstFrame,
+} from "../leftSidebarPortraitAnimation";
 import { resolveIntegratedArbalesterPortrait } from "../integratedArbalesterPortrait";
 import { UNIT_NAME_TO_ID } from "../unit_ui_constants";
 import Toggler from "../Toggler";
@@ -68,10 +77,12 @@ import { playPagedSidebarAtlas } from "./pagedSidebarAtlasCanvas";
 import { stonePlateSx } from "./stonePlateStyles";
 import { hocDisplayFontFamily } from "../hocTheme";
 import { selectedUnitNamePlaqueBackground } from "./namePlaqueColor";
-import { personalArmyCssColor } from "../../scenes/personalArmyTint";
+import { getTeamFlagBackground } from "../TeamAmountFlag";
 import { PremiumUnitInspectionContext, PremiumUnitQuestionButton } from "../premium/PremiumUnitInspection";
 import { UnitSpells, unitSpellEntries } from "./UnitSpells";
 import { CreatureNameFlag } from "./CreatureNameFlag";
+import { t, tf } from "../../i18n/i18n";
+import { localizeAbilityDescription } from "../../i18n/abilityDescription";
 
 interface IAbilityStackProps {
     abilities: IVisibleImpact[];
@@ -80,7 +91,6 @@ interface IAbilityStackProps {
 
 const FACTION_SYNERGY_IDS = [1, 2] as const;
 const FACTION_SYNERGY_LEVELS = [1, 2, 3] as const;
-const LEFT_SIDEBAR_ART_SCALE = 1.08;
 const FACTION_SYNERGY_LEVEL_TO_UNITS: Record<number, number> = {
     1: 2,
     2: 4,
@@ -376,20 +386,10 @@ const StackPowerOverlay: React.FC<{ stackPower: number; teamType: TeamType; isAu
     isAura,
 }) => {
     if (stackPower <= 0) return null;
-    // The team colours here are the same two the shared flag helper names, so a personal army colour is
-    // taken from it rather than re-derived — the alternative is pips that stay green in this one panel
-    // while every other surface follows the player's choice, for their own army and the repainted enemy
-    // alike. The neutral case keeps its own paler value: this list draws unowned rows differently from the
-    // flags on purpose.
-    const isLeft = teamType === TeamVals.LEFT;
-    const personalColor = personalArmyCssColor(teamType);
     const activeColor =
-        personalColor ??
-        (isLeft
-            ? "rgba(0, 210, 0, 1)"
-            : teamType === TeamVals.RIGHT
-              ? "rgba(255, 0, 0, 1)"
-              : "rgba(255, 255, 255, 0.85)");
+        teamType === TeamVals.LEFT || teamType === TeamVals.RIGHT
+            ? getTeamFlagBackground(teamType)
+            : "rgba(255, 255, 255, 0.85)";
     const emptyColor = "rgba(34, 34, 34, 0.7)";
 
     return (
@@ -463,6 +463,21 @@ const effectTileSize = (metrics: ISidebarMetrics): number => {
     return Math.max(24, Math.round(Math.min(fourAcrossSize, proportionalSize) * EFFECT_TILE_SCALE));
 };
 
+const INSPECTION_TILE_HOVER_INSET_PX = 3;
+const inspectionTileHighlightSx = { transform: "scale(1.05)", filter: "brightness(1.12)", zIndex: 2 } as const;
+const inspectionTileHoverSx = {
+    zIndex: 1,
+    transition: "transform 130ms ease-out, filter 130ms ease-out",
+    "&:focus-visible": inspectionTileHighlightSx,
+    "@media (hover: hover) and (pointer: fine)": {
+        "&:hover": inspectionTileHighlightSx,
+    },
+    "@media (prefers-reduced-motion: reduce)": {
+        transition: "none",
+        "&:hover, &:focus-visible": { transform: "none" },
+    },
+} as const;
+
 const AbilityCell: React.FC<{
     ability: IVisibleImpact;
     teamType: TeamType;
@@ -506,13 +521,15 @@ const AbilityCell: React.FC<{
             title={
                 <>
                     {disabledStatus?.tooltip}
-                    {ability.name}:&nbsp;
-                    {ability.description.split("\n").map((line, idx) => (
-                        <React.Fragment key={idx}>
-                            {line}
-                            <br />
-                        </React.Fragment>
-                    ))}
+                    {t(ability.name)}:&nbsp;
+                    {localizeAbilityDescription(ability.name, ability.description)
+                        .split("\n")
+                        .map((line, idx) => (
+                            <React.Fragment key={idx}>
+                                {line}
+                                <br />
+                            </React.Fragment>
+                        ))}
                     {ability.amplifiedBy && (
                         // The percentage above ALREADY includes this artifact. Name it, with its own art,
                         // so a boosted number reads as "the charm is working" rather than as a mystery.
@@ -537,7 +554,7 @@ const AbilityCell: React.FC<{
         >
             <Box
                 tabIndex={0}
-                aria-label={ability.name}
+                aria-label={t(ability.name)}
                 sx={{
                     position: "relative",
                     // Sized in px from the measured bar width so the tiles neither overhang a 128px bar
@@ -550,6 +567,7 @@ const AbilityCell: React.FC<{
                     // Handoff tile frame — bronze rim, gold hairline, drop shadow.
                     border: "2px solid #0d0906",
                     boxShadow: "inset 0 0 0 1px rgba(150,130,98,.22), 0 2px 6px rgba(0,0,0,.7)",
+                    ...inspectionTileHoverSx,
                     "&::before": {
                         content: '""',
                         position: "absolute",
@@ -738,6 +756,12 @@ const isDisguise = (name: string): boolean => name === "Disguise" || name === "D
 const STAT_ROW_GAP = 8;
 
 // Slim bronze scrollbar, shared with the Up-next strip.
+/**
+ * Effect tooltips append "(remaining …)" after the description, so its own closing period goes. Only a
+ * period: "+1 attack" (Weapon Rune) has none, and dropping its last character read "+1 attac".
+ */
+const withoutFinalPeriod = (description: string): string => description.replace(/\.\s*$/, "");
+
 export const hocScrollSx = {
     "&::-webkit-scrollbar": { width: "6px", height: "6px" },
     "&::-webkit-scrollbar-track": { background: "rgba(0,0,0,0.35)", borderRadius: "3px" },
@@ -854,7 +878,10 @@ const IconScrollWell: React.FC<{
                 // single row of buffs. The stable gutter keeps the icons from shifting when a rail appears.
                 overflowY: vertical ? "auto" : "hidden",
                 whiteSpace: vertical ? "normal" : "nowrap",
-                pr: vertical ? "5px" : 0,
+                // Reserve the extra pixels needed by a magnified tile along the scroll well's edges.
+                paddingTop: `${INSPECTION_TILE_HOVER_INSET_PX}px`,
+                paddingLeft: `${INSPECTION_TILE_HOVER_INSET_PX}px`,
+                paddingRight: vertical ? "5px" : `${INSPECTION_TILE_HOVER_INSET_PX}px`,
                 scrollbarGutter: vertical ? "stable" : "auto",
                 overscrollBehaviorY: vertical ? "contain" : "auto",
                 touchAction: vertical ? "pan-y" : "auto",
@@ -1124,13 +1151,13 @@ const EffectTiles: React.FC<{
                 {effects.map((effect, index) => (
                     <Tooltip
                         key={`${title}-${effect.name}-${effect.smallTextureName}-${index}`}
-                        title={`${effect.name}: ${effect.description.substring(0, effect.description.length - 1)}${effect.laps > 0 && effect.laps !== Number.MAX_SAFE_INTEGER && effect.laps !== HoCConstants.NUMBER_OF_LAPS_TOTAL ? ` (remaining ${HoCLib.getLapString(effect.laps)})` : ""}`}
+                        title={`${t(effect.name)}: ${withoutFinalPeriod(effect.description)}${effect.laps > 0 && effect.laps !== Number.MAX_SAFE_INTEGER && effect.laps !== HoCConstants.NUMBER_OF_LAPS_TOTAL ? ` (remaining ${HoCLib.getLapString(effect.laps)})` : ""}`}
                         describeChild
                         sx={commonTooltipSx}
                     >
                         <Box
                             tabIndex={0}
-                            aria-label={effect.name}
+                            aria-label={t(effect.name)}
                             sx={{
                                 position: "relative",
                                 display: "inline-flex",
@@ -1141,6 +1168,7 @@ const EffectTiles: React.FC<{
                                 borderRadius: effect.isAura ? "50%" : "15%",
                                 border: `${EFFECT_TILE_BORDER_PX}px solid #0d0906`,
                                 boxShadow: "inset 0 0 0 1px rgba(150,130,98,.22), 0 2px 6px rgba(0,0,0,.7)",
+                                ...inspectionTileHoverSx,
                             }}
                         >
                             <Box
@@ -1165,7 +1193,11 @@ const EffectTiles: React.FC<{
                                     willChange: "opacity, transform",
                                 }}
                             />
-                            <StackCountBadge stacks={effect.stacks} tileSize={effectTileSize(metrics)} />
+                            <StackCountBadge
+                                stacks={effect.stacks}
+                                minimum={effect.name === HoCConstants.TRIUMPHANT_ROAR ? 1 : undefined}
+                                tileSize={effectTileSize(metrics)}
+                            />
                         </Box>
                     </Tooltip>
                 ))}
@@ -1436,7 +1468,7 @@ const SelectedUnitPortrait = React.memo(function SelectedUnitPortrait({
         artOffsetX: portraitOffsetX,
         artOffsetY: portraitOffsetY,
     } = sidebarPortraitTuning;
-    const portraitArtScaleX = 0.96 * (sidebarPortraitArt.artScaleX ?? 1);
+    const portraitArtScaleX = LEFT_SIDEBAR_ART_SCALE_X * (sidebarPortraitArt.artScaleX ?? 1);
     const portraitSource = portraitAnimationConfig
         ? sidebarPortraitFirstFrame(portraitAnimationConfig).src
         : sidebarPortraitArt.source;
@@ -1446,7 +1478,7 @@ const SelectedUnitPortrait = React.memo(function SelectedUnitPortrait({
     const portraitAtlasSource = portraitAnimationConfig?.src;
     const portraitAtlasMeta = portraitAnimationConfig?.meta;
     const portraitPages = portraitAnimationConfig?.pages;
-    const portraitPlayback = ["Arbalester", "Squire", "Blacksmith"].includes(portraitAlt) ? "loop" : "ping-pong";
+    const portraitPlayback = leftSidebarPortraitPlayback(portraitAlt);
     // Live stat/impact changes keep the complete mounted portrait intact. Only its actual source,
     // authored framing, animation, or responsive size needs to reconcile this image-heavy subtree.
     const sidebarPortrait = React.useMemo(
@@ -1516,6 +1548,10 @@ const SelectedUnitPortrait = React.memo(function SelectedUnitPortrait({
     return sidebarPortrait ?? <Box sx={{ position: "absolute", inset: 0, bgcolor: "#090806" }} />;
 });
 
+/** Whether the effects box, `available` px tall down to the footer, has room for a second row of buffs. */
+export const fitsTwoBuffRows = (available: number, effectRowStep: number, buffRowStep: number, gapPx: number) =>
+    available >= buffRowStep * 2 + effectRowStep + gapPx * 8;
+
 const UnitStatsLayout: React.FC<{
     unitProperties: UnitProperties;
     damageRange: string;
@@ -1560,6 +1596,11 @@ const UnitStatsLayout: React.FC<{
     const creatureId = UNIT_NAME_TO_ID[unitProperties.name.trim()];
     const animationConfig = creatureId === undefined ? getDefaultAnimationConfig(unitProperties.name) : null;
     const rangedStats = getSidebarRangedStats(unitProperties);
+    // Gravebound or Hamstrung grounds a flyer: it walks, so the movement cell shows a walker. Read from the
+    // debuff names, which a ranked snapshot carries as well as the sandbox.
+    const grounded =
+        unitProperties.movement_type === MovementVals.FLY && isGroundedByDebuffNames(unitProperties.applied_debuffs);
+    const fliesNow = unitProperties.movement_type === MovementVals.FLY && !grounded;
 
     // Order matters: the seven stats every creature has come first, in a fixed sequence, and the handful
     // that only some carry are appended after them. Otherwise a conditional cell in the middle re-seats
@@ -1616,18 +1657,18 @@ const UnitStatsLayout: React.FC<{
             {/* Movement range and initiative share a cell: both answer "how does this stack move through
                 the turn", and pairing them keeps the plate at seven fixed slots. */}
             <StatItem
-                icon={
-                    unitProperties.movement_type === MovementVals.FLY
-                        ? images.stat_fly_gold_v2
-                        : images.stat_walk_gold_v2
-                }
+                icon={fliesNow ? images.stat_fly_gold_v2 : images.stat_walk_gold_v2}
                 // OWNER call: show the exact fractional stat (Elf's 2.93), with insignificant trailing
                 // zeroes dropped — and since 2026-08-06 the ENGINE moves on the same pure fraction (no rounding:
                 // a straight cell costs 1, a diagonal ~1.41, Trent's own vines 0), so the display and
                 // the board can no longer disagree.
                 value={formatSidebarStat(unitProperties.steps + stepsMod)}
-                tooltip="Movement budget in cells: straight costs 1, diagonal ~1.41 — spent exactly, no rounding"
-                color={unitProperties.movement_type === MovementVals.FLY ? "#00ff7f" : "#8b4513"}
+                tooltip={
+                    grounded
+                        ? "Grounded: walks until Gravebound or Hamstrung wears off. Movement budget in cells: straight costs 1, diagonal ~1.41"
+                        : "Movement budget in cells: straight costs 1, diagonal ~1.41 — spent exactly, no rounding"
+                }
+                color={fliesNow ? "#00ff7f" : "#8b4513"}
                 metrics={metrics}
                 secondIcon={images.stat_initiative_gold_v2}
                 secondValue={formatSidebarStat(unitProperties.initiative)}
@@ -1696,16 +1737,19 @@ const UnitStatsLayout: React.FC<{
     const statRowHeight = Math.round(metrics.statIconPx + 12);
     const statWellHeight = statRowHeight * 3 + STAT_ROW_GAP * 2;
     // Abilities keep one row and scroll horizontally when more tiles are present.
-    const abilityWellHeight = abilityTileSize(metrics) + 6;
+    const abilityWellHeight = abilityTileSize(metrics) + INSPECTION_TILE_HOVER_INSET_PX * 2;
     // A viewport shows exactly one complete row, including its gap. Keep the fractional CSS pitch
     // so long lists never drift between wheel steps; the final padding lets the last row align too.
     const effectRowStep = effectTileSize(metrics) + metrics.gapPx * 0.6;
     const buffRowStep = effectRowStep + (shownSynergies.length ? SYNERGY_LEVEL_INDICATOR_HEIGHT_PX : 0);
-    const effectWellHeight = effectRowStep;
+    const effectWellHeight = effectRowStep + INSPECTION_TILE_HOVER_INSET_PX;
     // The Debuffs well sits below its lowered plaque; the offset matches the visible gap under Buffs.
     const debuffWellOffsetY = Math.round(metrics.gapPx * 0.5) + 2;
     const effectsRef = React.useRef<HTMLDivElement>(null);
-    const [effectsHeight, setEffectsHeight] = React.useState<number>();
+    // The room left down to the footer bounds the effects box (it scrolls past that). It is written straight
+    // onto the element: a new unit almost always changes it, and as React state it re-rendered every stat row
+    // a frame after each turn switch (2026-11-26). Only the two-row decision below is state.
+    const [roomForTwoBuffRows, setRoomForTwoBuffRows] = React.useState<boolean>();
     const [effectsWidth, setEffectsWidth] = React.useState<number>();
     React.useLayoutEffect(() => {
         const effects = effectsRef.current;
@@ -1719,7 +1763,14 @@ const UnitStatsLayout: React.FC<{
             const scale = rect.width / effects.offsetWidth;
             if (!(scale > 0)) return;
             const next = Math.max(0, Math.floor((footer.getBoundingClientRect().top - rect.top) / scale) - 2);
-            setEffectsHeight((current) => (current === next ? current : next));
+            effects.style.maxHeight = `${next}px`;
+            const twoRows = fitsTwoBuffRows(
+                next - INSPECTION_TILE_HOVER_INSET_PX * 2,
+                effectRowStep,
+                buffRowStep,
+                metrics.gapPx,
+            );
+            setRoomForTwoBuffRows((current) => (current === twoRows ? current : twoRows));
             setEffectsWidth((current) => (current === effects.offsetWidth ? current : effects.offsetWidth));
         };
         const observer = new ResizeObserver(measure);
@@ -1736,21 +1787,19 @@ const UnitStatsLayout: React.FC<{
 
     const buffCount = orderedBuffs.length + shownSynergies.length;
     // The empty Buffs heading stays visible, but it must not reserve two rows above Debuffs.
-    // Icons per row in the vertical well: its 8px frame margin, 5px padding and 7px stable rail come off
-    // the width; each icon advances one tile plus the row gap. A second row opens only when one cannot hold
-    // them all. The old fixed "more than 4" rule reserved an empty row on wide sidebars, and that row
-    // pushed Debuffs past the card and put a scrollbar beside nothing.
+    // Each icon advances one tile plus the row gap. The well's frame margin, padding and scrollbar
+    // gutter come off the available width. A second row opens only when the first cannot hold them all.
     const buffsPerRow =
         effectsWidth === undefined
             ? 4
-            : Math.max(1, Math.floor((effectsWidth - 20 + metrics.gapPx * 0.6) / effectRowStep));
-    const buffWellHeight =
-        buffCount === 0
-            ? 0
-            : buffCount > buffsPerRow &&
-                (effectsHeight ?? Infinity) >= buffRowStep * 2 + effectRowStep + metrics.gapPx * 8
-              ? buffRowStep * 2
-              : buffRowStep;
+            : Math.max(
+                  1,
+                  Math.floor(
+                      (effectsWidth - 20 - INSPECTION_TILE_HOVER_INSET_PX + metrics.gapPx * 0.6) / effectRowStep,
+                  ),
+              );
+    const visibleBuffRows = buffCount > buffsPerRow && (roomForTwoBuffRows ?? true) ? 2 : 1;
+    const buffWellHeight = visibleBuffRows * buffRowStep + INSPECTION_TILE_HOVER_INSET_PX;
     React.useLayoutEffect(() => {
         // Start at the Buffs plaque instead of scrolling it underneath the ability row.
         if (effectsRef.current) effectsRef.current.scrollTop = 0;
@@ -1946,7 +1995,7 @@ const UnitStatsLayout: React.FC<{
                         <ScrollWell height={statWellHeight}>
                             <Box
                                 role="group"
-                                aria-label="Unit stats"
+                                aria-label={t("Unit stats")}
                                 sx={{
                                     display: "grid",
                                     gridTemplateColumns: `repeat(${metrics.statColumns}, minmax(0, 1fr))`,
@@ -1967,7 +2016,7 @@ const UnitStatsLayout: React.FC<{
 
             {/* Abilities keep one row; effect wells below use the spare card height for visible rows. */}
             <PanelSection
-                title="Abilities"
+                title={t("Abilities")}
                 metrics={metrics}
                 overlayTitle
                 titleHeightScale={UNIT_SECTION_PLAQUE_HEIGHT_SCALE}
@@ -1986,7 +2035,7 @@ const UnitStatsLayout: React.FC<{
 
             {/* Every spellcaster's scrolls, not only the Blacksmith's. */}
             {unitSpellEntries(unitProperties.name, unitProperties.spells).length > 0 && (
-                <PanelSection title="Magic" metrics={metrics} titleHeightScale={UNIT_SECTION_PLAQUE_HEIGHT_SCALE}>
+                <PanelSection title={t("Magic")} metrics={metrics} titleHeightScale={UNIT_SECTION_PLAQUE_HEIGHT_SCALE}>
                     <UnitSpells
                         unitName={unitProperties.name}
                         spells={unitProperties.spells}
@@ -1998,20 +2047,19 @@ const UnitStatsLayout: React.FC<{
             {/* Keep effects in normal flow so the Buffs plaque cannot overlap the ability tiles. */}
             <Box
                 ref={effectsRef}
-                aria-label="Creature effects"
+                aria-label={t("Creature effects")}
                 sx={{
                     width: "100%",
                     display: "flex",
                     flexDirection: "column",
                     flexShrink: 0,
                     "& > *": { flexShrink: 0 },
-                    maxHeight: effectsHeight === undefined ? undefined : `${effectsHeight}px`,
                     overflowY: "auto",
                     ...hocScrollSx,
                     gap: `${Math.round(metrics.gapPx * 0.5)}px`,
                 }}
             >
-                <PanelSection title="Buffs" metrics={metrics} titleHeightScale={UNIT_SECTION_PLAQUE_HEIGHT_SCALE}>
+                <PanelSection title={t("Buffs")} metrics={metrics} titleHeightScale={UNIT_SECTION_PLAQUE_HEIGHT_SCALE}>
                     {buffCount > 0 && (
                         <IconScrollWell height={buffWellHeight} offsetY={2} vertical rowStepPx={buffRowStep}>
                             {/* Additional buffs wrap into rows inside this fixed-height vertically scrolling well. */}
@@ -2030,7 +2078,7 @@ const UnitStatsLayout: React.FC<{
                                 }}
                             >
                                 {orderedBuffs.length > 0 && (
-                                    <EffectTiles effects={orderedBuffs} title="Buffs" metrics={metrics} inline />
+                                    <EffectTiles effects={orderedBuffs} title={t("Buffs")} metrics={metrics} inline />
                                 )}
                                 {/* Whole-fight synergy badges follow the status icons so newly applied
                                 temporary buffs stay visible at the start of the well. */}
@@ -2050,7 +2098,7 @@ const UnitStatsLayout: React.FC<{
                 </PanelSection>
 
                 <PanelSection
-                    title="Debuffs"
+                    title={t("Debuffs")}
                     metrics={metrics}
                     titleHeightScale={UNIT_SECTION_PLAQUE_HEIGHT_SCALE}
                     titleOffsetY={Math.round(metrics.gapPx * 0.5)}
@@ -2089,7 +2137,7 @@ const UnitStatsLayout: React.FC<{
                                     pb: `${metrics.gapPx * 0.6}px`,
                                 }}
                             >
-                                <EffectTiles effects={orderedDebuffs} title="Debuffs" metrics={metrics} inline />
+                                <EffectTiles effects={orderedDebuffs} title={t("Debuffs")} metrics={metrics} inline />
                             </Box>
                         </IconScrollWell>
                     </Box>
@@ -2215,7 +2263,7 @@ const UnitStatsListItemInner: React.FC<UnitStatsListItemProps> = ({
                                         textTransform: "uppercase",
                                     }}
                                 >
-                                    Synergies
+                                    {t("Synergies")}
                                 </Typography>
                                 <Box
                                     sx={{
@@ -2290,8 +2338,11 @@ const UnitStatsListItemInner: React.FC<UnitStatsListItemProps> = ({
                                                                         lineHeight: 1.1,
                                                                     }}
                                                                 >
-                                                                    {FACTION_SYNERGY_LEVEL_TO_UNITS[synergy.level]}{" "}
-                                                                    units
+                                                                    {tf("{count} units", {
+                                                                        count: FACTION_SYNERGY_LEVEL_TO_UNITS[
+                                                                            synergy.level
+                                                                        ],
+                                                                    })}
                                                                 </Typography>
                                                             </Box>
                                                         </Box>

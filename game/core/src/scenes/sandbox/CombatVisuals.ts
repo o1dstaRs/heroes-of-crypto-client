@@ -1,4 +1,16 @@
 import {
+    ABLAZE_EMBERS_PER_SECOND,
+    ABLAZE_GLOW_ALPHA,
+    BURN_SMOKE_LIFE,
+    BURN_SMOKE_TINTS,
+    drawFireBurnParticle,
+    FIRE_GLOW_STOPS,
+    FIRE_TINTS,
+    fireWallCrossingParticles,
+    fireAfterburnParticle,
+    type FireBurnParticle as IFireBurnParticle,
+} from "./FireWallCrossingEffect";
+import {
     FlagOverlayLayout,
     type FlagOverlayAttach,
     type FlagNumber,
@@ -7,11 +19,9 @@ import {
 import { SkewerSpears, type SkewerSpearPose } from "./SkewerSpear";
 import { WindSpears } from "./WindSpear";
 import { bitterExperienceTriggered } from "../bitterExperienceFlagEffects";
-import {
-    OVERHEAD_EFFECT_DURATION_MS,
-    FLOATING_RESULT_DURATION_MS,
-    RESURRECTION_BURST_DURATION_MS,
-} from "../../settings/statusEffectTiming";
+import { OVERHEAD_EFFECT_DURATION_MS } from "../../settings/statusEffectTiming";
+import { FLOATING_RESULT } from "./floatingCombatResult";
+import { ResurrectionVfx } from "./ResurrectionVfx";
 import { WildRegenerationEngine } from "./WildRegenerationEngine";
 import { HealCrossPops } from "./HealCrossPops";
 import { PetrifyingGazePops } from "./PetrifyingGazePops";
@@ -19,6 +29,8 @@ import { BeholderDebuffPops, isBeholderDebuff } from "./BeholderDebuffPops";
 import { TerrifyingGazePops } from "./TerrifyingGazePops";
 import { borrowedGraceFlagKind } from "./borrowedGraceTransfers";
 import { playCombatSound } from "../../ui/audio/combatSounds";
+import { formatSidebarStat } from "../../ui/LeftSideBar/sidebarMetrics";
+import { playGameSound } from "../../ui/audio/gameSounds";
 import { GravechainVfx } from "./GravechainVfx";
 import { LastFuseVfx } from "./LastFuseVfx";
 import { BorrowedGracePops } from "./BorrowedGracePops";
@@ -35,6 +47,14 @@ import {
     type IGravechainWave,
 } from "@heroesofcrypto/common";
 import { RenderableUnit } from "../RenderableUnit";
+import { syncIceStatue } from "../IceStatueFilter";
+import {
+    createIceFragments,
+    drawIceFragments,
+    ICE_FRACTURE_SECONDS,
+    ICE_SHATTER_SECONDS,
+    iceShatterSeed,
+} from "./IceShatter";
 import { images } from "../../generated/image_imports";
 import { HOC_NUMERIC_ARIAL_FONT_FAMILY } from "../../fontFamilies";
 import { STATUS_EFFECT_APPEARANCE_SPEED } from "../../settings/statusEffectTiming";
@@ -45,6 +65,7 @@ import { ThunderbirdLightningProcedural } from "./ThunderbirdLightningProcedural
 import { WhirlpoolSprites, type WhirlpoolFootprint } from "./WhirlpoolSprites";
 import { SpellFireSprites } from "./SpellFireSprites";
 import { SpellFireParticles } from "./SpellFireParticles";
+import { SpellImpactQueue, type PendingSpellImpact } from "./SpellImpactQueue";
 import {
     readFireSpellRenderMode,
     saveFireSpellRenderMode,
@@ -56,6 +77,7 @@ import { CrusadePops } from "./CrusadePops";
 import { UnyieldingPowerPops } from "./UnyieldingPowerPops";
 import { showsEnchantedSkinShield } from "../enchantedSkinVisual";
 import { CommonFlagPops, type FlagPopKind } from "./CommonFlagPops";
+import { FlagMotionCel } from "./FlagMotionCel";
 import { shouldShowStatusFlagPop, statusFlagName, type FlagPopPresentation } from "./combatStatusPopups";
 import { ogreSpellFlagKind } from "../ogreSpellFlagEffects";
 import { addEffectCaption, updateEffectCaption, type EffectCaptionView } from "./EffectCaption";
@@ -65,11 +87,10 @@ import { InfestHatchPops } from "./InfestHatchPops";
 import { PredatoryAssimilationPops } from "./PredatoryAssimilationPops";
 import { DeepWoundsPops } from "./DeepWoundsPops";
 import { ParalysisPops } from "./ParalysisPops";
-import { ParalysisStatusVfx } from "./ParalysisStatusVfx";
 import { BoarSalivaPops } from "./BoarSalivaPops";
 import { DevourEssencePops } from "./DevourEssencePops";
 import { AiTurnBrainLoop } from "./AiTurnBrainLoop";
-import type { DeepWoundsVisualLevel } from "./deepWoundsFlagApplications";
+import type { DeepWoundsVisualLevel } from "./deepWoundsApplications";
 import { ZenaBrutalityVfx, prepareBrutalityTarget, type BrutalityTarget } from "./ZenaBrutalityVfx";
 import { HelpingHandLinks } from "./HelpingHandLinks";
 import { EmberCovenantRings } from "./EmberCovenantRings";
@@ -80,6 +101,7 @@ export interface ICombatVisualsContext {
     /** Archived renderer comparisons only; live scenes use authored effects with this omitted. */
     legacyEffectsEnabled?: boolean;
     isCombatImpactPending?(): boolean;
+    hasLastFuseDeath?(unitId: string): boolean;
     getGridSettings(): GridSettings;
     attachToWorldRoot(obj: Container, zIndex?: number): void;
     /**
@@ -126,28 +148,14 @@ interface IShatterGroup {
     shards: IShard[];
 }
 
-interface IIceCrystal {
-    node: Graphics;
-    x: number;
-    y: number;
-    vx: number;
-    vy: number;
-    spin: number;
-    delay: number;
-    life: number;
-    gravity: number;
-    drag: number;
-    large: boolean;
-}
-
 interface IIceBreak {
     container: Container;
     body: Sprite;
-    iceShell: Graphics;
-    crackFlash: Graphics;
-    crystals: IIceCrystal[];
-    age: number;
-    burstAt: number;
+    shards: Graphics;
+    fragments: ReturnType<typeof createIceFragments>;
+    startedAtMs: number;
+    width: number;
+    height: number;
 }
 
 interface IDeathVfxInfo {
@@ -156,7 +164,9 @@ interface IDeathVfxInfo {
     y: number;
     scaleX: number;
     scaleY: number;
-    frozenShellHalf?: number;
+    frozen?: boolean;
+    rotation?: number;
+    releaseTexture?: () => void;
 }
 
 /** What killed a unit — recorded before its death visuals spawn so the animation can match the blow. */
@@ -243,23 +253,6 @@ interface IFireSweep {
     particles: IFireParticle[];
 }
 
-/** One ember, smoke puff or core flash of a fire-damage burst (see spawnFireBurn). */
-interface IFireBurnParticle {
-    sprite: Sprite;
-    age: number; // seconds; negative while the particle is still waiting to be born
-    life: number;
-    x: number;
-    y: number;
-    riseY: number;
-    driftX: number;
-    startScale: number;
-    endScale: number;
-    peakAlpha: number;
-    fadeInFraction: number;
-    rot: number;
-    spin: number;
-}
-
 interface IFireBurn {
     container: Container;
     particles: IFireBurnParticle[];
@@ -286,6 +279,7 @@ interface IUnitAblaze {
 /** A damage number waiting for the moment it belongs to (a burn the walk animation has not reached yet). */
 interface IDelayedFloatingDamage {
     audioUnit?: Pick<Unit, "getName" | "getId">;
+    hurtSound: boolean;
     presentCasualties?: () => void;
     pos: HoCMath.XY;
     amount: number;
@@ -356,6 +350,7 @@ interface IMirrorRebound {
     to: HoCMath.XY; // the caster taking it back
     cellSize: number;
     age: number; // seconds
+    impact?: PendingSpellImpact;
 }
 
 interface ISlashDrop {
@@ -400,21 +395,6 @@ interface IBloodSpray {
     life: number;
 }
 
-interface IClawMark {
-    top: HoCMath.XY[]; // one tapered edge of the gash
-    bot: HoCMath.XY[]; // the other tapered edge
-    spine: HoCMath.XY[]; // bright centerline down the deepest part
-    delay: number; // seconds this mark lags the first, so the set rakes in sequence
-}
-
-interface IClawSlash {
-    container: Container;
-    gfx: Graphics; // all marks, redrawn each frame (rake reveal + flare-out)
-    marks: IClawMark[];
-    age: number; // seconds since spawn
-    life: number; // total seconds on screen
-}
-
 interface IDebuffPop {
     container: Container;
     age: number;
@@ -452,22 +432,16 @@ interface IAbilitySteal {
 }
 
 // Tuning for the floating damage numbers.
-const FT_LIFE = FLOATING_RESULT_DURATION_MS / 1000;
+const FT_LIFE = FLOATING_RESULT.duration;
 const FT_RISE = 72; // world px the number floats up
 const FT_DRIFT = 26; // world px horizontal drift in the hit direction
 const FT_POP_DUR = FT_LIFE * 0.2; // seconds of the spawn "pop"
 const FT_START_SCALE = 0.55; // scale the number pops in from
-const FT_FADE_IN = FT_LIFE * 0.125; // seconds to fade in
-const FT_FADE_OUT_FROM = 0.62; // fraction of life after which it fades out
+const FT_FADE_IN = FT_LIFE * FLOATING_RESULT.fadeIn;
+const FT_FADE_OUT_FROM = FLOATING_RESULT.fadeOutFrom;
 const FT_STACK_DIST = 64; // px: numbers closer than this are stacked, not overlapped
 const FT_STACK_STEP = 46; // px: vertical gap for unanchored labels
-const FT_FLAG_COLUMN_WIDTH = 160; // repeated impacts share one height; never build a tower above the flag
-// Lowest screen-space edge of the authored floating-damage rows at their final 1x scale. Keep these
-// explicit instead of calling getLocalBounds() on every hit: measuring Pixi text there would recreate the
-// exact first-impact canvas/font work that prewarm() exists to remove.
-const FT_DAMAGE_ONLY_BOTTOM = 36;
-const FT_DAMAGE_WITH_KILLS_BOTTOM = 80;
-const FT_FLAG_GAP = 6;
+const FT_FLAG_COLUMN_WIDTH = FLOATING_RESULT.columnWidth;
 
 // Tuning for the applied-debuff pop — a spell icon + name that pops over a unit when a debuff lands
 // (e.g. Beholder's Spit Ball applying Sadness / Quagmire / Weakness). Lives a touch longer than a
@@ -479,7 +453,8 @@ const DP_START_SCALE = 0.25; // scale the pop springs in from
 const DP_FADE_IN = (DP_LIFE * (0.16 / 1.8)) / STATUS_EFFECT_APPEARANCE_SPEED; // opening fade only; readable hold is unchanged
 const DP_FADE_OUT_FROM = 0.7; // hold at full opacity before the final fade
 const DP_Z = 5520; // Shared flag overlay layer, above creatures and damage numbers.
-const ICON_STATUS_EFFECTS: ReadonlySet<string> = new Set(["Spiritual Armor", "Morale", "Dismorale"]);
+/** Debuffs that still show their icon; every buff does (see spawnDebuffPop). */
+const ICON_STATUS_EFFECTS: ReadonlySet<string> = new Set(["Morale", "Dismorale"]);
 
 // Tuning for Predatory Assimilation's ability transfer. Three lime strands cinch the stolen card out
 // of the victim and carry it into Arachna Queen. The palette deliberately matches the permanent
@@ -507,7 +482,6 @@ const FIRE_SWEEP_MS = 120; // time for the wave to rush the WHOLE line (fast, so
 const FIRE_PARTICLE_LIFE = 0.55; // seconds each ember lives
 const FIRE_RISE = 30; // world px an ember floats up over its life
 const FIRE_Z = 1900; // above units (~1000), below the damage numbers (2000) / death shatter (4500)
-const FIRE_TINTS = [0xff3a0a, 0xff6a14, 0xff9a2e, 0xffc861]; // ember red → flame orange → spark gold
 // Tuning for the fire-DAMAGE burst (spawnFireBurn): the flare that erupts on a unit taking fire damage
 // — Fire Shield reflect, the units a dragon's breath burns through, a Fireforged Sword strike. Embers
 // snap in with the damage number and burn out fast; the smoke curls up behind them and lingers, which
@@ -515,9 +489,7 @@ const FIRE_TINTS = [0xff3a0a, 0xff6a14, 0xff9a2e, 0xffc861]; // ember red → fl
 const BURN_FLAME_COUNT = 13;
 const BURN_SMOKE_COUNT = 6;
 const BURN_FLAME_LIFE = 0.46; // seconds an ember burns
-const BURN_SMOKE_LIFE = 0.92; // seconds a smoke puff drifts before it dissipates
 const BURN_FLASH_LIFE = 0.2; // the bright core pop at the moment of the burn
-const BURN_SMOKE_TINTS = [0x4a423c, 0x39322d, 0x5c5148]; // warm soot greys, tinted off the ember texture
 
 const POISON_PARTICLE_LIFE = 0.95; // seconds each toxic puff lingers (longer than an ember — gas hangs)
 const POISON_RISE = 44; // world px a puff floats up over its life (gas rises further than embers)
@@ -571,19 +543,6 @@ const BLOOD_SPRAY_CONE = 0.5; // half-angle (radians) of the fan around the stri
 const BLOOD_SPRAY_SPEED_CELLS = 4.6; // fastest droplets, in cells/second
 const BLOOD_SPRAY_GRAVITY = 900; // world px/s^2 pulling the spray down (y-up world: subtracted)
 const BLOOD_MIST_LIFE = 0.24; // the red puff at the wound is gone before the droplets land
-
-// Tuning for the Deep Wounds "claw rake" — Ursa-style glowing orange claw marks that streak across the
-// target as the debuff lands. Snappy: each mark rakes in fast (staggered so they read as a swipe), holds,
-// then flares out. The mark count + rake width scale with the effect's power (Deep Wounds L1→L3, which
-// also stacks), so a deeper wound reads as a bigger, angrier claw.
-const CLAW_Z = 2120; // above the debuff pop (2100) so the rake reads on top of the icon
-const CLAW_LIFE = 0.5; // seconds the whole rake lives
-const CLAW_RAKE_DUR = 0.13; // seconds for one mark to streak to full length
-const CLAW_STAGGER = 0.035; // seconds each successive mark lags → they rake in sequence
-const CLAW_FADE_FROM = 0.5; // fraction of life after which the marks flare out
-const CLAW_GLOW = 0xff6a14; // outer orange glow (the torn flesh)
-const CLAW_MID = 0xff9a3a; // mid flame-orange body
-const CLAW_CORE = 0xffe6b0; // hot near-white core down each gash
 
 // Tuning for the MELEE death "cleave" — the killing blow tears the dying stack in TWO along a jagged,
 // near-vertical rip: a white-hot slash flash sweeps the cut first, the body holds together for a beat
@@ -671,24 +630,7 @@ interface IHealBurst {
     moteColor: number;
     motes: { angle: number; radius: number; speed: number }[];
 }
-// Resurrection rises promptly on a real-time clock, independent of the slower battle simulation.
-const RESURRECT_BURST_Z = 2160;
-const RESURRECT_BURST_LIFE = RESURRECTION_BURST_DURATION_MS / 1000;
-const RESURRECT_GOLD = 0xffd76a;
-const RESURRECT_PALE = 0xfff3c4;
 
-interface IResurrectBurst {
-    graphics: Graphics;
-    pos: HoCMath.XY;
-    age: number;
-    startedAtMs: number;
-    life: number;
-    /** Height of the light column, in world units — scaled off the cell size at spawn. */
-    columnHeight: number;
-    motes: { angle: number; radius: number; speed: number; rise: number; size: number }[];
-}
-const ICE_BREAK_BURST_S = 0.085;
-const ICE_BREAK_COLORS = [0x91d8ff, 0xbdeaff, 0x6fc5f2, 0xd9f6ff] as const;
 const CRAFT_TEXTURE_URLS = [images.craft_anvil, images.craft_hammer] as const;
 let craftTextureLeaseCount = 0;
 
@@ -707,29 +649,12 @@ export class CombatVisuals {
     private zenaKills = new Map<string, { direction: HoCMath.XY; target?: BrutalityTarget }>();
     private zenaDeathBodies = new WeakSet<RenderableUnit>();
     private gravechains = new GravechainVfx((container) => this.attachEffect(container, 5505));
+    // Resurrection rises promptly on a real-time clock, independent of the slower battle simulation.
+    private resurrections = new ResurrectionVfx((container, zIndex) => this.attachEffect(container, zIndex));
     private helpingHandLinks = new HelpingHandLinks({
         getUnits: () => this.context.getUnitsHolder()?.getAllUnits(),
         getGridSettings: () => this.context.getGridSettings(),
         attachToWorldRoot: (container, zIndex) => this.context.attachToWorldRoot(container, zIndex),
-    });
-    private paralysisStatus = new ParalysisStatusVfx({
-        getUnits: () => this.context.getUnitsHolder()?.getAllUnits(),
-        isImpactPending: () => this.context.isCombatImpactPending?.() ?? false,
-        getFrame: (unit) => {
-            const renderable = unit as RenderableUnit;
-            if (!renderable.getVisualCenter) return undefined;
-            const settings = this.context.getGridSettings();
-            const center = renderable.getVisualCenter(settings);
-            const cell = settings.getCellSize();
-            return {
-                ...center,
-                width: cell * Math.max(1, renderable.getFootprintWidth?.() ?? 1),
-                height: cell * 1.25,
-                // A floor field: above the unit's own shadow (-0.5), beneath its sprite.
-                zIndex: 4000 - (renderable.getPosition?.().y ?? center.y) - 0.4,
-            };
-        },
-        attach: (container, zIndex) => this.context.attachToWorldRoot(container, zIndex),
     });
     private emberCovenantTexture?: Texture;
     private emberCovenantTextureLoading = false;
@@ -762,6 +687,10 @@ export class CombatVisuals {
             return this.emberCovenantTexture;
         },
         attachToWorldRoot: (container, zIndex) => this.context.attachToWorldRoot(container, zIndex),
+        onBreak: () => {
+            const epoch = this.audioEpoch;
+            playGameSound("ember_covenant_dissolve", () => epoch === this.audioEpoch);
+        },
     });
     private audioEpoch = 0;
     private spellImpactGeneration = 0;
@@ -777,19 +706,18 @@ export class CombatVisuals {
     private poisonClouds: IFireSweep[] = [];
     private healBursts: IHealBurst[] = [];
     private areaImpacts: IAreaImpact[] = [];
-    private resurrectBursts: IResurrectBurst[] = [];
     private lightningProcedural?: ThunderbirdLightningProcedural;
     private whirlpoolSprites?: WhirlpoolSprites;
     private spellAtmosphere?: SpellAtmosphere;
     private spellFireSprites?: SpellFireSprites;
     private spellFireParticles?: SpellFireParticles;
+    private readonly spellImpacts = new SpellImpactQueue();
     private fireSpellRenderMode: FireSpellRenderMode = readFireSpellRenderMode();
     private mirrorRebounds: IMirrorRebound[] = [];
     private skewerSpears?: SkewerSpears;
     private windSpears?: WindSpears;
     private slashes: ISlash[] = [];
     private bloodSprays: IBloodSpray[] = [];
-    private clawSlashes: IClawSlash[] = [];
     private debuffPops: IDebuffPop[] = [];
     private beholderDebuffPops?: BeholderDebuffPops;
     private battleRoarPops?: BattleRoarPops;
@@ -823,7 +751,7 @@ export class CombatVisuals {
         for (const caption of this.effectCaptions) {
             updateEffectCaption(caption);
             const art = caption.owner.children.find((child) => child !== caption.root);
-            caption.root.alpha = art?.alpha ?? 1;
+            caption.root.alpha = art instanceof FlagMotionCel ? art.captionOpacity : (art?.alpha ?? 1);
         }
         const grid = this.context.getGridSettings?.();
         const minX = grid?.getMinX?.(),
@@ -839,7 +767,7 @@ export class CombatVisuals {
     }
     private readonly commonFlagPops = new Map<string, CommonFlagPops>();
     private angelResurrectionPops?: AngelResurrectionPops;
-    private deepWoundsPops?: DeepWoundsPops;
+    private readonly deepWoundsPops: DeepWoundsPops;
     private paralysisPops?: ParalysisPops;
     private boarSalivaPops?: BoarSalivaPops;
     private devourEssencePops?: DevourEssencePops;
@@ -851,7 +779,6 @@ export class CombatVisuals {
     private craftForgePrepared = false;
     private enchants: IEnchant[] = [];
     private abilitySteals: IAbilitySteal[] = [];
-    private missStyle?: TextStyle;
     private absorbedLabelStyle?: TextStyle;
     private stolenLabelStyle?: TextStyle;
     private stolenAbilityNameStyle?: TextStyle;
@@ -863,23 +790,20 @@ export class CombatVisuals {
     private prewarmed = false;
     public constructor(context: ICombatVisualsContext) {
         this.context = context;
+        this.deepWoundsPops = new DeepWoundsPops((container, zIndex) => context.attachToWorldRoot(container, zIndex));
     }
     private getDamageStyle(fill: string, stroke: string): TextStyle {
         const key = `${fill}|${stroke}`;
         let style = this.damageStyleCache.get(key);
         if (!style) {
+            const { fontSize, strokeWidth, shadow } = FLOATING_RESULT.damage;
             style = new TextStyle({
                 fontFamily: HOC_NUMERIC_ARIAL_FONT_FAMILY,
-                fontSize: 60,
+                fontSize,
                 fontWeight: "900",
                 fill,
-                stroke: { color: stroke, width: 5 },
-                dropShadow: {
-                    color: "#000000",
-                    blur: 4,
-                    angle: Math.PI / 6,
-                    distance: 2,
-                },
+                stroke: { color: stroke, width: strokeWidth },
+                dropShadow: shadow,
             });
             this.damageStyleCache.set(key, style);
         }
@@ -889,31 +813,13 @@ export class CombatVisuals {
         if (!this.countStyle) {
             this.countStyle = new TextStyle({
                 fontFamily: HOC_NUMERIC_ARIAL_FONT_FAMILY,
-                fontSize: 40,
+                fontSize: FLOATING_RESULT.kills.fontSize,
                 fontWeight: "bold",
                 fill: "#ffffff",
-                stroke: { color: "#000000", width: 4 },
+                stroke: { color: "#000000", width: FLOATING_RESULT.kills.strokeWidth },
             });
         }
         return this.countStyle;
-    }
-    private getMissStyle(): TextStyle {
-        if (!this.missStyle) {
-            this.missStyle = new TextStyle({
-                fontFamily: HOC_NUMERIC_ARIAL_FONT_FAMILY,
-                fontSize: 34,
-                fontWeight: "900",
-                fill: "#ff333b", // Approved red MISS label above the count flag.
-                stroke: { color: "#270507", width: 5 },
-                dropShadow: {
-                    color: "#000000",
-                    blur: 4,
-                    angle: Math.PI / 6,
-                    distance: 2,
-                },
-            });
-        }
-        return this.missStyle;
     }
     private getAbsorbedLabelStyle(): TextStyle {
         if (!this.absorbedLabelStyle) {
@@ -974,7 +880,12 @@ export class CombatVisuals {
             return;
         }
         const container = new Container();
-        const healText = new PixiText({ text: `+${amount} HP`, style: this.getDamageStyle("#4dff9e", "#0b4d26") });
+        // The engine keeps fractional health (a 0.5 multiplier, Mass Heal's 2.5 per creature), so the pop shows it
+        // the way the sidebar shows health: to hundredths, trailing zeroes dropped, never a raw float tail.
+        const healText = new PixiText({
+            text: `+${formatSidebarStat(amount)} HP`,
+            style: this.getDamageStyle("#4dff9e", "#0b4d26"),
+        });
         healText.anchor.set(0.5);
         container.addChild(healText);
         this.enqueueFloatingContainer(
@@ -982,7 +893,7 @@ export class CombatVisuals {
             pos,
             undefined,
             unit ? this.flagOverlayAnchor(unit, this.context.getGridSettings()) : undefined,
-            FT_DAMAGE_ONLY_BOTTOM,
+            FLOATING_RESULT.damage.bottom,
             5521,
             true,
         );
@@ -1004,7 +915,7 @@ export class CombatVisuals {
         // The container is counter-flipped below to keep its contents upright in the Y-up world; local +Y
         // therefore points down on screen. Raising its origin by the authored bottom extent pins the whole
         // result above the banner without a per-hit text measurement.
-        const baseY = flagTopAnchor ? flagTopAnchor.y + screenBottomExtent + FT_FLAG_GAP : pos.y + 20;
+        const baseY = flagTopAnchor ? flagTopAnchor.y + screenBottomExtent + FLOATING_RESULT.flagGap : pos.y + 20;
         let stack = 0;
         let flagLane: number | undefined;
         const occupiedLanes = new Set<number>();
@@ -1031,7 +942,7 @@ export class CombatVisuals {
         const grid = flagTopAnchor ? this.context.getGridSettings?.() : undefined;
         const minX = grid?.getMinX?.(),
             maxX = grid?.getMaxX?.();
-        const columns = [0, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5, -6, 6].filter(
+        const columns = FLOATING_RESULT.columns.filter(
             (column) =>
                 column === 0 ||
                 minX === undefined ||
@@ -1043,7 +954,9 @@ export class CombatVisuals {
         const column = flagTopAnchor ? columns[lane % columns.length] : 0;
         const startX = baseX + column * FT_FLAG_COLUMN_WIDTH;
         // At a board edge choose inward columns first. Only an unusually full result row wraps.
-        const startY = baseY + (flagTopAnchor ? Math.floor(lane / columns.length) : stack) * FT_STACK_STEP;
+        const startY =
+            baseY +
+            (flagTopAnchor ? Math.floor(lane / columns.length) * FLOATING_RESULT.rowStep : stack * FT_STACK_STEP);
 
         // Flag-anchored results stay fixed for their entire lifetime. The
         // attack direction still applies to free-floating labels (MISS, RESISTED, etc.), while repeated
@@ -1085,13 +998,8 @@ export class CombatVisuals {
         this.layoutFlagOverlays();
     }
     public showMissLabel(pos: HoCMath.XY, _direction?: HoCMath.XY, unit?: RenderableUnit): void {
-        if (unit?.hasAnimationState?.("dodge")) unit.playDodgeAnimation(0, 0);
-        const container = new Container();
-        const label = new PixiText({ text: "MISS", style: this.getMissStyle() });
-        label.anchor.set(0.5);
-        container.addChild(label);
-        const flagTop = unit ? this.flagOverlayAnchor(unit, this.context.getGridSettings()) : pos;
-        this.enqueueFloatingContainer(container, pos, undefined, flagTop, 22);
+        unit?.playMissStealth?.();
+        this.spawnDebuffPop(pos, undefined, "Miss", 0, "debuff", unit);
     }
     public showResistLabel(pos: HoCMath.XY, direction?: HoCMath.XY, unit?: RenderableUnit): void {
         if (unit) this.spawnCommonFlagPop(unit, "resist");
@@ -1245,7 +1153,6 @@ export class CombatVisuals {
         if (unit.isDead()) return;
         const gs = this.context.getGridSettings();
         const id = unit.getId();
-        this.paralysisStatus.present(id);
         this.paralysisPops ??= new ParalysisPops(this.namedFlagAttach("Paralysis"));
         this.paralysisPops.spawn(id, gs.getCellSize(), () => {
             const current = this.context.getUnitsHolder().getAllUnits().get(id) as RenderableUnit | undefined;
@@ -1296,16 +1203,23 @@ export class CombatVisuals {
         presentation: FlagPopPresentation = "combat",
         sourceFaction?: EffectFaction,
         captionName?: string,
+        restart = false,
     ): void {
         if (!shouldShowStatusFlagPop(kind, presentation)) return;
         if (kind === "resist" && showsEnchantedSkinShield(unit)) kind = "enchanted_skin";
         const gs = this.context.getGridSettings();
         const id = unit.getId();
         const layer = this.getCommonFlagPopLayer(kind, sourceFaction, captionName);
-        void layer.spawn(id, unit.getFlagEffectAnchor(gs), gs.getCellSize(), () => {
-            const current = this.context.getUnitsHolder().getAllUnits().get(id) as RenderableUnit | undefined;
-            return current && !current.isDead() ? this.flagOverlayAnchor(current, gs) : undefined;
-        });
+        void layer.spawn(
+            id,
+            unit.getFlagEffectAnchor(gs),
+            gs.getCellSize(),
+            () => {
+                const current = this.context.getUnitsHolder().getAllUnits().get(id) as RenderableUnit | undefined;
+                return current && !current.isDead() ? this.flagOverlayAnchor(current, gs) : undefined;
+            },
+            restart,
+        );
     }
     public spawnBattleRoarPop(unit: RenderableUnit, durationMs: BattleRoarDurationMs = 1000, stackIndex = 0): void {
         const gs = this.context.getGridSettings();
@@ -1365,17 +1279,18 @@ export class CombatVisuals {
         });
     }
     public spawnDeepWoundsPop(unit: RenderableUnit, level: DeepWoundsVisualLevel): void {
-        if (unit.isDead()) return;
         const gs = this.context.getGridSettings();
         const id = unit.getId();
-        this.deepWoundsPops ??= new DeepWoundsPops((container, zIndex) => {
-            this.effectCaptions.push(addEffectCaption(container, "Deep Wounds", gs.getCellSize()));
-            this.context.attachToWorldRoot(container, zIndex);
-        });
-        void this.deepWoundsPops.spawn(id, level, unit.getFlagCenterAnchor(gs), gs.getCellSize(), () => {
-            const current = this.context.getUnitsHolder().getAllUnits().get(id) as RenderableUnit | undefined;
-            return current && !current.isDead() ? current.getFlagCenterAnchor(gs) : undefined;
-        });
+        const follow = () => {
+            // A captured figure can still be drawing its first hit when the engine has resolved a later lethal hit.
+            const current = (this.context.getUnitsHolder().getAllUnits().get(id) as RenderableUnit | undefined) ?? unit;
+            const depth = current.getVisualDepth();
+            return depth && current.getFigureDepth(depth.container) !== undefined
+                ? current.getProjectileImpactPoint(gs)
+                : undefined;
+        };
+        const anchor = follow();
+        if (anchor) void this.deepWoundsPops.spawn(id, level, anchor, gs.getCellSize(), follow);
     }
     public syncAiTurnBrain(unit?: RenderableUnit): void {
         if (!unit || unit.isDead()) {
@@ -1470,7 +1385,7 @@ export class CombatVisuals {
     }
     public spawnDebuffPop(
         pos: HoCMath.XY,
-        iconTexture: Texture,
+        iconTexture: Texture | undefined,
         name: string,
         stackIndex = 0,
         kind: "debuff" | "buff" = "debuff",
@@ -1479,7 +1394,7 @@ export class CombatVisuals {
         _immediatePreview = false,
     ): void {
         const cell = this.context.getGridSettings().getCellSize();
-        if (kind === "debuff" && isBeholderDebuff(name)) {
+        if (iconTexture && kind === "debuff" && isBeholderDebuff(name)) {
             const gs = this.context.getGridSettings();
             const id = unit?.getId();
             this.beholderDebuffPops ??= new BeholderDebuffPops(this.attachFlagOverlay);
@@ -1503,9 +1418,8 @@ export class CombatVisuals {
         const container = new Container();
 
         const iconSize = cell * 0.72;
-        // These confirmed spell/lap effects have no dedicated atlas. Retain their visible motif
-        // without bringing archived passive tiles back over ordinary attacks.
-        if (this.context.legacyEffectsEnabled || ICON_STATUS_EFFECTS.has(name)) {
+        // Generic buffs show their sidebar icon below the caption. Debuffs use icons for the listed lap effects.
+        if (iconTexture && (this.context.legacyEffectsEnabled || kind === "buff" || ICON_STATUS_EFFECTS.has(name))) {
             const icon = new Sprite(iconTexture);
             icon.label = `effect-icon:${name}`;
             icon.anchor.set(0.5);
@@ -1518,10 +1432,15 @@ export class CombatVisuals {
 
         const gs = this.context.getGridSettings();
         const id = unit?.getId();
+        // A caption-only result remains readable if a later strike removes the target in the same exchange.
+        let lastAnchor = !iconTexture && unit?.getFlagEffectAnchor ? this.flagOverlayAnchor(unit, gs) : undefined;
         const follow = id
             ? () => {
                   const current = this.context.getUnitsHolder().getAllUnits().get(id) as RenderableUnit | undefined;
-                  return current && !current.isDead() ? this.flagOverlayAnchor(current, gs) : undefined;
+                  if (!current || current.isDead()) return lastAnchor;
+                  const anchor = this.flagOverlayAnchor(current, gs);
+                  if (!iconTexture) lastAnchor = anchor;
+                  return anchor;
               }
             : undefined;
         const anchor = follow?.() ?? pos;
@@ -1576,17 +1495,30 @@ export class CombatVisuals {
             onArrival,
         );
     }
+    private getInfestHatchPops(): InfestHatchPops {
+        return (this.infestHatchPops ??= new InfestHatchPops((sprite, z) => this.context.attachToWorldRoot(sprite, z)));
+    }
+    /** Fetch the hatch cels a summon is about to need, so its hidden body is not left waiting on the download. */
+    public prepareInfestHatch(unitName: string): Promise<unknown> {
+        return this.getInfestHatchPops().prepare(unitName);
+    }
     public spawnInfestHatch(unit: RenderableUnit, corpse?: RenderableUnit): void {
         const id = unit.getId();
-        this.infestHatchPops ??= new InfestHatchPops((sprite, z) => this.context.attachToWorldRoot(sprite, z));
-        this.infestHatchPops.spawn(
+        this.getInfestHatchPops().spawn(
             id,
             () => this.context.getUnitsHolder().getAllUnits().get(id) as RenderableUnit | undefined,
             () => !corpse?.isPlayingOneShotAnimation("death"),
         );
     }
-    public spawnBorrowedGrace(victim: RenderableUnit, thief: RenderableUnit, buffName: string, icon?: Texture): void {
+    public spawnBorrowedGrace(
+        victim: RenderableUnit,
+        thief: RenderableUnit,
+        buffName: string,
+        icon?: Texture | Promise<Texture | undefined>,
+    ): void {
         const kind = borrowedGraceFlagKind(buffName);
+        const caption = ogreSpellFlagKind(buffName) ? buffName : undefined;
+        if (kind && kind !== "battle_roar") this.getCommonFlagPopLayer(kind, undefined, caption).preload();
         const gs = this.context.getGridSettings();
         const victimId = victim.getId(),
             thiefId = thief.getId();
@@ -1600,7 +1532,7 @@ export class CombatVisuals {
         void this.borrowedGracePops.spawn(
             victim.getFlagEffectAnchor(gs),
             gs.getCellSize(),
-            kind ? undefined : icon,
+            kind ? undefined : (icon ?? Texture.EMPTY),
             () => flag(victimId),
             () => flag(thiefId),
             () => {
@@ -1608,9 +1540,7 @@ export class CombatVisuals {
                 if (!unit || unit.isDead()) return;
                 unit.flashBuffApplied();
                 if (kind === "battle_roar") this.spawnBattleRoarPop(unit);
-                else if (kind && ogreSpellFlagKind(buffName))
-                    this.spawnCommonFlagPop(unit, kind, "combat", undefined, buffName);
-                else if (kind) this.spawnCommonFlagPop(unit, kind);
+                else if (kind) this.spawnCommonFlagPop(unit, kind, "combat", undefined, caption, true);
             },
         );
     }
@@ -1946,6 +1876,7 @@ export class CombatVisuals {
         }
     }
     public prewarm(): void {
+        this.deepWoundsPops.preload();
         if (this.prewarmed) {
             return;
         }
@@ -1956,9 +1887,6 @@ export class CombatVisuals {
         const count = new PixiText({ text: "0", style: this.getCountStyle() });
         count.anchor.set(0.5);
         count.position.set(0, 55);
-        const miss = new PixiText({ text: "MISS", style: this.getMissStyle() });
-        miss.anchor.set(0.5);
-        miss.position.set(0, 110);
         const absorbedLabel = new PixiText({ text: "ABSORBED", style: this.getAbsorbedLabelStyle() });
         absorbedLabel.anchor.set(0.5);
         absorbedLabel.position.set(0, 165);
@@ -1974,7 +1902,7 @@ export class CombatVisuals {
         const stolenName = new PixiText({ text: "Ability", style: this.getStolenAbilityNameStyle() });
         stolenName.anchor.set(0.5);
         stolenName.position.set(0, 300);
-        container.addChild(dmg, count, miss, absorbedLabel, absorbedValue, stolenLabel, stolenName);
+        container.addChild(dmg, count, absorbedLabel, absorbedValue, stolenLabel, stolenName);
         // Far off-screen + barely visible: renders once (compiling the shader / uploading glyphs)
         // without any visible flash, then update() destroys it on the next tick.
         container.position.set(-100000, -100000);
@@ -2004,11 +1932,11 @@ export class CombatVisuals {
     public clear(options?: { keepDetachedOverlays?: boolean }): void {
         this.helpingHandLinks.clear();
         if (!options?.keepDetachedOverlays) this.emberCovenantRings.clear();
-        if (!options?.keepDetachedOverlays) this.paralysisStatus.clear();
         this.audioEpoch += 1;
         if (!options?.keepDetachedOverlays) this.gravechains.clear();
         const keepDetachedOverlays = options?.keepDetachedOverlays ?? false;
         if (!keepDetachedOverlays) this.spellImpactGeneration += 1;
+        if (!keepDetachedOverlays) this.spellImpacts.cancel();
         if (!keepDetachedOverlays) this.flagOverlayLayout.clear();
         if (!keepDetachedOverlays) this.effectCaptions.length = 0;
         if (!keepDetachedOverlays) this.terrifyingGazePops?.clear();
@@ -2025,7 +1953,7 @@ export class CombatVisuals {
         if (!keepDetachedOverlays) this.healCrossPops?.clear();
         if (!keepDetachedOverlays) for (const layer of this.commonFlagPops.values()) layer.clear();
         if (!keepDetachedOverlays) this.angelResurrectionPops?.clear();
-        if (!keepDetachedOverlays) this.deepWoundsPops?.clear();
+        if (!keepDetachedOverlays) this.deepWoundsPops.clear();
         if (!keepDetachedOverlays) this.paralysisPops?.clear();
         if (!keepDetachedOverlays) this.boarSalivaPops?.clear();
         if (!keepDetachedOverlays) this.devourEssencePops?.clear();
@@ -2040,10 +1968,10 @@ export class CombatVisuals {
             group.container.destroy({ children: true });
         }
         this.shatterGroups.length = 0;
-        for (const iceBreak of this.iceBreaks) {
-            iceBreak.container.destroy({ children: true });
+        if (!keepDetachedOverlays) {
+            for (const iceBreak of this.iceBreaks) iceBreak.container.destroy({ children: true });
+            this.iceBreaks.length = 0;
         }
-        this.iceBreaks.length = 0;
         for (const cleave of this.cleaveDeaths) {
             cleave.container.destroy({ children: true });
         }
@@ -2096,10 +2024,7 @@ export class CombatVisuals {
             this.cyclopsGore.clear();
             this.cyclopsKills.clear();
             this.cyclopsDeathBodies = new WeakSet();
-            for (const burst of this.resurrectBursts) {
-                burst.graphics.destroy();
-            }
-            this.resurrectBursts.length = 0;
+            this.resurrections.clear();
             for (const rebound of this.mirrorRebounds) {
                 rebound.container.destroy({ children: true });
             }
@@ -2136,10 +2061,6 @@ export class CombatVisuals {
             transfer.container.destroy({ children: true });
             this.abilitySteals.splice(i, 1);
         }
-        for (const claw of this.clawSlashes) {
-            claw.container.destroy({ children: true });
-        }
-        this.clawSlashes.length = 0;
         if (!keepDetachedOverlays) {
             for (const forge of this.craftForges) {
                 forge.container.destroy({ children: true });
@@ -2168,7 +2089,6 @@ export class CombatVisuals {
     public update(dt: number) {
         this.helpingHandLinks.update(dt);
         this.emberCovenantRings.update(dt);
-        this.paralysisStatus.update(dt);
         this.gravechains.update(dt);
         this.terrifyingGazePops?.update();
         this.petrifyingGazePops?.update();
@@ -2184,7 +2104,7 @@ export class CombatVisuals {
         this.wildRegenerationEngine?.update();
         this.healCrossPops?.update();
         this.angelResurrectionPops?.update(dt);
-        this.deepWoundsPops?.update(dt);
+        this.deepWoundsPops.update(dt);
         this.paralysisPops?.update();
         this.boarSalivaPops?.update(dt);
         this.devourEssencePops?.update(dt);
@@ -2206,7 +2126,7 @@ export class CombatVisuals {
             !this.lastFuse.active &&
             !this.zenaBrutality.active &&
             !this.cyclopsGore.active &&
-            this.resurrectBursts.length === 0 &&
+            !this.resurrections.active &&
             !this.lightningProcedural?.active &&
             !this.whirlpoolSprites?.active &&
             !this.spellFireSprites?.active &&
@@ -2217,7 +2137,6 @@ export class CombatVisuals {
             this.abilitySteals.length === 0 &&
             this.slashes.length === 0 &&
             this.bloodSprays.length === 0 &&
-            this.clawSlashes.length === 0 &&
             this.craftForges.length === 0 &&
             this.enchants.length === 0
         ) {
@@ -2294,7 +2213,7 @@ export class CombatVisuals {
 
         this.layoutFlagOverlays();
         this.stepShatters(dt);
-        this.stepIceBreaks(dt);
+        this.stepIceBreaks();
         this.stepCleaveDeaths(dt);
         this.stepDissolveDeaths(dt);
         this.stepFireSweeps(dt);
@@ -2307,7 +2226,7 @@ export class CombatVisuals {
         this.lastFuse.update(dt);
         this.zenaBrutality.update(dt);
         this.cyclopsGore.update(dt);
-        this.stepResurrectBursts(dt);
+        this.resurrections.update();
         this.spellAtmosphere?.begin();
         this.lightningProcedural?.update();
         this.whirlpoolSprites?.update();
@@ -2320,7 +2239,6 @@ export class CombatVisuals {
         this.stepAbilitySteals(dt);
         this.stepSlashes(dt);
         this.stepBloodSprays(dt);
-        this.stepClawSlashes(dt);
         this.stepCraftForges(dt);
         this.stepEnchants(dt);
     }
@@ -2417,222 +2335,59 @@ export class CombatVisuals {
             }
         }
     }
-    private createIceCrystal(width: number, height: number, color: number, large: boolean): Graphics {
-        const crystal = new Graphics();
-        if (large) {
-            crystal
-                .poly([
-                    0,
-                    -height * 0.5,
-                    width * 0.5,
-                    -height * 0.12,
-                    width * 0.34,
-                    height * 0.33,
-                    0,
-                    height * 0.5,
-                    -width * 0.36,
-                    height * 0.31,
-                    -width * 0.5,
-                    -height * 0.13,
-                ])
-                .fill({ color, alpha: 0.78 })
-                .stroke({ color: 0xeafaff, alpha: 0.9, width: 1, join: "round" });
-            crystal
-                .poly([0, -height * 0.5, width * 0.5, -height * 0.12, 0, height * 0.08])
-                .fill({ color: 0xf1fcff, alpha: 0.34 });
-            crystal
-                .poly([0, height * 0.08, width * 0.34, height * 0.33, 0, height * 0.5])
-                .fill({ color: 0x469dce, alpha: 0.3 });
-            crystal
-                .moveTo(0, -height * 0.5)
-                .lineTo(0, height * 0.5)
-                .moveTo(-width * 0.5, -height * 0.13)
-                .lineTo(0, height * 0.08)
-                .stroke({ color: 0xeafaff, alpha: 0.45, width: 0.8, cap: "round" });
-        } else {
-            crystal
-                .poly([0, -height * 0.5, width * 0.5, height * 0.12, 0, height * 0.5, -width * 0.45, height * 0.08])
-                .fill({ color, alpha: 0.86 })
-                .stroke({ color: 0xf1fcff, alpha: 0.85, width: 0.7, join: "round" });
-            crystal
-                .moveTo(0, -height * 0.42)
-                .lineTo(0, height * 0.38)
-                .stroke({ color: 0xffffff, alpha: 0.45, width: 0.55, cap: "round" });
-        }
-        return crystal;
-    }
-    private spawnIceBreak(info: IDeathVfxInfo): boolean {
-        const frame = info.texture?.frame;
-        if (!frame || frame.width <= 1 || frame.height <= 1) return false;
-
-        const worldW = Math.abs(info.scaleX) * frame.width;
-        const worldH = Math.abs(info.scaleY) * frame.height;
-        const bodySize = Math.min(worldW, worldH);
-        if (bodySize <= 1) return false;
-        const shellHalf = Math.max(info.frozenShellHalf ?? Math.max(worldW, worldH) * 0.54, bodySize * 0.54);
-        const shellSize = shellHalf * 2;
+    private spawnIceBreak(info: IDeathVfxInfo, unitId: string): boolean {
+        const frame = info.texture.orig;
+        const width = Math.abs(info.scaleX) * frame.width;
+        const height = Math.abs(info.scaleY) * frame.height;
+        if (width <= 1 || height <= 1) return false;
 
         const container = new Container();
         container.position.set(info.x, info.y);
         this.attachEffect(container, ICE_BREAK_Z);
 
-        // Preserve the dying unit for a very short crack beat after its live sprite is torn down.
         const body = new Sprite(info.texture);
+        body.label = "frozen-death-body";
         body.anchor.set(0.5);
         body.scale.set(info.scaleX, info.scaleY);
-        body.tint = 0x9fdcff;
-        body.alpha = 0.92;
-        container.addChild(body);
-
-        // Rebuild the same square frozen pane the live unit occupied so the kill starts from its existing
-        // silhouette instead of dropping the shell and briefly reading as a circular ice cast.
-        const iceShell = new Graphics();
-        const shellCorner = shellHalf * 0.18;
-        iceShell
-            .roundRect(-shellHalf, -shellHalf, shellSize, shellSize, shellCorner)
-            .fill({ color: 0xbfe8ff, alpha: 0.1 })
-            .stroke({ color: 0xeaf7ff, alpha: 0.54, width: 1.4 });
-        const rimInset = shellHalf * 0.045;
-        iceShell
-            .roundRect(
-                -shellHalf + rimInset,
-                -shellHalf + rimInset,
-                shellSize - rimInset * 2,
-                shellSize - rimInset * 2,
-                shellCorner * 0.82,
-            )
-            .stroke({ color: 0xbfe8ff, alpha: 0.26, width: shellHalf * 0.055 });
-        container.addChild(iceShell);
-
-        const crackFlash = new Graphics();
-        for (let i = 0; i < 8; i++) {
-            const angle = (i / 8) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
-            const rayX = Math.cos(angle);
-            const rayY = Math.sin(angle);
-            const edgeDistance = (shellHalf * (0.78 + Math.random() * 0.16)) / Math.max(Math.abs(rayX), Math.abs(rayY));
-            const endX = rayX * edgeDistance;
-            const endY = rayY * edgeDistance;
-            const bendX = -Math.sin(angle) * bodySize * (Math.random() - 0.5) * 0.1;
-            const bendY = Math.cos(angle) * bodySize * (Math.random() - 0.5) * 0.1;
-            const midX = endX * 0.5 + bendX;
-            const midY = endY * 0.5 + bendY;
-            crackFlash.moveTo(0, 0).lineTo(midX, midY).lineTo(endX, endY);
-            if (i % 2 === 0) {
-                crackFlash
-                    .moveTo(midX, midY)
-                    .lineTo(midX - Math.sin(angle) * bodySize * 0.1, midY + Math.cos(angle) * bodySize * 0.1);
-            }
-        }
-        crackFlash.stroke({
-            color: 0xf4fdff,
-            alpha: 0.95,
-            width: Math.max(1, bodySize * 0.012),
-            cap: "round",
-            join: "round",
-        });
-        container.addChild(crackFlash);
-
-        const sizeScale = Math.max(1, Math.min(2, shellSize / 128));
-        const largeCount = Math.round(6 + (sizeScale - 1) * 4);
-        const smallCount = Math.round(14 + (sizeScale - 1) * 14);
-        const crystals: IIceCrystal[] = [];
-        const addCrystal = (large: boolean): void => {
-            const height = large ? shellSize * (0.2 + Math.random() * 0.13) : shellSize * (0.06 + Math.random() * 0.1);
-            const width = height * (large ? 0.28 + Math.random() * 0.22 : 0.2 + Math.random() * 0.2);
-            const color = ICE_BREAK_COLORS[Math.floor(Math.random() * ICE_BREAK_COLORS.length)];
-            const node = this.createIceCrystal(width, height, color, large);
-            const x = (Math.random() - 0.5) * shellSize * (large ? 1.36 : 1.76);
-            const y = (Math.random() - 0.5) * shellSize * (large ? 1.36 : 1.76);
-            const fallbackAngle = Math.random() * Math.PI * 2;
-            const distance = Math.hypot(x, y);
-            const outwardX = distance > shellSize * 0.04 ? x / distance : Math.cos(fallbackAngle);
-            const outwardY = distance > shellSize * 0.04 ? y / distance : Math.sin(fallbackAngle);
-            const spread = (Math.random() - 0.5) * (large ? 0.45 : 0.7);
-            const dirX = outwardX * Math.cos(spread) - outwardY * Math.sin(spread);
-            const dirY = outwardX * Math.sin(spread) + outwardY * Math.cos(spread);
-            const speed = shellSize * (large ? 0.65 + Math.random() * 0.65 : 1.5 + Math.random() * 1.2);
-            node.position.set(x, y);
-            node.rotation = Math.random() * Math.PI * 2;
-            node.visible = false;
-            container.addChild(node);
-            crystals.push({
-                node,
-                x,
-                y,
-                vx: dirX * speed,
-                vy: dirY * speed + shellSize * (large ? 0.35 + Math.random() * 0.35 : 0.45 + Math.random() * 0.45),
-                spin: (Math.random() - 0.5) * (large ? 6 : 16),
-                delay: ICE_BREAK_BURST_S + Math.random() * (large ? 0.035 : 0.065),
-                life: large ? 0.76 + Math.random() * 0.34 : 0.44 + Math.random() * 0.3,
-                gravity: shellSize * (large ? 3.8 : 5.2),
-                drag: large ? 0.32 : 0.75,
-                large,
-            });
-        };
-        for (let i = 0; i < largeCount; i++) addCrystal(true);
-        for (let i = 0; i < smallCount; i++) addCrystal(false);
-
+        body.rotation = info.rotation ?? 0;
+        syncIceStatue(body, true, 1);
+        if (info.releaseTexture) body.once("destroyed", info.releaseTexture);
+        const shards = new Graphics();
+        shards.label = "frozen-death-shards";
+        container.addChild(body, shards);
         this.iceBreaks.push({
             container,
             body,
-            iceShell,
-            crackFlash,
-            crystals,
-            age: 0,
-            burstAt: ICE_BREAK_BURST_S,
+            shards,
+            fragments: createIceFragments(iceShatterSeed(unitId)),
+            width,
+            height,
+            startedAtMs: performance.now(),
         });
         return true;
     }
-    private stepIceBreaks(dt: number): void {
-        const fadeFrom = 0.62;
-        for (let i = this.iceBreaks.length - 1; i >= 0; i--) {
-            const iceBreak = this.iceBreaks[i];
-            iceBreak.age += dt;
-            if (iceBreak.age < iceBreak.burstAt) {
-                const crackT = iceBreak.age / iceBreak.burstAt;
-                iceBreak.body.alpha = 0.92 * (1 - crackT * 0.25);
-                iceBreak.iceShell.alpha = 1 - crackT * 0.12;
-                iceBreak.crackFlash.alpha = 1 - crackT * 0.35;
-            } else {
-                iceBreak.body.visible = false;
-                iceBreak.iceShell.visible = false;
-                const burstFlashT = (iceBreak.age - iceBreak.burstAt) / 0.09;
-                iceBreak.crackFlash.visible = burstFlashT < 1;
-                iceBreak.crackFlash.alpha = Math.max(0, (1 - burstFlashT) * 0.62);
-                const flashScale = 1 + Math.min(1, burstFlashT) * 0.18;
-                iceBreak.crackFlash.scale.set(flashScale, flashScale * this.boardStretchCache);
+    private stepIceBreaks(): void {
+        const now = performance.now();
+        for (let index = this.iceBreaks.length - 1; index >= 0; index--) {
+            const ice = this.iceBreaks[index];
+            const age = (now - ice.startedAtMs) / 1000;
+            if (age >= ICE_SHATTER_SECONDS) {
+                ice.container.destroy({ children: true });
+                this.iceBreaks.splice(index, 1);
+                continue;
             }
-
-            for (let c = iceBreak.crystals.length - 1; c >= 0; c--) {
-                const crystal = iceBreak.crystals[c];
-                const elapsed = iceBreak.age - crystal.delay;
-                if (elapsed < 0) continue;
-                crystal.node.visible = true;
-                const lifeT = elapsed / crystal.life;
-                if (lifeT >= 1) {
-                    crystal.node.destroy();
-                    iceBreak.crystals.splice(c, 1);
-                    continue;
-                }
-                crystal.vy -= crystal.gravity * dt;
-                const drag = Math.exp(-crystal.drag * dt);
-                crystal.vx *= drag;
-                crystal.vy *= drag;
-                crystal.x += crystal.vx * dt;
-                crystal.y += crystal.vy * dt;
-                crystal.node.position.set(crystal.x, crystal.y);
-                crystal.node.rotation += crystal.spin * dt;
-                const releaseScale = 0.7 + 0.3 * easeOutCubic(Math.min(1, lifeT / 0.12));
-                crystal.node.scale.set(releaseScale, releaseScale * this.boardStretchCache);
-                crystal.node.alpha =
-                    lifeT > fadeFrom ? 1 - (lifeT - fadeFrom) / (1 - fadeFrom) : crystal.large ? 0.96 : 0.9;
-            }
-
-            if (iceBreak.crystals.length === 0) {
-                iceBreak.container.destroy({ children: true });
-                this.iceBreaks.splice(i, 1);
-            }
+            ice.body.visible = age < ICE_FRACTURE_SECONDS;
+            if (!ice.body.visible) drawIceFragments(ice.shards, ice.fragments, age, ice.width, ice.height);
         }
+    }
+    public playFrozenDeath(unit: RenderableUnit): boolean {
+        const info = unit.getShatterInfo?.();
+        if (!info?.frozen) return false;
+        this.spawnDeathVfx({ ...info, releaseTexture: unit.takeFrozenTextureLease?.() }, unit.getId());
+        return true;
+    }
+    public get iceBreakActive(): boolean {
+        return this.iceBreaks.length > 0;
     }
     public noteCyclopsKill(
         attacker: Pick<Unit, "getName" | "getTeam">,
@@ -2718,8 +2473,9 @@ export class CombatVisuals {
         }
         this.deathBlowByUnitId.set(unitId, { kind, dir });
     }
-    public spawnDeathVfx(info: IDeathVfxInfo, unitId?: string, frozen = false): void {
-        if (!this.context.legacyEffectsEnabled) return;
+    public spawnDeathVfx(info: IDeathVfxInfo, unitId?: string): void {
+        const frozen = info.frozen === true;
+        if (!frozen && !this.context.legacyEffectsEnabled) return;
         const blow = unitId ? this.deathBlowByUnitId.get(unitId) : undefined;
         if (unitId) {
             this.deathBlowByUnitId.delete(unitId);
@@ -2733,9 +2489,11 @@ export class CombatVisuals {
             (w.__hocDeathVfxLog ??= []).push({ kind: blow?.kind, dir: blow?.dir, frozen });
         }
         // A frozen stack always cracks into mixed-size crystals, however the killing blow was delivered.
-        if (frozen && this.spawnIceBreak(info)) {
-            return;
+        if (frozen) {
+            if (this.spawnIceBreak(info, unitId ?? "")) return;
+            info.releaseTexture?.();
         }
+        if (!this.context.legacyEffectsEnabled) return;
         if (blow && Math.random() < 0.5) {
             if (blow.kind === "melee") {
                 this.spawnCleaveDeath(info, blow.dir);
@@ -3188,10 +2946,8 @@ export class CombatVisuals {
             return Texture.WHITE;
         }
         const grad = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-        grad.addColorStop(0.0, "rgba(255,255,255,1)");
-        grad.addColorStop(0.3, "rgba(255,238,170,0.9)");
-        grad.addColorStop(0.65, "rgba(255,135,40,0.45)");
-        grad.addColorStop(1.0, "rgba(255,70,0,0)");
+        for (const [offset, red, green, blue, alpha] of FIRE_GLOW_STOPS)
+            grad.addColorStop(offset, `rgba(${red},${green},${blue},${alpha})`);
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, size, size);
         this.fireTexture = Texture.from(canvas);
@@ -3373,6 +3129,7 @@ export class CombatVisuals {
             undefined,
             undefined,
             (sample) => this.emitSpellAtmosphere(sample),
+            this.spellImpacts,
         ));
     }
     public spawnFireRing(target: WhirlpoolFootprint, area: WhirlpoolFootprint, hollow = true): void {
@@ -3392,12 +3149,13 @@ export class CombatVisuals {
         return this.spellImpactGeneration;
     }
     public hasPendingSpellImpacts(): boolean {
-        return this.spellFireParticles?.hasPendingImpacts ?? false;
+        return this.spellImpacts.active;
     }
     public waitForSpellImpacts(): Promise<boolean> {
-        return this.spellFireParticles?.waitForPendingImpacts() ?? Promise.resolve(true);
+        return this.spellImpacts.wait();
     }
     public cancelPendingSpellImpacts(): void {
+        this.spellImpacts.cancel();
         this.spellFireParticles?.cancelPendingImpacts();
     }
     public spawnFireballFlight(
@@ -3406,12 +3164,15 @@ export class CombatVisuals {
         ground: WhirlpoolFootprint,
         cellSize: number,
         onImpact: () => void,
+        onRelease?: () => void,
     ): number {
         return this.fireParticleLayer().fireball(
             from,
             { center: to, width: cellSize, height: cellSize },
             ground,
             onImpact,
+            undefined,
+            onRelease,
         );
     }
     public spawnFireStrikeArrow(
@@ -3421,6 +3182,7 @@ export class CombatVisuals {
         cellSize: number,
         source?: () => HoCMath.XY,
         onImpact?: () => void,
+        onRelease?: () => void,
     ): number {
         return this.fireParticleLayer().strike(
             from,
@@ -3428,6 +3190,8 @@ export class CombatVisuals {
             { center: ground, width: cellSize, height: cellSize * 0.65 },
             source,
             onImpact,
+            undefined,
+            onRelease,
         );
     }
     public spawnMeteorShower(
@@ -4031,7 +3795,7 @@ export class CombatVisuals {
         );
         void this.whirlpoolSprites.spawn(footprint);
     }
-    public spawnMagicMirrorRebound(from: HoCMath.XY, to: HoCMath.XY, cellSize: number): void {
+    public spawnMagicMirrorRebound(from: HoCMath.XY, to: HoCMath.XY, cellSize: number, onImpact?: () => void): void {
         // INTENDED main parity: show whose mirror returned the spell without enabling other archived VFX.
         const container = new Container();
         this.attachEffect(container, MIRROR_Z);
@@ -4049,9 +3813,12 @@ export class CombatVisuals {
             to: { x: to.x, y: to.y },
             cellSize,
             age: 0,
+            impact: onImpact ? this.spellImpacts.add(onImpact) : undefined,
         });
     }
     private stepMirrorRebounds(dt: number): void {
+        if (!this.mirrorRebounds.length) return;
+        const arrivals: PendingSpellImpact[] = [];
         for (let i = this.mirrorRebounds.length - 1; i >= 0; i--) {
             const rebound = this.mirrorRebounds[i];
             rebound.age += dt;
@@ -4116,7 +3883,14 @@ export class CombatVisuals {
             if (rebound.age >= Math.max(MIRROR_PANE_LIFE, MIRROR_BEAM_DELAY + MIRROR_BEAM_LIFE)) {
                 rebound.container.destroy({ children: true });
                 this.mirrorRebounds.splice(i, 1);
+                if (rebound.impact) arrivals.push(rebound.impact);
             }
+        }
+        try {
+            for (const impact of arrivals.reverse()) impact.present();
+        } catch (error) {
+            for (const impact of arrivals) impact.cancel();
+            throw error;
         }
     }
     public spawnWindSpear(points: readonly HoCMath.XY[], cellSize: number): void {
@@ -4320,93 +4094,6 @@ export class CombatVisuals {
             }
         }
     }
-    public spawnClawSlash(center: HoCMath.XY, cellSize: number, intensity: number): void {
-        if (!this.context.legacyEffectsEnabled) return;
-        const level = intensity >= 18 ? 3 : intensity >= 10 ? 2 : 1;
-        const markCount = 2 + level; // 3, 4, or 5 claws
-        const spanScale = 0.85 + 0.12 * level; // a deeper wound rakes bigger
-
-        const container = new Container();
-        this.attachEffect(container, CLAW_Z);
-        const gfx = new Graphics();
-        container.addChild(gfx);
-
-        // Diagonal swipe (top-right → bottom-left), jittered so repeats don't look identical.
-        const ang = -Math.PI / 3 + (Math.random() - 0.5) * 0.5;
-        const ux = Math.cos(ang);
-        const uy = Math.sin(ang);
-        const px = -uy; // perpendicular: marks are offset along this, and each bows along it too
-        const py = ux;
-        const len = cellSize * 1.15 * spanScale;
-        const spread = cellSize * 0.14; // gap between adjacent marks
-        const maxHalfW = cellSize * 0.055; // each mark is thin
-        const N = 10;
-
-        const marks: IClawMark[] = [];
-        for (let m = 0; m < markCount; m++) {
-            const offset = (m - (markCount - 1) / 2) * spread;
-            const bow = (0.35 + Math.random() * 0.2) * cellSize; // all marks curve the same way → a rake
-            const top: HoCMath.XY[] = [];
-            const bot: HoCMath.XY[] = [];
-            const spine: HoCMath.XY[] = [];
-            for (let i = 0; i <= N; i++) {
-                const t = i / N;
-                const along = (t - 0.5) * len;
-                const taper = Math.sin(Math.PI * t); // pointed at both ends
-                const w = maxHalfW * taper;
-                const curve = bow * taper;
-                const cx = center.x + ux * along + px * (offset + curve);
-                const cy = center.y + uy * along + py * (offset + curve);
-                spine.push({ x: cx, y: cy });
-                top.push({ x: cx + px * w, y: cy + py * w });
-                bot.push({ x: cx - px * w, y: cy - py * w });
-            }
-            marks.push({ top, bot, spine, delay: m * CLAW_STAGGER });
-        }
-
-        this.clawSlashes.push({ container, gfx, marks, age: 0, life: CLAW_LIFE });
-    }
-    private stepClawSlashes(dt: number): void {
-        for (let i = this.clawSlashes.length - 1; i >= 0; i--) {
-            const claw = this.clawSlashes[i];
-            claw.age += dt;
-            if (claw.age >= claw.life) {
-                claw.container.destroy({ children: true });
-                this.clawSlashes.splice(i, 1);
-                continue;
-            }
-            const gfx = claw.gfx;
-            gfx.clear();
-            const lifeT = claw.age / claw.life;
-            const fade = lifeT < CLAW_FADE_FROM ? 1 : 1 - (lifeT - CLAW_FADE_FROM) / (1 - CLAW_FADE_FROM);
-            for (const mark of claw.marks) {
-                const local = claw.age - mark.delay;
-                if (local <= 0) {
-                    continue;
-                }
-                // Rake: each mark streaks from its leading end to full length.
-                const reveal = Math.min(1, local / CLAW_RAKE_DUR);
-                const n = mark.spine.length - 1;
-                const k = Math.max(1, Math.ceil(reveal * n));
-                gfx.moveTo(mark.top[0].x, mark.top[0].y);
-                for (let p = 1; p <= k; p++) {
-                    gfx.lineTo(mark.top[p].x, mark.top[p].y);
-                }
-                for (let p = k; p >= 0; p--) {
-                    gfx.lineTo(mark.bot[p].x, mark.bot[p].y);
-                }
-                gfx.closePath();
-                gfx.fill({ color: CLAW_GLOW, alpha: 0.5 * fade });
-                gfx.stroke({ width: 2, color: CLAW_MID, alpha: 0.85 * fade, cap: "round", join: "round" });
-                // Hot core down the revealed spine.
-                gfx.moveTo(mark.spine[0].x, mark.spine[0].y);
-                for (let p = 1; p <= k; p++) {
-                    gfx.lineTo(mark.spine[p].x, mark.spine[p].y);
-                }
-                gfx.stroke({ width: 1.5, color: CLAW_CORE, alpha: 0.95 * fade, cap: "round" });
-            }
-        }
-    }
     public showFloatingDamage(
         pos: HoCMath.XY,
         amount: number,
@@ -4428,7 +4115,16 @@ export class CombatVisuals {
             else audioUnit.presentCombatBuffsAtImpact();
             audioUnit.presentDamageCasualties(unitsDied ?? 0);
         }
-        if (hurtSound && amount > 0 && audioUnit) {
+        if (
+            hurtSound &&
+            amount > 0 &&
+            audioUnit &&
+            !(
+                (unitsDied ?? 0) > 0 &&
+                this.context.hasLastFuseDeath?.(audioUnit.getId()) &&
+                effectUnit?.getDisplayedAmount() === 0
+            )
+        ) {
             const epoch = this.audioEpoch;
             playCombatSound(audioUnit.getName(), "hurt", audioUnit.getId(), false, () => epoch === this.audioEpoch);
         }
@@ -4437,7 +4133,9 @@ export class CombatVisuals {
         // 1. Damage Text (style is cached + prewarmed; see getDamageStyle/prewarm)
         const textStyle = this.getDamageStyle(fill, stroke);
 
-        const damageText = new PixiText({ text: `-${amount}`, style: textStyle });
+        // Hundredths at most, like the sidebar's health: engine damage can be fractional (159.5, 213.25), and a
+        // client-side sum must never print a raw float tail such as 90.23182481481284.
+        const damageText = new PixiText({ text: `-${formatSidebarStat(amount)}`, style: textStyle });
         damageText.anchor.set(0.5);
         container.addChild(damageText);
 
@@ -4448,16 +4146,16 @@ export class CombatVisuals {
             const skullTex = Texture.from(images.combat_kills_skull_icon_v1);
             const skullSprite = new Sprite(skullTex);
             skullSprite.anchor.set(0.5);
-            skullSprite.width = 40;
-            skullSprite.height = 40;
+            const { iconSize, halfSpacing, y } = FLOATING_RESULT.kills;
+            skullSprite.width = iconSize;
+            skullSprite.height = iconSize;
 
             const countStyle = this.getCountStyle();
             const countText = new PixiText({ text: `${unitsDied}`, style: countStyle });
             countText.anchor.set(0.5);
 
-            const lineY = 55;
-            skullSprite.position.set(-25, lineY);
-            countText.position.set(25, lineY);
+            skullSprite.position.set(-halfSpacing, y);
+            countText.position.set(halfSpacing, y);
 
             container.addChild(skullSprite, countText);
         }
@@ -4466,7 +4164,7 @@ export class CombatVisuals {
             pos,
             direction,
             flagTopAnchor && effectUnit ? { ...flagTopAnchor, unitId: effectUnit.getId() } : flagTopAnchor,
-            unitsDied && unitsDied > 0 ? FT_DAMAGE_WITH_KILLS_BOTTOM : FT_DAMAGE_ONLY_BOTTOM,
+            unitsDied && unitsDied > 0 ? FLOATING_RESULT.kills.bottom : FLOATING_RESULT.damage.bottom,
             zIndex,
         );
         if (effectUnit && bitterExperienceTriggered(effectUnit, { amount, unitsDied }))
@@ -4487,7 +4185,10 @@ export class CombatVisuals {
             else this.spawnCommonFlagPop(unit, kind, presentation);
         }
         const container = new Container();
-        const healText = new PixiText({ text: `+${amount}`, style: this.getDamageStyle("#66ff99", "#0b3d1e") });
+        const healText = new PixiText({
+            text: `+${formatSidebarStat(amount)}`,
+            style: this.getDamageStyle("#66ff99", "#0b3d1e"),
+        });
         healText.anchor.set(0.5);
         container.addChild(healText);
         this.enqueueFloatingContainer(
@@ -4495,7 +4196,7 @@ export class CombatVisuals {
             pos,
             undefined,
             unit ? this.flagOverlayAnchor(unit, this.context.getGridSettings()) : undefined,
-            FT_DAMAGE_ONLY_BOTTOM,
+            FLOATING_RESULT.damage.bottom,
         );
     }
     private spawnHealBurst(pos: HoCMath.XY, ringColor = 0x66ff99, moteColor = 0xaaffcc): void {
@@ -4515,77 +4216,12 @@ export class CombatVisuals {
             })),
         });
     }
-    public spawnResurrectionBurst(pos: HoCMath.XY, cellSize: number): void {
-        const graphics = new Graphics();
-        this.attachEffect(graphics, RESURRECT_BURST_Z);
-        this.resurrectBursts.push({
-            graphics,
-            pos: { x: pos.x, y: pos.y },
-            age: 0,
-            startedAtMs: performance.now(),
-            life: RESURRECT_BURST_LIFE,
-            columnHeight: cellSize * 2.6,
-            motes: Array.from({ length: 16 }, (_, i) => ({
-                angle: (i / 16) * Math.PI * 2 + (i % 2) * 0.2,
-                radius: cellSize * (0.1 + (i % 3) * 0.07),
-                speed: cellSize * (0.35 + (i % 4) * 0.12),
-                rise: cellSize * (1.1 + (i % 5) * 0.28),
-                size: 3 + (i % 3),
-            })),
-        });
-    }
-    private stepResurrectBursts(_dt: number): void {
-        for (let i = this.resurrectBursts.length - 1; i >= 0; i--) {
-            const burst = this.resurrectBursts[i];
-            burst.age = Math.max(0, performance.now() - burst.startedAtMs) / 1000;
-            if (burst.age >= burst.life) {
-                burst.graphics.destroy();
-                this.resurrectBursts.splice(i, 1);
-                continue;
-            }
-            const t = burst.age / burst.life;
-            const eased = 1 - (1 - t) * (1 - t);
-            const fade = 1 - t;
-            const g = burst.graphics;
-            g.clear();
-
-            // The column: brightest at the ground and tapering as it climbs, so the light reads as coming
-            // UP out of the board. worldRoot is y-up, so a positive y offset rises.
-            const columnAlpha = (t < 0.25 ? t / 0.25 : fade) * 0.5;
-            const columnWidth = burst.columnHeight * 0.22 * (1 - 0.35 * eased);
-            for (let segment = 0; segment < 4; segment += 1) {
-                const bottom = (segment / 4) * burst.columnHeight * eased;
-                const height = (burst.columnHeight * eased) / 4;
-                g.rect(burst.pos.x - columnWidth / 2, burst.pos.y + bottom, columnWidth, height).fill({
-                    color: segment < 2 ? RESURRECT_PALE : RESURRECT_GOLD,
-                    alpha: columnAlpha * (1 - segment / 5),
-                });
-            }
-
-            // Two ground rings, the second trailing the first, so the raise pulses rather than blinks.
-            g.circle(burst.pos.x, burst.pos.y, burst.columnHeight * (0.12 + eased * 0.4)).stroke({
-                width: 5,
-                color: RESURRECT_GOLD,
-                alpha: 0.7 * fade,
-            });
-            const trailing = Math.max(0, eased - 0.25);
-            g.circle(burst.pos.x, burst.pos.y, burst.columnHeight * (0.12 + trailing * 0.4)).stroke({
-                width: 3,
-                color: RESURRECT_PALE,
-                alpha: 0.45 * fade,
-            });
-
-            // Motes spiralling up out of the ring.
-            for (const mote of burst.motes) {
-                const r = mote.radius + eased * mote.speed;
-                const angle = mote.angle + eased * 1.1;
-                g.circle(
-                    burst.pos.x + Math.cos(angle) * r,
-                    burst.pos.y + Math.sin(angle) * r * 0.45 + eased * mote.rise,
-                    mote.size,
-                ).fill({ color: RESURRECT_PALE, alpha: 0.9 * fade });
-            }
-        }
+    /**
+     * A pillar of light, a flash as the stack stands, god rays, rising sparks and a sigil on the floor.
+     * @param position the raised stack's board position, before the battlefield projection.
+     */
+    public spawnResurrectionBurst(position: HoCMath.XY, large = false): void {
+        this.resurrections.spawn(position, this.context.getGridSettings(), large);
     }
     public spawnAreaImpact(pos: HoCMath.XY, cellSize: number, radius = cellSize * 1.6): void {
         if (!this.context.legacyEffectsEnabled) return;
@@ -4794,6 +4430,10 @@ export class CombatVisuals {
     private lastFuse = new LastFuseVfx(
         (container) => this.attachEffect(container, 4555),
         () => this.getFireTexture(),
+        () => {
+            const epoch = this.audioEpoch;
+            playGameSound("last_fuse_explosion", () => epoch === this.audioEpoch);
+        },
     );
     private attachEffect(obj: Container, zIndex: number): number {
         this.context.attachToWorldRoot(obj, zIndex);
@@ -4804,8 +4444,13 @@ export class CombatVisuals {
         this.boardStretchCache = scale ? boardVerticalStretch(scale.x, scale.y) : 1;
         return this.boardStretchCache;
     }
-    public spawnFireforgedSwordBurn(center: HoCMath.XY, cellSize: number, dir?: HoCMath.XY): void {
-        this.fireParticleLayer().swordImpact(center, cellSize, dir);
+    public spawnFireforgedSwordBurn(
+        center: HoCMath.XY,
+        cellSize: number,
+        dir?: HoCMath.XY,
+        targetUnitId?: string,
+    ): void {
+        this.fireParticleLayer().swordImpact(center, cellSize, dir, targetUnitId);
     }
     public spawnFireWallCrossing(
         center: HoCMath.XY,
@@ -4816,112 +4461,15 @@ export class CombatVisuals {
     ): void {
         const container = new Container();
         this.attachEffect(container, FIRE_Z);
-        const tex = this.getFireTexture();
-        const texW = tex.width || 64;
-        const size = Math.max(1, cellSize);
-        const wait = Math.max(0, delaySec);
-        const particles: IFireBurnParticle[] = [];
-
-        const push = (sprite: Sprite, particle: Omit<IFireBurnParticle, "sprite">): void => {
-            sprite.anchor.set(0.5);
-            sprite.scale.set(0.001);
-            sprite.alpha = 0;
-            sprite.visible = false;
-            container.addChild(sprite);
-            particles.push({ sprite, ...particle });
-        };
-        const spread = flying ? 0.34 : 0.7; // how wide the sheet is, in cells
-        const lift = flying ? 2.3 : 1.15; // how high the flames leap, in cells
-
-        // 1. The sheet catching on the body: one hot bloom, wide and low for a walker, tall for a flyer.
-        const flash = new Sprite(tex);
-        flash.blendMode = "add";
-        flash.tint = 0xfff0c0;
-        push(flash, {
-            age: -wait,
-            life: WALL_CROSS_FLASH_LIFE,
-            x: center.x,
-            y: center.y - size * (flying ? 0.45 : 0.05),
-            riseY: size * (flying ? 0.7 : 0.2),
-            driftX: 0,
-            startScale: (size * 0.9) / texW,
-            endScale: (size * (flying ? 2.0 : 2.6)) / texW,
-            peakAlpha: 0.9,
-            fadeInFraction: 0.1,
-            rot: 0,
-            spin: 0,
-        });
-
-        // 2. Flame tongues, erupting in a ripple from the middle of the cell outwards and kept coming for
-        //    about as long as the body takes to cross, so the sheet burns under it rather than puffing once.
-        for (let i = 0; i < WALL_CROSS_FLAME_COUNT; i++) {
-            const rand = Math.random();
-            const across = (Math.random() - 0.5) * 2; // -1..1 across the cell
-            const sprite = new Sprite(tex);
-            sprite.blendMode = "add";
-            sprite.tint = FIRE_TINTS[Math.floor(Math.random() * FIRE_TINTS.length)];
-            push(sprite, {
-                age: -wait - Math.abs(across) * 0.06 - Math.random() * WALL_CROSS_RIPPLE_S,
-                life: WALL_CROSS_FLAME_LIFE * (0.7 + 0.6 * rand),
-                x: center.x + across * size * spread,
-                y: center.y + size * 0.22 - Math.random() * size * 0.12,
-                riseY: size * lift * (0.55 + 0.6 * rand) * (1 - Math.abs(across) * 0.35),
-                driftX: (Math.random() - 0.5) * size * 0.22 + direction.x * size * (flying ? 0.05 : 0.28),
-                startScale: (size * (0.45 + 0.45 * rand)) / texW,
-                endScale: (size * (0.14 + 0.14 * rand)) / texW,
-                peakAlpha: 1,
-                fadeInFraction: 0.07,
-                rot: Math.random() * Math.PI * 2,
-                spin: (Math.random() - 0.5) * 5,
-            });
-        }
-
-        // 3. Sparks: small, bright and thrown far — on and out for a walker kicking through the embers,
-        //    straight up for a flyer.
-        for (let i = 0; i < WALL_CROSS_SPARK_COUNT; i++) {
-            const rand = Math.random();
-            const angle = Math.random() * Math.PI * 2;
-            const throwX = flying ? Math.cos(angle) * 0.4 : direction.x * (0.6 + rand * 0.7) + Math.cos(angle) * 0.35;
-            const sprite = new Sprite(tex);
-            sprite.blendMode = "add";
-            sprite.tint = rand > 0.5 ? 0xfff2c4 : 0xffc861;
-            push(sprite, {
-                age: -wait - Math.random() * WALL_CROSS_RIPPLE_S,
-                life: WALL_CROSS_SPARK_LIFE * (0.6 + 0.7 * rand),
-                x: center.x + (Math.random() - 0.5) * size * 0.35,
-                y: center.y + size * 0.12,
-                riseY: size * (flying ? 1.6 + rand * 1.4 : 0.7 + rand),
-                driftX: throwX * size,
-                startScale: (size * (0.12 + 0.1 * rand)) / texW,
-                endScale: (size * 0.03) / texW,
-                peakAlpha: 1,
-                fadeInFraction: 0.05,
-                rot: 0,
-                spin: 0,
-            });
-        }
-
-        // 4. Soot, born as the flames gutter, drifting up and lingering over the crossed cell.
-        for (let i = 0; i < WALL_CROSS_SMOKE_COUNT; i++) {
-            const rand = Math.random();
-            const sprite = new Sprite(tex);
-            sprite.tint = BURN_SMOKE_TINTS[i % BURN_SMOKE_TINTS.length];
-            push(sprite, {
-                age: -wait - (0.12 + Math.random() * 0.25),
-                life: WALL_CROSS_SMOKE_LIFE * (0.8 + 0.4 * rand),
-                x: center.x + (Math.random() - 0.5) * size * 0.5,
-                y: center.y + (Math.random() - 0.5) * size * 0.2,
-                riseY: size * (0.8 + 0.5 * rand),
-                driftX: (Math.random() - 0.5) * size * 0.5 + direction.x * size * 0.2,
-                startScale: (size * (0.26 + 0.16 * rand)) / texW,
-                endScale: (size * (0.7 + 0.4 * rand)) / texW,
-                peakAlpha: 0.4,
-                fadeInFraction: 0.25,
-                rot: Math.random() * Math.PI * 2,
-                spin: (Math.random() - 0.5) * 1.6,
-            });
-        }
-
+        const particles = fireWallCrossingParticles(
+            this.getFireTexture(),
+            center,
+            cellSize,
+            delaySec,
+            flying,
+            direction,
+        );
+        for (const particle of particles) container.addChild(particle.sprite);
         this.fireBurns.push({ container, particles });
     }
     public igniteUnit(unit: Unit, startDelaySec: number, durationSec: number, cellSize: number): void {
@@ -4956,6 +4504,7 @@ export class CombatVisuals {
         stroke: string,
         audioUnit?: Pick<Unit, "getName" | "getId">,
         zIndex?: number,
+        hurtSound = true,
     ): void {
         this.delayedFloatingDamage.push({
             pos: { x: pos.x, y: pos.y },
@@ -4966,6 +4515,7 @@ export class CombatVisuals {
             stroke,
             audioUnit,
             zIndex,
+            hurtSound,
             presentCasualties:
                 audioUnit instanceof RenderableUnit ? audioUnit.captureDamageCasualties(unitsDied) : undefined,
         });
@@ -4989,6 +4539,8 @@ export class CombatVisuals {
                 pending.audioUnit,
                 pending.zIndex,
                 pending.presentCasualties,
+                undefined,
+                pending.hurtSound,
             );
         }
     }
@@ -5028,37 +4580,9 @@ export class CombatVisuals {
                     while (ablaze.emitDebt >= 1) {
                         ablaze.emitDebt -= 1;
                         ablaze.emitted += 1;
-                        const rand = Math.random();
-                        const soot = ablaze.emitted % ABLAZE_SOOT_EVERY === 0;
-                        const sprite = new Sprite(tex);
-                        sprite.anchor.set(0.5);
-                        sprite.scale.set(0.001);
-                        sprite.alpha = 0;
-                        sprite.visible = false;
-                        if (soot) {
-                            sprite.tint = BURN_SMOKE_TINTS[ablaze.emitted % BURN_SMOKE_TINTS.length];
-                        } else {
-                            sprite.blendMode = "add";
-                            sprite.tint = FIRE_TINTS[Math.floor(Math.random() * FIRE_TINTS.length)];
-                        }
-                        ablaze.container.addChild(sprite);
-                        ablaze.particles.push({
-                            sprite,
-                            age: 0,
-                            life: soot ? BURN_SMOKE_LIFE * 0.8 : ABLAZE_EMBER_LIFE * (0.7 + 0.6 * rand),
-                            // Born low on the body and a little behind it, so the trail reads as flames
-                            // licking off the back of something moving.
-                            x: center.x + (Math.random() - 0.5) * size * 0.65,
-                            y: center.y + (Math.random() - 0.15) * size * 0.6,
-                            riseY: size * (soot ? 0.8 : 0.4 + 0.5 * rand),
-                            driftX: (Math.random() - 0.5) * size * 0.3,
-                            startScale: (size * (soot ? 0.28 : 0.26 + 0.24 * rand)) / texW,
-                            endScale: (size * (soot ? 0.65 : 0.05)) / texW,
-                            peakAlpha: soot ? 0.32 : 0.95,
-                            fadeInFraction: soot ? 0.3 : 0.1,
-                            rot: Math.random() * Math.PI * 2,
-                            spin: (Math.random() - 0.5) * (soot ? 1.5 : 5),
-                        });
+                        const particle = fireAfterburnParticle(tex, center, size, ablaze.emitted);
+                        ablaze.container.addChild(particle.sprite);
+                        ablaze.particles.push(particle);
                     }
                 }
             }
@@ -5097,20 +4621,8 @@ export class CombatVisuals {
                 continue;
             }
             anyPending = true;
-            const t = p.age / p.life;
-            const e = easeOutCubic(t);
-            p.sprite.visible = true;
-            p.sprite.position.set(p.x + p.driftX * e, p.y + p.riseY * e);
-            const scale = p.startScale + (p.endScale - p.startScale) * e;
-            // Square on screen, not square in world units — see attachEffect.
-            p.sprite.scale.set(scale, scale * this.boardStretchCache);
             p.rot += p.spin * dt;
-            p.sprite.rotation = p.rot;
-            const alpha =
-                t < p.fadeInFraction
-                    ? (t / p.fadeInFraction) * p.peakAlpha
-                    : p.peakAlpha * (1 - (t - p.fadeInFraction) / (1 - p.fadeInFraction));
-            p.sprite.alpha = Math.max(0, Math.min(1, alpha));
+            drawFireBurnParticle(p, p.age, this.boardStretchCache, p.rot);
         }
         return anyPending;
     }
@@ -5129,27 +4641,3 @@ export class CombatVisuals {
         if (this.context.legacyEffectsEnabled) this.spawnHealBurst(pos, 0xffd76a, 0xfff3c4);
     }
 }
-
-const WALL_CROSS_FLAME_COUNT = 28;
-
-const WALL_CROSS_SPARK_COUNT = 20;
-
-const WALL_CROSS_SMOKE_COUNT = 7;
-
-const WALL_CROSS_RIPPLE_S = 0.28;
-
-const WALL_CROSS_FLAME_LIFE = 0.78;
-
-const WALL_CROSS_SPARK_LIFE = 0.9;
-
-const WALL_CROSS_SMOKE_LIFE = 1.3;
-
-const WALL_CROSS_FLASH_LIFE = 0.3;
-
-const ABLAZE_EMBERS_PER_SECOND = 44;
-
-const ABLAZE_EMBER_LIFE = 0.55;
-
-const ABLAZE_SOOT_EVERY = 5;
-
-const ABLAZE_GLOW_ALPHA = 0.5;

@@ -396,6 +396,92 @@ test("simultaneous melee uses attack poses; a later single-sided strike still fl
     finish.splice(0).forEach((done) => done());
     await pending;
 });
+
+test("Fireforged Sword burns on both punches before either blow recovers", async () => {
+    const { scene, a, b, events, finish } = setup();
+    scene.sc_sceneSettings = { getGridSettings: () => ({ getCellSize: () => 64 }) };
+    scene.combatVisuals.spawnFireforgedSwordBurn = () => events.push("fire");
+    scene.combatVisuals.showFloatingDamage = (_position: unknown, amount: number) => events.push(`damage:${amount}`);
+    const secondary = [2, 3].map((amount) => ({
+        unitId: "B",
+        source: "fireforged_sword",
+        amount,
+        unitsDied: 0,
+        position: { x: 100, y: 0 },
+    }));
+    const damage = { secondary };
+    const pending = scene.playCombatExchange(
+        a,
+        b,
+        { attackType: "melee", damage },
+        [strike(), strike(false, 1)],
+        () => {},
+    );
+    await flush();
+    expect(events).toEqual(["A:attack", "damage:10", "fire", "damage:2", "B:hit"]);
+    finish.splice(0).forEach((resolve) => resolve());
+    await flush();
+    expect(events.slice(5)).toEqual(["A:attack", "damage:10", "fire", "damage:3", "B:hit"]);
+    finish.splice(0).forEach((resolve) => resolve());
+    await pending;
+    scene.spawnFireDamageVfx(a, b, damage);
+    scene.showSecondaryDamageNumbers(secondary, { x: 0, y: 0 });
+    expect(events.filter((event) => event === "fire")).toHaveLength(2);
+    expect(events.filter((event) => event.startsWith("damage:")).map((event) => event.slice(7))).toEqual([
+        "10",
+        "2",
+        "10",
+        "3",
+    ]);
+});
+
+test.each([false, true])(
+    "Fireforged Sword follows three projectile contacts (middle miss=%s)",
+    async (middleMisses) => {
+        const { scene, a, b } = setup();
+        scene.sc_sceneSettings = { getGridSettings: () => ({ getCellSize: () => 64 }) };
+        scene.playReplayOneShot = async () => {};
+        scene.waitForProjectileHitReaction = async () => {};
+        scene.showAttackMissedVfx = () => {};
+        const contacts: (() => void)[] = [],
+            landings: (() => void)[] = [],
+            burns: number[] = [];
+        const flame = mock(() => undefined);
+        scene.combatVisuals.spawnFireforgedSwordBurn = flame;
+        scene.combatVisuals.showFloatingDamage = (_position: unknown, amount: number) => {
+            if (amount < 10) burns.push(amount);
+        };
+        scene.playReplayProjectile = (_a: unknown, _b: unknown, _pos: unknown, impact: () => void) => {
+            contacts.push(impact);
+            return new Promise<void>((resolve) => landings.push(resolve));
+        };
+        const secondary = (middleMisses ? [2, 4] : [2, 3, 4]).map((amount) => ({
+            unitId: "B",
+            source: "fireforged_sword",
+            amount,
+            unitsDied: 0,
+            position: { x: 100, y: 0 },
+        }));
+        const plan = [
+            strike(),
+            middleMisses ? { ...strike(false, 1), amount: 0, missed: true } : strike(false, 1),
+            strike(false, 2),
+        ];
+        const pending = scene.playCombatExchange(a, b, { attackType: "range", damage: { secondary } }, plan, () => {});
+        for (let index = 0; index < 3; index++) {
+            await flush();
+            expect(contacts).toHaveLength(index + 1);
+            const count = burns.length;
+            contacts[index]();
+            contacts[index]();
+            const missed = middleMisses && index === 1;
+            expect(burns.slice(count)).toEqual(missed ? [] : [index + 2]);
+            landings[index]();
+        }
+        await pending;
+        expect(flame).toHaveBeenCalledTimes(middleMisses ? 2 : 3);
+    },
+);
 test.each([
     { primaryLethal: true, counterLethal: false },
     { primaryLethal: false, counterLethal: true },
@@ -666,6 +752,37 @@ test.each(["melee", "range"])("recorded %s counter misses survive a zero-damage 
         });
     }
 });
+
+test.each(["melee", "range"] as const)(
+    "a confirmed %s reply plays after the opening miss even if the reply deals no damage",
+    (attackType) => {
+        const { scene, a, b } = setup();
+        const from = { x: 0, y: 0 };
+        const to = { x: 100, y: 0 };
+        Object.assign(a, { getPosition: () => from, getAbility: () => undefined });
+        const ranged = attackType === "range";
+        const event = {
+            attackType,
+            attackerId: "A",
+            targetId: "B",
+            animations: ranged ? [{ fromPosition: from, toPosition: to, affectedUnitId: "B" }] : [],
+            damage: { amount: 0, missed: true },
+        };
+        const recorded = ranged
+            ? {
+                  ...event,
+                  animations: [...event.animations, { fromPosition: to, toPosition: from, affectedUnitId: "A" }],
+              }
+            : { ...event, damage: { ...event.damage, meleeResponse: { amount: 0, unitsDied: 0 } } };
+
+        const plan = scene.buildCombatExchange(a, b, recorded, new Map(), new Set());
+        expect(plan).toHaveLength(2);
+        expect(plan[0]).toMatchObject({ attackerId: "A", targetId: "B", missed: true, amount: 0 });
+        expect(plan[1]).toMatchObject({ attackerId: "B", targetId: "A", response: true, amount: 0 });
+        expect(plan[1].missed).toBeFalsy();
+        expect(scene.buildCombatExchange(a, b, event, new Map(), new Set())).toHaveLength(1);
+    },
+);
 
 test.each(["melee", "range"])(
     "%s misses sound once per strike, including simultaneous counters and second blows",

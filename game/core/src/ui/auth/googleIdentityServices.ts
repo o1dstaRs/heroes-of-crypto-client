@@ -1,4 +1,5 @@
 export const GOOGLE_IDENTITY_SCRIPT_URL = "https://accounts.google.com/gsi/client";
+export const AUTH_GOOGLE_BUTTON_WIDTH = 240;
 
 export type GoogleCredentialResponse = {
     credential: string;
@@ -13,6 +14,7 @@ export type GoogleButtonConfiguration = {
     text: "signin_with" | "signup_with" | "continue_with";
     shape: "rectangular";
     logo_alignment: "left";
+    locale?: string;
     width: number;
     state: string;
 };
@@ -103,6 +105,7 @@ export const renderGoogleIdentityButton = (
         state: string;
         action: "login" | "signup" | "link";
         width: number;
+        locale?: string;
         onCredential: (credential: string) => void;
     },
 ): (() => void) => {
@@ -128,6 +131,7 @@ export const renderGoogleIdentityButton = (
             options.action === "login" ? "signin_with" : options.action === "signup" ? "signup_with" : "continue_with",
         shape: "rectangular",
         logo_alignment: "left",
+        locale: options.locale,
         width: Math.max(200, Math.min(400, Math.floor(options.width))),
         state: options.state,
     });

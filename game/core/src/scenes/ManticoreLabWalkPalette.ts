@@ -1,4 +1,5 @@
 import { Filter, GlProgram, type Sprite } from "pixi.js";
+import { manticoreWalkUsesBodyCalibration } from "./ManticoreLabPoseCalibration";
 import { syncManticoreLabLimbs } from "./ManticoreLabWalkGeometry";
 
 // Corresponding material quartiles from the canonical combat cutout and flight pose 04.
@@ -75,10 +76,7 @@ const materialTransfers = (samples: typeof MANTICORE_LAB_MATERIAL_SAMPLES) =>
 `,
         )
         .join("\n");
-const fragment = (samples: typeof MANTICORE_LAB_MATERIAL_SAMPLES) => /* glsl */ `
-in vec2 vTextureCoord;
-out vec4 finalColor;
-uniform sampler2D uTexture;
+export const MANTICORE_WALK_PALETTE_GLSL = /* glsl */ `
 void accumulate(vec3 rgb, vec3 sampleColor, vec3 sampleGain, inout vec3 gain, inout float total) {
     vec3 delta = rgb - sampleColor;
     float distanceSquared = dot(delta, delta) + 0.0001;
@@ -86,22 +84,29 @@ void accumulate(vec3 rgb, vec3 sampleColor, vec3 sampleGain, inout vec3 gain, in
     gain += sampleGain * weight;
     total += weight;
 }
-void main() {
-    vec4 pixel = texture(uTexture, vTextureCoord);
-    vec3 rgb = pixel.rgb / max(pixel.a, 0.00001);
+vec3 manticoreWalkMaterial(vec3 rgb) {
     vec3 gain = vec3(0.0);
     float total = 0.0;
-    ${materialTransfers(samples)}
-    finalColor = vec4(clamp(rgb * gain / total, 0.0, 1.0) * pixel.a, pixel.a);
+    ${materialTransfers(MANTICORE_LAB_MATERIAL_SAMPLES)}
+    return clamp(rgb * gain / total, 0.0, 1.0);
+}`;
+const fragment = /* glsl */ `
+in vec2 vTextureCoord;
+out vec4 finalColor;
+uniform sampler2D uTexture;
+${MANTICORE_WALK_PALETTE_GLSL}
+void main() {
+    vec4 pixel = texture(uTexture, vTextureCoord);
+    finalColor = vec4(manticoreWalkMaterial(pixel.rgb / max(pixel.a, 0.00001)) * pixel.a, pixel.a);
 }`;
 
 /** The original first/last frames and resting figure retain their exact source colors. */
 export function syncManticoreLabWalkPalette(sprite: Sprite, frameIndex: number): void {
     syncManticoreLabLimbs(sprite, frameIndex);
-    const redrawn = frameIndex > 0 && frameIndex < 17;
+    const redrawn = manticoreWalkUsesBodyCalibration(frameIndex);
     if (redrawn && !sharedFilter) {
         sharedFilter = new Filter({
-            glProgram: GlProgram.from({ vertex, fragment: fragment(MANTICORE_LAB_MATERIAL_SAMPLES) }),
+            glProgram: GlProgram.from({ vertex, fragment }),
             resolution: "inherit",
             antialias: "inherit",
         });

@@ -15,7 +15,6 @@ import {
 import { RenderableUnit } from "./RenderableUnit";
 import { Sandbox } from "./Sandbox";
 import { EmberCovenantRings } from "./sandbox/EmberCovenantRings";
-import { ParalysisStatusVfx } from "./sandbox/ParalysisStatusVfx";
 import { EMBER_COVENANT_STATUS } from "./sandbox/combatStatusPresentation";
 import type { CombatExchangeStrike } from "./sandbox/combat_exchange";
 
@@ -155,6 +154,32 @@ test("Orc's axe cannot show Stun before it reaches the victim; the engine still 
     await pending;
 });
 
+test("Deep Wounds starts over the projectile victim on contact with the damage, before the exchange finishes", async () => {
+    const f = fixture(() => {});
+    f.orc.getUnitProperties().abilities.push("Deep Wounds Level 2");
+    f.event.damage.deepWounds = [{ unitId: f.victim.getId(), power: 24 }];
+    const shown: string[] = [];
+    f.scene.combatVisuals.spawnDeepWoundsPop = (target: RenderableUnit, level: number) => {
+        expect(target).toBe(f.victim);
+        expect(level).toBe(2);
+        shown.push("wound");
+    };
+    f.scene.combatVisuals.showFloatingDamage = () => shown.push("damage");
+    f.scene.playReplayOneShot = (_unit: RenderableUnit, pose: string) => {
+        if (pose === "hit") shown.push("reaction");
+        return Promise.resolve();
+    };
+    const pending = f.play();
+    await flush();
+    expect(shown).toEqual([]);
+    f.contact();
+    await flush();
+    expect(shown).toEqual(["wound", "damage", "reaction"]);
+    f.land();
+    await pending;
+    expect(shown).toHaveLength(3);
+});
+
 test.each(["Blindness", "Freeze", "Paralysis", "Whirlpool"])("%s follows the same contact boundary", async (name) => {
     const f = fixture((unit) => {
         if (name === "Whirlpool") unit.getUnitProperties().applied_debuffs.push(name);
@@ -250,31 +275,17 @@ test("a replay presents its recorded disable at impact without applying it to th
     await pending;
 });
 
-test("Paralysis's persistent electric field appears at contact while the projectile is still returning", async () => {
+test("Paralysis's white wash appears at contact while the projectile is still returning", async () => {
     const f = fixture((unit) => unit.applyEffect(new EffectFactory().makeEffect("Paralysis")!));
-    const root = new Container();
-    roots.push(root);
-    const layer = new ParalysisStatusVfx({
-        getUnits: () => f.units,
-        getFrame: () => ({ x: 0, y: 0, width: 64, height: 80, zIndex: 4000 }),
-        isImpactPending: () => true,
-        attach: (node) => {
-            root.addChild(node);
-        },
-    });
     f.resolve();
-    layer.update(0.1);
-    expect(root.children).toHaveLength(0);
+    expect(f.victim.isParalysisWashShown()).toBe(false);
     const pending = f.play();
     await flush();
-    layer.update(0.1);
-    expect(root.children).toHaveLength(0);
+    expect(f.victim.isParalysisWashShown()).toBe(false);
     f.contact();
-    layer.update(0.1);
-    expect(root.children).toHaveLength(1);
+    expect(f.victim.isParalysisWashShown()).toBe(true);
     f.land();
     await pending;
-    layer.clear();
 });
 
 test("Hydra's shared shield waits for the absorb contact even if the animation lock drops", async () => {
@@ -380,6 +391,48 @@ test("Water Shield stays whole during the axe windup and flight and dissolves at
     expect(view.waterShieldBreakStartMs).toBeDefined();
     f.land();
     await pending;
+});
+
+test.each([
+    { name: "Fairy", faction: "Nature", radial: false },
+    { name: "Harpy", faction: "Might", radial: false },
+    { name: "Hydra", faction: "Chaos", radial: true },
+])("$name's recorded absorb spends Water Shield before the next snapshot", async ({ name, faction, radial }) => {
+    const f = fixture(() => {}, "Mermaid", "Might");
+    const attacker = f.make(name, faction, TeamVals.LEFT, f.orc.getPosition().x);
+    const target = radial
+        ? f.make("Squire", "Life", TeamVals.RIGHT, f.victim.getPosition().x + gs.getStep())
+        : f.victim;
+    f.units.set(attacker.getId(), attacker);
+    f.units.set(target.getId(), target);
+    f.victim.trySeedWaterShield();
+    Object.assign(f.event, { attackerId: attacker.getId(), targetId: target.getId(), attackType: "melee" });
+    f.event.damage.hits = radial ? [] : [{ amount: 0, unitsDied: 0 }];
+    f.event.damage.secondary = [
+        {
+            source: "water_shield",
+            unitId: f.victim.getId(),
+            position: f.victim.getPosition(),
+            amount: 20,
+            unitsDied: 0,
+        },
+    ];
+    const held = f.scene.beginCombatStatusPresentation({ type: "melee_attack" });
+    f.scene.deferConsumedShieldsUntilImpact([f.event], held);
+    f.scene.combatVisuals.showFloatingAbsorbed = (
+        _position: unknown,
+        _amount: number,
+        _direction: unknown,
+        _loss: unknown,
+        unit: RenderableUnit,
+    ) => unit.presentCombatBuffsAtImpact();
+    const plan = f.scene.buildCombatExchange(attacker, target, f.event, new Map(), new Set());
+    expect(f.victim.hasPresentedBuff("Water Shield")).toBe(true);
+    await f.scene.playCombatExchange(attacker, target, f.event, plan, () => {});
+    expect(f.victim.hasPresentedBuff("Water Shield")).toBe(false);
+    f.victim.trySeedWaterShield();
+    expect(f.victim.hasStatusBuff("Water Shield")).toBe(false);
+    expect(f.victim.getDisplayedAmount()).toBe(10);
 });
 
 test.each(["miss", "water shield"])("a first %s cannot reveal the second axe's Stun", async (first) => {

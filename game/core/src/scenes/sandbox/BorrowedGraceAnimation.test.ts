@@ -11,7 +11,15 @@ const cases = [
     ["Empower", "empower"],
     ["Made of Fire", "made_of_fire"],
     ["Battle Roar", "battle_roar"],
-    ["Blessing", undefined],
+    ["Blessing", "life_blessing"],
+    ["Spiritual Armor", "life_spiritual_armor"],
+    ["Courage", "satyr_courage"],
+    ["Helping Hand", "satyr_helping_hand"],
+    ["Fireforged Sword", "mage_fireforged"],
+    ["Wind Flow", "wind_flow"],
+    ["Armor Rune", "blacksmith_armor"],
+    ["Weapon Rune", "blacksmith_weapon"],
+    ["Wild Regeneration", undefined],
 ] as const;
 
 test.each(cases)("%s reveals its own effect on the current monk after the hand", (name, kind) => {
@@ -51,6 +59,7 @@ test.each(cases)("%s reveals its own effect on the current monk after the hand",
                 return Promise.resolve();
             },
         },
+        getCommonFlagPopLayer: () => ({ preload: () => undefined }),
         spawnCommonFlagPop: common,
         spawnBattleRoarPop: roar,
     });
@@ -63,10 +72,10 @@ test.each(cases)("%s reveals its own effect on the current monk after the hand",
     reveal();
     expect(rebuilt.flashBuffApplied).toHaveBeenCalledTimes(1);
     if (kind === "battle_roar") expect(roar).toHaveBeenCalledWith(rebuilt);
-    else if (kind === "ogre_riot" || kind === "ogre_magic_mirror")
-        expect(common).toHaveBeenCalledWith(rebuilt, kind, "combat", undefined, name);
-    else if (kind) expect(common).toHaveBeenCalledWith(rebuilt, kind);
-    else {
+    else if (kind) {
+        const caption = kind === "ogre_riot" || kind === "ogre_magic_mirror" ? name : undefined;
+        expect(common).toHaveBeenCalledWith(rebuilt, kind, "combat", undefined, caption, true);
+    } else {
         expect(common).not.toHaveBeenCalled();
         expect(roar).not.toHaveBeenCalled();
     }
@@ -75,7 +84,7 @@ test.each(cases)("%s reveals its own effect on the current monk after the hand",
 test.each(cases)("%s loads an icon only when no authored buff animation exists", async (name, kind) => {
     const victim = { getId: () => "enemy" },
         thief = { getId: () => "monk", isDead: () => false };
-    const spawn = mock(() => undefined);
+    const spawn = mock((_victim: unknown, _thief: unknown, _buff: string, _icon?: Promise<Texture | undefined>) => {});
     const texture = mock(async () => Texture.WHITE);
     const scene = Object.assign(Object.create(Sandbox.prototype), {
         combatVisuals: { spawnBorrowedGrace: spawn },
@@ -84,12 +93,13 @@ test.each(cases)("%s loads an icon only when no authored buff animation exists",
         waitForTexture: texture,
     });
     scene.showBorrowedGraceTransfer(victim, thief, name);
-    await Promise.resolve();
+    const [transfer] = spawn.mock.calls;
+    expect(transfer?.slice(0, 3)).toEqual([victim, thief, name]);
     if (kind) {
         expect(texture).not.toHaveBeenCalled();
-        expect(spawn).toHaveBeenCalledWith(victim, thief, name);
+        expect(transfer?.[3]).toBeUndefined();
     } else {
         expect(texture).toHaveBeenCalledTimes(1);
-        expect(spawn).toHaveBeenCalledWith(victim, thief, name, Texture.WHITE);
+        expect(await transfer?.[3]).toBe(Texture.WHITE);
     }
 });

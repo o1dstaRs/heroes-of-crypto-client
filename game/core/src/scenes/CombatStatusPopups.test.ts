@@ -1,4 +1,6 @@
 import { expect, mock, test } from "bun:test";
+import { Container, Text } from "pixi.js";
+import type { RenderableUnit } from "./RenderableUnit";
 import { CombatVisuals } from "./sandbox/CombatVisuals";
 import type { FlagPopKind } from "./sandbox/CommonFlagPops";
 import { Sandbox } from "./Sandbox";
@@ -41,11 +43,11 @@ test.each([
     "enchanted_skin",
     "madness",
     "lucky",
-    "miss",
     "resist",
     "heal",
     "absorb",
     "wild_regeneration",
+    "absolving_arrow",
 ] as const)("combat does not load or draw the %s badge; an explicit lab preview can still show it", (kind) => {
     const f = fixture();
     f.visuals.prepareCommonFlagPop(kind);
@@ -56,11 +58,75 @@ test.each([
     expect(f.calls).toEqual([`preload:${kind}`, `spawn:${kind}`]);
 });
 
+test("a recorded miss shows one caption above the target and starts its body fade", async () => {
+    const f = fixture();
+    const world = new Container();
+    const playMissStealth = mock(() => undefined);
+    const playDodgeAnimation = mock(() => undefined);
+    const unit = Object.assign(f.unit, { playMissStealth, playDodgeAnimation, hasAnimationState: () => true });
+    const visuals = new CombatVisuals({
+        ...f.visuals.context,
+        legacyEffectsEnabled: true,
+        attachToWorldRoot: (cue: Container) => world.addChild(cue),
+    });
+    try {
+        visuals.showMissLabel({ x: 100, y: 100 }, undefined, unit as unknown as RenderableUnit);
+        await Promise.resolve();
+        expect(playMissStealth).toHaveBeenCalledTimes(1);
+        expect(playDodgeAnimation).not.toHaveBeenCalled();
+        expect(world.children).toHaveLength(1);
+        const [cue] = world.children;
+        expect(cue.children.map((child) => child.label)).toEqual(["effect-caption"]);
+        expect((cue.getChildByLabel("effect-name:Miss", true) as Text).text).toBe("Miss");
+        expect(cue.x).toBeCloseTo(100);
+        expect(cue.y).toBeGreaterThan(200);
+    } finally {
+        world.destroy({ children: true });
+    }
+});
+
 test("the explicit Craft cast cue is retained in combat", () => {
     const f = fixture();
     f.visuals.prepareCommonFlagPop("blacksmith_craft");
     f.visuals.spawnCommonFlagPop(f.unit, "blacksmith_craft");
     expect(f.calls).toEqual(["preload:blacksmith_craft", "spawn:blacksmith_craft"]);
+});
+
+test("Triumphant Roar plays once on each living recipient per attack and can play again on a later kill", () => {
+    const unit = (dead = false) => ({ isDead: () => dead, flashBuffApplied: mock(() => undefined) });
+    const cyclops = unit(),
+        ally = unit(),
+        fallen = unit(true);
+    const units = new Map([
+        ["cyclops", cyclops],
+        ["ally", ally],
+        ["fallen", fallen],
+    ]);
+    const spawnCommonFlagPop = mock(() => undefined);
+    const scene = Object.assign(Object.create(Sandbox.prototype), {
+        unitsHolder: { getAllUnits: () => units },
+        combatVisuals: { spawnCommonFlagPop },
+        preparePyreDeaths: () => undefined,
+        clearSandboxPremiumGuidance: () => undefined,
+        refreshVisibleStateIfNeeded: () => undefined,
+        updateLiveFightStats: () => undefined,
+        reconcileEffectVisuals: () => undefined,
+        flushPendingReplayRecords: () => undefined,
+    });
+    const rally = (unitId: string) => ({ unitId, name: "Triumphant Roar", kind: "buff" });
+
+    scene.applyTurnEngineEvents(
+        [{ type: "effects_applied", applications: [rally("cyclops"), rally("ally"), rally("ally"), rally("fallen")] }],
+        units,
+    );
+    expect(spawnCommonFlagPop).toHaveBeenCalledTimes(2);
+    expect(spawnCommonFlagPop).toHaveBeenCalledWith(cyclops, "triumphant_roar");
+    expect(spawnCommonFlagPop).toHaveBeenCalledWith(ally, "triumphant_roar");
+    expect(fallen.flashBuffApplied).not.toHaveBeenCalled();
+
+    scene.applyTurnEngineEvents([{ type: "effects_applied", applications: [rally("ally")] }], units);
+    expect(ally.flashBuffApplied).toHaveBeenCalledTimes(2);
+    expect(spawnCommonFlagPop).toHaveBeenCalledTimes(3);
 });
 
 test.each([
@@ -92,7 +158,7 @@ test.each([
     "miner",
     "unicorn_blindness",
     "made_of_fire",
-    "absolving_arrow",
+    "triumphant_roar",
     "blacksmith_armor",
     "blacksmith_weapon",
     "blacksmith_double_punch",

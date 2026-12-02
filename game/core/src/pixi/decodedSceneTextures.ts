@@ -27,13 +27,13 @@ interface HalvingWorkerClient {
 }
 
 /**
- * One lazily started worker for the half-size atlases (see atlasHalvingWorker.ts for why). If it
- * cannot start or dies, every pending and later request rejects and the parser resamples in place.
+ * One lazily started worker for decoding and resampling atlases. If it cannot start or dies,
+ * every pending and later request rejects and the caller falls back to an in-place decode.
  */
 let halvingWorker: HalvingWorkerClient | null | undefined;
 const getHalvingWorker = (): HalvingWorkerClient | null => {
     if (halvingWorker !== undefined) return halvingWorker;
-    if (typeof Worker === "undefined") return (halvingWorker = null);
+    if (typeof window === "undefined" || typeof Worker === "undefined") return (halvingWorker = null);
     let worker: Worker;
     try {
         worker = new Worker(new URL("./atlasHalvingWorker.ts", import.meta.url), { type: "module" });
@@ -58,17 +58,39 @@ const getHalvingWorker = (): HalvingWorkerClient | null => {
         if ("bitmap" in event.data) request.resolve(event.data.bitmap);
         else request.reject(new Error(event.data.error));
     };
-    worker.onerror = () => failAll("Atlas halving worker failed");
+    worker.onerror = () => failAll("Atlas bitmap worker failed");
+    worker.onmessageerror = () => failAll("Atlas bitmap worker returned an unreadable result");
     halvingWorker = {
         scale: (blob, options, factor) =>
             new Promise<ImageBitmap>((resolve, reject) => {
                 const id = nextId++;
                 pending.set(id, { resolve, reject });
-                worker.postMessage({ id, blob, options, factor });
+                try {
+                    worker.postMessage({ id, blob, options, factor });
+                } catch (error) {
+                    pending.delete(id);
+                    reject(error);
+                }
             }),
     };
     return halvingWorker;
 };
+
+const decodeInAtlasWorker = (blob: Blob, options: ImageBitmapOptions, factor: number): Promise<ImageBitmap> => {
+    const worker = getHalvingWorker();
+    return worker ? worker.scale(blob, options, factor) : Promise.reject(new Error("No atlas bitmap worker"));
+};
+
+/** WebKit can decode a WebP on the caller's thread even when createImageBitmap returns a promise. */
+export function decodeAtlasBitmap(blob: Blob, options: ImageBitmapOptions, signal?: AbortSignal): Promise<ImageBitmap> {
+    signal?.throwIfAborted();
+    const worker = getHalvingWorker();
+    if (!worker) return createImageBitmap(blob, options);
+    return worker.scale(blob, options, 1).catch(() => {
+        signal?.throwIfAborted();
+        return createImageBitmap(blob, options);
+    });
+}
 
 const browserPlatform: DecodePlatform = {
     async fetchBlob(url) {
@@ -76,7 +98,7 @@ const browserPlatform: DecodePlatform = {
         if (!response.ok) throw new Error(`Scene texture request failed: ${response.status}`);
         return response.blob();
     },
-    decode: (blob, options) => createImageBitmap(blob, options),
+    decode: decodeAtlasBitmap,
     resize: async (bitmap, width, height) => {
         try {
             return await createImageBitmap(bitmap, { resizeWidth: width, resizeHeight: height, resizeQuality: "high" });
@@ -94,15 +116,39 @@ const browserPlatform: DecodePlatform = {
             return createImageBitmap(canvas);
         }
     },
-    decodeScaled: (blob, options, factor) => {
-        const worker = getHalvingWorker();
-        return worker ? worker.scale(blob, options, factor) : Promise.reject(new Error("No atlas halving worker"));
-    },
+    decodeScaled: decodeInAtlasWorker,
     supported: () => typeof createImageBitmap === "function",
     fallback: (url, asset, loader) => loadTextures.load!<Texture>(url, asset, loader),
 };
 
 const assetPath = (url: string): string => new URL(url, "https://scene.invalid").pathname;
+
+/** Pixel width from a WebP header (lossy, lossless or extended), or undefined for anything else. */
+export function webpWidthFromHeader(header: Uint8Array): number | undefined {
+    if (header.length < 30) return undefined;
+    const tag = (offset: number) => String.fromCharCode(...header.subarray(offset, offset + 4));
+    if (tag(0) !== "RIFF" || tag(8) !== "WEBP") return undefined;
+    switch (tag(12)) {
+        case "VP8X":
+            return 1 + (header[24] | (header[25] << 8) | (header[26] << 16));
+        case "VP8L":
+            return header[20] === 0x2f ? 1 + ((header[21] | (header[22] << 8)) & 0x3fff) : undefined;
+        case "VP8 ":
+            return header[23] === 0x9d && header[24] === 0x01 && header[25] === 0x2a
+                ? (header[26] | (header[27] << 8)) & 0x3fff
+                : undefined;
+        default:
+            return undefined;
+    }
+}
+
+const webpWidth = async (blob: Blob): Promise<number | undefined> => {
+    try {
+        return webpWidthFromHeader(new Uint8Array(await blob.slice(0, 30).arrayBuffer()));
+    } catch {
+        return undefined;
+    }
+};
 
 /** Decode before publishing to Pixi's cache, so the first draw does not synchronously decode a WebP. */
 export function createDecodedSceneTextureParser(
@@ -112,9 +158,10 @@ export function createDecodedSceneTextureParser(
     halve: (url: string) => boolean = () => false,
     /**
      * Atlases the release ships halved although their code slices fixed full-size pixels: restore the
-     * authored size before upload, so only the download shrinks.
+     * authored size before upload, so only the download shrinks. Asked with the downloaded file's width
+     * (from its WebP header, when readable) so an authored full-size file is never doubled.
      */
-    restoreFullSize: (url: string) => boolean = () => false,
+    restoreFullSize: (url: string, shippedWidth?: number) => boolean = () => false,
 ): LoaderParser<Texture> {
     const paths = new Set(urls.map(assetPath));
     let decodeTail = Promise.resolve();
@@ -135,9 +182,10 @@ export function createDecodedSceneTextureParser(
                 const decodeOptions: ImageBitmapOptions = {
                     premultiplyAlpha: asset.data?.alphaMode === "premultiplied-alpha" ? "none" : "premultiply",
                 };
+                const restore = !halve(url) && restoreFullSize(url) && restoreFullSize(url, await webpWidth(blob));
                 bitmap = await previous
                     .then(async () => {
-                        const factor = halve(url) ? 0.5 : restoreFullSize(url) ? 2 : 1;
+                        const factor = halve(url) ? 0.5 : restore ? 2 : 1;
                         if (factor !== 1 && platform.decodeScaled) {
                             try {
                                 return await platform.decodeScaled(blob, decodeOptions, factor);

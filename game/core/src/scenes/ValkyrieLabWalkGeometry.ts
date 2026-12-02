@@ -135,13 +135,7 @@ void main() {
     vTextureCoord = aPosition * uOutputFrame.zw * uInputSize.zw;
     vBodyCoord = (uBodyMatrix * vec3(vTextureCoord, 1.0)).xy;
 }`;
-const fragment = /* glsl */ `
-in vec2 vTextureCoord;
-in vec2 vBodyCoord;
-out vec4 finalColor;
-uniform sampler2D uTexture;
-uniform mat3 uInputMatrix;
-uniform vec4 uInputClamp;
+export const VALKYRIE_WALK_LIMBS_GLSL = /* glsl */ `
 uniform vec4 uFarThigh;
 uniform vec4 uFarShin;
 uniform vec4 uNearThigh;
@@ -172,8 +166,7 @@ float bootShift(vec2 p, vec4 bounds) {
         * (1.0 - smoothstep(bounds.w, bounds.w + 6.0, p.y));
     return (p.x - (bounds.x + bounds.z) * 0.5) * (1.0 / 0.84 - 1.0) * weight;
 }
-void main() {
-    vec2 p = vBodyCoord * 512.0;
+vec2 valkyrieWalkLimbSource(vec2 p) {
     vec2 delta = vec2(0.0);
     float total = 0.0;
     narrow(p, uFarThigh, 17.0, uLegWidth, delta, total);
@@ -185,9 +178,38 @@ void main() {
     narrow(p, uTorso, 28.0, 0.95, delta, total);
     vec2 source = p + delta / max(1.0, total);
     source.x += bootShift(p, uFarBoot) + bootShift(p, uNearBoot);
+    return source;
+}`;
+const fragment = /* glsl */ `
+in vec2 vTextureCoord;
+in vec2 vBodyCoord;
+out vec4 finalColor;
+uniform sampler2D uTexture;
+uniform mat3 uInputMatrix;
+uniform vec4 uInputClamp;
+${VALKYRIE_WALK_LIMBS_GLSL}
+void main() {
+    vec2 source = valkyrieWalkLimbSource(vBodyCoord * 512.0);
     vec2 uv = (uInputMatrix * vec3(source / 512.0, 1.0)).xy;
     finalColor = texture(uTexture, clamp(uv, uInputClamp.xy, uInputClamp.zw));
 }`;
+
+const walkPoses = VALKYRIE_LAB_LIMBS.map((bones, frame) => {
+    const boots = VALKYRIE_LAB_BOOTS[frame];
+    if (!bones || !boots) return undefined;
+    const [uFarThigh, uFarShin, uNearThigh, uNearShin, uUpperArm, uForearm] = bones;
+    const [uFarBoot, uNearBoot] = boots;
+    const uTorso = [
+        uUpperArm[0] + 21,
+        uUpperArm[1] - 1,
+        (uFarThigh[0] + uNearThigh[0]) / 2,
+        (uFarThigh[1] + uNearThigh[1]) / 2 - 15,
+    ];
+    return { uFarThigh, uFarShin, uNearThigh, uNearShin, uUpperArm, uForearm, uFarBoot, uNearBoot, uTorso };
+});
+
+export const valkyrieWalkPose = (frame: number) => walkPoses[frame];
+
 class ValkyrieLimbFilter extends Filter {
     public constructor(private readonly sprite: Sprite) {
         super({
@@ -213,23 +235,11 @@ class ValkyrieLimbFilter extends Filter {
         });
     }
     public update(frame: number): void {
-        const bones = VALKYRIE_LAB_LIMBS[frame];
-        if (!bones) return;
+        const pose = valkyrieWalkPose(frame);
+        if (!pose) return;
         const uniforms = this.resources.limbs.uniforms;
-        ["uFarThigh", "uFarShin", "uNearThigh", "uNearShin", "uUpperArm", "uForearm"].forEach((key, i) =>
-            uniforms[key].set(bones[i]),
-        );
+        for (const [name, coordinates] of Object.entries(pose)) uniforms[name].set(coordinates);
         uniforms.uLegWidth = valkyrieLimbWidth(frame);
-        const boots = VALKYRIE_LAB_BOOTS[frame]!;
-        uniforms.uFarBoot.set(boots[0]);
-        uniforms.uNearBoot.set(boots[1]);
-        // Shoulder and hips derive from the same measured pose, so the torso follows the lean.
-        uniforms.uTorso.set([
-            bones[4][0] + 21,
-            bones[4][1] - 1,
-            (bones[0][0] + bones[2][0]) / 2,
-            (bones[0][1] + bones[2][1]) / 2 - 15,
-        ]);
     }
     public override apply(...args: Parameters<Filter["apply"]>): void {
         const uniforms = this.resources.limbs.uniforms;

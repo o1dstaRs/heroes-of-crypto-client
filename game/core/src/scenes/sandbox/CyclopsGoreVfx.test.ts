@@ -59,7 +59,7 @@ test("thousands of alpha-masked particles share immutable GPU buffers across vic
         f.effect.update(0.12);
         expect(f.particles().geometry.getBuffer("aPosition").data).toBe(data);
         expect(update).not.toHaveBeenCalled();
-        expect(f.particles().shader!.resources.goreUniforms.uniforms.uTime).toBe(0.12);
+        expect(f.particles().shader!.resources.goreUniforms.uniforms.uTime).toBeCloseTo(0.132);
     } finally {
         f.cleanup();
     }
@@ -137,7 +137,7 @@ test("invalid poses do no work and invalid time steps cannot poison the animatio
         f.effect.update(-10);
         expect(f.particles().shader!.resources.goreUniforms.uniforms.uTime).toBe(0);
         f.effect.update(0.25);
-        expect(f.particles().shader!.resources.goreUniforms.uniforms.uTime).toBe(0.25);
+        expect(f.particles().shader!.resources.goreUniforms.uniforms.uTime).toBeCloseTo(0.275);
     } finally {
         f.cleanup();
     }

@@ -117,6 +117,7 @@ const spellIconOverrides: Readonly<Record<string, string>> = {
     "System:Arrows Wingshield Blessing": "/assets/images/units/abilities/arrows_wingshield_aura_256.webp",
     "System:Rallying Volley Blessing": "/assets/images/units/abilities/rallying_volley_blessing_256.webp",
     "System:Sharpened Weapons Blessing": "/assets/images/units/abilities/sharpened_weapons_aura_256.webp",
+    "System:Triumphant Roar": "/assets/images/units/abilities/triumphant_roar_256.webp",
 };
 
 const damageSpells = new Set([
@@ -181,6 +182,7 @@ const appliedBySources: Record<string, string[]> = {
     "Made of Fire": ["Made of Fire"],
     "Water Shield": ["Water Shield"],
     "Wild Regeneration": ["Wild Regeneration"],
+    "Triumphant Roar": ["Triumphant Roar"],
     Hidden: ["Disguise Aura"],
     Visible: ["Disguise Aura"],
     Curse: ["Spit Ball"],
@@ -216,6 +218,7 @@ const resolvedDescriptions: Record<string, string> = {
         "Restores an allied stack with losses — the Angel's own included, never a Mechanism unit such as the Tsar Cannon — by up to 1.5× the Angel stack's total maximum health: the wounded creature first, then fallen ones, never more than died. One use per fight, shared with the Angel's own self-resurrection.",
     "System:Rallying Volley Blessing":
         "All allied ranged units gain +{} shots once per fight at any distance. This bonus does not stack across carriers, is unaffected by stack power or Aura Range, and does not refill spent shots.",
+    "System:Triumphant Roar": "All surviving allied stacks gain +1 Attack for each enemy stack the Cyclops destroys.",
     "Chaos:Fire Strike":
         "Sends a small fireball at an enemy in line of sight. Deals {} damage for every creature alive in the caster's stack, ignores armor, and is cut by magic resistance. Stack power does not change the damage — it only gates the cast.",
     "Chaos:Fireball":
@@ -311,6 +314,8 @@ const descriptionsRu: Record<string, string> = {
         "Огненные атаки блокируются, не расходуя благословение.\nПервое другое попадание полностью поглощается, после чего все союзные кольца исчезают. Атаки Water Element и магия воды игнорируют поглощение, наносят урон и также снимают все кольца. Действует до разрушения.",
     "System:Water Shield":
         "Полностью поглощает первую входящую атаку в бою (0 полученного урона), после чего разрушается.",
+    "System:Triumphant Roar":
+        "Все выжившие союзные отряды получают +1 к атаке за каждый вражеский отряд, который уничтожил циклоп.",
     "System:Visible": "Юнит полностью видим для вражеской команды.",
     "System:Hidden": "Юнит не может быть выбран целью вражеской командой.",
     "Life:Heal":
@@ -330,15 +335,16 @@ const descriptionsRu: Record<string, string> = {
     "Chaos:Smoke":
         "Бросает облако дыма 3x3 на свободные клетки в любой точке поля боя.\nЛюбая дальняя атака (с обеих сторон), траектория которой пересекает задымленную клетку, наносит ВДВОЕ меньше урона (делитель дальности удваивается: полный → 1/2, 1/2 → 1/4).\nСущество, вставшее на задымленную клетку, рассеивает дым с этой клетки.",
     "Chaos:Misfortune":
-        "Снижает удачу пораженного юнита до минимума. Цель с бафом удачи (Luck Blessing, Clover of Fortune) вместо этого обнуляется.",
+        "Снижает удачу цели до −10, даже если у неё есть только Cursed Ward. Luck Blessing или Clover of Fortune устанавливает удачу цели в 0.",
     "Chaos:Fireforged Sword":
         "Атаки союзника поджигают цель на {}% нанесённого урона.\nЭто огненный урон: броня его не останавливает, сопротивление магии снижает.\nПо водным существам — на 50% больше, огненные существа невосприимчивы.",
     "Chaos:Mass Magic Mirror":
         "Отражает {}% полученного магического урона обратно в атакующего.\nДаёт {}% шанс отразить любой дебафф.",
     "Death:Sadness": "Мораль пораженного юнита падает до минимума.",
     "Death:Quagmire": "Дистанция перемещения юнита снижена на 25%.",
-    "Death:Gravebound": "Призрачные цепи снижают дистанцию перемещения юнита на 25%.",
-    "Death:Hamstrung": "Дистанция перемещения летающего юнита снижена на 30%.",
+    "Death:Gravebound":
+        "Призрачные цепи снижают дистанцию перемещения юнита на 25%.\nЛетающий юнит не может летать и ходит.",
+    "Death:Hamstrung": "Летающий юнит не может летать и ходит, а его дистанция перемещения снижена на 30%.",
     "Death:Weakening Beam": "Базовая броня юнита снижена на 24%.",
     "Death:Weakness": "Базовая атака юнита снижена на 30%.",
     "Chaos:Fire Strike":
@@ -389,8 +395,11 @@ function englishDescription(book: SpellBook, raw: RawSpell): string {
 
 function russianDescription(book: SpellBook, raw: RawSpell, english: string): string {
     // Like the English, a "{}" takes the spell's power, so a rebalance reaches both languages.
-    return descriptionsRu[`${book}:${raw.name}`]?.replace(/\{\}/g, String(raw.power)) ?? english;
+    return russianSpellTemplate(book, raw.name)?.replace(/\{\}/g, String(raw.power)) ?? english;
 }
+
+export const russianSpellTemplate = (book: string, name: string): string | undefined =>
+    descriptionsRu[`${book}:${name}`];
 
 function spellPolarity(raw: RawSpell): SpellPolarity {
     if (damageSpells.has(raw.name)) {

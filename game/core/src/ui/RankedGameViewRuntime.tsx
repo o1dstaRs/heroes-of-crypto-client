@@ -75,7 +75,7 @@ import type { PlayAction, PlaySnapshot, PlayUnitState } from "../api/play_protoc
 import type { SceneGameActionTransport, SceneGameActionTransportOptions } from "../game_action_transport";
 import { axiosMMInstance, endpoints } from "../api/axios";
 import { images } from "../generated/image_imports";
-import { t, useTranslation } from "../i18n/i18n";
+import { t, tf, useTranslation } from "../i18n/i18n";
 import { usePixiManager } from "../pixi/PixiGameManager";
 import { shortcutLetter } from "../utils/shortcutLetter";
 import type { SceneEntry } from "../pixi/PixiScene";
@@ -127,14 +127,22 @@ import { SynergySlots } from "./RightSideBar/SynergySlots";
 import { UpNextOverlay } from "./UpNextOverlay";
 import { SeatAiControlNotice, aiBadgeLeft } from "./AiControlBadge";
 import { NextLapHazardBadge } from "./NextLapHazardBadge";
+import { SandboxPlacementHint } from "./SandboxPlacementHint";
 import { ExitReplayBadge } from "./ExitReplayBadge";
+import { ReplayLoadingCover } from "./ReplayLoadingCover";
 import { CreaturePortraitImage } from "./CreaturePortraitImage";
 import { UNIT_ID_TO_NAME } from "./unit_ui_constants";
 import { ButtonProvider } from "./context/ButtonContext";
 import { GameCornerExitButton, GameCornerSlot } from "./GameCornerExit";
 import { registerBattleSystemControls } from "./social/systemControlsMode";
 import { startVisibleInterval } from "./visibleInterval";
-import { isOlderRankedSnapshot, playMissingRankedSnapshotRecords, waitForRankedPlayback } from "./rankedSnapshotSync";
+import {
+    enqueueRankedRecordPlayback,
+    isOlderRankedSnapshot,
+    playMissingRankedSnapshotRecords,
+    waitForRankedPlayback,
+    type RankedRecordPlayback,
+} from "./rankedSnapshotSync";
 import { eventStreamRetryDelayMs } from "./eventStreamRetry";
 import { RankedActionQueue, submitRankedHeartbeat } from "./rankedActionQueue";
 import { dragObserverPanelOffset, type PanelOffset } from "./observerPanelDrag";
@@ -166,6 +174,7 @@ import {
     hocSpinnerSx,
 } from "./hocTheme";
 import {
+    acceptedActionSound,
     hasOffGridSubmitCell,
     placementActionSkipsSubmitSpinner,
     playerFacingRejection,
@@ -175,6 +184,7 @@ import {
     shouldPlayAuthoritativeAction,
     shouldRecoverRejectedMoveFollowUp,
 } from "./rankedActionResponse";
+import { playGameSound } from "./audio/gameSounds";
 import {
     isRankedBoardPlacementStage,
     observerPlacementRosterIds,
@@ -356,6 +366,8 @@ export const RankedGameView: React.FC<Props> = ({
     // and only while playback is running, so a finished replay does not pin the fight chrome on afterwards.
     const [replayFightVisible, setReplayFightVisible] = useState(false);
     const [busy, setBusy] = useState(false);
+    // Up from the moment a replay is asked for until its opening board stands with its art loaded.
+    const [replayCoverVisible, setReplayCoverVisible] = useState(!!replayOnly);
     const [status, setStatus] = useState(replayOnly ? "Loading replay" : "Connecting");
     const [error, setError] = useState("");
     // The game no longer exists on the server (cleaned up on restart, or a DB lookup failed → the API
@@ -385,35 +397,35 @@ export const RankedGameView: React.FC<Props> = ({
             return;
         }
         const fp = FightStateManager.getInstance().getFightProperties();
-        const syncTeam = (team: TeamType, side: "lower" | "upper"): void => {
+        const syncTeam = (team: TeamType, side: "left" | "right"): void => {
             const s = snapshot;
             fp.setDoctrinePerTeam(
                 team,
-                ((side === "lower" ? s.leftDoctrine : s.rightDoctrine) ||
+                ((side === "left" ? s.leftDoctrine : s.rightDoctrine) ||
                     Doctrine.Doctrine.NO_DOCTRINE) as Doctrine.Doctrine,
             );
             fp.setArtifactPerTeam(
                 team,
                 Artifact.ArtifactTier.TIER_1,
-                (side === "lower" ? s.leftArtifactTier1 : s.rightArtifactTier1) ?? 0,
+                (side === "left" ? s.leftArtifactTier1 : s.rightArtifactTier1) ?? 0,
             );
             fp.setArtifactPerTeam(
                 team,
                 Artifact.ArtifactTier.TIER_2,
-                (side === "lower" ? s.leftArtifactTier2 : s.rightArtifactTier2) ?? 0,
+                (side === "left" ? s.leftArtifactTier2 : s.rightArtifactTier2) ?? 0,
             );
             const aug = (kind: Augment.AugmentType["type"], v: number | undefined): void => {
                 fp.setAugmentPerTeam(team, { type: kind, value: v ?? 0 } as Augment.AugmentType);
             };
-            aug("Placement", side === "lower" ? s.leftAugmentPlacement : s.rightAugmentPlacement);
-            aug("Armor", side === "lower" ? s.leftAugmentArmor : s.rightAugmentArmor);
-            aug("Might", side === "lower" ? s.leftAugmentMight : s.rightAugmentMight);
-            aug("Empower", side === "lower" ? s.leftAugmentEmpower : s.rightAugmentEmpower);
-            aug("Sniper", side === "lower" ? s.leftAugmentSniper : s.rightAugmentSniper);
-            aug("Movement", side === "lower" ? s.leftAugmentMovement : s.rightAugmentMovement);
+            aug("Placement", side === "left" ? s.leftAugmentPlacement : s.rightAugmentPlacement);
+            aug("Armor", side === "left" ? s.leftAugmentArmor : s.rightAugmentArmor);
+            aug("Might", side === "left" ? s.leftAugmentMight : s.rightAugmentMight);
+            aug("Empower", side === "left" ? s.leftAugmentEmpower : s.rightAugmentEmpower);
+            aug("Sniper", side === "left" ? s.leftAugmentSniper : s.rightAugmentSniper);
+            aug("Movement", side === "left" ? s.leftAugmentMovement : s.rightAugmentMovement);
         };
-        syncTeam(TeamVals.LEFT, "lower");
-        syncTeam(TeamVals.RIGHT, "upper");
+        syncTeam(TeamVals.LEFT, "left");
+        syncTeam(TeamVals.RIGHT, "right");
         synergyGameIdRef.current = syncRankedSnapshotSynergies(fp, snapshot, synergyGameIdRef.current);
     }, [snapshot]);
 
@@ -440,9 +452,8 @@ export const RankedGameView: React.FC<Props> = ({
     const rejectionStreakRef = useRef<{ key: string; count: number }>({ key: "", count: 0 });
     // Timestamp (ms) when pendingTurnResolutionRef was last raised — used to auto-expire a stuck gate.
     const pendingTurnResolutionSinceRef = useRef(0);
-    const pendingAuthoritativeRecordsRef = useRef(new Map<number, PendingAuthoritativePlayback>());
-    const playedAuthoritativeSequencesRef = useRef(new Set<number>());
-    const authoritativePlaybackQueueRef = useRef<Promise<void>>(Promise.resolve());
+    const pendingAuthoritativeRecords = useRef(new Map<number, PendingAuthoritativePlayback>()).current;
+    const authoritativePlayback = useRef<RankedRecordPlayback>({ tail: Promise.resolve(), records: new Map() }).current;
     // True when the current snapshot's board changes were already animated by playing the
     // matching authoritative action record — tells the scene to skip the full rebuild.
     const skipBoardRebuildRef = useRef(false);
@@ -488,7 +499,7 @@ export const RankedGameView: React.FC<Props> = ({
             entry: PlaySnapshot["journalTail"][number] | undefined,
             options: { stateAfterSnapshot?: PlaySnapshot } = {},
         ) => {
-            if (!entry || playedAuthoritativeSequencesRef.current.has(entry.sequence)) {
+            if (!entry || authoritativePlayback.records.has(entry.sequence)) {
                 return;
             }
             const record = parseRankedReplayAction(entry);
@@ -501,17 +512,17 @@ export const RankedGameView: React.FC<Props> = ({
             ) {
                 return;
             }
-            pendingAuthoritativeRecordsRef.current.set(record.sequence, {
+            pendingAuthoritativeRecords.set(record.sequence, {
                 record,
                 stateAfterSnapshot: options.stateAfterSnapshot,
             });
         },
-        [],
+        [authoritativePlayback, pendingAuthoritativeRecords],
     );
 
     const waitForAuthoritativePlayback = useCallback(async (): Promise<void> => {
-        await waitForRankedPlayback(() => authoritativePlaybackQueueRef.current);
-    }, []);
+        await waitForRankedPlayback(() => authoritativePlayback.tail);
+    }, [authoritativePlayback]);
 
     const playAuthoritativeRecordData = useCallback(
         async (record: RankedReplayActionRecord, stateAfterSnapshot?: PlaySnapshot): Promise<boolean> => {
@@ -521,15 +532,8 @@ export const RankedGameView: React.FC<Props> = ({
             if (!shouldPlayAuthoritativeAction(record.action)) {
                 return false;
             }
-            // Already animated by the other delivery channel. An own action is delivered TWICE — once
-            // via the SSE stream (which plays the walk first) and once on the submit HTTP response. The
-            // response must treat this as PLAYED (return true), otherwise its caller applies the snapshot
-            // with skipBoardRebuild=false and the resulting full board rebuild teleports the just-walked
-            // unit onto its destination — the "no move animation, then it appears there" bug, seen only
-            // for the local (attacking) team because the opponent's moves arrive on SSE alone.
-            if (playedAuthoritativeSequencesRef.current.has(record.sequence)) {
-                return true;
-            }
+            const existingPlayback = authoritativePlayback.records.get(record.sequence);
+            if (existingPlayback) return existingPlayback;
             if (
                 !record.events.length ||
                 (!canPlayAuthoritativeRecord(record.action, snapshotRef.current) &&
@@ -538,30 +542,17 @@ export const RankedGameView: React.FC<Props> = ({
                 return false;
             }
 
-            playedAuthoritativeSequencesRef.current.add(record.sequence);
-            pendingAuthoritativeRecordsRef.current.delete(record.sequence);
-            let didPlay = false;
-            authoritativePlaybackQueueRef.current = authoritativePlaybackQueueRef.current
-                .catch(() => undefined)
-                .then(async () => {
-                    didPlay = await manager.PlayAuthoritativeActionRecord(
-                        record.action,
-                        record.events,
-                        stateAfterSnapshot ? toSceneSnapshot(stateAfterSnapshot) : undefined,
-                    );
-                });
-            try {
-                await authoritativePlaybackQueueRef.current;
-            } catch {
-                playedAuthoritativeSequencesRef.current.delete(record.sequence);
-                return false;
-            }
-            if (!didPlay) {
-                playedAuthoritativeSequencesRef.current.delete(record.sequence);
-            }
-            return didPlay;
+            pendingAuthoritativeRecords.delete(record.sequence);
+            return enqueueRankedRecordPlayback(authoritativePlayback, record.sequence, () =>
+                manager.PlayAuthoritativeActionRecord(
+                    record.action,
+                    record.events,
+                    stateAfterSnapshot ? toSceneSnapshot(stateAfterSnapshot) : undefined,
+                    record.sequence,
+                ),
+            );
         },
-        [manager, pixiReady, toSceneSnapshot],
+        [authoritativePlayback, manager, pendingAuthoritativeRecords, pixiReady, toSceneSnapshot],
     );
     const playAuthoritativeRecord = useCallback(
         async (
@@ -581,7 +572,7 @@ export const RankedGameView: React.FC<Props> = ({
     );
     const drainPendingAuthoritativeRecords = useCallback(
         async (stateAfterSnapshot: PlaySnapshot): Promise<boolean> => {
-            const pending = [...pendingAuthoritativeRecordsRef.current.entries()]
+            const pending = [...pendingAuthoritativeRecords.entries()]
                 .filter(([sequence]) => sequence <= stateAfterSnapshot.latestSequence)
                 .sort(([a], [b]) => a - b);
             let playedAny = false;
@@ -591,28 +582,36 @@ export const RankedGameView: React.FC<Props> = ({
                     pendingRecord.stateAfterSnapshot ??
                         (sequence === stateAfterSnapshot.latestSequence ? stateAfterSnapshot : undefined),
                 );
-                pendingAuthoritativeRecordsRef.current.delete(sequence);
+                pendingAuthoritativeRecords.delete(sequence);
                 playedAny ||= played;
             }
             return playedAny;
         },
-        [playAuthoritativeRecordData],
+        [pendingAuthoritativeRecords, playAuthoritativeRecordData],
     );
 
     const reconcileLiveSnapshot = useCallback(
-        async (nextSnapshot: PlaySnapshot, options?: { skipBoardRebuild?: boolean; forceBoardRebuild?: boolean }) => {
-            // Polls, reconnect snapshots and HTTP responses can beat the action delivery channel.
-            // Present missing journal entries before hydration makes their sequence look already played.
+        async (
+            nextSnapshot: PlaySnapshot,
+            options?: { journalEntry?: PlaySnapshot["journalTail"][number]; forceBoardRebuild?: boolean },
+        ) => {
+            // An attached action can arrive ahead of its predecessors. Queue it with the missing
+            // journal entries so a lap transition cannot run before the action that ended the lap.
             await waitForAuthoritativePlayback();
+            if (nextSnapshot.gameId !== gameId || isOlderRankedSnapshot(nextSnapshot, snapshotRef.current)) return;
             const presented = await playMissingRankedSnapshotRecords(
                 nextSnapshot,
                 snapshotRef.current,
                 playAuthoritativeRecord,
+                options?.journalEntry,
             );
+            if (!presented && options?.journalEntry?.sequence === nextSnapshot.latestSequence) {
+                rememberAuthoritativeRecord(options.journalEntry, { stateAfterSnapshot: nextSnapshot });
+            }
             await waitForAuthoritativePlayback();
-            applySnapshot(nextSnapshot, { ...options, skipBoardRebuild: !!options?.skipBoardRebuild || presented });
+            applySnapshot(nextSnapshot, { forceBoardRebuild: options?.forceBoardRebuild, skipBoardRebuild: presented });
         },
-        [applySnapshot, playAuthoritativeRecord, waitForAuthoritativePlayback],
+        [applySnapshot, gameId, playAuthoritativeRecord, rememberAuthoritativeRecord, waitForAuthoritativePlayback],
     );
     const refreshSnapshot = useCallback(async () => {
         const nextSnapshot = await fetchRankedPlaySnapshot(gameId);
@@ -665,13 +664,7 @@ export const RankedGameView: React.FC<Props> = ({
         if (!snapshot || !pixiReady) {
             return;
         }
-        // Replay page, mid-playback: the sandbox replay engine owns the scene. This effect's `snapshot`
-        // is still the PRE-FIGHT one it was seeded with, and playback changes the selected unit on every
-        // action — each selection re-ran this effect and re-applied that stale placement snapshot over the
-        // running playback. The two pipelines interleaved re-created the opponent's placement roster again
-        // and again: the prod replay "wall of duplicated units on one side" (game b3f81f5c). Playback's own
-        // finally-clause applies the final snapshot after setReplayPlaybackActive(false), so skipping here
-        // still leaves the board settled on the end state.
+        // While the replay engine owns the scene, this snapshot may still describe the opening board.
         if (replayOnly && replayPlaybackActive) {
             return;
         }
@@ -682,27 +675,30 @@ export const RankedGameView: React.FC<Props> = ({
             if (cancelled || snapshotRef.current !== snapshot) {
                 return;
             }
-            const forceBoardRebuild = forceBoardRebuildRef.current;
+            const recoverPlayback =
+                authoritativePlayback.recoverySequence !== undefined &&
+                snapshot.latestSequence >= authoritativePlayback.recoverySequence;
+            const forceBoardRebuild = forceBoardRebuildRef.current || recoverPlayback;
             forceBoardRebuildRef.current = false;
+            if (recoverPlayback) authoritativePlayback.recoverySequence = undefined;
+            // The scene restores placement selection, including its drag origin, if it rebuilds.
+            // Re-selecting from the sidebar after every poll restarted a drag under the cursor.
             manager.ApplyAuthoritativeSnapshot(toSceneSnapshot(snapshot), {
                 // A forced resync (post-rejection desync heal) must win over skipBoardRebuild.
                 skipBoardRebuild: !forceBoardRebuild && (skipBoardRebuildRef.current || playedPendingRecords),
                 forceBoardRebuild,
             });
-            if (selectedUnitId && snapshot.units.some((unit) => unit.id === selectedUnitId && !unit.dead)) {
-                manager.SelectAuthoritativeUnit(selectedUnitId);
-            }
         })();
         return () => {
             cancelled = true;
         };
     }, [
+        authoritativePlayback,
         drainPendingAuthoritativeRecords,
         manager,
         pixiReady,
         replayOnly,
         replayPlaybackActive,
-        selectedUnitId,
         snapshot,
         toSceneSnapshot,
         waitForAuthoritativePlayback,
@@ -834,15 +830,15 @@ export const RankedGameView: React.FC<Props> = ({
                         playbackQueue = playbackQueue
                             .then(async () => {
                                 if (closed) return;
-                                const played = await playAuthoritativeRecord(event.journalEntry, event.snapshot);
-                                if (!played)
-                                    rememberAuthoritativeRecord(event.journalEntry, {
-                                        stateAfterSnapshot: event.snapshot,
-                                    });
                                 if (event.snapshot) {
                                     await waitForAuthoritativePlayback();
-                                    if (!closed)
-                                        await reconcileLiveSnapshot(event.snapshot, { skipBoardRebuild: played });
+                                    if (!closed) {
+                                        await reconcileLiveSnapshot(event.snapshot, {
+                                            journalEntry: event.journalEntry,
+                                        });
+                                    }
+                                } else if (!(await playAuthoritativeRecord(event.journalEntry))) {
+                                    rememberAuthoritativeRecord(event.journalEntry);
                                 }
                                 const sseError = rejectionErrorFromPlayEvent(event);
                                 if (sseError && !closed) setError(sseError);
@@ -874,7 +870,6 @@ export const RankedGameView: React.FC<Props> = ({
             abortRef.current?.abort();
         };
     }, [
-        applySnapshot,
         gameId,
         manager,
         playAuthoritativeRecord,
@@ -1126,22 +1121,20 @@ export const RankedGameView: React.FC<Props> = ({
                 // short-circuiting on an unchanged signature — which otherwise leaves the client (and
                 // an autobattle AI) resubmitting the same illegal action forever.
                 const rejected = !result.accepted;
-                const played = await playAuthoritativeRecord(result.event?.journalEntry, responseSnapshot);
-                if (!played) {
-                    rememberAuthoritativeRecord(result.event?.journalEntry, {
-                        stateAfterSnapshot: responseSnapshot,
-                    });
-                }
                 if (
                     responseSnapshot &&
                     shouldApplyActionResponseSnapshotToViewer(responseSnapshot, { isModelSubmission })
                 ) {
-                    await waitForAuthoritativePlayback();
                     await reconcileLiveSnapshot(responseSnapshot, {
-                        skipBoardRebuild: played,
+                        journalEntry: result.event?.journalEntry,
                         forceBoardRebuild: rejected,
                     });
                 } else {
+                    if (!(await playAuthoritativeRecord(result.event?.journalEntry, responseSnapshot))) {
+                        rememberAuthoritativeRecord(result.event?.journalEntry, {
+                            stateAfterSnapshot: responseSnapshot,
+                        });
+                    }
                     await waitForAuthoritativePlayback();
                     const fresh = await fetchRankedPlaySnapshot(gameId);
                     // A fight in progress always has a snapshot; undefined would mean the game left PLAY
@@ -1150,6 +1143,9 @@ export const RankedGameView: React.FC<Props> = ({
                         await reconcileLiveSnapshot(fresh, { forceBoardRebuild: rejected });
                     }
                 }
+                // After the board shows the accepted change, so the sound lands with the new stack.
+                const acceptedSound = acceptedActionSound(payload.type, result.accepted);
+                if (acceptedSound) playGameSound(acceptedSound);
                 if (
                     rejected &&
                     isRecoveredRankedReadinessRejection(readinessIntent, result.rejectionReason, snapshotRef.current)
@@ -1196,8 +1192,10 @@ export const RankedGameView: React.FC<Props> = ({
                                 options,
                             ).catch(() => undefined);
                             if (recovery?.event?.snapshot) {
-                                await waitForAuthoritativePlayback();
-                                applySnapshot(recovery.event.snapshot, { forceBoardRebuild: true });
+                                await reconcileLiveSnapshot(recovery.event.snapshot, {
+                                    journalEntry: recovery.event.journalEntry,
+                                    forceBoardRebuild: true,
+                                });
                             }
                         }
                         return false;
@@ -1241,8 +1239,10 @@ export const RankedGameView: React.FC<Props> = ({
                             options,
                         ).catch(() => undefined);
                         if (escape?.event?.snapshot) {
-                            await waitForAuthoritativePlayback();
-                            applySnapshot(escape.event.snapshot, { forceBoardRebuild: true });
+                            await reconcileLiveSnapshot(escape.event.snapshot, {
+                                journalEntry: escape.event.journalEntry,
+                                forceBoardRebuild: true,
+                            });
                         }
                     }
                     return false;
@@ -1265,7 +1265,6 @@ export const RankedGameView: React.FC<Props> = ({
             }
         },
         [
-            applySnapshot,
             gameId,
             isObserver,
             effectiveLocalModelConfig.enabled,
@@ -1524,8 +1523,12 @@ export const RankedGameView: React.FC<Props> = ({
             // gate ("your units, your zone, no cross-team ordering dependency"). Stale optimistic state is
             // repaired by reconciling from the authoritative snapshot — see shouldPlayAuthoritativeAction —
             // not by throwing the player's input away.
-            void submitGameAction(action, transportOptions, autoPlayedInputSource(action));
-            return { handled: true, completed: true };
+            const submission = submitGameAction(action, transportOptions, autoPlayedInputSource(action));
+            return {
+                handled: true,
+                completed: true,
+                ...(action.type === "place_unit" ? { submission } : {}),
+            };
         },
         [
             isObserver,
@@ -1541,7 +1544,8 @@ export const RankedGameView: React.FC<Props> = ({
     const playLoadedRankedReplay = useCallback(
         async (replay: RankedReplay) => {
             clearReplayTimers();
-            setBusy(true);
+            // No busy flag: it labelled the whole replay "Submitting". Nothing is submitted while one plays.
+            setReplayCoverVisible(true);
             setStatus("Preparing replay");
             setError("");
 
@@ -1565,7 +1569,9 @@ export const RankedGameView: React.FC<Props> = ({
 
                 setStatus("Replaying");
                 if (sandboxReplay) {
-                    const replayed = await manager.PlaySandboxReplay(sandboxReplay);
+                    const replayed = await manager.PlaySandboxReplay(sandboxReplay, undefined, {
+                        onOpeningShown: () => setReplayCoverVisible(false),
+                    });
                     if (replayed) {
                         setStatus("Replay complete");
                         return;
@@ -1578,6 +1584,7 @@ export const RankedGameView: React.FC<Props> = ({
                 }
 
                 const stepDelayMs = 550;
+                setReplayCoverVisible(false);
                 for (let index = 0; index < replaySnapshots.length; index += 1) {
                     if (index > 0) {
                         await new Promise<void>((resolve) => {
@@ -1601,18 +1608,21 @@ export const RankedGameView: React.FC<Props> = ({
                 if (replay.currentSnapshot) {
                     applySnapshot(replay.currentSnapshot, { forceBoardRebuild: true });
                 }
-                setBusy(false);
+                setReplayCoverVisible(false);
             }
         },
         [applySnapshot, clearReplayTimers, manager, toSceneSnapshot],
     );
 
     const replayRankedFight = useCallback(async () => {
+        // The results screen dismisses itself on the click: cover the finished board during the download too.
+        setReplayCoverVisible(true);
         setStatus("Loading replay");
         setError("");
         try {
             await playLoadedRankedReplay(await fetchRankedPlayReplay(gameId));
         } catch (err: unknown) {
+            setReplayCoverVisible(false);
             setStatus("Replay failed");
             setError((err as Error).message || "Unable to load replay");
         }
@@ -1627,6 +1637,7 @@ export const RankedGameView: React.FC<Props> = ({
         replayAutoplayStartedRef.current = false;
         storedReplayRef.current = undefined;
         setGameUnavailable(false);
+        setReplayCoverVisible(true);
         setStatus("Loading replay");
         setError("");
 
@@ -1642,6 +1653,7 @@ export const RankedGameView: React.FC<Props> = ({
             })
             .catch((err: unknown) => {
                 if (!cancelled) {
+                    setReplayCoverVisible(false);
                     setStatus("Replay unavailable");
                     setError((err as Error).message || "This match does not have a stored replay");
                     setGameUnavailable(true);
@@ -2057,7 +2069,7 @@ export const RankedGameView: React.FC<Props> = ({
                     </Typography>
                     {replayOnly && (
                         <Button variant="soft" sx={hocSoftButtonSx} onClick={() => navigate("/portal")}>
-                            Back to match history
+                            {t("Back to match history")}
                         </Button>
                     )}
                 </Stack>
@@ -2082,7 +2094,7 @@ export const RankedGameView: React.FC<Props> = ({
             >
                 <Stack spacing={2} alignItems="center">
                     <CircularProgress sx={hocSpinnerSx} />
-                    <Typography sx={{ color: hocColors.parchment }}>Loading ranked fight</Typography>
+                    <Typography sx={{ color: hocColors.parchment }}>{t("Loading ranked fight")}</Typography>
                     {error && (
                         <Alert variant="soft" sx={hocDangerAlertSx}>
                             {error}
@@ -2151,6 +2163,7 @@ export const RankedGameView: React.FC<Props> = ({
                 <>
                     <CssBaseline />
                     {!pixiReady && <LoadingFullscreenToggle />}
+                    <ReplayLoadingCover visible={replayCoverVisible} />
                     {/* The gold rule closing the gap between the board and each bar. It was mounted only in
                         the sandbox and on the pick screen, so a ranked fight — which builds its own layout
                         around the same two sidebars — never drew it and the board simply ran into the
@@ -2231,6 +2244,9 @@ export const RankedGameView: React.FC<Props> = ({
                         />
                     )}
                     {pixiReady && gameStarted && <NextLapHazardBadge />}
+                    {pixiReady && sandboxCoop && !gameStarted && !isObserver && !sandboxClosedEarly && (
+                        <SandboxPlacementHint />
+                    )}
                     {/* While the matchup strip is up it carries these notices beside the player's own name;
                         this banner covers the stretch before it appears (ranked placement). */}
                     {pixiReady && !replayOnly && !matchupStripVisible && (
@@ -2352,7 +2368,7 @@ const CoopMapPicker: React.FC<{ disabled: boolean }> = ({ disabled }) => {
     return (
         <Box sx={{ width: "100%", px: 1, pt: 0.75, pb: 0.5, borderBottom: "1px solid rgba(112, 75, 42, .42)" }}>
             <Typography level="body-xs" sx={{ color: hocColors.sidebarTitle, mb: 0.25 }}>
-                Map
+                {t("Map")}
             </Typography>
             <Stack direction="row" spacing={0.5}>
                 {options.map((option) => (
@@ -2523,7 +2539,7 @@ export const RankedPlacementStackActions: React.FC<RankedPlacementStackActionsPr
                             value={sliderValue}
                             disabled={!canSplit}
                             step={1}
-                            aria-label="Ranked unit split slider"
+                            aria-label={t("Ranked unit split slider")}
                             onChange={(_, value) => setSplitAmount(Array.isArray(value) ? value[0] : value)}
                         />
                     ))}
@@ -2552,7 +2568,7 @@ export const RankedPlacementStackActions: React.FC<RankedPlacementStackActionsPr
                             py: 0,
                         }}
                     >
-                        Split
+                        {t("Split")}
                     </Button>
                 )}
                 <Button
@@ -2586,12 +2602,12 @@ export const RankedPlacementStackActions: React.FC<RankedPlacementStackActionsPr
                         ...(deleteArmed ? { fontWeight: "lg", textDecoration: "underline" } : {}),
                     }}
                 >
-                    {deleteArmed ? "Sure?" : "Delete"}
+                    {t(deleteArmed ? "Sure?" : "Delete")}
                 </Button>
             </Stack>
             {selectedUnit && !hasStackCapacity && maxUnits > 0 && (
                 <Typography level="body-xs" sx={{ mt: 0.75, px: 1.5, textAlign: "center", color: hocColors.muted }}>
-                    Board stack limit reached ({teamUnitCount}/{maxUnits})
+                    {tf("Board stack limit reached ({count}/{limit})", { count: teamUnitCount, limit: maxUnits })}
                 </Typography>
             )}
         </Box>
@@ -2612,23 +2628,23 @@ const ArtifactTierIcons: React.FC<{ tier1Id: number; tier2Id: number }> = ({ tie
         <Box sx={{ display: "flex", gap: 0.6 }}>
             {entries.map(({ key, art }) => {
                 const src = art ? artifactImageFor(art.imageKey) : undefined;
-                const tierLabel = key === "t1" ? "Tier 1" : "Tier 2";
+                const tier = key === "t1" ? 1 : 2;
                 // Rich hover: name + tier + the effect text with its real numbers substituted in
                 // (art.description keeps {}/[]/<> placeholders — formatArtifactDescription fills them).
                 const tip = art ? (
                     <Box sx={{ maxWidth: 260, py: 0.5 }}>
                         <Typography level="title-sm" textColor={hocColors.gold}>
-                            {art.name}
+                            {t(art.name)}
                         </Typography>
                         <Typography level="body-xs" textColor={hocColors.muted} sx={{ mb: 0.5 }}>
-                            {tierLabel} artifact
+                            {tf("Tier-{tier} artifact", { tier })}
                         </Typography>
                         <Typography level="body-xs" textColor={hocColors.parchment}>
                             {Artifact.formatArtifactDescription(art)}
                         </Typography>
                     </Box>
                 ) : (
-                    `No ${tierLabel} artifact`
+                    tf("Tier-{tier} artifact — not drafted yet", { tier })
                 );
                 return (
                     <Tooltip
@@ -2658,7 +2674,7 @@ const ArtifactTierIcons: React.FC<{ tier1Id: number; tier2Id: number }> = ({ tie
                                 <Box
                                     component="img"
                                     src={src}
-                                    alt={art?.name ?? ""}
+                                    alt={art ? t(art.name) : ""}
                                     sx={{ width: 36, height: 36, objectFit: "contain" }}
                                 />
                             ) : (
@@ -2691,13 +2707,13 @@ const RankedArtifactsPanel: React.FC<{ snapshot: PlaySnapshot; userTeam: TeamTyp
     return (
         <Stack spacing={0.5}>
             <Typography level="body-sm" textColor={hocColors.parchment}>
-                Artifacts
+                {t("Artifacts")}
             </Typography>
             <Stack direction="row" spacing={1.5} flexWrap="wrap">
                 {hasYours && (
                     <Stack spacing={0.25}>
                         <Typography level="body-xs" textColor={hocColors.muted}>
-                            Yours
+                            {t("Yours")}
                         </Typography>
                         <ArtifactTierIcons tier1Id={yours.tier1} tier2Id={yours.tier2} />
                     </Stack>
@@ -2705,7 +2721,7 @@ const RankedArtifactsPanel: React.FC<{ snapshot: PlaySnapshot; userTeam: TeamTyp
                 {hasTheirs && (
                     <Stack spacing={0.25}>
                         <Typography level="body-xs" textColor={hocColors.muted}>
-                            Opponent
+                            {t("Opponent")}
                         </Typography>
                         <ArtifactTierIcons tier1Id={theirs.tier1} tier2Id={theirs.tier2} />
                     </Stack>
@@ -2734,30 +2750,30 @@ const ObserverTeamSetup: React.FC<{
     label: string;
     identityLine?: string;
     snapshot: PlaySnapshot;
-    side: "lower" | "upper";
+    side: "left" | "right";
 }> = ({ label, identityLine, snapshot, side }) => {
-    const doctrineId = side === "lower" ? snapshot.leftDoctrine : snapshot.rightDoctrine;
-    const tier1 = (side === "lower" ? snapshot.leftArtifactTier1 : snapshot.rightArtifactTier1) ?? 0;
-    const tier2 = (side === "lower" ? snapshot.leftArtifactTier2 : snapshot.rightArtifactTier2) ?? 0;
-    const synergies = (side === "lower" ? snapshot.leftSynergies : snapshot.rightSynergies) ?? [];
+    const doctrineId = side === "left" ? snapshot.leftDoctrine : snapshot.rightDoctrine;
+    const tier1 = (side === "left" ? snapshot.leftArtifactTier1 : snapshot.rightArtifactTier1) ?? 0;
+    const tier2 = (side === "left" ? snapshot.leftArtifactTier2 : snapshot.rightArtifactTier2) ?? 0;
+    const synergies = (side === "left" ? snapshot.leftSynergies : snapshot.rightSynergies) ?? [];
     const augments: Array<{ category: string; level: number }> = [
         {
             category: "Placement",
-            level: (side === "lower" ? snapshot.leftAugmentPlacement : snapshot.rightAugmentPlacement) ?? 0,
+            level: (side === "left" ? snapshot.leftAugmentPlacement : snapshot.rightAugmentPlacement) ?? 0,
         },
-        { category: "Armor", level: (side === "lower" ? snapshot.leftAugmentArmor : snapshot.rightAugmentArmor) ?? 0 },
-        { category: "Might", level: (side === "lower" ? snapshot.leftAugmentMight : snapshot.rightAugmentMight) ?? 0 },
+        { category: "Armor", level: (side === "left" ? snapshot.leftAugmentArmor : snapshot.rightAugmentArmor) ?? 0 },
+        { category: "Might", level: (side === "left" ? snapshot.leftAugmentMight : snapshot.rightAugmentMight) ?? 0 },
         {
             category: "Empower",
-            level: (side === "lower" ? snapshot.leftAugmentEmpower : snapshot.rightAugmentEmpower) ?? 0,
+            level: (side === "left" ? snapshot.leftAugmentEmpower : snapshot.rightAugmentEmpower) ?? 0,
         },
         {
             category: "Sniper",
-            level: (side === "lower" ? snapshot.leftAugmentSniper : snapshot.rightAugmentSniper) ?? 0,
+            level: (side === "left" ? snapshot.leftAugmentSniper : snapshot.rightAugmentSniper) ?? 0,
         },
         {
             category: "Movement",
-            level: (side === "lower" ? snapshot.leftAugmentMovement : snapshot.rightAugmentMovement) ?? 0,
+            level: (side === "left" ? snapshot.leftAugmentMovement : snapshot.rightAugmentMovement) ?? 0,
         },
     ].filter((entry) => entry.level > 0);
 
@@ -2765,7 +2781,7 @@ const ObserverTeamSetup: React.FC<{
     // side's doctrine, artifacts and augments until the fight starts, so those blanks must not read as "None";
     // the army itself appears once board placement has exposed it to both seats.
     const beforeFight = snapshot.phase === PlayPhase.PLACEMENT && !snapshot.fightStarted;
-    const exposedRoster = observerPlacementRosterIds(snapshot, side === "lower" ? TeamVals.LEFT : TeamVals.RIGHT);
+    const exposedRoster = observerPlacementRosterIds(snapshot, side === "left" ? TeamVals.LEFT : TeamVals.RIGHT);
 
     return (
         <Stack spacing={0.5} sx={{ minWidth: 130 }}>
@@ -2920,13 +2936,13 @@ const ObserverSetupPanel: React.FC<{ snapshot: PlaySnapshot }> = ({ snapshot }) 
                     label={teamLabel(TeamVals.LEFT)}
                     identityLine={identityLineFor(TeamVals.LEFT)}
                     snapshot={snapshot}
-                    side="lower"
+                    side="left"
                 />
                 <ObserverTeamSetup
                     label={teamLabel(TeamVals.RIGHT)}
                     identityLine={identityLineFor(TeamVals.RIGHT)}
                     snapshot={snapshot}
-                    side="upper"
+                    side="right"
                 />
             </Stack>
         </Stack>
@@ -2995,12 +3011,12 @@ const RankedAugmentSummary: React.FC<{
     return (
         <Stack spacing={0.5}>
             <Typography level="body-sm" textColor={hocColors.parchment}>
-                Your augments ({spent}/{budget} pts)
+                {tf("Your augments ({spent}/{budget} pts)", { spent, budget })}
             </Typography>
             <Stack direction="row" spacing={0.6} flexWrap="wrap" useFlexGap>
                 {chosen.length === 0 ? (
                     <Typography level="body-xs" textColor={hocColors.muted}>
-                        No augments chosen yet
+                        {t("No augments chosen yet")}
                     </Typography>
                 ) : (
                     chosen.map((r) => {
@@ -3012,7 +3028,10 @@ const RankedAugmentSummary: React.FC<{
                                 title={
                                     <Box sx={{ maxWidth: 240, py: 0.5 }}>
                                         <Typography level="title-sm" textColor={hocColors.gold}>
-                                            {r.label} augment — level {displayLevel}
+                                            {tf("{augment} augment — level {level}", {
+                                                augment: t(r.label),
+                                                level: displayLevel,
+                                            })}
                                         </Typography>
                                         <Typography level="body-xs" textColor={hocColors.parchment}>
                                             {augmentEffectText(r.label, r.level)}
@@ -3076,13 +3095,13 @@ const RankedAugmentSummary: React.FC<{
             {/* Selected synergies read as their own block under augments, at the same tile size as augments
                 and artifacts. */}
             <Typography level="body-sm" textColor={hocColors.parchment} sx={{ mt: 0.75 }}>
-                Synergies
+                {t("Synergies")}
             </Typography>
             {synergies.length ? (
                 <SynergiesRow synergies={synergies} size={36} />
             ) : (
                 <Typography level="body-xs" textColor={hocColors.muted}>
-                    None yet — field two units of a faction, then choose one bonus
+                    {t("None yet — field two units of a faction, then choose one bonus")}
                 </Typography>
             )}
         </Stack>
@@ -3217,10 +3236,10 @@ const RankedOpponentArmyPrivacyCard: React.FC = () => (
             }}
         >
             <Typography level="title-sm" sx={{ color: "#ffb0b0", fontWeight: 700 }}>
-                Opponent army
+                {t("Opponent army")}
             </Typography>
             <Typography level="body-xs" sx={{ color: "rgba(240,231,233,0.64)" }}>
-                Revealed during board placement
+                {t("Revealed during board placement")}
             </Typography>
         </Sheet>
     </Box>
@@ -3240,7 +3259,7 @@ const RankedPlacementRosters: React.FC<{ snapshot: PlaySnapshot; userTeam: TeamT
     return (
         <Stack spacing={1.1}>
             <RankedRosterRow
-                title="Opponent"
+                title={t("Opponent")}
                 accent="#ff9d9d"
                 borderColor="rgba(138,43,43,0.6)"
                 bgcolor="#241416"
@@ -3248,7 +3267,7 @@ const RankedPlacementRosters: React.FC<{ snapshot: PlaySnapshot; userTeam: TeamT
             />
             <RankedRosterDivider />
             <RankedRosterRow
-                title="Your army"
+                title={t("Your army")}
                 accent="#dcb158"
                 borderColor="rgba(255,255,255,0.12)"
                 bgcolor="#171a23"
@@ -3315,26 +3334,35 @@ export const RankedReadyPlacementButton: React.FC<{
 }> = ({ canSubmit, ready, snapshot, submitProtocolAction, coop }) => {
     const manager = usePixiManager();
     const [nowMs, setNowMs] = useState(Date.now());
+    const [submitting, setSubmitting] = useState(false);
     useEffect(() => {
         return startVisibleInterval(() => setNowMs(Date.now()), 1000);
     }, []);
     const secondsLeft =
         snapshot.placementDeadlineMs > 0 ? Math.max(0, Math.ceil((snapshot.placementDeadlineMs - nowMs) / 1000)) : -1;
-    const disabled = coop ? !canSubmit || (!ready && !coop.hasPlacedUnits) : !canSubmit || ready;
-    const label = coop ? (ready ? t("Cancel ready") : "READY PLACEMENT") : ready ? "READY" : "READY PLACEMENT";
+    const disabled = !canSubmit || submitting || (coop ? !ready && !coop.hasPlacedUnits : ready);
+    const readyLabel = ready ? (coop ? t("Cancel ready") : "READY") : "READY PLACEMENT";
+    const label = submitting && (!ready || coop) ? t(coop ? "Submitting" : "Locking in…") : readyLabel;
+    const submit = async () => {
+        setSubmitting(true);
+        try {
+            await submitProtocolAction({
+                type: PlayActionType.READY_PLACEMENT,
+                ...(coop && ready ? { reason: SANDBOX_UNREADY_REASON } : {}),
+            });
+        } finally {
+            setSubmitting(false);
+        }
+    };
 
     return (
         <Button
             variant="plain"
             disabled={disabled}
+            aria-busy={submitting}
             title={coop && !ready && !coop.hasPlacedUnits ? t("Place at least one unit first") : undefined}
             onClick={() => {
-                const run = () => {
-                    void submitProtocolAction({
-                        type: PlayActionType.READY_PLACEMENT,
-                        ...(coop && ready ? { reason: SANDBOX_UNREADY_REASON } : {}),
-                    });
-                };
+                const run = () => void submit();
                 if (readGameViewport().touch && !ready) manager.RequestTouchConfirmation("Ready placement?", run);
                 else run();
             }}
@@ -4078,7 +4106,7 @@ const RankedOverlay: React.FC<RankedOverlayProps> = ({
                     <Stack direction="row" spacing={1} alignItems="center">
                         <CircularProgress size="sm" sx={hocSpinnerSx} />
                         <Typography level="body-sm" textColor={hocColors.mutedStrong}>
-                            Submitting
+                            {t("Submitting")}
                         </Typography>
                     </Stack>
                 )}

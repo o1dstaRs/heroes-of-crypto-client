@@ -16,7 +16,9 @@ function fixture(alive: boolean) {
         spawnFireballFlight: mock((..._args: unknown[]) => 500),
         spawnFireStrikeArrow: mock((..._args: unknown[]) => 600),
         showFloatingDamage: mock(() => undefined),
-        spawnMagicMirrorRebound: mock(() => undefined),
+        spawnMagicMirrorRebound: mock((_from: unknown, _to: unknown, _cellSize: number, arrive: () => void) =>
+            arrive(),
+        ),
     };
     const gs = {
         getCellSize: () => 64,
