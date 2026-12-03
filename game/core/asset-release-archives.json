@@ -2222,8 +2222,8 @@
             "archive": "resources-01.zip"
         },
         "heroesofcrypto-assets/images/fire_shield_256.webp": {
-            "sha256": "88df1253a520cd3c14e22abdb6002ee452814b01650e7500517dc19a57d05c38",
-            "bytes": 12972,
+            "sha256": "01e952b66e6d6e2092dbb6f1ac584fd97c01f9299048820de77817dcfbd972c9",
+            "bytes": 25078,
             "source": "drive",
             "path": "images/fire_shield_256.webp"
         },
@@ -30610,11 +30610,10 @@
             "archive": "resources-04.zip"
         },
         "site/public/assets/images/units/abilities/fire_shield_256.webp": {
-            "sha256": "88df1253a520cd3c14e22abdb6002ee452814b01650e7500517dc19a57d05c38",
-            "bytes": 12972,
-            "source": "archive",
-            "path": "blobs/88df1253a520cd3c14e22abdb6002ee452814b01650e7500517dc19a57d05c38",
-            "archive": "resources-04.zip"
+            "sha256": "01e952b66e6d6e2092dbb6f1ac584fd97c01f9299048820de77817dcfbd972c9",
+            "bytes": 25078,
+            "source": "drive",
+            "path": "images/fire_shield_256.webp"
         },
         "site/public/assets/images/units/abilities/flesh_shield_aura_256.webp": {
             "sha256": "5a34ad0b3a9be1bf4622f160b95dcc74307ca86c0718071fbdcb84e7a998645c",
