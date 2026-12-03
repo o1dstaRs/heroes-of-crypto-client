@@ -1,11 +1,12 @@
-import RestartAltRoundedIcon from "@mui/icons-material/RestartAltRounded";
 import Box from "@mui/joy/Box";
 import IconButton from "@mui/joy/IconButton";
 import Tooltip from "@mui/joy/Tooltip";
+import SvgIcon from "@mui/material/SvgIcon";
 import React from "react";
 import { createPortal } from "react-dom";
 
 import { pickExitCloseButtonSx } from "./exitFightButtonSx";
+import { gameCornerStartOverArt } from "./gameCornerStartOverArt";
 import { t } from "../i18n/i18n";
 
 export const GAME_CORNER_SLOT_INSET = "1rem";
@@ -68,14 +69,16 @@ export const GameCornerStartOverButton: React.FC<{ onClick: () => void }> = ({ o
                 ...pickExitCloseButtonSx,
                 // Reuse the close artwork's outer 32px at its native 256px proportions.
                 // Both controls then have the same visible frame as well as the same hit area.
-                border: "4px solid transparent",
+                border: `${gameCornerStartOverArt.border}px solid transparent`,
                 borderImageSource: pickExitCloseButtonSx.backgroundImage,
-                borderImageSlice: 32,
-                backgroundImage: "linear-gradient(135deg, #381410, #1d0b08)",
-                color: "#cfab70",
+                borderImageSlice: gameCornerStartOverArt.slice,
+                backgroundImage: `linear-gradient(135deg, ${gameCornerStartOverArt.gradient.join(", ")})`,
+                color: gameCornerStartOverArt.glyphColor,
             }}
         >
-            <RestartAltRoundedIcon sx={{ fontSize: 18, color: "inherit" }} />
+            <SvgIcon sx={{ fontSize: gameCornerStartOverArt.glyphSize, color: "inherit" }}>
+                <path d={gameCornerStartOverArt.glyphPath} />
+            </SvgIcon>
         </IconButton>
     </Tooltip>
 );

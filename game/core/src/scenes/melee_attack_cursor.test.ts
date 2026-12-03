@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { AttackVals, GridSettings } from "@heroesofcrypto/common";
 import { CanvasTextMetrics, type Container, type Sprite, type Text, Texture } from "pixi.js";
+import { releaseBoardMirror, setBoardMirror } from "../pixi/boardMirror";
 
 import {
     rangedDamageModifierIcon,
@@ -11,15 +12,7 @@ import {
     resolveMeleeAttackFromPointer,
     resolveMeleeCursorDirection,
 } from "./Sandbox";
-import {
-    HoverManager,
-    type ISandboxHoverContext,
-    meleeSwordDisplayLength,
-    meleeSwordFacingAngle,
-    meleeSwordSpriteCenter,
-    meleeSwordTargetPoint,
-    snapMeleeSwordAngle,
-} from "./HoverManager";
+import { HoverManager, type ISandboxHoverContext } from "./HoverManager";
 
 const attackFrom = { x: 4, y: 5 };
 
@@ -38,7 +31,7 @@ const params = (overrides: Partial<Parameters<typeof resolveMeleeAttackFromPoint
 });
 
 describe("pointer-driven unit melee targeting", () => {
-    test("renders the sword and every damage prediction in the cursor overlay, after the entire battlefield", () => {
+    test("renders every damage prediction in the cursor overlay, after the entire battlefield", () => {
         // The overlay is a camera sibling rendered after worldRoot, so nothing on the board (barrels, units,
         // target silhouettes) can cover it. Building that tree needs a real renderer, so its order is pinned.
         const pixiAppSource = readFileSync(join(import.meta.dir, "../pixi/PixiApp.ts"), "utf8");
@@ -55,8 +48,6 @@ describe("pointer-driven unit melee targeting", () => {
             getCurrentActiveUnit: () => undefined,
         } as unknown as ISandboxHoverContext);
         const visuals = hover as unknown as {
-            hoverAttackSwordTexture?: Texture;
-            hoverAttackSword?: Sprite;
             hoverDamageText?: Text;
             hoverKillText?: Text;
             hoverDamageIcon?: Sprite;
@@ -66,19 +57,6 @@ describe("pointer-driven unit melee targeting", () => {
             (text) => ({ width: text.length * 12, height: 24 }) as ReturnType<typeof CanvasTextMetrics.measureText>,
         );
         try {
-            visuals.hoverAttackSwordTexture = Texture.WHITE;
-            // Reasserted on every draw: a rebuilt container must never leave the sword in a stale world layer.
-            for (const to of [
-                { x: 100, y: 100 },
-                { x: 140, y: 60 },
-            ]) {
-                hover.drawAttackArrow({ x: 20, y: 20 }, to, undefined, undefined, "melee");
-                expect(visuals.hoverAttackSword?.visible).toBe(true);
-                expect(overlay.at(-1)?.object).toBe(visuals.hoverAttackSword);
-            }
-            expect(world).not.toContain(visuals.hoverAttackSword);
-
-            overlay.length = 0;
             hover.drawDamagePrediction("126 - 314", "1–3", { x: 100, y: 150 }, false, "kills", "range_penalty");
             const predictions = [
                 visuals.hoverDamageText,
@@ -119,64 +97,18 @@ describe("pointer-driven unit melee targeting", () => {
     });
 
     test("faces the sword blade from the landing side toward the target", () => {
-        expect(resolveMeleeCursorDirection(3, 4)).toBe("right");
-        expect(resolveMeleeCursorDirection(5, 4)).toBe("left");
-    });
-
-    test("locks the board sword to the eight 45-degree attack facings", () => {
-        const step = Math.PI / 4;
-        for (let facing = -4; facing < 4; facing += 1) {
-            const angle = facing * step;
-            expect(snapMeleeSwordAngle(angle + step * 0.2)).toBeCloseTo(angle);
-        }
-    });
-
-    test("runs from each neighbouring cell to the matching target edge or corner", () => {
-        const target = { x: 100, y: 100 };
-        expect(meleeSwordTargetPoint({ x: 50, y: 100 }, target, 20)).toEqual({ x: 80, y: 100 });
-        expect(meleeSwordTargetPoint({ x: 150, y: 100 }, target, 20)).toEqual({ x: 120, y: 100 });
-        expect(meleeSwordTargetPoint({ x: 100, y: 50 }, target, 20)).toEqual({ x: 100, y: 80 });
-        expect(meleeSwordTargetPoint({ x: 100, y: 150 }, target, 20)).toEqual({ x: 100, y: 120 });
-        expect(meleeSwordTargetPoint({ x: 50, y: 50 }, target, 20)).toEqual({ x: 80, y: 80 });
-        expect(meleeSwordTargetPoint({ x: 150, y: 50 }, target, 20)).toEqual({ x: 120, y: 80 });
-        expect(meleeSwordTargetPoint({ x: 50, y: 150 }, target, 20)).toEqual({ x: 80, y: 120 });
-        expect(meleeSwordTargetPoint({ x: 150, y: 150 }, target, 20)).toEqual({ x: 120, y: 120 });
-    });
-
-    test("keeps the original compact half-cell sword size for every attack side", () => {
-        expect(meleeSwordDisplayLength(80)).toBe(40);
-        expect(meleeSwordDisplayLength(128)).toBe(64);
-    });
-
-    test("keeps all eight logical attack sides distinct, including right and bottom-right", () => {
-        const target = { x: 100, y: 100 };
-        const landings = [
-            { point: { x: 50, y: 50 }, expected: Math.PI / 4 },
-            { point: { x: 100, y: 50 }, expected: Math.PI / 2 },
-            { point: { x: 150, y: 50 }, expected: (3 * Math.PI) / 4 },
-            { point: { x: 150, y: 100 }, expected: Math.PI },
-            { point: { x: 150, y: 150 }, expected: (-3 * Math.PI) / 4 },
-            { point: { x: 100, y: 150 }, expected: -Math.PI / 2 },
-            { point: { x: 50, y: 150 }, expected: -Math.PI / 4 },
-            { point: { x: 50, y: 100 }, expected: 0 },
-        ];
-        for (const { point, expected } of landings) {
-            const actual = meleeSwordFacingAngle(point, target);
-            expect(Math.cos(actual)).toBeCloseTo(Math.cos(expected));
-            expect(Math.sin(actual)).toBeCloseTo(Math.sin(expected));
-        }
-    });
-
-    test("pins the blade tip to all eight target anchors and keeps the sword outside the target", () => {
-        const anchor = { x: 100, y: 100 };
-        const length = 80;
-        for (let facing = -4; facing < 4; facing += 1) {
-            const angle = facing * (Math.PI / 4);
-            const center = meleeSwordSpriteCenter(anchor, angle, length);
-            expect(Math.hypot(anchor.x - center.x, anchor.y - center.y)).toBeCloseTo(length / 2);
-            expect((anchor.x - center.x) * Math.cos(angle) + (anchor.y - center.y) * Math.sin(angle)).toBeCloseTo(
-                length / 2,
-            );
+        const target = { x: 4, y: 4 };
+        expect(resolveMeleeCursorDirection({ x: 3, y: 3 }, target)).toBe("melee-1");
+        expect(resolveMeleeCursorDirection({ x: 5, y: 4 }, target)).toBe("melee-4");
+        expect(resolveMeleeCursorDirection({ x: 3, y: 5 }, target)).toBe("melee-7");
+        const owner = {};
+        try {
+            setBoardMirror(owner, true);
+            expect(resolveMeleeCursorDirection({ x: 3, y: 3 }, target)).toBe("melee-3");
+            expect(resolveMeleeCursorDirection({ x: 5, y: 4 }, target)).toBe("melee-0");
+            expect(resolveMeleeCursorDirection({ x: 3, y: 5 }, target)).toBe("melee-5");
+        } finally {
+            releaseBoardMirror(owner);
         }
     });
 

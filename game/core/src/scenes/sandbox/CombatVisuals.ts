@@ -1,8 +1,7 @@
 import {
     ABLAZE_EMBERS_PER_SECOND,
     ABLAZE_GLOW_ALPHA,
-    BURN_SMOKE_LIFE,
-    BURN_SMOKE_TINTS,
+    fireBurnParticles,
     drawFireBurnParticle,
     FIRE_GLOW_STOPS,
     FIRE_TINTS,
@@ -17,6 +16,17 @@ import {
     type FlagOverlayAnchor,
 } from "./FlagOverlayLayout";
 import { SkewerSpears, type SkewerSpearPose } from "./SkewerSpear";
+import { PiercingSpearImpacts } from "./PiercingSpearImpact";
+import {
+    advanceBloodSpray,
+    advanceSlash,
+    createBloodSpray,
+    createSlash,
+    type IBloodSpray,
+    type ISlash,
+    type ISlashDrop,
+    SLASH_DROP,
+} from "./BloodImpactVfx";
 import { WindSpears } from "./WindSpear";
 import { bitterExperienceTriggered } from "../bitterExperienceFlagEffects";
 import { OVERHEAD_EFFECT_DURATION_MS } from "../../settings/statusEffectTiming";
@@ -353,48 +363,6 @@ interface IMirrorRebound {
     impact?: PendingSpellImpact;
 }
 
-interface ISlashDrop {
-    x: number;
-    y: number;
-    vx: number;
-    vy: number; // world px/s; gravity pulls it down so the blood drips
-    r: number;
-    age: number;
-    life: number;
-}
-
-interface ISlash {
-    container: Container;
-    gfx: Graphics; // wound shape + drops, redrawn each frame
-    poly: HoCMath.XY[]; // jagged wound outline (closed loop)
-    centerline: HoCMath.XY[]; // deepest part of the cut (bright red streak)
-    drops: ISlashDrop[]; // blood droplets that drip from the wound
-    age: number; // seconds since spawn
-    life: number; // total seconds (covers the wound flash + the longest drip)
-    woundLife: number; // how long the wound mark itself stays before it has faded
-}
-
-/** One flung droplet of a directional blood spray (see spawnBloodSpray). */
-interface IBloodSprayDrop {
-    x: number;
-    y: number;
-    vx: number;
-    vy: number; // world px/s; y-up world, so gravity SUBTRACTS (matches the death-debris convention)
-    r: number;
-    age: number; // negative = staggered, not yet released
-    life: number;
-}
-
-interface IBloodSpray {
-    container: Container;
-    gfx: Graphics; // mist + droplets, redrawn each frame
-    drops: IBloodSprayDrop[];
-    mist: HoCMath.XY; // the brief red puff right at the wound
-    mistR: number;
-    age: number;
-    life: number;
-}
-
 interface IDebuffPop {
     container: Container;
     age: number;
@@ -482,14 +450,6 @@ const FIRE_SWEEP_MS = 120; // time for the wave to rush the WHOLE line (fast, so
 const FIRE_PARTICLE_LIFE = 0.55; // seconds each ember lives
 const FIRE_RISE = 30; // world px an ember floats up over its life
 const FIRE_Z = 1900; // above units (~1000), below the damage numbers (2000) / death shatter (4500)
-// Tuning for the fire-DAMAGE burst (spawnFireBurn): the flare that erupts on a unit taking fire damage
-// — Fire Shield reflect, the units a dragon's breath burns through, a Fireforged Sword strike. Embers
-// snap in with the damage number and burn out fast; the smoke curls up behind them and lingers, which
-// is what sells it as "burned" rather than "hit".
-const BURN_FLAME_COUNT = 13;
-const BURN_SMOKE_COUNT = 6;
-const BURN_FLAME_LIFE = 0.46; // seconds an ember burns
-const BURN_FLASH_LIFE = 0.2; // the bright core pop at the moment of the burn
 
 const POISON_PARTICLE_LIFE = 0.95; // seconds each toxic puff lingers (longer than an ember — gas hangs)
 const POISON_RISE = 44; // world px a puff floats up over its life (gas rises further than embers)
@@ -524,25 +484,7 @@ const CRAFT_HAMMER_VISIBLE = { left: 272 / 1190, top: 42 / 1190, right: 919 / 11
 const ENCHANT_Z = 2066; // Armor Rune/Weapon attempt-then-resolve VFX, just over the craft forge
 const ENCHANT_LIFE = 1.45; // seconds — full attempt -> resolve
 const ENCHANT_GATHER = 0.5; // seconds of the "trying" gather before it resolves (caller passes the per-spell tint)
-const SLASH_WOUND_LIFE = 0.5; // seconds the gash itself stays before it has faded
-const SLASH_DROP_LIFE = 0.85; // a blood droplet's max life as it drips and fades
-const SLASH_GRAVITY = 1000; // world px/s^2 pulling droplets down (the drip)
-const SLASH_FILL = 0x8a0000; // blood-red wound fill
-const SLASH_RIM = 0x300000; // near-black-red torn edge
-const SLASH_CORE = 0xe00000; // bright red deepest part of the cut
-const SLASH_DROP = 0xa80000; // dripping blood droplets
-
-// Tuning for the directional blood spray (chakram ricochets): droplets flung THE WAY THE BLOW WAS
-// TRAVELLING as it struck, plus a brief red mist at the wound. Where the slash gash is the wound left
-// ON the unit, the spray is the blood leaving it — together they mark "the disc cut through HERE".
-// Droplets streak along their velocity so fast blood reads as spray, not confetti.
 const BLOOD_SPRAY_Z = 2040; // just under the slash gash (2050): the wound reads on top of its spray
-const BLOOD_SPRAY_LIFE = 0.7; // seconds the whole spray lives (longest droplet)
-const BLOOD_SPRAY_DROPS = 13;
-const BLOOD_SPRAY_CONE = 0.5; // half-angle (radians) of the fan around the strike direction
-const BLOOD_SPRAY_SPEED_CELLS = 4.6; // fastest droplets, in cells/second
-const BLOOD_SPRAY_GRAVITY = 900; // world px/s^2 pulling the spray down (y-up world: subtracted)
-const BLOOD_MIST_LIFE = 0.24; // the red puff at the wound is gone before the droplets land
 
 // Tuning for the MELEE death "cleave" — the killing blow tears the dying stack in TWO along a jagged,
 // near-vertical rip: a white-hot slash flash sweeps the cut first, the body holds together for a beat
@@ -716,6 +658,10 @@ export class CombatVisuals {
     private mirrorRebounds: IMirrorRebound[] = [];
     private skewerSpears?: SkewerSpears;
     private windSpears?: WindSpears;
+    private readonly piercingSpearImpacts = new PiercingSpearImpacts(
+        () => new Graphics(),
+        (graphics, depth) => this.context.attachToWorldRoot(graphics, depth),
+    );
     private slashes: ISlash[] = [];
     private bloodSprays: IBloodSpray[] = [];
     private debuffPops: IDebuffPop[] = [];
@@ -749,9 +695,10 @@ export class CombatVisuals {
     private layoutFlagOverlays(): void {
         this.effectCaptions = this.effectCaptions.filter(({ owner }) => !owner.destroyed);
         for (const caption of this.effectCaptions) {
-            updateEffectCaption(caption);
             const art = caption.owner.children.find((child) => child !== caption.root);
-            caption.root.alpha = art instanceof FlagMotionCel ? art.captionOpacity : (art?.alpha ?? 1);
+            const motion = art instanceof FlagMotionCel ? art : undefined;
+            updateEffectCaption(caption, caption.owner, motion?.attackGain);
+            caption.root.alpha = motion?.captionOpacity ?? art?.alpha ?? 1;
         }
         const grid = this.context.getGridSettings?.();
         const minX = grid?.getMinX?.(),
@@ -1204,6 +1151,7 @@ export class CombatVisuals {
         sourceFaction?: EffectFaction,
         captionName?: string,
         restart = false,
+        attackGain = 0,
     ): void {
         if (!shouldShowStatusFlagPop(kind, presentation)) return;
         if (kind === "resist" && showsEnchantedSkinShield(unit)) kind = "enchanted_skin";
@@ -1219,6 +1167,7 @@ export class CombatVisuals {
                 return current && !current.isDead() ? this.flagOverlayAnchor(current, gs) : undefined;
             },
             restart,
+            attackGain,
         );
     }
     public spawnBattleRoarPop(unit: RenderableUnit, durationMs: BattleRoarDurationMs = 1000, stackIndex = 0): void {
@@ -1268,8 +1217,7 @@ export class CombatVisuals {
             return current ? this.flagOverlayAnchor(current, gs) : undefined;
         });
     }
-    public spawnAngelResurrectionPop(unit: RenderableUnit, presentation: FlagPopPresentation = "combat"): void {
-        if (presentation !== "preview") return;
+    public spawnAngelResurrectionPop(unit: RenderableUnit): void {
         const gs = this.context.getGridSettings();
         const id = unit.getId();
         this.angelResurrectionPops ??= new AngelResurrectionPops(this.namedFlagAttach("Resurrection"));
@@ -2031,6 +1979,7 @@ export class CombatVisuals {
             this.mirrorRebounds.length = 0;
             this.skewerSpears?.clear();
             this.windSpears?.clear();
+            this.piercingSpearImpacts.clear();
             for (const slash of this.slashes) {
                 slash.container.destroy({ children: true });
             }
@@ -2105,6 +2054,7 @@ export class CombatVisuals {
         this.healCrossPops?.update();
         this.angelResurrectionPops?.update(dt);
         this.deepWoundsPops.update(dt);
+        this.piercingSpearImpacts.update(performance.now());
         this.paralysisPops?.update();
         this.boarSalivaPops?.update(dt);
         this.devourEssencePops?.update(dt);
@@ -3030,84 +2980,8 @@ export class CombatVisuals {
     public spawnFireBurn(center: HoCMath.XY, cellSize: number, scale = 1): void {
         const container = new Container();
         this.attachEffect(container, FIRE_Z);
-        const tex = this.getFireTexture();
-        const texW = tex.width || 64;
-        const size = Math.max(1, cellSize * scale);
-        const particles: IFireBurnParticle[] = [];
-
-        const push = (sprite: Sprite, particle: Omit<IFireBurnParticle, "sprite">): void => {
-            sprite.anchor.set(0.5);
-            sprite.scale.set(0.001);
-            sprite.alpha = 0;
-            sprite.visible = false;
-            container.addChild(sprite);
-            particles.push({ sprite, ...particle });
-        };
-
-        // Core flash — one wide, near-white bloom right at the moment of the burn.
-        const flash = new Sprite(tex);
-        flash.blendMode = "add";
-        flash.tint = 0xfff0c0;
-        push(flash, {
-            age: 0,
-            life: BURN_FLASH_LIFE,
-            x: center.x,
-            y: center.y,
-            riseY: size * 0.08,
-            driftX: 0,
-            startScale: (size * 0.55) / texW,
-            endScale: (size * 1.35) / texW,
-            peakAlpha: 0.85,
-            fadeInFraction: 0.12,
-            rot: 0,
-            spin: 0,
-        });
-
-        for (let i = 0; i < BURN_FLAME_COUNT; i++) {
-            const rand = Math.random();
-            const angle = Math.random() * Math.PI * 2;
-            const radius = size * 0.34 * Math.sqrt(Math.random());
-            const sprite = new Sprite(tex);
-            sprite.blendMode = "add";
-            sprite.tint = FIRE_TINTS[Math.floor(Math.random() * FIRE_TINTS.length)];
-            push(sprite, {
-                // Staggered ignition so the burst crackles rather than appearing as one puff.
-                age: -Math.random() * 0.09,
-                life: BURN_FLAME_LIFE * (0.75 + 0.5 * rand),
-                x: center.x + Math.cos(angle) * radius,
-                y: center.y + Math.sin(angle) * radius,
-                riseY: size * (0.35 + 0.35 * rand),
-                driftX: (Math.random() - 0.5) * size * 0.3,
-                startScale: (size * (0.3 + 0.28 * rand)) / texW,
-                endScale: (size * (0.1 + 0.12 * rand)) / texW,
-                peakAlpha: 1,
-                fadeInFraction: 0.08,
-                rot: Math.random() * Math.PI * 2,
-                spin: (Math.random() - 0.5) * 5,
-            });
-        }
-
-        for (let i = 0; i < BURN_SMOKE_COUNT; i++) {
-            const rand = Math.random();
-            const sprite = new Sprite(tex);
-            sprite.tint = BURN_SMOKE_TINTS[i % BURN_SMOKE_TINTS.length];
-            push(sprite, {
-                // Smoke is born as the flames start dying, so it reads as their aftermath.
-                age: -(0.1 + Math.random() * 0.22),
-                life: BURN_SMOKE_LIFE * (0.8 + 0.4 * rand),
-                x: center.x + (Math.random() - 0.5) * size * 0.42,
-                y: center.y + (Math.random() - 0.5) * size * 0.24,
-                riseY: size * (0.75 + 0.5 * rand),
-                driftX: (Math.random() - 0.5) * size * 0.5,
-                startScale: (size * (0.26 + 0.16 * rand)) / texW,
-                endScale: (size * (0.7 + 0.4 * rand)) / texW,
-                peakAlpha: 0.42,
-                fadeInFraction: 0.25,
-                rot: Math.random() * Math.PI * 2,
-                spin: (Math.random() - 0.5) * 1.6,
-            });
-        }
-
+        const particles = fireBurnParticles(this.getFireTexture(), center, cellSize, scale);
+        container.addChild(...particles.map(({ sprite }) => sprite));
         this.fireBurns.push({ container, particles });
     }
     private emitSpellAtmosphere(sample: SpellAtmosphereSample): void {
@@ -3915,183 +3789,28 @@ export class CombatVisuals {
         if (!this.context.legacyEffectsEnabled && authoredSource !== "chakram") return;
         const container = new Container();
         this.attachEffect(container, SLASH_Z);
-        const gfx = new Graphics();
-        gfx.visible = false; // normal blend — blood, not glow
-        container.addChild(gfx);
-
-        const ang = Math.random() * Math.PI * 2; // random trajectory
-        const len = cellSize * (1.1 + Math.random() * 0.6);
-        const ux = Math.cos(ang);
-        const uy = Math.sin(ang);
-        const px = -uy; // unit perpendicular to the cut
-        const py = ux;
-        const maxHalfW = cellSize * (0.14 + Math.random() * 0.07);
-        const bow = (Math.random() - 0.5) * cellSize * 0.5; // one-sided curve so the cut isn't straight
-        const N = 12;
-        const top: HoCMath.XY[] = [];
-        const bot: HoCMath.XY[] = [];
-        const centerline: HoCMath.XY[] = [];
-        for (let i = 0; i <= N; i++) {
-            const t = i / N;
-            const along = (t - 0.5) * len;
-            const taper = Math.sin(Math.PI * t); // 0 at the ends, 1 in the middle → tapered gash
-            // Jagged, asymmetric half-width so the edges look torn rather than drawn.
-            const wTop = maxHalfW * taper * (0.55 + Math.random() * 0.7);
-            const wBot = maxHalfW * taper * (0.55 + Math.random() * 0.7);
-            const curve = bow * taper;
-            const cx = center.x + ux * along + px * curve;
-            const cy = center.y + uy * along + py * curve;
-            centerline.push({ x: cx, y: cy });
-            top.push({ x: cx + px * wTop, y: cy + py * wTop });
-            bot.push({ x: cx - px * wBot, y: cy - py * wBot });
-        }
-        const poly: HoCMath.XY[] = [...top, ...bot.reverse()];
-
-        // A few blood droplets along the gash, given a downward (gravity) velocity so they drip.
-        const drops: ISlashDrop[] = [];
-        const dropCount = 4 + Math.floor(Math.random() * 4);
-        for (let d = 0; d < dropCount; d++) {
-            const c = centerline[1 + Math.floor(Math.random() * (centerline.length - 2))];
-            drops.push({
-                x: c.x,
-                y: c.y,
-                vx: (Math.random() - 0.5) * cellSize * 0.6,
-                vy: -(Math.random() * cellSize * 0.5), // small initial upward fleck before gravity wins
-                r: cellSize * (0.04 + Math.random() * 0.05),
-                age: -Math.random() * 0.08, // slight stagger
-                life: SLASH_DROP_LIFE * (0.6 + Math.random() * 0.4),
-            });
-        }
-
-        this.slashes.push({
-            container,
-            gfx,
-            poly,
-            centerline,
-            drops,
-            age: 0,
-            life: Math.max(SLASH_WOUND_LIFE, SLASH_DROP_LIFE),
-            woundLife: SLASH_WOUND_LIFE,
-        });
+        this.slashes.push(createSlash(container, center, cellSize));
     }
     private stepSlashes(dt: number): void {
         for (let i = this.slashes.length - 1; i >= 0; i--) {
             const slash = this.slashes[i];
-            slash.age += dt;
-            if (slash.age >= slash.life) {
-                slash.container.destroy({ children: true });
-                this.slashes.splice(i, 1);
-                continue;
-            }
-            const gfx = slash.gfx;
-            gfx.clear();
-            gfx.visible = true;
-
-            // Wound: flash in fast, hold, then bleed out over its life.
-            const wt = slash.age / slash.woundLife;
-            const woundAlpha = slash.age >= slash.woundLife ? 0 : wt < 0.1 ? wt / 0.1 : 1 - (wt - 0.1) / 0.9;
-            if (woundAlpha > 0.01 && slash.poly.length > 2) {
-                gfx.moveTo(slash.poly[0].x, slash.poly[0].y);
-                for (let p = 1; p < slash.poly.length; p++) {
-                    gfx.lineTo(slash.poly[p].x, slash.poly[p].y);
-                }
-                gfx.closePath();
-                gfx.fill({ color: SLASH_FILL, alpha: 0.92 * woundAlpha });
-                gfx.stroke({ width: 2, color: SLASH_RIM, alpha: 0.85 * woundAlpha });
-                // Bright deepest part of the cut, down the centerline.
-                gfx.moveTo(slash.centerline[0].x, slash.centerline[0].y);
-                for (let p = 1; p < slash.centerline.length; p++) {
-                    gfx.lineTo(slash.centerline[p].x, slash.centerline[p].y);
-                }
-                gfx.stroke({ width: 2, color: SLASH_CORE, alpha: 0.9 * woundAlpha, cap: "round", join: "round" });
-            }
-
-            // Blood droplets dripping down with gravity.
-            for (const drop of slash.drops) {
-                drop.age += dt;
-                if (drop.age < 0 || drop.age >= drop.life) {
-                    continue;
-                }
-                drop.vy += SLASH_GRAVITY * dt;
-                drop.x += drop.vx * dt;
-                drop.y += drop.vy * dt;
-                const dropAlpha = 1 - drop.age / drop.life;
-                gfx.circle(drop.x, drop.y, drop.r * (0.7 + 0.3 * dropAlpha));
-                gfx.fill({ color: SLASH_DROP, alpha: 0.9 * dropAlpha });
-            }
+            if (advanceSlash(slash, dt)) continue;
+            slash.container.destroy({ children: true });
+            this.slashes.splice(i, 1);
         }
     }
     public spawnBloodSpray(center: HoCMath.XY, cellSize: number, dir?: HoCMath.XY, authoredSource?: "chakram"): void {
         if (!this.context.legacyEffectsEnabled && authoredSource !== "chakram") return;
-        const dirLen = dir ? Math.hypot(dir.x, dir.y) : 0;
-        const baseAng = dirLen > 0.001 ? Math.atan2(dir!.y, dir!.x) : Math.PI / 2;
-
         const container = new Container();
         this.attachEffect(container, BLOOD_SPRAY_Z);
-        const gfx = new Graphics();
-        container.addChild(gfx);
-
-        const drops: IBloodSprayDrop[] = [];
-        for (let d = 0; d < BLOOD_SPRAY_DROPS; d++) {
-            const ang = baseAng + (Math.random() - 0.5) * 2 * BLOOD_SPRAY_CONE;
-            const speed = cellSize * BLOOD_SPRAY_SPEED_CELLS * (0.35 + Math.random() * 0.65);
-            drops.push({
-                x: center.x + Math.cos(ang) * cellSize * 0.12,
-                y: center.y + Math.sin(ang) * cellSize * 0.12,
-                vx: Math.cos(ang) * speed,
-                // Slight upward kick on top of the fling, so the arcs open before gravity closes them.
-                vy: Math.sin(ang) * speed + cellSize * (0.3 + Math.random() * 0.8),
-                r: cellSize * (0.03 + Math.random() * 0.05),
-                age: -Math.random() * 0.06, // tiny stagger off the impact frame
-                life: BLOOD_SPRAY_LIFE * (0.5 + Math.random() * 0.5),
-            });
-        }
-
-        this.bloodSprays.push({
-            container,
-            gfx,
-            drops,
-            mist: { x: center.x, y: center.y },
-            mistR: cellSize * 0.34,
-            age: 0,
-            life: BLOOD_SPRAY_LIFE,
-        });
+        this.bloodSprays.push(createBloodSpray(container, center, cellSize, dir));
     }
     private stepBloodSprays(dt: number): void {
         for (let i = this.bloodSprays.length - 1; i >= 0; i--) {
             const spray = this.bloodSprays[i];
-            spray.age += dt;
-            if (spray.age >= spray.life) {
-                spray.container.destroy({ children: true });
-                this.bloodSprays.splice(i, 1);
-                continue;
-            }
-            const gfx = spray.gfx;
-            gfx.clear();
-
-            if (spray.age < BLOOD_MIST_LIFE) {
-                const mt = spray.age / BLOOD_MIST_LIFE;
-                gfx.circle(spray.mist.x, spray.mist.y, spray.mistR * (0.5 + mt * 0.9)).fill({
-                    color: SLASH_FILL,
-                    alpha: 0.42 * (1 - mt),
-                });
-            }
-
-            for (const drop of spray.drops) {
-                drop.age += dt;
-                if (drop.age < 0 || drop.age >= drop.life) {
-                    continue;
-                }
-                drop.vy -= BLOOD_SPRAY_GRAVITY * dt;
-                drop.x += drop.vx * dt;
-                drop.y += drop.vy * dt;
-                const k = 1 - drop.age / drop.life;
-                // A short streak back along the velocity: fast blood reads as spray, not confetti.
-                gfx.moveTo(drop.x - drop.vx * 0.03, drop.y - drop.vy * 0.03)
-                    .lineTo(drop.x, drop.y)
-                    .stroke({ width: drop.r * (1.1 + k), color: SLASH_DROP, alpha: 0.9 * k, cap: "round" });
-                gfx.circle(drop.x, drop.y, drop.r * (0.7 + 0.3 * k)).fill({ color: SLASH_CORE, alpha: 0.75 * k });
-            }
+            if (advanceBloodSpray(spray, dt)) continue;
+            spray.container.destroy({ children: true });
+            this.bloodSprays.splice(i, 1);
         }
     }
     public showFloatingDamage(
@@ -4451,6 +4170,14 @@ export class CombatVisuals {
         targetUnitId?: string,
     ): void {
         this.fireParticleLayer().swordImpact(center, cellSize, dir, targetUnitId);
+    }
+    public spawnPiercingSpearImpact(point: HoCMath.XY, direction: HoCMath.XY): void {
+        this.piercingSpearImpacts.spawn(
+            point,
+            direction,
+            this.context.getGridSettings().getCellSize(),
+            performance.now(),
+        );
     }
     public spawnFireWallCrossing(
         center: HoCMath.XY,

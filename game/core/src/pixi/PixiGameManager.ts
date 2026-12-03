@@ -27,6 +27,7 @@ import { Signal } from "typed-signals";
 
 import {
     IHoverInfo,
+    type BattlefieldCursor,
     IUnitInspection,
     IVisibleButton,
     IVisibleOverallImpact,
@@ -145,7 +146,7 @@ export class PixiGameManager {
         return this.started;
     }
     private lastSentEmptyHoverInfo = false;
-    private lastSentTargetingCursor?: IHoverInfo["targetingCursor"];
+    private lastSentBattlefieldCursor: BattlefieldCursor = "default";
     private amountOfSelectedObjects = 1;
     private pixiApp: PixiApp | null = null;
     private textures: PreloadedPixiTextures | null = null;
@@ -264,7 +265,7 @@ export class PixiGameManager {
             this.m_hoveringCanvas = false;
             this.updateBattlefieldPointer();
             this.m_scene?.clearLocalAimTarget();
-            if (this.lastSentTargetingCursor) this.UpdateHoverInfo();
+            if (this.lastSentBattlefieldCursor !== "default") this.UpdateHoverInfo();
         });
 
         // Pull in Pixi's renderer only when a battlefield actually mounts. PixiGameManager is also
@@ -1454,6 +1455,9 @@ export class PixiGameManager {
         // Hotkeys
         if (this.m_hoveringCanvas) {
             for (const hk of this.stepHotKeys) if (this.m_keyMap[hk.key]) hk.callback(true);
+            if (this.battlefieldPointer && !this.m_lMouseDown && !this.touchBoardInput?.ignoreMouse()) {
+                this.m_scene?.refreshBattlefieldHover();
+            }
         } else {
             if (this.sceneHasHoverInfo()) {
                 this.onHoverInfoUpdated.emit({} as IHoverInfo);
@@ -1461,8 +1465,8 @@ export class PixiGameManager {
             }
         }
 
-        // Animation and turn changes can end an aim while the mouse stays still.
-        if (this.m_scene?.sc_hoverTextUpdateNeeded || this.targetingCursor() !== this.lastSentTargetingCursor) {
+        // Publish cursor changes even when the pointer stays still through an action.
+        if (this.m_scene?.sc_hoverTextUpdateNeeded || this.battlefieldCursor() !== this.lastSentBattlefieldCursor) {
             this.UpdateHoverInfo();
             if (this.m_scene) this.m_scene.sc_hoverTextUpdateNeeded = false;
         }
@@ -1568,13 +1572,11 @@ export class PixiGameManager {
             !!this.m_scene?.sc_attackDamageSpreadStr ||
             !!this.m_scene?.sc_attackRangeDamageDivisorStr ||
             !!this.m_scene?.sc_hoverUnitNameStr ||
-            !!this.m_scene?.sc_hoverInfoArr?.length ||
-            // A legal melee aim can keep the standard pointer before its damage text arrives.
-            !!this.m_scene?.sc_isHoveringAttackTarget
+            !!this.m_scene?.sc_hoverInfoArr?.length
         );
     }
-    private targetingCursor(): IHoverInfo["targetingCursor"] {
-        return this.m_hoveringCanvas ? this.m_scene?.getTargetingCursor?.() : undefined;
+    private battlefieldCursor(): BattlefieldCursor {
+        return this.m_hoveringCanvas ? (this.m_scene?.getBattlefieldCursor?.() ?? "default") : "default";
     }
     public UpdateHoverInfo(): void {
         if (
@@ -1582,9 +1584,9 @@ export class PixiGameManager {
             (this.touchAction.scene !== this.m_scene || this.touchAction.key !== this.m_scene?.getTouchInteractionKey())
         )
             this.CancelTouchAction();
-        const targetingCursor = this.targetingCursor();
-        this.lastSentTargetingCursor = targetingCursor;
-        if ((targetingCursor || this.sceneHasHoverInfo()) && this.m_scene) {
+        const battlefieldCursor = this.battlefieldCursor();
+        this.lastSentBattlefieldCursor = battlefieldCursor;
+        if ((battlefieldCursor !== "default" || this.sceneHasHoverInfo()) && this.m_scene) {
             this.onHoverInfoUpdated.emit({
                 attackType: this.m_scene.sc_selectedAttackType,
                 damageSpread: this.m_scene.sc_attackDamageSpreadStr,
@@ -1596,9 +1598,7 @@ export class PixiGameManager {
                 information: this.m_scene.sc_hoverInfoArr,
                 spellElement: this.m_scene.sc_hoverSpellElement,
                 spellEffectSummary: this.m_scene.sc_hoverSpellEffectSummary,
-                isHoveringAttackTarget: this.m_scene.sc_isHoveringAttackTarget,
-                targetingCursor,
-                meleeCursorDirection: this.m_scene.sc_meleeCursorDirection,
+                battlefieldCursor,
             });
             this.lastSentEmptyHoverInfo = false;
         } else if (!this.lastSentEmptyHoverInfo) {

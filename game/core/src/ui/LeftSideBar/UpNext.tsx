@@ -373,6 +373,7 @@ const UpNextView: React.FC<IUpNextProps> = ({ paintKey }) => {
             >
                 {/* Container Box acts as the trigger, separated from Tooltip styles */}
                 <Box
+                    data-help-cursor
                     sx={{
                         display: "flex",
                         flexDirection: "column",

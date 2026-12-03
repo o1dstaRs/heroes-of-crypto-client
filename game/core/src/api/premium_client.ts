@@ -89,6 +89,11 @@ export interface PremiumAdvice {
     offers?: Pick<PremiumChoice, "kind" | "value" | "label">[];
     draftLevel?: number;
     scouting?: IDraftScoutingContext;
+    ownUnits?: number[];
+    opponentUnits?: number[];
+    doctrine?: number;
+    artifactT1?: number;
+    artifactT2?: number;
     augments?: { kind: string; value: number }[];
     synergies?: { faction: number; synergy: number; factionName: string; name: string; level: number }[];
     reasons?: string[];

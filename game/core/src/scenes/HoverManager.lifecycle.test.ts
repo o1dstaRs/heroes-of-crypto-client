@@ -41,13 +41,11 @@ test("loads hover artwork through the scene lease and drops references on teardo
         getCurrentActiveUnit: () => undefined,
     } as unknown as ISandboxHoverContext);
     const internals = hover as unknown as {
-        hoverAttackSwordTexture?: Texture;
         hoverRangeTargetEdgeTexture?: Texture;
     };
 
     await Promise.resolve();
     expect(requestedKeys).toEqual([
-        "cursor_melee",
         "shot_trajectory_gold_arrowhead_wide_socket_v6",
         "shot_trajectory_orc_bronze_arrowhead_distant_match_v8",
         "shot_trajectory_gold_fletching_wide_socket_v6",
@@ -56,11 +54,9 @@ test("loads hover artwork through the scene lease and drops references on teardo
         "shot_trajectory_gold_casing_sprite_v6",
         "magic_aim_dual_helix_default_atlas",
     ]);
-    expect(internals.hoverAttackSwordTexture).toBe(Texture.WHITE);
     expect(internals.hoverRangeTargetEdgeTexture).toBe(Texture.WHITE);
 
     cursorChildren[0].destroy();
-    expect(internals.hoverAttackSwordTexture).toBeUndefined();
     expect(internals.hoverRangeTargetEdgeTexture).toBeUndefined();
 });
 

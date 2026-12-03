@@ -46,17 +46,11 @@ void main(){
 
 // Twelve front-to-back volume samples; three density octaves and two light probes.
 // Normal premultiplied absorption/scattering, deliberately no additive glow.
-const fragment = /* glsl */ `#version 300 es
-in vec2 vUV;
-in vec4 vColor;
-out vec4 finalColor;
-uniform sampler3D uNoise;
-uniform float uAge;
-uniform float uSeed;
+export const chargeDustMaterial = /* glsl */ `
 float field(vec3 p){
     vec3 q=p*3.4+vec3(uSeed,uSeed*.73,uSeed*.37)+vec3(.1,-.65,.27)*uAge;
-    return .57*texture(uNoise,q/32.).r+.29*texture(uNoise,(q*2.07+13.)/32.).r
-        +.14*texture(uNoise,(q*4.13-7.)/32.).r;
+    return .57*CHARGE_DUST_NOISE(q/32.)+.29*CHARGE_DUST_NOISE((q*2.07+13.)/32.)
+        +.14*CHARGE_DUST_NOISE((q*4.13-7.)/32.);
 }
 float density(vec3 p){
     // Offset lobes break the circular silhouette; coherent advection preserves form.
@@ -65,9 +59,9 @@ float density(vec3 p){
     float envelope=1.-length(p*vec3(1.,1.04,1.12))+lobes;
     return smoothstep(-.07,.34,envelope+(n-.5)*.65)*(.12+1.05*n);
 }
-void main(){
-    vec2 xy=vUV*2.-1.;
-    if(dot(xy,xy)>1.22) discard;
+vec4 chargeDustColor(vec2 uv){
+    vec2 xy=uv*2.-1.;
+    if(dot(xy,xy)>1.22) return vec4(0.);
     float birth=smoothstep(0.,.055,uAge);
     float fade=pow(1.-uAge,1.6)*birth;
     vec3 rgb=vec3(0.); float transmittance=1.;
@@ -85,8 +79,20 @@ void main(){
         rgb+=transmittance*a*color;
         transmittance*=1.-a;
     }
-    finalColor=vec4(rgb,1.-transmittance)*vColor;
+    return vec4(rgb,1.-transmittance);
 }`;
+
+const fragment = /* glsl */ `#version 300 es
+in vec2 vUV;
+in vec4 vColor;
+out vec4 finalColor;
+uniform sampler3D uNoise;
+uniform float uAge;
+uniform float uSeed;
+#define CHARGE_DUST_NOISE(p) texture(uNoise,p).r
+${chargeDustMaterial}
+void main(){ finalColor=chargeDustColor(vUV)*vColor; }
+`;
 
 export function createNomadChargeDustShader(noise: BufferImageSource): Shader {
     return new Shader({

@@ -45,6 +45,7 @@ import {
     IVisibleState,
     VisibleButtonState,
     type TargetingCursor,
+    type BattlefieldCursor,
 } from "../scenes/VisibleState";
 import { EDGES_SIZE, MAX_FPS } from "../statics";
 import { HotKey } from "../utils/hotkeys";
@@ -304,8 +305,6 @@ export abstract class PixiScene {
     public sc_possibleSynergiesPerTeam: Map<TeamType, SynergyWithLevel[]> = new Map();
     public sc_isSelection = false;
     public sc_hoverAttackIsTargetingObstacle = false;
-    public sc_isHoveringAttackTarget = false;
-    public sc_meleeCursorDirection?: "left" | "right";
     public sc_mouseDropStep = 0;
     public sc_mouseDownStep = 0;
     public sc_hoverTextUpdateNeeded = false;
@@ -410,6 +409,10 @@ export abstract class PixiScene {
     public getTargetingCursor(): TargetingCursor | undefined {
         return undefined;
     }
+    public getBattlefieldCursor(): BattlefieldCursor {
+        return "default";
+    }
+    public refreshBattlefieldHover(): void {}
     public getTouchConfirmationLabel(_point: HoCMath.XY): string | null {
         return null;
     }
@@ -761,8 +764,6 @@ export abstract class PixiScene {
         this.sc_attackKillSpreadStr = "";
         this.sc_hoverUnitLevel = 0;
         this.sc_hoverUnitMovementType = MovementVals.NO_MOVEMENT;
-        this.sc_isHoveringAttackTarget = false;
-        this.sc_meleeCursorDirection = undefined;
         this.sc_hoverTextUpdateNeeded = updateNeeded;
     }
     protected setSelectedUnitProperties(unitProperties: UnitProperties): void {
@@ -797,7 +798,7 @@ export abstract class PixiScene {
         // Applied buff/debuff descriptions are stored as "text;firstProp;secondProp" — fill the text's
         // `{}` placeholders with those properties in order (e.g. Dulling Defense's reduced amount) so the
         // hover tooltip shows the real value instead of a literal "{}". Empty props are skipped.
-        const fillDescProps = (raw: string): string => {
+        const appliedDescription = (raw: string) => {
             const parts = raw.split(";");
             const values: string[] = [];
             while (parts.length > 1 && values.length < 2) {
@@ -812,7 +813,7 @@ export abstract class PixiScene {
                 }
                 text = text.replace("{}", value);
             }
-            return text;
+            return { description: text, firstProperty: values[0] ? Number(values[0]) : undefined };
         };
 
         // Stolen abilities are no longer active and therefore are intentionally absent from `abilities`.
@@ -931,11 +932,11 @@ export abstract class PixiScene {
                 }
 
                 const rawDescription = unitProperties.applied_buffs_descriptions[i];
-                const description = fillDescProps(rawDescription);
+                const { description, firstProperty } = appliedDescription(rawDescription);
                 // Ranked snapshots carry the count in the display row's first property.
                 const stacks =
                     buffName === HoCConstants.TRIUMPHANT_ROAR
-                        ? unitProperties.applied_buffs_powers[i] || Number(rawDescription.split(";").at(-2))
+                        ? unitProperties.applied_buffs_powers[i] || firstProperty
                         : undefined;
 
                 visibleBuffsImpact.push({
@@ -963,7 +964,14 @@ export abstract class PixiScene {
                 }
 
                 const debuffName = unitProperties.applied_debuffs[i];
-                const description = fillDescProps(unitProperties.applied_debuffs_descriptions[i]);
+                const { description, firstProperty } = appliedDescription(
+                    unitProperties.applied_debuffs_descriptions[i],
+                );
+                // Ranked sends the total in the description's first property for display-only debuffs.
+                const totalReduced =
+                    debuffName === "Dulling Defense"
+                        ? unitProperties.applied_debuffs_powers?.[i] || firstProperty
+                        : undefined;
 
                 visibleDebuffsImpact.push({
                     name: debuffName,
@@ -974,6 +982,9 @@ export abstract class PixiScene {
                     isStackPowered: false,
                     isAura: HoCConfig.isAuraEffectName(debuffName),
                     appliedOrder: this.statusApplicationOrder?.get(unitProperties.id, debuffName, false),
+                    ...(totalReduced && Number.isFinite(totalReduced) && totalReduced > 0
+                        ? { baseAttackReduction: totalReduced }
+                        : {}),
                 });
             }
         }
@@ -1065,9 +1076,8 @@ export abstract class PixiScene {
         this.pixiApp.getWorldRoot().position.set(0, 0);
         destroyContainerFilters(this.pixiApp.getCamera());
         destroyContainerFilters(this.pixiApp.getWorldRoot());
-        // The cursor overlay is another app-owned, persistent camera child. Damage forecasts, kill icons,
-        // melee cursors and AOE labels placed inside it belong to this scene; merely replacing Sandbox does
-        // not otherwise touch them, so every New Battle retained another complete set.
+        // This app-owned overlay persists across battles. Clear the scene's damage forecasts, kill icons,
+        // and area-of-effect labels when tearing down the scene.
         destroyContainerChildren(this.pixiApp.getCursorOverlayRoot());
         // Scene-owned screen-space layers live here too. Sandbox installs both the spellbook and its
         // interaction blocker under this app-owned container; LoadGame reuses the app, so leaving its

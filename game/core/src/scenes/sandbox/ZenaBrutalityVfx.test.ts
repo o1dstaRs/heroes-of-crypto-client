@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Container, Graphics, Sprite, Texture, TextureSource } from "pixi.js";
-import { ZenaBrutalityVfx, prepareBrutalityTarget, type BrutalityPose } from "./ZenaBrutalityVfx";
+import { BrutalityMotion, ZenaBrutalityVfx, prepareBrutalityTarget, type BrutalityPose } from "./ZenaBrutalityVfx";
 import { BRUTALITY_ANATOMY } from "./brutality_anatomy";
 import { FINAL_STATIC_BATTLEFIELD_TEXTURES } from "../../pixi/battlefieldTextureKeys";
 
@@ -47,9 +47,16 @@ describe("Zena brutality", () => {
                 const target = prepareBrutalityTarget(pose, "Wolf")!;
                 expect(target.pose).not.toBe(pose);
                 expect(effect.spawn(target.pose, "Wolf", 128, { x: facing, y: 0.5 })).toBe(true);
-                const death = (effect as unknown as { deaths: { neck: { x: number; y: number } }[] }).deaths[0];
+                const root = world.children[0];
+                const slash = root.getChildByLabel("neck-cut") as Graphics;
+                const stroke = slash.context.instructions.find((instruction) => instruction.action === "stroke")!;
+                const [start, end] = stroke.data.path.instructions;
+                const seam = {
+                    x: start.data[0] + (end.data[0] - start.data[0]) * (0.43 / 0.81),
+                    y: start.data[1] + (end.data[1] - start.data[1]) * (0.43 / 0.81),
+                };
                 const contact = world.toGlobal(target.point);
-                const neck = world.children[0].toGlobal(death.neck);
+                const neck = root.toGlobal(seam);
                 expect(neck.x).toBeCloseTo(contact.x, 5);
                 expect(neck.y).toBeCloseTo(contact.y, 5);
                 effect.clear();
@@ -61,7 +68,7 @@ describe("Zena brutality", () => {
 
     test.each([-1, 1])("the victim's real head lifts, spins away from the strike and lands, facing=%s", (facing) => {
         const { effect, pose, world, texture } = setup(1, facing);
-        expect(effect.spawn(pose, "Peasant", 128, { x: facing, y: 0 })).toBe(true);
+        expect(effect.spawn(pose, "Peasant", 128, { x: facing, y: 0 }, 1847)).toBe(true);
         const root = world.children[0];
         const head = root.getChildByLabel("severed-head")!;
         const start = { x: head.x, y: head.y };
@@ -73,16 +80,49 @@ describe("Zena brutality", () => {
         effect.update(0.2 / 1.2);
         expect((head.x - start.x) * facing).toBeGreaterThan(0);
         expect(head.y).toBeGreaterThan(start.y);
-        expect(Math.abs(head.rotation)).toBeGreaterThan(1);
-        effect.update(0.74 / 1.2);
-        expect(head.y).toBeCloseTo(0, 5);
-        effect.update(0.13 / 1.2);
-        expect(head.y).toBeGreaterThan(0);
-        effect.update(0.13 / 1.2);
-        expect(head.y).toBeCloseTo(0, 5);
+        expect(Math.abs(head.rotation)).toBeGreaterThan(0.8);
+        effect.update(1.2 / 1.2);
+        expect(Math.abs(head.y)).toBeLessThan(128 * 0.24);
+        const landed = { x: head.x, y: head.y, rotation: head.rotation };
+        effect.update(0.3 / 1.2);
+        expect({ x: head.x, y: head.y, rotation: head.rotation }).toEqual(landed);
         expect(body.alpha).toBe(0);
         effect.clear();
         texture.destroy(true);
+    });
+
+    test("the same strike has varied landings and collapses, fixed within each death", () => {
+        const paint = { ink: new Graphics(), ground: new Graphics(), slash: new Graphics() };
+        const pose = { width: 192, height: -256, anchorX: 0.5, anchorY: 0.97 };
+        const cell = 128;
+        const motion = (seed: number) => BrutalityMotion.create("Peasant", pose, cell, { x: 1, y: 0 }, seed)!;
+        try {
+            const outcomes = Array.from({ length: 12 }, (_, index) => {
+                const seed = index * 1_288_123;
+                const fall = motion(seed);
+                const contact = fall.draw(0, paint);
+                expect(contact.head.x).toBe(fall.headStart.x);
+                expect(contact.head.y).toBe(fall.headStart.y);
+                const midair = fall.draw(0.9, paint);
+                const landed = fall.draw(1.6, paint);
+                expect(landed.head.x - contact.head.x).toBeGreaterThan(0);
+                expect(landed.head.x - contact.head.x).toBeLessThan(cell * 1.63);
+                expect(Math.abs(landed.head.y)).toBeLessThan(cell * 0.24);
+                expect(Math.abs(landed.body.x)).toBeLessThan(cell * 0.38);
+                expect(fall.draw(0.9, paint)).toEqual(midair);
+                expect(motion(seed).draw(1.6, paint)).toEqual(landed);
+                return { midair, landed };
+            });
+            const count = (values: number[]) => new Set(values.map((value) => Math.round(value))).size;
+            expect(count(outcomes.map(({ landed }) => landed.head.x))).toBeGreaterThan(8);
+            expect(count(outcomes.map(({ landed }) => landed.head.y))).toBeGreaterThan(8);
+            expect(count(outcomes.map(({ midair }) => midair.head.y))).toBeGreaterThan(8);
+            expect(count(outcomes.map(({ landed }) => landed.body.x))).toBeGreaterThan(7);
+            expect(new Set(outcomes.map(({ landed }) => Math.sign(landed.body.rotation))).size).toBe(2);
+            expect(new Set(outcomes.map(({ landed }) => Math.sign(landed.head.rotation))).size).toBe(2);
+        } finally {
+            for (const graphics of Object.values(paint)) graphics.destroy();
+        }
     });
 
     test.each([1, 1.8])("initial split preserves the exact world pose and artwork aspect, stretch=%s", (stretch) => {

@@ -1,33 +1,42 @@
 import type { HoCMath } from "@heroesofcrypto/common";
 
-export type HarpyCastlingPhase =
-    "takeoff" | "approach" | "grip" | "lift" | "carry" | "drop" | "release" | "return" | "land";
-const phases: HarpyCastlingPhase[] = [
-    "takeoff",
-    "approach",
-    "grip",
-    "lift",
-    "carry",
-    "drop",
-    "release",
-    "return",
-    "land",
-];
+const phases = [
+    ["takeoff", 0.16, 0],
+    ["approach", 0.2, 0.06],
+    ["grip", 0.06, 0],
+    ["lift", 0.1, 0],
+    ["carry", 0.32, 0.1],
+    ["drop", 0.2, 0],
+    ["release", 0.12, 0],
+    ["return", 0.28, 0.075],
+    ["land", 0.2, 0],
+] as const;
+export type HarpyCastlingPhase = (typeof phases)[number][0];
+
+export const castlingAnimation = {
+    swapSeconds: 0.225,
+    swapBow: 0.3,
+    harpy: {
+        // Owner tuning: speed up the base flight 1.4 × 1.2 × 1.3, then play Castling twice as fast.
+        speed: 1.4 * 1.2 * 1.3 * 2,
+        phases: phases.map(([phase, seconds, secondsPerCell]) => ({ phase, seconds, secondsPerCell })),
+        passengerLiftCells: 0.65,
+        flightLiftCells: 0.35,
+        carryCadenceCells: 1.3,
+        carryCadenceSpeed: 1.35,
+    },
+};
 const ease = (t: number) => t * t * (3 - 2 * t);
 const mix = (a: HoCMath.XY, b: HoCMath.XY, t: number): HoCMath.XY => ({
     x: a.x + (b.x - a.x) * t,
     y: a.y + (b.y - a.y) * t,
 });
 
-/** Owner tuning: the base flight sped up 1.4 × 1.2 × 1.3, then castling twice as fast again. */
-export const HARPY_CASTLING_SPEEDUP = 1.4 * 1.2 * 1.3 * 2;
-
 /** Ground travel and elevation are separate: lifting a passenger must not change its perspective row. */
 export function harpyCastlingDurations(distanceCells: number): number[] {
     const travel = Math.max(0, distanceCells);
-    return [0.16, 0.2 + travel * 0.06, 0.06, 0.1, 0.32 + travel * 0.1, 0.2, 0.12, 0.28 + travel * 0.075, 0.2].map(
-        (duration) => duration / HARPY_CASTLING_SPEEDUP,
-    );
+    const { harpy } = castlingAnimation;
+    return harpy.phases.map(({ seconds, secondsPerCell }) => (seconds + travel * secondsPerCell) / harpy.speed);
 }
 
 export function sampleHarpyCastling(
@@ -44,7 +53,7 @@ export function sampleHarpyCastling(
         remaining -= durations[phaseIndex++];
     const progress = Math.min(1, remaining / durations[phaseIndex]);
     const t = ease(progress);
-    const phase = phases[phaseIndex];
+    const phase = phases[phaseIndex][0];
     let caster = from;
     let passenger = pickup;
     let passengerLift = 0;

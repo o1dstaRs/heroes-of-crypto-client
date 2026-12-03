@@ -28,6 +28,95 @@ export const FIRE_GLOW_STOPS = [
     [1, 255, 70, 0, 0],
 ] as const;
 
+const BURN_FLAME_COUNT = 13;
+const BURN_SMOKE_COUNT = 6;
+const BURN_FLAME_LIFE = 0.46;
+const BURN_FLASH_LIFE = 0.2;
+const BURN_SMOKE_DELAY = 0.1;
+const BURN_SMOKE_STAGGER = 0.22;
+export const BURN_SMOKE_LIFE = 0.92;
+export const FIRE_BURN_MAX_SECONDS = BURN_SMOKE_DELAY + BURN_SMOKE_STAGGER + BURN_SMOKE_LIFE * 1.2;
+
+export function fireBurnParticles(tex: Texture, center: XY, cellSize: number, scale: number): FireBurnParticle[] {
+    const texW = tex.width || 64;
+    const size = Math.max(1, cellSize * scale);
+    const particles: FireBurnParticle[] = [];
+
+    const push = (sprite: Sprite, particle: Omit<FireBurnParticle, "sprite">): void => {
+        sprite.anchor.set(0.5);
+        sprite.scale.set(0.001);
+        sprite.alpha = 0;
+        sprite.visible = false;
+        particles.push({ sprite, ...particle });
+    };
+
+    // Core flash — one wide, near-white bloom right at the moment of the burn.
+    const flash = new Sprite(tex);
+    flash.blendMode = "add";
+    flash.tint = 0xfff0c0;
+    push(flash, {
+        age: 0,
+        life: BURN_FLASH_LIFE,
+        x: center.x,
+        y: center.y,
+        riseY: size * 0.08,
+        driftX: 0,
+        startScale: (size * 0.55) / texW,
+        endScale: (size * 1.35) / texW,
+        peakAlpha: 0.85,
+        fadeInFraction: 0.12,
+        rot: 0,
+        spin: 0,
+    });
+
+    for (let i = 0; i < BURN_FLAME_COUNT; i++) {
+        const rand = Math.random();
+        const angle = Math.random() * Math.PI * 2;
+        const radius = size * 0.34 * Math.sqrt(Math.random());
+        const sprite = new Sprite(tex);
+        sprite.blendMode = "add";
+        sprite.tint = FIRE_TINTS[Math.floor(Math.random() * FIRE_TINTS.length)];
+        push(sprite, {
+            // Staggered ignition so the burst crackles rather than appearing as one puff.
+            age: -Math.random() * 0.09,
+            life: BURN_FLAME_LIFE * (0.75 + 0.5 * rand),
+            x: center.x + Math.cos(angle) * radius,
+            y: center.y + Math.sin(angle) * radius,
+            riseY: size * (0.35 + 0.35 * rand),
+            driftX: (Math.random() - 0.5) * size * 0.3,
+            startScale: (size * (0.3 + 0.28 * rand)) / texW,
+            endScale: (size * (0.1 + 0.12 * rand)) / texW,
+            peakAlpha: 1,
+            fadeInFraction: 0.08,
+            rot: Math.random() * Math.PI * 2,
+            spin: (Math.random() - 0.5) * 5,
+        });
+    }
+
+    for (let i = 0; i < BURN_SMOKE_COUNT; i++) {
+        const rand = Math.random();
+        const sprite = new Sprite(tex);
+        sprite.tint = BURN_SMOKE_TINTS[i % BURN_SMOKE_TINTS.length];
+        push(sprite, {
+            // Smoke is born as the flames start dying, so it reads as their aftermath.
+            age: -(BURN_SMOKE_DELAY + Math.random() * BURN_SMOKE_STAGGER),
+            life: BURN_SMOKE_LIFE * (0.8 + 0.4 * rand),
+            x: center.x + (Math.random() - 0.5) * size * 0.42,
+            y: center.y + (Math.random() - 0.5) * size * 0.24,
+            riseY: size * (0.75 + 0.5 * rand),
+            driftX: (Math.random() - 0.5) * size * 0.5,
+            startScale: (size * (0.26 + 0.16 * rand)) / texW,
+            endScale: (size * (0.7 + 0.4 * rand)) / texW,
+            peakAlpha: 0.42,
+            fadeInFraction: 0.25,
+            rot: Math.random() * Math.PI * 2,
+            spin: (Math.random() - 0.5) * 1.6,
+        });
+    }
+
+    return particles;
+}
+
 const WALL_CROSS_FLAME_COUNT = 28;
 
 const WALL_CROSS_SPARK_COUNT = 20;
@@ -181,7 +270,6 @@ export function drawFireBurnParticle(particle: FireBurnParticle, age: number, st
 export const FIRE_WALL_AFTERBURN_SEC = 1.15;
 export const ABLAZE_EMBERS_PER_SECOND = 44;
 export const ABLAZE_GLOW_ALPHA = 0.5;
-export const BURN_SMOKE_LIFE = 0.92;
 const ABLAZE_EMBER_LIFE = 0.55;
 const ABLAZE_SOOT_EVERY = 5;
 

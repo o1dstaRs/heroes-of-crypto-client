@@ -77,6 +77,7 @@ export function UnitSpells({ unitName, spells, size }: { unitName: string; spell
                     <Box
                         tabIndex={0}
                         aria-label={`${name}, ${remaining} remaining`}
+                        data-help-cursor
                         sx={{ width: tile, minWidth: 0, textAlign: "center", opacity: remaining ? 1 : 0.4 }}
                     >
                         <Box sx={{ position: "relative", width: tile, height: tile }}>

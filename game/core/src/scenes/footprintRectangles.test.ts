@@ -13,7 +13,7 @@ import {
     UnitVals,
 } from "@heroesofcrypto/common";
 
-import { footprintHeightOf, footprintWidthOf, meleeSwordTargetPoint } from "./HoverManager";
+import { footprintHeightOf, footprintWidthOf } from "./HoverManager";
 import { Sandbox } from "./Sandbox";
 import { SandboxDrawer, type IFootprintExtent, type IGameplayDrawContext } from "./SandboxDrawer";
 import { projectedRectPoints } from "./sandbox/BattlefieldVisualGrid";
@@ -189,24 +189,6 @@ describe("rectangular footprints on the sandbox interaction surface", () => {
             { x: 6, y: 3 },
             { x: 5, y: 3 },
         ]);
-    });
-
-    test("the melee blade stops on the edge of the target's rectangle, per axis", () => {
-        const target = { x: 0, y: 0 };
-        const halfCell = gridSettings.getHalfStep();
-
-        // A 2x1 target reaches a whole cell out sideways and half a cell out vertically.
-        expect(meleeSwordTargetPoint({ x: -1000, y: 0 }, target, halfCell * 2, halfCell)).toEqual({
-            x: -halfCell * 2,
-            y: 0,
-        });
-        expect(meleeSwordTargetPoint({ x: 0, y: 1000 }, target, halfCell * 2, halfCell)).toEqual({
-            x: 0,
-            y: halfCell,
-        });
-
-        // One extent still describes a square target, exactly as every caller used to pass it.
-        expect(meleeSwordTargetPoint({ x: -1000, y: 0 }, target, halfCell)).toEqual({ x: -halfCell, y: 0 });
     });
 });
 

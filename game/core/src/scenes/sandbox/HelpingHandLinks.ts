@@ -40,11 +40,72 @@ const TAU = Math.PI * 2;
 const STRAND_SEGMENTS = 16;
 const MOTE_COUNT = 4;
 
-const linkPhase = (key: string): number => {
+export const helpingHandLinkPhase = (key: string): number => {
     let hash = 2166136261;
     for (let index = 0; index < key.length; index++) hash = Math.imul(hash ^ key.charCodeAt(index), 16777619);
     return ((hash >>> 0) / 4294967296) * TAU;
 };
+
+export function drawHelpingHandLink(
+    graphics: Graphics,
+    dx: number,
+    dy: number,
+    cell: number,
+    phaseOffset: number,
+    elapsedSeconds: number,
+): void {
+    const distance = Math.hypot(dx, dy);
+    const nx = distance > 0 ? -dy / distance : 0;
+    const ny = distance > 0 ? dx / distance : 1;
+    const bend = Math.min(cell * 0.8, distance * 0.18);
+    const phase = phaseOffset + (elapsedSeconds * TAU) / 6;
+    const pulse = 0.8 + Math.sin(phaseOffset + (elapsedSeconds * TAU) / 4) * 0.2;
+    const sample = (t: number, braid: number): HoCMath.XY => {
+        const envelope = Math.sin(t * Math.PI);
+        const wave = envelope * cell * (0.035 * Math.sin(t * TAU + phase) + braid * 0.065);
+        return { x: dx * t + nx * wave, y: dy * t + bend * envelope + ny * wave };
+    };
+    const strand = (braid: number, width: number, color: number, alpha: number): void => {
+        graphics.moveTo(0, 0);
+        for (let index = 1; index < STRAND_SEGMENTS; index++) {
+            const point = sample(index / STRAND_SEGMENTS, braid);
+            graphics.lineTo(point.x, point.y);
+        }
+        graphics.lineTo(dx, dy).stroke({ width: cell * width, color, alpha: alpha * pulse });
+    };
+    graphics.clear();
+    strand(0, 0.12, 0xfcae28, 0.035);
+    strand(0, 0.05, 0xffc84f, 0.15);
+    strand(0, 0.014, 0xfff1b1, 0.82);
+    strand(Math.sin(phase), 0.009, 0xffd776, 0.45);
+    strand(-Math.sin(phase), 0.009, 0xffd776, 0.45);
+    for (let index = 0; index < MOTE_COUNT; index++) {
+        const t = (elapsedSeconds / 5 + index / MOTE_COUNT + phaseOffset / TAU) % 1;
+        const point = sample(t, Math.sin(phase + index) * 0.55);
+        const brightness = Math.sin(t * Math.PI);
+        const radius = cell * (0.018 + 0.01 * brightness);
+        graphics.circle(point.x, point.y, radius * 3.5).fill({ color: 0xffc44d, alpha: brightness * 0.065 });
+        graphics.circle(point.x, point.y, radius * 1.65).fill({ color: 0xffd570, alpha: brightness * 0.2 });
+        graphics.circle(point.x, point.y, radius * 0.6).fill({ color: 0xfff5ce, alpha: brightness * 0.95 });
+    }
+    for (const point of [
+        { x: 0, y: 0 },
+        { x: dx, y: dy },
+    ]) {
+        const radius = cell * (0.12 + 0.015 * pulse);
+        graphics.ellipse(point.x, point.y, radius, radius * 0.6).stroke({
+            color: 0xffc54e,
+            width: cell * 0.055,
+            alpha: 0.09 * pulse,
+        });
+        graphics.ellipse(point.x, point.y, radius, radius * 0.6).stroke({
+            color: 0xffdf8b,
+            width: cell * 0.012,
+            alpha: 0.55 * pulse,
+        });
+        graphics.circle(point.x, point.y, cell * 0.035).fill({ color: 0xffefb0, alpha: 0.65 * pulse });
+    }
+}
 
 const hasHelpingHand = (unit: HelpingHandUnit, properties: HelpingHandProperties): boolean => {
     if (unit.hasBuffActive("Helping Hand")) return true;
@@ -192,7 +253,7 @@ export class HelpingHandLinks {
                 graphics,
                 casterId,
                 penaltyId,
-                phase: linkPhase(`${casterId}:${recipientId}:${penaltyId}`),
+                phase: helpingHandLinkPhase(`${casterId}:${recipientId}:${penaltyId}`),
                 seen: this.frame,
             };
             this.links.set(recipientId, link);
@@ -205,61 +266,7 @@ export class HelpingHandLinks {
         }
         link.seen = this.frame;
         link.graphics.position.set(from.x, from.y);
-        this.draw(link, to.x - from.x, to.y - from.y, cell);
-    }
-    private draw(link: Link, dx: number, dy: number, cell: number): void {
-        const graphics = link.graphics;
-        const distance = Math.hypot(dx, dy);
-        const nx = distance > 0 ? -dy / distance : 0;
-        const ny = distance > 0 ? dx / distance : 1;
-        const bend = Math.min(cell * 0.8, distance * 0.18);
-        const phase = link.phase + (this.elapsedSeconds * TAU) / 6;
-        const pulse = 0.8 + Math.sin(link.phase + (this.elapsedSeconds * TAU) / 4) * 0.2;
-        const sample = (t: number, braid: number): HoCMath.XY => {
-            const envelope = Math.sin(t * Math.PI);
-            const wave = envelope * cell * (0.035 * Math.sin(t * TAU + phase) + braid * 0.065);
-            return { x: dx * t + nx * wave, y: dy * t + bend * envelope + ny * wave };
-        };
-        const strand = (braid: number, width: number, color: number, alpha: number): void => {
-            graphics.moveTo(0, 0);
-            for (let index = 1; index < STRAND_SEGMENTS; index++) {
-                const point = sample(index / STRAND_SEGMENTS, braid);
-                graphics.lineTo(point.x, point.y);
-            }
-            graphics.lineTo(dx, dy).stroke({ width: cell * width, color, alpha: alpha * pulse });
-        };
-        graphics.clear();
-        strand(0, 0.12, 0xfcae28, 0.035);
-        strand(0, 0.05, 0xffc84f, 0.15);
-        strand(0, 0.014, 0xfff1b1, 0.82);
-        strand(Math.sin(phase), 0.009, 0xffd776, 0.45);
-        strand(-Math.sin(phase), 0.009, 0xffd776, 0.45);
-        for (let index = 0; index < MOTE_COUNT; index++) {
-            const t = (this.elapsedSeconds / 5 + index / MOTE_COUNT + link.phase / TAU) % 1;
-            const point = sample(t, Math.sin(phase + index) * 0.55);
-            const brightness = Math.sin(t * Math.PI);
-            const radius = cell * (0.018 + 0.01 * brightness);
-            graphics.circle(point.x, point.y, radius * 3.5).fill({ color: 0xffc44d, alpha: brightness * 0.065 });
-            graphics.circle(point.x, point.y, radius * 1.65).fill({ color: 0xffd570, alpha: brightness * 0.2 });
-            graphics.circle(point.x, point.y, radius * 0.6).fill({ color: 0xfff5ce, alpha: brightness * 0.95 });
-        }
-        for (const point of [
-            { x: 0, y: 0 },
-            { x: dx, y: dy },
-        ]) {
-            const radius = cell * (0.12 + 0.015 * pulse);
-            graphics.ellipse(point.x, point.y, radius, radius * 0.6).stroke({
-                color: 0xffc54e,
-                width: cell * 0.055,
-                alpha: 0.09 * pulse,
-            });
-            graphics.ellipse(point.x, point.y, radius, radius * 0.6).stroke({
-                color: 0xffdf8b,
-                width: cell * 0.012,
-                alpha: 0.55 * pulse,
-            });
-            graphics.circle(point.x, point.y, cell * 0.035).fill({ color: 0xffefb0, alpha: 0.65 * pulse });
-        }
+        drawHelpingHandLink(link.graphics, to.x - from.x, to.y - from.y, cell, link.phase, this.elapsedSeconds);
     }
     public clear(): void {
         for (const link of this.links.values()) link.graphics.destroy();

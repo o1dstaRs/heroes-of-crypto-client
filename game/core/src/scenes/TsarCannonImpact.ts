@@ -37,11 +37,15 @@ export const CANNON_FLIGHT_SPEED_MULTIPLIER = 1.25 * 1.6 * 1.15;
 export const CANNON_BALL_FLIGHT_SPEED = 16 * CANNON_FLIGHT_SPEED_MULTIPLIER;
 export const CANNON_EXPLOSION_SPEED_MULTIPLIER = 1.38 * 1.6 * 1.22;
 export const CANNON_EXPLOSION_RADIUS_SCALE = 0.75;
+export const CANNON_EXPLOSION_WIDTH_CELLS = 2.8 * CANNON_EXPLOSION_RADIUS_SCALE;
+export const CANNON_MUZZLE_DIAMETER_PX = 112;
+export const CANNON_FALLBACK_DIAMETER_CELLS = 0.34;
 export const CANNON_BALL_SIZE_MULTIPLIER = 1.1;
 // Compensate for the larger projectile sprite so the wake is exactly half its previous world size.
 export const CANNON_WAKE_SCALE = (0.7 * 0.5) / CANNON_BALL_SIZE_MULTIPLIER;
 export const CANNON_FLIGHT_FRAME_SIZE = 320;
 export const CANNON_FLIGHT_BALL_DIAMETER = 88;
+export const CANNON_FLIGHT_CANVAS_SCALE = CANNON_FLIGHT_FRAME_SIZE / CANNON_FLIGHT_BALL_DIAMETER;
 export const CANNON_FLIGHT_BALL_ANCHOR = { x: 257 / 320, y: 145 / 320 };
 export const cannonFlightFrame = (elapsedMs: number): number => Math.floor(Math.max(0, elapsedMs) / 40) % 16;
 export function cannonExplosionFrame(elapsedMs: number): number {

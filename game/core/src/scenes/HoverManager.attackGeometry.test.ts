@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { GridConstants, GridMath, GridSettings, type HoCMath, type UnitProperties } from "@heroesofcrypto/common";
-import { Container, Graphics } from "pixi.js";
+import { Container, Graphics, Texture } from "pixi.js";
 
 import { releaseBoardMirror, setBoardMirror } from "../pixi/boardMirror";
 import { HoverManager, type ISandboxHoverContext, type RangeTargetEdgeVisual } from "./HoverManager";
@@ -29,6 +29,7 @@ afterEach(() => {
 
 function fixture(width = 1, height = 1, mirrored = false) {
     const root = new Container({ sortableChildren: true });
+    const cursorOverlay = root.addChild(new Container());
     root.position.set(800, 650);
     root.scale.set(mirrored ? -0.8 : 0.8, -0.54);
     roots.push(root);
@@ -45,15 +46,15 @@ function fixture(width = 1, height = 1, mirrored = false) {
             child.zIndex = depth;
             root.addChild(child);
         },
-        texAny: () => undefined,
+        attachToCursorOverlay: (child: Container) => cursorOverlay.addChild(child),
+        texAny: (key: string) => (key === "cursor_melee" ? Texture.WHITE : undefined),
     } as unknown as ISandboxHoverContext);
     const visuals = hover as unknown as Visuals;
     const melee = (anchor: XY) => {
         hover.hoverAttackFromCell = anchor;
         const logical = GridMath.getPositionForFootprintAnchor(gs, anchor, width, height);
         hover.updateHoverSilhouette(logical);
-        const from = projectBattlefieldPoint(logical, gs);
-        hover.drawAttackArrow(from, { x: from.x + 128, y: from.y + 64 }, undefined, undefined, "melee");
+        hover.drawMeleeAttackOrigin();
         return visuals.hoverAttackOrigin!;
     };
     const edge = (cell: XY, side: GridMath.RangeAttackCellSide): RangeTargetEdgeVisual => {
@@ -75,7 +76,7 @@ function fixture(width = 1, height = 1, mirrored = false) {
             markerScale: 1,
         };
     };
-    return { root, hover, visuals, melee, edge };
+    return { root, cursorOverlay, hover, melee, edge };
 }
 
 describe("melee landing outlines", () => {
@@ -122,12 +123,13 @@ describe("melee landing outlines", () => {
         expect(next.getLocalBounds().y).not.toBe(oldY);
     });
 
-    test("keeps the origin visible even when a short melee segment has no sword marker", () => {
-        const { hover, visuals } = fixture();
-        hover.hoverAttackFromCell = { x: 8, y: 7 };
-        hover.drawAttackArrow({ x: 20, y: 40 }, { x: 20, y: 40 }, undefined, undefined, "melee");
-        expect(visuals.hoverAttackOrigin?.visible).toBe(true);
-        expect(visuals.hoverAttackOrigin?.context.instructions).toHaveLength(2);
+    test("draws the landing outline without adding a board marker to the cursor overlay", () => {
+        const { cursorOverlay, melee } = fixture();
+        const attachments = cursorOverlay.children.length;
+        const origin = melee({ x: 8, y: 7 });
+        expect(origin.visible).toBe(true);
+        expect(origin.context.instructions).toHaveLength(2);
+        expect(cursorOverlay.children).toHaveLength(attachments);
     });
 });
 

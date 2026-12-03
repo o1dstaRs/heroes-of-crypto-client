@@ -507,10 +507,7 @@ describe("the full-damage shot square", () => {
         expect(genericRange).not.toContain('hasAbilityActive("Handyman")');
 
         // An unreachable target does not revive its trajectory from the geometric edge fallback.
-        const guard = slice(
-            "if (isRangeAttackContext && shootableRangeEdges.length === 0)",
-            "if (isRangeAttackContext) {",
-        );
+        const guard = slice("if (shootableRangeEdges.length === 0)", "const arrowStartPos =");
         expect(guard).toContain("this.attackHandler.evaluateRangeAttack(");
         expect(guard).toContain("if (!fallbackEvaluation.attackObstacle)");
         expect(guard).toContain("this.hoverManager.clearAttackVisuals()");

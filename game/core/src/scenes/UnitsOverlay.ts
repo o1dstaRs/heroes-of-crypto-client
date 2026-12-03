@@ -316,7 +316,15 @@ export class UnitsOverlay {
     private levelBuckets: LevelBucket[] = [];
     private onUnitSelected?: (unitProperties: UnitProperties | null) => void;
     private hoveredChip?: UnitChip;
+    private hoveringToggle = false;
+    private hoveringRosterControl = false;
     private hoveredUnitProperties: UnitProperties | undefined;
+    public hasInteractiveHover(): boolean {
+        return (
+            this.container.visible &&
+            (this.hoveringToggle || (this.isOpen && (this.hoveringRosterControl || !!this.getHoveredUnitProperties())))
+        );
+    }
     public getHoveredUnitProperties(): UnitProperties | undefined {
         return this.container.visible &&
             this.isOpen &&
@@ -504,8 +512,7 @@ export class UnitsOverlay {
             localOverlay.x <= this.panelDisplayW &&
             localOverlay.y <= this.panelDisplayH;
 
-        const localToggle = this.toggleBtn.toLocal({ x: globalX, y: globalY });
-        if (localToggle.x * localToggle.x + localToggle.y * localToggle.y <= this.btnRadius * this.btnRadius) {
+        if (this.hitToggle(globalX, globalY)) {
             this.toggle();
             return true;
         }
@@ -515,13 +522,7 @@ export class UnitsOverlay {
         // Pixi is rendered beneath the transparent interaction canvas used by PixiGameManager, so the
         // native Graphics pointer handlers are not guaranteed to receive this press. Mirror the scrollbar
         // hit test here: the manager already forwards canvas-space pointer input through this method.
-        const insideScrollbar =
-            this.maxScrollX > 0 &&
-            localOverlay.x >= this.scrollTrackX &&
-            localOverlay.x <= this.scrollTrackX + this.scrollTrackWidth &&
-            localOverlay.y >= this.scrollTrackY - this.scrollHitPadding &&
-            localOverlay.y <= this.scrollTrackY + this.scrollbarTrack.height + this.scrollHitPadding;
-        if (insideScrollbar) {
+        if (this.hitsScrollbar(localOverlay)) {
             const thumbLeft = this.scrollbarThumb.x;
             const thumbRight = thumbLeft + this.scrollThumbWidth;
             if (localOverlay.x >= thumbLeft && localOverlay.x <= thumbRight) {
@@ -537,16 +538,12 @@ export class UnitsOverlay {
 
         // Level tabs come first: they sit in the left rail, clear of the chips, and a hit there swaps which
         // band is expanded rather than selecting anything.
-        for (const tab of this.levelTabs) {
-            const b = tab.cont.getBounds();
-            if (!b) continue;
-
-            if (globalX >= b.x && globalX <= b.x + b.width && globalY >= b.y && globalY <= b.y + b.height) {
-                if (tab.level !== this.selectedLevel || this.requestedLevel !== undefined) {
-                    this.setSelectedLevel(tab.level);
-                }
-                return true;
+        const tab = this.levelTabAt(globalX, globalY);
+        if (tab) {
+            if (tab.level !== this.selectedLevel || this.requestedLevel !== undefined) {
+                this.setSelectedLevel(tab.level);
             }
+            return true;
         }
 
         for (const chip of this.allChips) {
@@ -571,6 +568,9 @@ export class UnitsOverlay {
     }
     public handlePointerMove(globalX: number, globalY: number): boolean {
         const local = this.container.toLocal({ x: globalX, y: globalY });
+        this.hoveringToggle = this.hitToggle(globalX, globalY);
+        this.hoveringRosterControl =
+            this.isOpen && (this.scrollbarDragging || this.hitsScrollbar(local) || !!this.levelTabAt(globalX, globalY));
         const insideRoster =
             this.container.visible &&
             this.isOpen &&
@@ -597,6 +597,22 @@ export class UnitsOverlay {
         const ratio = (local.x - this.scrollbarDragOffset - this.scrollTrackX) / this.scrollThumbTravel;
         this.setScrollX(ratio * this.maxScrollX);
         return true;
+    }
+    private hitsScrollbar(point: { x: number; y: number }): boolean {
+        return (
+            this.maxScrollX > 0 &&
+            point.x >= this.scrollTrackX &&
+            point.x <= this.scrollTrackX + this.scrollTrackWidth &&
+            point.y >= this.scrollTrackY - this.scrollHitPadding &&
+            point.y <= this.scrollTrackY + this.scrollbarTrack.height + this.scrollHitPadding
+        );
+    }
+    private levelTabAt(x: number, y: number): LevelTab | undefined {
+        const point = { x, y };
+        return this.levelTabs.find(({ cont }) => {
+            const local = cont.toLocal(point);
+            return cont.hitArea?.contains(local.x, local.y);
+        });
     }
     public handlePointerUp(): boolean {
         const wasDragging = this.scrollbarDragging;

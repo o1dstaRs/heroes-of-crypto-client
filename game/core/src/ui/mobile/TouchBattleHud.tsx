@@ -8,6 +8,7 @@ import { useButtonContext } from "../context/ButtonContext";
 import { useGameLayout } from "./GameViewport";
 import { toggleFullscreen } from "../fullscreen";
 import { useFullscreenActive } from "../useFullscreenActive";
+import { WaitDenialSlash } from "../WaitDenialSlash";
 import { TouchActionBubble } from "./TouchActionBubble";
 
 const buttonLabel = (button: IVisibleButton): string => {
@@ -134,6 +135,8 @@ export default function TouchBattleHud() {
     const renderCombatButton = (button: IVisibleButton) => {
         const label = t(buttonLabel(button));
         const image = buttonImage(button);
+        const waitDenied = button.name === "TimeDenial";
+        const icon = image && <img src={image} alt="" draggable={false} />;
         return (
             <button
                 key={button.name}
@@ -148,7 +151,14 @@ export default function TouchBattleHud() {
                     propagateClick(button.name, button.state);
                 }}
             >
-                {image && <img src={image} alt="" draggable={false} />}
+                {waitDenied ? (
+                    <span className="hoc-touch-denied-medallion">
+                        {icon}
+                        <WaitDenialSlash />
+                    </span>
+                ) : (
+                    icon
+                )}
                 <span>{label}</span>
             </button>
         );

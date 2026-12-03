@@ -37,7 +37,7 @@ interface BoardFramePlacement extends BoardCanvasScale {
     foot: number;
 }
 
-interface BoardDeathFrame extends BoardFramePlacement {
+interface BoardReactionFrame extends BoardFramePlacement {
     pixelWidth: number;
     pixelHeight: number;
 }
@@ -122,7 +122,7 @@ interface BoardAtlasClip {
     footAnchorY: number;
     walk?: AtlasPlayback["walk"];
     walkReference?: BoardWalkReference;
-    deathFraming?: BoardDeathFrame[];
+    reactionFraming?: BoardReactionFrame[];
     idleFraming?: BoardCanvasScale & {
         anchorX: number;
         foot: number;
@@ -597,7 +597,7 @@ export function boardAnimationReferences(
                     }
                 }
 
-                const verifyWalk = faction === "Chaos" || faction === "Life";
+                const verifyWalk = faction === "Chaos" || faction === "Life" || name === "Harpy" || name === "Mantis";
                 unit.startBoardWalkAnimation(1, verifyWalk ? 8 : undefined);
                 const walk = unit.getAnimationAtlasPlayback("walk");
                 if (walk) {
@@ -615,7 +615,7 @@ export function boardAnimationReferences(
                         const playback = unit.getAnimationAtlasPlayback("action");
                         if (playback) {
                             const clip = capture(playback);
-                            if (action === "death") {
+                            if (action === "death" || action === "hit") {
                                 const standing = clips.idle?.standingPlacement;
                                 if (!standing) throw new Error(`Missing standing reference for ${name}.`);
                                 const ground = unit.getProjectileGroundPoint(grid);
@@ -623,7 +623,7 @@ export function boardAnimationReferences(
                                 const originY = ground.y - standing.offsetYCells * size;
                                 let elapsed = 0;
                                 let previousSample = 0;
-                                clip.deathFraming = playback.frames.map((texture, index) => {
+                                clip.reactionFraming = playback.frames.map((texture, index) => {
                                     const hold = playback.holdsMs[index];
                                     const sample = elapsed + hold / 2;
                                     // The board's 60 Hz loop passes the legacy 1/240 step to the sprite.
@@ -632,7 +632,7 @@ export function boardAnimationReferences(
                                     const pose = unit.getBattlefieldPreviewAt(unit.getPosition(), grid);
                                     if (pose?.texture !== texture) {
                                         throw new Error(
-                                            `Could not sample ${name}'s death cel ${index} at ${sample} ms.`,
+                                            `Could not sample ${name}'s ${action} cel ${index} at ${sample} ms.`,
                                         );
                                     }
                                     elapsed += hold;

@@ -30,7 +30,11 @@ import {
     PEGASUS_FLIGHT_TRANSITION_SPEED,
     pegasusFlightAnchorY,
 } from "./PegasusFlight";
-import { CANNON_BALL_SIZE_MULTIPLIER } from "./TsarCannonImpact";
+import {
+    CANNON_BALL_SIZE_MULTIPLIER,
+    CANNON_FALLBACK_DIAMETER_CELLS,
+    CANNON_MUZZLE_DIAMETER_PX,
+} from "./TsarCannonImpact";
 import { whirlpoolEdgeScale } from "./sandbox/WhirlpoolWaterEdge";
 import { HIT_REACTION_ADDITIONAL_SPEED } from "../settings/hitTiming";
 import { SPELL_PROJECTILE_CAST_RELEASE_FRACTION } from "../settings/fireSpellTiming";
@@ -77,7 +81,10 @@ import { MONK_RANGED_FRAMES, MONK_ORB_RELEASE_FRAME } from "./MonkRangedAnimatio
 import {
     BEHOLDER_SHOT_RELEASE_FRAME,
     CENTAUR_SPEAR_RELEASE_FRAME,
+    GARGANTUAN_ROCK,
     ORC_AXE_RELEASE_FRAME,
+    ORC_AXE_RELEASE_ORIGINS,
+    zenaSideThrowWidth,
 } from "./sandbox/rangedProjectileAssets";
 import { zenaLabIdleFrame } from "./ZenaLabIdle";
 import { TROLL_LAB_WALK_SCALE_X, TROLL_LAB_WALK_SCALE_Y } from "./TrollLabWalkVisuals";
@@ -196,6 +203,7 @@ import { syncDryadIdlePalette } from "./DryadIdlePalette";
 import {
     applyDryadRangedRegistration,
     clearDryadRangedRegistration,
+    dryadRangedRegistration,
     isDryadRangedState,
 } from "./DryadRangedRegistration";
 import {
@@ -335,7 +343,8 @@ import {
     type CombatStatusFrame,
     type CombatStatusPresentation,
 } from "./sandbox/combatStatusPresentation";
-import { MISS_STEALTH, missStealthOpacity } from "./sandbox/missStealth";
+import { sampleMissStealth } from "./sandbox/missStealth";
+import { MissStealthOverlay } from "./sandbox/MissStealthOverlay";
 import { creatureHeadPriorityZone, type CreatureDepthSortCandidate } from "./battlefieldCreatureDepthSort";
 export type TexResolver = (name: string, options?: TextureLoadOptions) => Texture | undefined;
 
@@ -633,6 +642,24 @@ const RANGED_PROJECTILE_ORIGIN_BY_UNIT: Readonly<Record<string, RangedProjectile
     zena: { forward: 0.31, height: 0.4 },
 };
 const DEFAULT_RANGED_PROJECTILE_ORIGIN: RangedProjectileOriginProfile = { forward: 0.32, height: 0.41 };
+
+const RANGED_RELEASE_ATLASES: Readonly<Record<string, string>> = {
+    Arbalester: "Arbalester",
+    Beholder: "Beholder Ranged",
+    Centaur: "Centaur Lab",
+    Cyclops: "Cyclops Lab",
+    Dryad: "Dryad Lab",
+    Elf: "Elf Lab",
+    Gargantuan: "Gargantuan Lab",
+    Medusa: "Medusa Lab",
+    Monk: "Monk Lab",
+    Orc: "Orc",
+    Zena: "Zena Lab",
+};
+
+export function rangedShotAnimation(dy: number, cellSize: number): "attack" | "attack_up" | "attack_down" {
+    return Math.abs(dy) < cellSize * 0.35 ? "attack" : dy > 0 ? "attack_up" : "attack_down";
+}
 
 /** How far, in cells, a projectile may drift back past its release point before the release moves. */
 const PROJECTILE_RELEASE_BACKWARD_SLACK_CELLS = 0.1;
@@ -1337,7 +1364,7 @@ export function isOrcMeleeAttack(stateName: string | undefined): boolean {
     return stateName === "melee_attack" || stateName === "melee_attack_up" || stateName === "melee_attack_down";
 }
 
-export function isOrcRangedAttack(stateName: string | undefined): boolean {
+export function isOrcRangedAttack(stateName: string | undefined): stateName is keyof typeof ORC_AXE_RELEASE_ORIGINS {
     return stateName === "attack" || stateName === "attack_up" || stateName === "attack_down";
 }
 
@@ -3267,6 +3294,7 @@ export class RenderableUnit extends Unit {
     private effectFlashStartMs = 0;
     private effectFlashColor = 0x2a0a3a;
     private missStealthStartMs?: number;
+    private missStealthOverlay?: MissStealthOverlay;
     private dodgeAnim?: DodgeAnimState;
     private dodgeBlurFilter?: BlurFilter | null;
     private pixiSpells: PixiRenderableSpell[] = [];
@@ -3368,6 +3396,7 @@ export class RenderableUnit extends Unit {
         ru.effectFlashStartMs = 0;
         ru.effectFlashColor = 0x2a0a3a;
         ru.missStealthStartMs = undefined;
+        ru.missStealthOverlay = undefined;
         ru.dodgeAnim = undefined;
         ru.dodgeBlurFilter = undefined;
         ru.silhouetteShadow = undefined;
@@ -4199,11 +4228,11 @@ export class RenderableUnit extends Unit {
         const isHidden = this.hasBuffActive("Hidden");
         const normalSpriteAlpha = isHidden && !frozen ? 0.4 : 1;
         const missAge = now - (this.missStealthStartMs ?? Number.NEGATIVE_INFINITY);
-        const missOpacity =
-            missAge < MISS_STEALTH.durationMs && !frozen && !this.isPlayingOneShotAnimation("death")
-                ? missStealthOpacity(missAge)
-                : 1;
-        const spriteAlpha = this.visualMode === "ghost" ? 0.25 : normalSpriteAlpha * missOpacity;
+        const miss =
+            spriteVisible && this.visualMode !== "ghost" && !frozen && !this.isPlayingOneShotAnimation("death")
+                ? sampleMissStealth(missAge)
+                : undefined;
+        const spriteAlpha = this.visualMode === "ghost" ? 0.25 : normalSpriteAlpha * (miss?.opacity ?? 1);
         if (this.sprite.alpha !== spriteAlpha) this.sprite.alpha = spriteAlpha;
         const spriteTint = frozen ? 0xffffff : this.currentEffectTint(now);
         if (this.sprite.tint !== spriteTint) this.sprite.tint = spriteTint;
@@ -4596,6 +4625,10 @@ export class RenderableUnit extends Unit {
             }
             this.depthSortBoundsAreCurrent = false;
         }
+        if (miss) {
+            this.missStealthOverlay ??= new MissStealthOverlay();
+            this.missStealthOverlay.show(this.sprite, miss, normalSpriteAlpha);
+        } else this.missStealthOverlay?.hide();
         return scaleY;
     }
     public setTransportVisual(elevation: number, gripTarget?: RenderableUnit, gripBlend = 1): void {
@@ -4654,6 +4687,7 @@ export class RenderableUnit extends Unit {
         position: HoCMath.XY,
         gs: GridSettings,
         canonicalPose = false,
+        facing = this.facingDirection,
     ): BattlefieldUnitPreview | undefined {
         const src = this.sprite;
         const texture = canonicalPose
@@ -4728,12 +4762,7 @@ export class RenderableUnit extends Unit {
         preview.anchorX = 0.5;
         preview.anchorY = tall ? this.selectionAnimFootAnchorY : 0.5;
         preview.scaleX =
-            scaleX *
-            this.facingDirection *
-            nativeBoardFacingMultiplier(props.name) *
-            framing.scaleX *
-            perspective *
-            compensation.x;
+            scaleX * facing * nativeBoardFacingMultiplier(props.name) * framing.scaleX * perspective * compensation.x;
         preview.scaleX *= idleCanvasScale * (efreetFigure ? EFREET_LAB_IDLE_SCALE_X : 1);
         preview.scaleY =
             -scaleY *
@@ -4744,10 +4773,7 @@ export class RenderableUnit extends Unit {
             compensation.y;
         preview.x =
             ground.x +
-            gs.getCellSize() *
-                ((refreshed ? profile.offsetXCells : 0) + framing.offsetXCells) *
-                this.facingDirection *
-                perspective;
+            gs.getCellSize() * ((refreshed ? profile.offsetXCells : 0) + framing.offsetXCells) * facing * perspective;
         preview.y =
             ground.y -
             gs.getCellSize() * framing.offsetYCells * perspective +
@@ -4883,7 +4909,10 @@ export class RenderableUnit extends Unit {
     }
     public setVisualVisible(visible: boolean): void {
         this.visualMode = visible ? "normal" : "hidden";
-        if (!visible) this.stunStars?.hide();
+        if (!visible) {
+            this.stunStars?.hide();
+            this.missStealthOverlay?.hide();
+        }
         if (this.sprite) this.sprite.visible = visible;
         if (this.shadow) this.shadow.visible = visible;
         this.setSilhouetteShadowVisibility(visible && this.useBattlefieldVisualProjection);
@@ -4908,7 +4937,10 @@ export class RenderableUnit extends Unit {
     }
     public setVisualGhost(active: boolean): void {
         this.visualMode = active ? "ghost" : "normal";
-        if (active) this.stunStars?.hide();
+        if (active) {
+            this.stunStars?.hide();
+            this.missStealthOverlay?.hide();
+        }
         const visible = active || this.visualMode === "normal";
         const alpha = active ? 0.25 : 1;
 
@@ -5044,6 +5076,7 @@ export class RenderableUnit extends Unit {
         if (this.respondContainer) this.respondContainer.zIndex = 0;
         if (this.waterShieldBreakGfx) this.waterShieldBreakGfx.zIndex = depth + 0.6;
         this.waterShieldVisual?.setDepth(depth);
+        this.missStealthOverlay?.setDepth(depth);
         for (const ghost of this.dodgeAnim?.ghosts ?? []) ghost.sprite.zIndex = depth - 1;
     }
     public syncVisual(worldRoot: Container, gs: GridSettings, _movementInProgress = false): void {
@@ -5052,6 +5085,7 @@ export class RenderableUnit extends Unit {
         const inGrid = GridMath.isPositionWithinGrid(gs, logicalPos);
         if (!inGrid) {
             this.stunStars?.hide();
+            this.missStealthOverlay?.hide();
             this.waterShieldVisual?.hide();
             if (this.waterShieldAura) this.waterShieldAura.visible = false;
             if (this.sprite) this.sprite.visible = false;
@@ -9020,7 +9054,10 @@ export class RenderableUnit extends Unit {
         if (frozen === this.frozenPose && scaleX !== undefined && scaleY !== undefined) {
             this.restoreFrozenPose(scaleX, scaleY);
         }
-        if (mayChangeSpriteBounds) this.depthSortBoundsAreCurrent = false;
+        if (mayChangeSpriteBounds) {
+            this.depthSortBoundsAreCurrent = false;
+            if (this.sprite) this.missStealthOverlay?.follow(this.sprite);
+        }
     }
     private stopSelectionAnimationInternal(): void {
         this.arbalesterIdlePager?.dispose();
@@ -9440,7 +9477,10 @@ export class RenderableUnit extends Unit {
     }
     public getGargantuanRockDiameter(): number {
         const meta = this.oneShotAnim ? this.gargantuanLabActionConfig(this.oneShotAnim.stateName)?.meta : undefined;
-        const diameter = typeof meta?.projectileDiameter === "number" ? meta.projectileDiameter : 112;
+        const diameter =
+            typeof meta?.projectileDiameter === "number"
+                ? meta.projectileDiameter
+                : GARGANTUAN_ROCK.fallbackAuthoredDiameter;
         return (Math.abs(this.sprite?.scale.x ?? 1) * diameter) / authoredPixelsPerTexel(this.sprite?.texture);
     }
     public getGargantuanRockHeight(): number {
@@ -9448,11 +9488,12 @@ export class RenderableUnit extends Unit {
         return diameter * Math.abs((this.sprite?.scale.y ?? 1) / (this.sprite?.scale.x || 1));
     }
     public getCannonballDiameter(gs: GridSettings): number {
-        // The inner muzzle spans 112 native pixels; padded action canvases keep the native pixel scale.
+        // Padded action canvases keep the authored muzzle's pixel scale.
         return (
             (this.sprite
-                ? (Math.abs(this.sprite.scale.x) * 112) / authoredPixelsPerTexel(this.sprite.texture)
-                : gs.getCellSize() * 0.34) * CANNON_BALL_SIZE_MULTIPLIER
+                ? (Math.abs(this.sprite.scale.x) * CANNON_MUZZLE_DIAMETER_PX) /
+                  authoredPixelsPerTexel(this.sprite.texture)
+                : gs.getCellSize() * CANNON_FALLBACK_DIAMETER_CELLS) * CANNON_BALL_SIZE_MULTIPLIER
         );
     }
     /** Depth of the standing figure among the creatures in `unitLayer`; undefined while hidden or lifted out of it. */
@@ -9473,95 +9514,98 @@ export class RenderableUnit extends Unit {
             gs.getCellSize() * PROJECTILE_RELEASE_BACKWARD_SLACK_CELLS,
         );
     }
+    private authoredRangedRelease(state: string | undefined): { point: HoCMath.XY; meta: AtlasMeta } | undefined {
+        if (!isOrcRangedAttack(state)) return undefined;
+        const name = this.getName();
+        if (name === "Tsar Cannon" && this.creatureAnimationLabPreviewEnabled) {
+            return { point: cannonShotOrigin(state), meta: cannonReactionMeta(state, this.selectionAnimFootAnchorY) };
+        }
+        if (
+            (name === ARBALESTER_UNIT_NAME && !this.arbalesterLabIdleEnabled) ||
+            (["Centaur", "Dryad", "Elf", "Medusa", "Zena"].includes(name) && !this.creatureAnimationLabPreviewEnabled)
+        ) {
+            return undefined;
+        }
+        const meta = animationAtlases[RANGED_RELEASE_ATLASES[name]]?.[state];
+        if (!meta) return undefined;
+        let point = meta.projectileOrigin as HoCMath.XY | undefined;
+        if (name === ORC_UNIT_NAME) point = ORC_AXE_RELEASE_ORIGINS[state];
+        if (name === "Monk") {
+            const [x, y] = MONK_RANGED_FRAMES[state][MONK_ORB_RELEASE_FRAME - 1].orb;
+            point = { x, y };
+        }
+        if (
+            name === ARBALESTER_UNIT_NAME &&
+            meta.frameHeight === 512 &&
+            (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y))
+        ) {
+            // The older sheets omit the release pin; use the measured crossbow rail.
+            point = state === "attack_up" ? { x: 400, y: 105 } : { x: 425, y: state === "attack_down" ? 295 : 230 };
+        }
+        return point ? { point, meta } : undefined;
+    }
+    /** Locate the authored release cel on the board without playing the attack or loading its bitmap. */
+    public getRangedProjectileAimOrigin(
+        target: HoCMath.XY,
+        facingTarget: HoCMath.XY,
+        gs: GridSettings,
+        state: string | undefined,
+    ): HoCMath.XY {
+        const release = this.authoredRangedRelease(state);
+        const position = this.getPosition();
+        const dx = facingTarget.x - position.x;
+        const facing = Math.abs(dx) < 0.001 ? this.getBoardFacingDirection() : dx < 0 ? -1 : 1;
+        const body =
+            release && this.sprite?.parent && this.sprite.visible
+                ? this.getStaticBattlefieldPreviewAt(position, gs, true, facing)
+                : undefined;
+        if (!release || !state || !body)
+            return this.aimProjectileRelease(this.getRangedProjectileOrigin(target, gs), target, gs);
+
+        const name = this.getName();
+        const { point, meta } = release;
+        // Use the same board framing and padded action canvases as the release sprite. The bitmap
+        // divider cancels out when the authored pin and the anchor are expressed in frame pixels.
+        const canvasScale =
+            this.cannonLabCanvasScale(state) *
+            this.centaurLabCanvasScale(state) *
+            this.elfLabCanvasScale(state) *
+            this.gargantuanLabCanvasScale(state) *
+            this.medusaLabCanvasScale(state) *
+            this.arbalesterLabScaleMultiplier(state) *
+            (name === ORC_UNIT_NAME ? orcActionCanvasScale(state) : 1);
+        const releaseFrame = typeof meta.releaseFrameIndex === "number" ? meta.releaseFrameIndex : 0;
+        const registration =
+            name === DRYAD_UNIT_NAME && isDryadRangedState(state)
+                ? dryadRangedRegistration(state, releaseFrame)
+                : undefined;
+        const anchorX = registration?.anchorX ?? 0.5;
+        const anchorY = registration?.anchorY ?? this.arbalesterLabFootAnchorY(state, meta);
+        const factor = (body.texture.height * canvasScale) / meta.frameHeight;
+        const scaleX =
+            body.scaleX * factor * (name === "Zena" && state === "attack" ? zenaSideThrowWidth(releaseFrame) : 1);
+        const scaleY = body.scaleY * factor;
+        const ground = this.useBattlefieldVisualProjection ? projectBattlefieldPoint(position, gs) : position;
+        return keepProjectileReleaseBehindTarget(
+            {
+                x: body.x + (point.x - anchorX * meta.frameWidth) * scaleX,
+                y: body.y + (point.y - anchorY * meta.frameHeight) * scaleY,
+            },
+            {
+                x: ground.x,
+                y: body.y + (name === ORC_UNIT_NAME ? -330 : (0.45 - anchorY) * meta.frameHeight) * scaleY,
+            },
+            target,
+            gs.getCellSize() * PROJECTILE_RELEASE_BACKWARD_SLACK_CELLS,
+        );
+    }
     public getRangedProjectileOrigin(target: HoCMath.XY, gs: GridSettings): HoCMath.XY {
         const sprite = this.sprite;
         const parent = sprite?.parent;
         if (!sprite || !parent || !sprite.visible) return this.getVisualCenter(gs);
-        if (
-            this.creatureAnimationLabPreviewEnabled &&
-            this.getName() === "Tsar Cannon" &&
-            isCannonAttack(this.oneShotAnim?.stateName)
-        ) {
-            const muzzle = cannonShotOrigin(this.oneShotAnim.stateName);
-            return parent.toLocal(sprite.toGlobal(authoredFramePoint(sprite, muzzle)));
-        }
-
-        if (this.getName() === "Gargantuan" && this.oneShotAnim) {
-            const origin = this.gargantuanLabActionConfig(this.oneShotAnim.stateName)?.meta.projectileOrigin as
-                HoCMath.XY | undefined;
-            if (origin) return parent.toLocal(sprite.toGlobal(authoredFramePoint(sprite, origin)));
-        }
-        if (
-            this.getName() === "Cyclops" &&
-            this.oneShotAnim &&
-            ["attack", "attack_up", "attack_down"].includes(this.oneShotAnim.stateName)
-        ) {
-            const hand = animationAtlases["Cyclops Lab"]?.[this.oneShotAnim.stateName]?.projectileOrigin as
-                HoCMath.XY | undefined;
-            if (hand) return parent.toLocal(sprite.toGlobal(authoredFramePoint(sprite, hand)));
-        }
-        if (this.hasMonkLabRanged() && (this.oneShotAnim?.stateName ?? "") in MONK_RANGED_FRAMES) {
-            const state = this.oneShotAnim!.stateName as keyof typeof MONK_RANGED_FRAMES;
-            const [x, y] = MONK_RANGED_FRAMES[state][MONK_ORB_RELEASE_FRAME - 1].orb;
-            return parent.toLocal(sprite.toGlobal(authoredFramePoint(sprite, { x, y })));
-        }
-        if (isBeholderRanged(this.getName(), this.oneShotAnim?.stateName ?? "")) {
-            const state = this.oneShotAnim!.stateName as "attack" | "attack_up" | "attack_down";
-            const eye = animationAtlases["Beholder Ranged"][state].projectileOrigin as HoCMath.XY;
-            return parent.toLocal(sprite.toGlobal(authoredFramePoint(sprite, eye)));
-        }
-
-        if (
-            this.creatureAnimationLabPreviewEnabled &&
-            [DRYAD_UNIT_NAME, "Elf", "Medusa", "Zena"].includes(this.getName()) &&
-            this.oneShotAnim
-        ) {
-            const origin = animationAtlases[
-                this.getName() === "Zena"
-                    ? "Zena Lab"
-                    : this.getName() === "Medusa"
-                      ? "Medusa Lab"
-                      : this.getName() === "Elf"
-                        ? "Elf Lab"
-                        : "Dryad Lab"
-            ]?.[this.oneShotAnim.stateName]?.projectileOrigin as HoCMath.XY | undefined;
-            if (origin) return parent.toLocal(sprite.toGlobal(authoredFramePoint(sprite, origin)));
-        }
-
-        if (this.creatureAnimationLabPreviewEnabled && this.getName() === CENTAUR_UNIT_NAME && this.oneShotAnim) {
-            const state = this.oneShotAnim.stateName;
-            if (["attack", "attack_up", "attack_down"].includes(state)) {
-                const hand = animationAtlases["Centaur Lab"]?.[state]?.projectileOrigin as HoCMath.XY | undefined;
-                if (hand) return parent.toLocal(sprite.toGlobal(authoredFramePoint(sprite, hand)));
-            }
-        }
-
-        if (
-            this.arbalesterLabIdleEnabled &&
-            this.getName() === ARBALESTER_UNIT_NAME &&
-            this.oneShotAnim &&
-            this.oneShotAnim.frames[0]?.height === 512 &&
-            ["attack", "attack_up", "attack_down"].includes(this.oneShotAnim.stateName)
-        ) {
-            const stateName = this.oneShotAnim.stateName;
-            const authored = animationAtlases.Arbalester?.[stateName]?.projectileOrigin as HoCMath.XY | undefined;
-            const muzzle =
-                authored && Number.isFinite(authored.x) && Number.isFinite(authored.y)
-                    ? authored
-                    : stateName === "attack_up"
-                      ? { x: 400, y: 105 } // Raised crossbow rail at release, in the native 512px frame.
-                      : { x: 425, y: stateName === "attack_down" ? 295 : 230 };
-            return parent.toLocal(sprite.toGlobal(authoredFramePoint(sprite, muzzle)));
-        }
-
-        if (this.getName() === ORC_UNIT_NAME && isOrcRangedAttack(this.oneShotAnim?.stateName)) {
-            const hand =
-                this.oneShotAnim?.stateName === "attack_up"
-                    ? { x: 984, y: 310 }
-                    : this.oneShotAnim?.stateName === "attack_down"
-                      ? { x: 1008, y: 510 }
-                      : { x: 1008, y: 415 };
-            return parent.toLocal(sprite.toGlobal(authoredFramePoint(sprite, hand)));
+        const release = this.authoredRangedRelease(this.oneShotAnim?.stateName);
+        if (release && (this.getName() !== ARBALESTER_UNIT_NAME || release.meta.frameHeight === 512)) {
+            return parent.toLocal(sprite.toGlobal(authoredFramePoint(sprite, release.point)));
         }
         const bounds = sprite.getBounds();
         if (bounds.width <= 1 || bounds.height <= 1) return this.getVisualCenter(gs);
@@ -10136,8 +10180,7 @@ export class RenderableUnit extends Unit {
         if (!this.creatureAnimationLabPreviewEnabled || this.getName() !== "Zena" || anim?.stateName !== "attack")
             return 1;
         const sourceFrame = anim.zenaCatching ? anim.frames.length - 1 - anim.frameIndex : anim.frameIndex;
-        if (!anim.zenaCatching && sourceFrame === 22) return 1;
-        return 1 - 0.06 * Math.min(1, sourceFrame / 4);
+        return zenaSideThrowWidth(sourceFrame, anim.zenaCatching);
     }
     private syncZenaSideWidth(): void {
         if (!this.sprite) return;
@@ -12023,6 +12066,8 @@ export class RenderableUnit extends Unit {
             this.syncCreaturePalette();
     }
     private releaseVisualLifecycleResources(): void {
+        this.missStealthOverlay?.destroy();
+        this.missStealthOverlay = undefined;
         this.takeFrozenTextureLease()?.();
         this.frozenPose = undefined;
         this.cancelArbalesterRangedShot();
@@ -13128,6 +13173,7 @@ export class RenderableUnit extends Unit {
     }
     public playMissStealth(): void {
         if (isAiSearchSimulating() || this.isDestroyed || this.isPlayingOneShotAnimation("death")) return;
+        if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
         this.missStealthStartMs = performance.now();
     }
     public playDodgeAnimation(dx: number, dy: number): void {

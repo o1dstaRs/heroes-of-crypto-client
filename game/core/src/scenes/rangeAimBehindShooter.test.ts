@@ -64,7 +64,7 @@ function board() {
     const aim = (target: XY, rememberAnimation = true) => {
         const { start, end } = rail(shooterCell, target);
         const joint = hover.drawRangeTerminalArrowhead(end, start);
-        hover.drawAttackArrow(start, joint, undefined, undefined, "arrow", rememberAnimation);
+        hover.drawAttackArrow(start, joint, undefined, undefined, rememberAnimation);
     };
     const pieces = () =>
         [...world.children, ...units.children].filter((child) => child !== units && child !== figure && child.visible);

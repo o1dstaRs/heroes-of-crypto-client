@@ -13,10 +13,20 @@ const premiumContext = createContext<typeof advice | undefined>(undefined);
 mock.module("../premium/PremiumAdvisor", () => ({
     PremiumContext: premiumContext,
     PremiumMark: () => <span data-recommendation={useContext(premiumContext)?.recommendation} />,
-    PremiumDraftGuide: ({ advice: current, children }: { advice?: typeof advice; children: React.ReactNode }) => (
-        <div data-draft-advice={current?.recommendation}>{children}</div>
+    PremiumDraftGuide: ({
+        advice: current,
+        expanded,
+        children,
+    }: {
+        advice?: typeof advice;
+        expanded?: boolean;
+        children: React.ReactNode;
+    }) => (
+        <div data-draft-advice={current?.recommendation} data-draft-plan-open={expanded}>
+            {children}
+        </div>
     ),
-    usePremiumAdvisor: () => ({ advice }),
+    usePremiumAdvisor: () => ({ advice, retainedAdvice: advice }),
 }));
 mock.module("../premium/usePremiumPreference", () => ({ usePremiumCapability: () => true }));
 mock.module("../premium/PremiumSearchMatchContext", () => ({ useReportPremiumSearchMatch: () => {} }));
@@ -74,11 +84,12 @@ const render = (state: PickBanContextType): string =>
         </CacheProvider>,
     );
 
-test("draft keeps its single commit action, card advice and contextual Premium guidance", () => {
+test("Premium drafts open the plan alongside the existing card advice and single commit action", () => {
     const html = render(draft);
     expect(html.match(/<button /g)).toHaveLength(1);
     expect(html.match(/data-recommendation="preserved"/g)).toHaveLength(3);
     expect(html).toContain('data-draft-advice="preserved"');
+    expect(html).toContain('data-draft-plan-open="true"');
     expect(html.indexOf('data-draft-advice="preserved"')).toBeGreaterThan(
         html.indexOf('data-testid="draft-choice-zone"'),
     );
@@ -92,6 +103,7 @@ test("waiting for the opponent keeps a single disabled commit action", () => {
     expect(html.match(/<button /g)).toHaveLength(1);
     expect(html).toContain('disabled=""');
     expect(html).toContain("WAITING OPPONENT");
+    expect(html).toContain('data-draft-plan-open="true"');
     expect(html).not.toContain('data-recommendation="preserved"');
 });
 

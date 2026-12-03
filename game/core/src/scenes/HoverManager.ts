@@ -61,7 +61,6 @@ export interface RangeTargetEdgeVisual {
     markerScale: number;
 }
 
-const MELEE_SWORD_ANGLE_STEP = Math.PI / 4;
 /** Ranged aim paints the approved three-part arrow trajectory from shooter to selected target edge. */
 export const RANGED_ATTACK_TRAJECTORY_VISIBLE = true;
 /** The approved Orc trajectory treatment is now shared by every ranged creature. */
@@ -345,13 +344,6 @@ export const cameraCompensatedLocalOffset = (
         y: transform.b * offsetAlong + transform.d * offsetPerpendicular,
     };
 };
-// The visible blade-to-pommel diagonal inside the 20x24 cursor artwork.
-const MELEE_SWORD_ART_LENGTH = 29;
-// The source is 20x24, so its painted blade is not geometrically aligned to a perfect 45-degree
-// square diagonal. Measure the actual pommel -> tip vector; subtracting 135deg made every supposedly
-// horizontal/vertical marker visibly lean by several degrees.
-const MELEE_SWORD_NATIVE_WORLD_ANGLE = Math.atan2(23, -18);
-
 // Keep the whole prediction group (damage, losses and skull) at one fixed visual size for every creature.
 // The target point is the top of the creature's stack flag, so the group is shifted upward far enough for
 // its bottom edge to clear the flag instead of covering either the banner or the creature artwork.
@@ -461,49 +453,6 @@ export const combatFootprintCellsForBase = (base: HoCMath.XY, width: number, hei
     return cells;
 };
 
-export const snapMeleeSwordAngle = (angle: number): number =>
-    Math.round(angle / MELEE_SWORD_ANGLE_STEP) * MELEE_SWORD_ANGLE_STEP;
-
-/** Compact original cursor: half a cell, regardless of side, projection, or attacker offset. */
-export const meleeSwordDisplayLength = (cellSize: number): number => cellSize * 0.5;
-
-/** Resolve the eight-way facing from logical cells, never from an authored sprite's shifted foot anchor. */
-export const meleeSwordFacingAngle = (landingCenter: HoCMath.XY, targetCenter: HoCMath.XY): number =>
-    snapMeleeSwordAngle(Math.atan2(targetCenter.y - landingCenter.y, targetCenter.x - landingCenter.x));
-
-/** Keep the blade tip on the target anchor while the sword body stays outside the target footprint. */
-export const meleeSwordSpriteCenter = (
-    targetAnchor: HoCMath.XY,
-    snappedAngle: number,
-    displayLength: number,
-): HoCMath.XY => ({
-    x: targetAnchor.x - Math.cos(snappedAngle) * (displayLength / 2),
-    y: targetAnchor.y - Math.sin(snappedAngle) * (displayLength / 2),
-});
-
-/**
- * Intersection of the landing-cell -> target-centre ray with the target's footprint rectangle.
- * Cardinal landings meet the middle of an edge; diagonal landings meet the corresponding corner.
- *
- * The two half-extents are separate because a rectangular body reaches further on its long axis; they
- * are equal for every square shape, which is why the callers used to pass a single number.
- */
-export const meleeSwordTargetPoint = (
-    landingCenter: HoCMath.XY,
-    targetCenter: HoCMath.XY,
-    targetHalfExtentX: number,
-    targetHalfExtentY: number = targetHalfExtentX,
-): HoCMath.XY => {
-    const dx = landingCenter.x - targetCenter.x;
-    const dy = landingCenter.y - targetCenter.y;
-    const maxAxis = Math.max(Math.abs(dx), Math.abs(dy));
-    if (maxAxis === 0) return { ...targetCenter };
-    return {
-        x: targetCenter.x + (dx / maxAxis) * targetHalfExtentX,
-        y: targetCenter.y + (dy / maxAxis) * targetHalfExtentY,
-    };
-};
-
 export interface ISandboxHoverContext {
     grid: Grid;
     pathHelper: PathHelper;
@@ -580,7 +529,6 @@ export class HoverManager {
     private readonly hoverRearmDelaySec = 2.0;
     private auraGraphics: Graphics;
     private aoeGraphics: Graphics;
-    private hoverAttackSwordTexture?: Texture;
     private hoverRangeTargetEdgeTexture?: Texture;
     private hoverRangeTargetEdgeOrcTexture?: Texture;
     private hoverShotArrowFletchingTexture?: Texture;
@@ -602,19 +550,6 @@ export class HoverManager {
         this.lifecycleMarker.once("destroyed", () => this.releaseOwnedResources());
         // Some headless geometry tests intentionally provide no render attachment surface.
         this.context.attachToCursorOverlay?.(this.lifecycleMarker, Number.MIN_SAFE_INTEGER);
-        // Pixi v8's Texture.from(string) only resolves textures already present in its cache. The cursor
-        // artwork comes from the Google Drive-backed generated image set; load it explicitly so the melee
-        // geometry never starts with Texture.EMPTY.
-        //
-        // Both loads are best-effort. They are cursor decoration — the sword and the terminal target arrow
-        // — and every geometry decision in this class works without them. Pixi's asset
-        // pipeline reaches for `document` while resolving a URL, so it throws outright wherever there is no
-        // DOM, and an unguarded load took the whole HoverManager down with it rather than costing a cursor
-        // ornament.
-        this.loadCursorTexture("cursor_melee", (texture) => {
-            // Keep the tiny pixel-art sword crisp when it is enlarged to span a grid-cell segment.
-            this.hoverAttackSwordTexture = texture;
-        });
         this.loadCursorTexture("shot_trajectory_gold_arrowhead_wide_socket_v6", (texture) => {
             // The high-resolution source carries its final gold/bronze palette; never recolor it at runtime.
             this.prepareShotEndpointTexture(texture);
@@ -694,7 +629,6 @@ export class HoverManager {
         // Filters are independent GPU resources and Container.destroy() only detaches them.
         this.phantomGrayscaleFilter?.destroy();
         this.phantomGrayscaleFilter = undefined;
-        this.hoverAttackSwordTexture = undefined;
         this.hoverRangeTargetEdgeTexture = undefined;
     }
     private isGraphicsUsable(graphics?: Graphics): graphics is Graphics {
@@ -993,7 +927,7 @@ export class HoverManager {
         this.updateSpellCasterBadges();
         if (this.animatedRangeArrow) {
             const arrow = this.animatedRangeArrow;
-            this.drawAttackArrow(arrow.from, arrow.to, arrow.continuationTo, arrow.smokeFrom, "arrow", false);
+            this.drawAttackArrow(arrow.from, arrow.to, arrow.continuationTo, arrow.smokeFrom, false);
         }
         if (this.boardHoverProps && this.boardHoverCenter) this.updateBoardHoverTween(dt);
         if (this.lastPlacementUnitId) this.updatePlacementHoverRearm();
@@ -1070,7 +1004,7 @@ export class HoverManager {
     private clearAttackGeometry(): void {
         if (this.safeClearGraphics(this.hoverAttackOrigin)) this.hoverAttackOrigin!.visible = false;
     }
-    private drawMeleeAttackOrigin(): void {
+    public drawMeleeAttackOrigin(): void {
         const active = this.context.getCurrentActiveUnit?.();
         const props = active?.getUnitProperties() ?? this.context.getSelectedUnitProperties?.();
         const anchor = this.hoverAttackFromCell;
@@ -1299,7 +1233,6 @@ export class HoverManager {
         continuationTo?: HoCMath.XY;
         smokeFrom?: HoCMath.XY;
     };
-    private hoverAttackSword?: Sprite;
     private hoverAttackOrigin?: Graphics;
     private silhouetteLocked = false;
     public setSilhouetteLocked(locked: boolean): void {
@@ -1329,7 +1262,6 @@ export class HoverManager {
             this.hoverAttackArrow.visible = false;
         }
         this.animatedRangeArrow = undefined;
-        if (this.hoverAttackSword) this.hoverAttackSword.visible = false;
         this.hoverBattlefieldFootprintCells = undefined;
         this.hoverAttackFromCell = undefined;
         this.hoverAttackTargetUnit = undefined;
@@ -1352,7 +1284,6 @@ export class HoverManager {
             this.safeClearGraphics(this.hoverAttackArrow);
             this.hoverAttackArrow.visible = false;
         }
-        if (this.hoverAttackSword) this.hoverAttackSword.visible = false;
         this.hoverBattlefieldFootprintCells = undefined;
     }
     private hoverDamageText?: Text;
@@ -1584,7 +1515,6 @@ export class HoverManager {
             this.hoverShotEmergenceSparks.visible = false;
         }
         this.animatedRangeArrow = undefined;
-        if (this.hoverAttackSword) this.hoverAttackSword.visible = false;
         this.clearObstacleHighlight();
         for (const sprite of this.hoverRangeTargetEdgeSprites) sprite.visible = false;
         for (const sprite of this.hoverShotShaftSprites) sprite.visible = false;
@@ -2047,16 +1977,9 @@ export class HoverManager {
         to: HoCMath.XY,
         continuationTo?: HoCMath.XY,
         smokeFrom?: HoCMath.XY,
-        marker: "arrow" | "melee" = "arrow",
         rememberAnimation = true,
-        meleeFacingAngle?: number,
     ): void {
-        if (marker === "melee") {
-            this.clearAttackGeometry();
-            this.drawMeleeAttackOrigin();
-        } else if (this.safeClearGraphics(this.hoverAttackOrigin)) {
-            this.hoverAttackOrigin!.visible = false;
-        }
+        this.clearAttackGeometry();
         for (const sprite of this.hoverShotShaftSprites) sprite.visible = false;
         if (this.hoverShotStartFletching) this.hoverShotStartFletching.visible = false;
         if (this.isGraphicsUsable(this.hoverShotJointSparks)) {
@@ -2069,57 +1992,22 @@ export class HoverManager {
         }
         // The feature flag remains explicit so dev builds can isolate target-edge marker behavior without
         // deleting the authoritative trajectory implementation.
-        if (marker === "arrow" && !RANGED_ATTACK_TRAJECTORY_VISIBLE) {
+        if (!RANGED_ATTACK_TRAJECTORY_VISIBLE) {
             this.animatedRangeArrow = undefined;
             if (this.hoverAttackArrow) {
                 this.hoverAttackArrow.clear();
                 this.hoverAttackArrow.visible = false;
             }
-            if (this.hoverAttackSword) this.hoverAttackSword.visible = false;
             return;
         }
         // If attacking from same position (Stand Ground), don't draw arrow
         const dist = Math.sqrt(Math.pow(to.x - from.x, 2) + Math.pow(to.y - from.y, 2));
         if (dist < 10) {
             if (this.hoverAttackArrow) this.hoverAttackArrow.visible = false;
-            if (this.hoverAttackSword) this.hoverAttackSword.visible = false;
             return;
         }
 
         const angle = Math.atan2(to.y - from.y, to.x - from.x);
-        if (marker === "melee") {
-            this.animatedRangeArrow = undefined;
-            if (this.hoverAttackArrow) this.hoverAttackArrow.visible = false;
-            if (!this.hoverAttackSwordTexture) return;
-            if (!this.hoverAttackSword || this.hoverAttackSword.destroyed) {
-                this.hoverAttackSword = new Sprite(this.hoverAttackSwordTexture);
-                this.hoverAttackSword.anchor.set(0.5);
-            }
-            const sword = this.hoverAttackSword;
-            // Reassert the foreground parent on every draw. HMR and scene/container rebuilds can leave an
-            // already-created sword attached to an obsolete world layer; that made only some attack angles
-            // appear behind the target. The cursor overlay is a camera sibling rendered after the full world.
-            this.context.attachToCursorOverlay(sword);
-            sword.visible = true;
-            // Melee landings occupy the eight cells around a target. Snap to those eight 45-degree
-            // facings so the marker never wobbles with tiny pointer movements inside the same cell.
-            // Projection and authored foot anchors make the measured segment differ by side. Resolve the
-            // eight-way melee facing from logical cells when supplied, while keeping the cursor compact.
-            const snappedAngle = snapMeleeSwordAngle(meleeFacingAngle ?? angle);
-            const displayLength = meleeSwordDisplayLength(this.context.sceneSettings.getGridSettings().getCellSize());
-            const swordScale = displayLength / MELEE_SWORD_ART_LENGTH;
-            sword.scale.set(swordScale, -swordScale);
-            // Negative Y keeps the PNG upright inside the inverted world. Rotate from the artwork's
-            // measured axis rather than assuming its non-square 20x24 canvas has a perfect 45° diagonal.
-            sword.rotation = snappedAngle - MELEE_SWORD_NATIVE_WORLD_ANGLE;
-            sword.roundPixels = true;
-            // `to` is one of the eight projected edge/corner anchors around the target. It marks the
-            // BLADE TIP from the user's sketch, not the sprite centre: keep the whole sword on the
-            // attacker's side instead of letting half of it cross the target figure.
-            const swordCenter = meleeSwordSpriteCenter(to, snappedAngle, displayLength);
-            sword.position.set(swordCenter.x, swordCenter.y);
-            return;
-        }
         if (rememberAnimation) {
             this.animatedRangeArrow = {
                 from: { ...from },
@@ -2128,8 +2016,6 @@ export class HoverManager {
                 smokeFrom: smokeFrom ? { ...smokeFrom } : undefined,
             };
         }
-        if (this.hoverAttackSword) this.hoverAttackSword.visible = false;
-
         // Re-resolved every frame: the shooter's depth follows the creature depth sort.
         this.resolveRangeAimDepth(from, to);
         const arrowhead = this.hoverRangeTargetEdgeSprites[0];
@@ -2259,24 +2145,14 @@ export class HoverManager {
 
                 const fletchingBaseLength = Math.min(78, Math.max(44, cellSize * 0.58)) * SHOT_FLETCHING_SIZE_SCALE;
                 const fletchingLength = fletchingBaseLength * emergenceTuning.scale;
-                const fletchingOffsetAlong = shotTrajectoryAuthoringOffsetToWorld(
-                    emergenceTuning.offsetAlong,
-                    fletchingBaseLength,
-                    SHOT_FLETCHING_AUTHORING_WIDTH,
-                );
-                const fletchingOffsetPerpendicular = shotTrajectoryAuthoringOffsetToWorld(
-                    emergenceTuning.offsetPerpendicular,
-                    fletchingBaseLength,
-                    SHOT_FLETCHING_AUTHORING_WIDTH,
-                );
                 const projectileOriginAlong = shotTrajectoryAuthoringOffsetToWorld(
                     projectileOriginTuning.offsetAlong,
-                    fletchingBaseLength,
+                    fletchingLength * zoomX,
                     SHOT_FLETCHING_AUTHORING_WIDTH,
                 );
                 const projectileOriginPerpendicular = shotTrajectoryAuthoringOffsetToWorld(
                     projectileOriginTuning.offsetPerpendicular,
-                    fletchingBaseLength,
+                    fletchingLength * zoomX,
                     SHOT_FLETCHING_AUTHORING_WIDTH,
                 );
                 if (fletchingTexture) {
@@ -2292,13 +2168,18 @@ export class HoverManager {
                     // inner ellipse must be occluded instead of remaining painted over the projectile.
                     this.placeRangeAimPiece(fletching, "fletching");
                     fletching.anchor.set(0.5, fletchingAxisAnchorY);
-                    const fletchingPosition = {
-                        x: from.x + ux * fletchingOffsetAlong + nx * fletchingOffsetPerpendicular,
-                        y: from.y + uy * fletchingOffsetAlong + ny * fletchingOffsetPerpendicular,
-                    };
+                    // Place the painted socket on the release point, including the edited angle and
+                    // camera compensation. The shaft can now start at the pin under any board fit.
+                    const fletchingAngle = screenAngle + (emergenceTuning.rotationDegrees * Math.PI) / 180;
+                    const socketOffset = cameraCompensatedLocalOffset(
+                        projectileOriginAlong,
+                        projectileOriginPerpendicular,
+                        fletchingAngle,
+                        cameraScale,
+                    );
                     const fletchingTransform = cameraCompensatedSpriteTransform(
-                        fletchingPosition,
-                        screenAngle + (emergenceTuning.rotationDegrees * Math.PI) / 180,
+                        { x: from.x - socketOffset.x, y: from.y - socketOffset.y },
+                        fletchingAngle,
                         (fletchingLength * zoomX) / Math.max(1, fletchingTexture.width),
                         cameraScale,
                     );
@@ -2328,11 +2209,6 @@ export class HoverManager {
                 const shaftSpacing = SHOT_SHAFT_SPACING;
                 const shaftPhase = (this.hoverGlowPhase * SHOT_SHAFT_SPEED) % shaftSpacing;
                 const shaftScreenScale = (shaftLength * zoomX) / Math.max(1, shaftTexture.width);
-                // The green editor point is the exact origin in the 144px calibration artwork. Do not add
-                // a second inferred socket distance here: that used to place the first casing far outside
-                // the fletching even though the marker was visibly inside it in the editor.
-                const startClearance = Math.max(0, fletchingOffsetAlong + projectileOriginAlong);
-                const originLateralOffset = fletchingOffsetPerpendicular + projectileOriginPerpendicular;
                 const targetPenetration = shaftLength * SHOT_SHAFT_TARGET_PENETRATION_SCALE;
                 const endClearance = arrowLen + targetPenetration;
                 let emergenceJointContactStrength = 0;
@@ -2342,8 +2218,8 @@ export class HoverManager {
                 for (let d = shaftPhase - shaftSpacing; d < arrowLen + shaftSpacing; d += shaftSpacing) {
                     const segmentStart = d - shaftLength / 2;
                     const segmentEnd = d + shaftLength / 2;
-                    if (segmentStart <= startClearance && segmentEnd >= startClearance) {
-                        const contactProgress = Math.max(0, Math.min(1, (segmentEnd - startClearance) / shaftLength));
+                    if (segmentStart <= 0 && segmentEnd >= 0) {
+                        const contactProgress = Math.max(0, Math.min(1, segmentEnd / shaftLength));
                         emergenceJointContactStrength = Math.max(
                             emergenceJointContactStrength,
                             0.35 + Math.sin(contactProgress * Math.PI) * 0.65,
@@ -2356,7 +2232,7 @@ export class HoverManager {
                             0.35 + Math.sin(contactProgress * Math.PI) * 0.65,
                         );
                     }
-                    const visibleSlice = shotCasingVisibleSlice(d, shaftLength, startClearance, endClearance);
+                    const visibleSlice = shotCasingVisibleSlice(d, shaftLength, 0, endClearance);
                     if (!visibleSlice) continue;
 
                     // Crop the authored bitmap instead of squeezing it. A segment therefore grows out of
@@ -2418,14 +2294,9 @@ export class HoverManager {
                     this.placeRangeAimPiece(shaft, "casing");
                     shaft.anchor.set(0.5, shaftAxisAnchorY);
                     shaft.visible = true;
-                    const pathProgress = Math.max(
-                        0,
-                        Math.min(1, (d - startClearance) / Math.max(1, arrowLen - startClearance)),
-                    );
-                    const lateralOffset = originLateralOffset * (1 - pathProgress);
                     const position = {
-                        x: from.x + ux * visibleSegmentCenter + nx * lateralOffset,
-                        y: from.y + uy * visibleSegmentCenter + ny * lateralOffset,
+                        x: from.x + ux * visibleSegmentCenter,
+                        y: from.y + uy * visibleSegmentCenter,
                     };
                     const transform = cameraCompensatedSpriteTransform(
                         position,
@@ -2591,8 +2462,8 @@ export class HoverManager {
                 this.drawShotWeldSparks(
                     "emergence",
                     {
-                        x: from.x + ux * startClearance + nx * originLateralOffset + emergencePositionOffset.x,
-                        y: from.y + uy * startClearance + ny * originLateralOffset + emergencePositionOffset.y,
+                        x: from.x + emergencePositionOffset.x,
+                        y: from.y + emergencePositionOffset.y,
                     },
                     screenAngle + (emergenceSparkTuning.rotationDegrees * Math.PI) / 180,
                     cameraScale,
@@ -2971,9 +2842,6 @@ export class HoverManager {
         }
         if (this.hoverAttackArrow && !this.hoverAttackFromCell) {
             this.hoverAttackArrow.visible = false;
-        }
-        if (this.hoverAttackSword && !this.hoverAttackFromCell) {
-            this.hoverAttackSword.visible = false;
         }
 
         // 1. If we have an attack-from cell, we behave differently:

@@ -158,9 +158,9 @@ test("a split creature renders one board token per stack, each with its own amou
             <DraftPlannerBoard plan={plan} showPlan={false} selected="own:36:split:1" />
         </CacheProvider>,
     );
-    expect(html.match(/aria-label="Your Unit 36, Front line, projected \d+ creatures"/g)).toEqual([
-        'aria-label="Your Unit 36, Front line, projected 12 creatures"',
-        'aria-label="Your Unit 36, Front line, projected 1 creatures"',
+    expect(html.match(/aria-label="Your Unit 36, Front line, projected \d+ creatures · Level 1"/g)).toEqual([
+        'aria-label="Your Unit 36, Front line, projected 12 creatures · Level 1"',
+        'aria-label="Your Unit 36, Front line, projected 1 creatures · Level 1"',
     ]);
     expect(Array.from(html.matchAll(/<b[^>]*data-stack-count[^>]*>(\d+)<\/b>/g), (match) => match[1])).toEqual([
         "12",

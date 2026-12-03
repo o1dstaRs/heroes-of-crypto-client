@@ -3,8 +3,7 @@ import { BLACK_DRAGON_FIRE_START_MS, BLACK_DRAGON_FIRE_SPEED } from "./BlackDrag
 const vertex = `
 in vec2 aPosition;out vec2 vLocal;out vec2 vTextureCoord;uniform highp vec4 uInputSize,uOutputFrame,uOutputTexture;uniform mat3 uSpriteMatrix;
 void main(){vec2 p=aPosition*uOutputFrame.zw+uOutputFrame.xy;p.x=p.x*2.0/uOutputTexture.x-1.0;p.y=p.y*(2.0*uOutputTexture.z/uOutputTexture.y)-uOutputTexture.z;gl_Position=vec4(p,0.,1.);vTextureCoord=aPosition*uOutputFrame.zw*uInputSize.zw;vLocal=(uSpriteMatrix*vec3(vTextureCoord,1.)).xy;}`;
-const fragment = `
-in vec2 vLocal,vTextureCoord;out vec4 finalColor;uniform sampler2D uFlame,uBackTexture;uniform highp vec4 uInputSize,uInputClamp;uniform float uFrame,uTime,uAlpha,uProcedural;
+export const BLACK_DRAGON_FIRE_MATERIAL = `
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
 vec4 cel(vec2 p,float frame){float inside=step(0.,p.x)*step(p.x,1.)*step(0.,p.y)*step(p.y,1.);vec2 cell=vec2(mod(frame,4.),floor(frame/4.));return texture(uFlame,(cell+clamp(p,vec2(.0015625),vec2(.9984375)))/4.)*inside;}
@@ -39,7 +38,7 @@ vec4 embers(vec2 p){
 }
 // A short volume integration through advected burning gas. The plume is made of
 // folded reaction sheets and entrained pockets, rather than a solid radial core.
-float noise3(vec3 p){
+float volumeNoise(vec3 p){
  vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
  vec2 uv=i.xy+vec2(37.,17.)*i.z;
  float a=mix(mix(hash(uv),hash(uv+vec2(1,0)),f.x),mix(hash(uv+vec2(0,1)),hash(uv+vec2(1,1)),f.x),f.y);
@@ -47,7 +46,7 @@ float noise3(vec3 p){
  float b=mix(mix(hash(uv),hash(uv+vec2(1,0)),f.x),mix(hash(uv+vec2(0,1)),hash(uv+vec2(1,1)),f.x),f.y);
  return mix(a,b,f.z);
 }
-float gas(vec3 q){return noise3(q)*.57+noise3(q*2.07+vec3(11,7,3))*.28+noise3(q*4.13+vec3(3,19,7))*.15;}
+float gas(vec3 q){return volumeNoise(q)*.57+volumeNoise(q*2.07+vec3(11,7,3))*.28+volumeNoise(q*4.13+vec3(3,19,7))*.15;}
 vec4 combustion(vec2 p){
  float t=uTime-.3;
  // Accelerate gas motion only; the exhale envelope stays synchronized to the jaw.
@@ -71,10 +70,10 @@ vec4 combustion(vec2 p){
  for(int i=0;i<7;i++){
   float z=(float(i)-3.)/3.;
   vec3 q=vec3(x*22.-flowTime*29.,(y-center)*22.,z*2.3);
-  vec3 curl=vec3(noise3(q*.59+vec3(7,0,3)),noise3(q*.59+vec3(2,9,1)),noise3(q*.59+vec3(8,1,11)))-.5;
+  vec3 curl=vec3(volumeNoise(q*.59+vec3(7,0,3)),volumeNoise(q*.59+vec3(2,9,1)),volumeNoise(q*.59+vec3(8,1,11)))-.5;
   q+=curl*(1.2+1.7*x);
   float n=gas(q);
-  float fine=noise3(q*5.2+vec3(0,flowTime*.7,0));
+  float fine=volumeNoise(q*5.2+vec3(0,flowTime*.7,0));
   float envelope=1.-sqrt(radial*radial+z*z*.76);
   // One connected volume carries the tip. Curl and fuel noise roughen its rim
   // without separate off-axis lobes splitting the breath into three prongs.
@@ -120,7 +119,10 @@ vec4 coolingSmoke(vec2 p){
  // Warm scattering on the flame-facing side, fading into neutral grey.
  color+=vec3(.23,.065,.012)*exp(-abs(y+.02)*12.)*(1.-smoothstep(.7,1.3,x));
  return vec4(color*a,a);
-}
+}`;
+const fragment = `
+in vec2 vLocal,vTextureCoord;out vec4 finalColor;uniform sampler2D uFlame,uBackTexture;uniform highp vec4 uInputSize,uInputClamp;uniform float uFrame,uTime,uAlpha,uProcedural;
+${BLACK_DRAGON_FIRE_MATERIAL}
 vec4 refractedScene(vec2 p){
  float t=uTime-.3,x=(p.x-.08)/.78,y=(p.y-.5)/.78;
  float gate=smoothstep(0.,.08,t)*(1.-smoothstep(.83,1.,t));

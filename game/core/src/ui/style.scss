@@ -127,11 +127,14 @@ select {
     font-family: var(--hoc-font-ui);
 }
 
+body {
+    cursor: var(--hoc-cursor-default, auto);
+}
+
 /* Themed pointer for clickable UI. MUI's own classes are listed explicitly because
    components set `cursor: pointer` through `sx`, which
-   compiles to a generated class, and no plain element selector reaches those. The tooltip carriers
-   are here too — anything that pops a description on hover should read as touchable, which is the
-   whole point of the themed pointer. */
+   compiles to a generated class, and no plain element selector reaches those.
+   Tooltip triggers can opt into the help cursor for passive details. */
 :where(
     button:not(:disabled),
     a[href],
@@ -148,8 +151,7 @@ select {
     [role="switch"],
     [role="checkbox"],
     [role="radio"],
-    [title],
-    [data-tooltip],
+    :is([title], [data-tooltip]):not([data-help-cursor]),
     .MuiButton-root:not(.Mui-disabled),
     .MuiIconButton-root:not(.Mui-disabled),
     .MuiListItemButton-root,
@@ -165,8 +167,30 @@ select {
     .MuiRadio-root,
     .MuiSelect-root,
     .MuiAutocomplete-option
-) {
+):not(:disabled, [aria-disabled="true"], .Mui-disabled) {
     cursor: var(--hoc-cursor-interactive), pointer !important;
+}
+
+[data-help-cursor] {
+    cursor: help;
+}
+
+:where(
+    textarea,
+    input:not([type]),
+    input:is(
+        [type="text"],
+        [type="search"],
+        [type="password"],
+        [type="email"],
+        [type="url"],
+        [type="tel"],
+        [type="number"]
+    ),
+    [contenteditable="true"],
+    [contenteditable="plaintext-only"]
+) {
+    cursor: text !important;
 }
 
 .hoc-volume-slider-shell {

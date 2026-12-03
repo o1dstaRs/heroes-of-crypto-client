@@ -16,11 +16,14 @@ void main(){
     gl_Position=vec4((uProjectionMatrix*uWorldTransformMatrix*uTransformMatrix*vec3(aPosition,1.)).xy,0.,1.);
 }`;
 
-const common = /* glsl */ `
+const fragmentInputs = /* glsl */ `
 in vec2 vUV;
 in vec4 vColor;
 out vec4 finalColor;
 uniform float uTime;
+`;
+
+export const pegasusFloorMaterial = /* glsl */ `
 const float TAU=6.28318530718;
 float hash(vec3 p){
     p=fract(p*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);
@@ -34,12 +37,12 @@ float noise(vec3 p){
 }
 float fbm(vec3 p){return noise(p)*.64+noise(p*2.03+13.4)*.26+noise(p*4.11+31.7)*.10;}
 float envelope(float h){return smoothstep(0.,.12,h)*(1.-smoothstep(.84,1.,h));}
+float gaussian(float x){return exp(-x*x);}
 `;
 
 // Golden light and feather streams projected entirely onto the battlefield floor.
-const wind = /* glsl */ `#version 300 es
-${common}
-void main(){
+export const pegasusWindMaterial = /* glsl */ `
+vec4 pegasusWindColor(vec2 vUV,float uTime){
     float angle=vUV.x*TAU,h=vUV.y;
     float flow=angle+uTime*.26-h*1.6;
     vec3 field=vec3(cos(flow)*2.7,sin(flow)*2.7,h*4.-uTime*.09);
@@ -58,10 +61,10 @@ void main(){
     float center=.51+meander;
     float width=.14+.09*cloud+.025*sin(drift*4.+fine*3.);
     float offset=h-center;
-    float body=exp(-pow(offset/width,2.));
-    float mist=exp(-pow(offset/(width*1.9),2.));
+    float body=gaussian(offset/width);
+    float mist=gaussian(offset/(width*1.9));
     float folded=offset+.055*sin(drift*5.+fine*6.)+.11*(fine-.5);
-    float sheen=exp(-pow(folded/(width*.48),2.));
+    float sheen=gaussian(folded/(width*.48));
     float current=(body*(.36+.40*cloud)+sheen*(.16+.18*fine))*fade;
     float veil=mist*(.46+.54*fine)*fade;
     float spill=(.14+.075*(1.-h))*(.82+.18*broad)*fade;
@@ -72,8 +75,8 @@ void main(){
     float pulse=pow(.5+.5*cos(cycle*TAU),3.);
     float front=fract(cycle)*1.65-.22;
     float waveOffset=h-front+.065*(broad-.5)+.025*sin(angle*5.+uTime*.3);
-    float crest=exp(-pow(waveOffset/.075,2.));
-    float halo=exp(-pow(waveOffset/.22,2.));
+    float crest=gaussian(waveOffset/.075);
+    float halo=gaussian(waveOffset/.22);
     float waveFade=smoothstep(-.20,.04,front)*(1.-smoothstep(.96,1.40,front));
     float energy=(crest*.24+halo*.14)*waveFade*fade*(.75+.25*fine);
     // Broad rotating gleams sit inside the luminous field, not above the floor.
@@ -82,16 +85,12 @@ void main(){
     light+=vec3(1.,.76,.36)*energy;
     light+=vec3(1.,.88,.57)*gleam*halo*waveFade*fade*.10;
     float peak=max(light.r,max(light.g,light.b));
-    finalColor=vec4(light,min(.96,peak))*vColor;
+    return vec4(light,min(.96,peak));
 }`;
 
-const feathers = /* glsl */ `#version 300 es
-${common}
-uniform sampler2D uFeathers;
-uniform float uReady;
-uniform float uStraightAlpha;
+export const pegasusFeatherMaterial = /* glsl */ `
 // Real feather artwork replaces analytic leaf shapes; deformation stays within the floor plane.
-vec4 feather(vec2 p,float seed,float flutter){
+vec4 feather(vec2 p,float seed,float flutter,float straightAlpha PEGASUS_ATLAS_ARGUMENT){
     // Preserve the textured barbs: mild rolling changes the light, not a thick luminous outline.
     float roll=.84+.16*sin(flutter+seed*TAU);
     float tilt=.10*(seed-.5)+.15*sin(flutter*.53+seed*17.);
@@ -104,17 +103,17 @@ vec4 feather(vec2 p,float seed,float flutter){
     float variant=floor(seed*3.999);
     vec2 tile=vec2(mod(variant,2.),floor(variant/2.));
     vec2 uv=(tile+clamp(q,vec2(.002),vec2(.998)))*.5;
-    vec4 c=texture(uFeathers,uv);
-    c.rgb*=mix(1.,c.a,uStraightAlpha);
+    vec4 c=PEGASUS_SAMPLE(uv);
+    c.rgb*=mix(1.,c.a,straightAlpha);
     float gleam=pow(max(0.,sin(q.x*3.8-flutter*.7+seed*TAU)),12.);
     c.rgb*=vec3(1.10,1.03,.90)*(.84+.16*sin(flutter*.6+seed*11.));
     c.rgb+=vec3(1.,.87,.61)*gleam*c.a*.14;
     // Small alpha taps make a soft champagne edge, without blurring away the barbs.
-    float halo=(texture(uFeathers,uv+vec2(0.,.0025)).a+texture(uFeathers,uv-vec2(0.,.0025)).a)*.5;
+    float halo=(PEGASUS_SAMPLE(uv+vec2(0.,.0025)).a+PEGASUS_SAMPLE(uv-vec2(0.,.0025)).a)*.5;
     c.rgb+=vec3(1.,.73,.38)*max(0.,halo-c.a)*.15;
     return c*inside;
 }
-vec4 featherLane(float count,float rows,float speed,float z,float density){
+vec4 featherLane(vec2 vUV,float uTime,float straightAlpha,float count,float rows,float speed,float z,float density PEGASUS_ATLAS_ARGUMENT){
     float h=vUV.y;
     // Shared slow eddies keep the small feathers in one current; lane speeds supply gentle shear.
     float eddy=.007*sin(vUV.x*TAU*3.+uTime*.43+z);
@@ -130,15 +129,14 @@ vec4 featherLane(float count,float rows,float speed,float z,float density){
         float life=.90+.10*sin(uTime*.47+seed*TAU);
         vec2 p=(local-vec2(float(i),0.)-jitter);
         p.y-=.035*sin(uTime*(1.1+seed*.5)+seed*TAU);
-        vec4 f=feather(p,seed,uTime*(1.1+seed*.55)+z)*step(1.-density,seed)*life;
+        vec4 f=feather(p,seed,uTime*(1.1+seed*.55)+z,straightAlpha PEGASUS_ATLAS_FORWARD)*step(1.-density,seed)*life;
         result=f+result*(1.-f.a);
     }
     return result*envelope(h);
 }
-void main(){
-    if(uReady<.5){finalColor=vec4(0.);return;}
-    vec4 large=featherLane(36.,5.,.062,1.,.65);
-    vec4 small=featherLane(54.,7.,.076,3.,.25)*.88;
+vec4 pegasusFeatherColor(vec2 vUV,float uTime,float straightAlpha PEGASUS_ATLAS_ARGUMENT){
+    vec4 large=featherLane(vUV,uTime,straightAlpha,36.,5.,.062,1.,.65 PEGASUS_ATLAS_FORWARD);
+    vec4 small=featherLane(vUV,uTime,straightAlpha,54.,7.,.076,3.,.25 PEGASUS_ATLAS_FORWARD)*.88;
     vec4 feathers=large+small*(1.-min(1.,large.a));
     // Free golden dust, separate from feather motion, with finite soft lifetimes.
     vec2 uv=vec2(fract(vUV.x+uTime*.12+vUV.y*.22)*81.,vUV.y*27.);
@@ -151,8 +149,30 @@ void main(){
     float spark=(mote+trail)*pulse*envelope(vUV.y)*.86;
     float star=(exp(-abs(d.x)*65.-abs(d.y)*8.)+exp(-abs(d.y)*65.-abs(d.x)*8.))*pow(pulse,2.)*step(.94,seed)*envelope(vUV.y)*.18;
     vec3 light=mix(vec3(1.,.50,.12),vec3(1.,.89,.61),seed)*spark+vec3(1.,.93,.72)*star;
-    finalColor=vec4(feathers.rgb+light,min(.98,feathers.a+spark*.55))*vColor;
+    return vec4(feathers.rgb+light,min(.98,feathers.a+spark*.55));
 }`;
+
+const wind = /* glsl */ `#version 300 es
+${fragmentInputs}
+${pegasusFloorMaterial}
+${pegasusWindMaterial}
+void main(){finalColor=pegasusWindColor(vUV,uTime)*vColor;}
+`;
+
+const feathers = /* glsl */ `#version 300 es
+${fragmentInputs}
+${pegasusFloorMaterial}
+uniform sampler2D uFeathers;
+uniform float uReady;
+uniform float uStraightAlpha;
+#define PEGASUS_ATLAS_ARGUMENT
+#define PEGASUS_ATLAS_FORWARD
+#define PEGASUS_SAMPLE(uv) texture(uFeathers,uv)
+${pegasusFeatherMaterial}
+void main(){
+    finalColor=uReady<.5 ? vec4(0.) : pegasusFeatherColor(vUV,uTime,uStraightAlpha)*vColor;
+}
+`;
 
 function makeShader(name: string, fragment: string): Shader {
     return new Shader({

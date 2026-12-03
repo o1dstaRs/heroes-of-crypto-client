@@ -5,6 +5,7 @@ import { useReportPremiumSearchMatch } from "../premium/PremiumSearchMatchContex
 import { PremiumContext, PremiumDraftGuide, PremiumMark, usePremiumAdvisor } from "../premium/PremiumAdvisor";
 import { PremiumSearchSlot, usePremiumSearchVisible } from "../premium/PremiumSearch";
 import { usePremiumCapability } from "../premium/usePremiumPreference";
+import type { PremiumDraftPickPreview } from "../premium/premiumDraftForecast";
 import {
     AllAbilities,
     Artifact,
@@ -57,6 +58,7 @@ import { Timer } from "./Timer";
 import { draftShellSx } from "./draftShell";
 import { DraftBanSummary } from "./DraftBanSummary";
 import { draftBanLayout } from "./draftBanLayout";
+import { draftPlanDock, draftPlanScale } from "./draftPlanLayout";
 import { DraftBanSlash } from "./DraftBanSlash";
 import { DraftBanPlacementPreview, type DraftBanPlacement } from "./DraftBanPlacement";
 import { draftAttackIconKind } from "./attackTypeIcon";
@@ -496,6 +498,7 @@ export const DRAFT_BOARD_WIDTH = 1340;
 // The draft needs enough breathing room for the choice frame, confirmation button and step rail to read as
 // separate beats instead of one vertically crowded stack.
 export const DRAFT_BOARD_HEIGHT = 880;
+const DRAFT_BOARD_PADDING = 22;
 const DRAFT_MAX_SCALE = 1.05;
 export const DRAFT_ZONE_GAP = "26px";
 export const DRAFT_HEADER_HEIGHT = { xs: "78px", md: "158px" } as const;
@@ -548,7 +551,7 @@ export const draftBoardSx = (scale: number) =>
         // The bottom stage rail stays viewport-anchored, giving the composition more breathing room below.
         transform: `translateY(-3vh) scale(${scale})`,
         transformOrigin: "center center",
-        px: "22px",
+        px: `${DRAFT_BOARD_PADDING}px`,
         pt: "12px",
         // The stage rail is fixed to the viewport bottom. Reserve its height plus the same visual breathing
         // room used above the board, so the commit plate always sits clearly above it instead of overlapping.
@@ -2891,12 +2894,10 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
     // Remember what the player chose this phase so the UI can confirm it while the opponent acts.
     const [selection, setSelection] = useState<{ phaseIdentity: string; value: number } | null>(null);
     // The board is drawn at a fixed 1340x880 and only scaled to fit the window — never re-flowed.
-    const draftScale = useDraftScale();
+    const baseDraftScale = useDraftScale();
     const viewport = useGameLayout();
-    const banLayout = draftBanLayout(viewport, draftScale, { width: DRAFT_BOARD_WIDTH, height: DRAFT_BOARD_HEIGHT });
-    const effectiveBanPlacement =
-        (banPlacement === "left" || banPlacement === "right") && !banLayout.docked ? "inline" : banPlacement;
     const { touch } = viewport;
+    const [draftPlanOverride, setDraftPlanOverride] = useState<boolean>();
     const [touchRosterOpen, setTouchRosterOpen] = useState(false);
     // Creature currently hovered anywhere in the draft — its stats + abilities replace the draft title in
     // the reserved header. Clearing on a short delay lets the cursor pass between nearby draft elements
@@ -3131,6 +3132,13 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
             if (event.key !== "Enter") {
                 return;
             }
+            if (
+                event.defaultPrevented ||
+                (event.target instanceof Element &&
+                    event.target.closest("[data-premium-draft-advice], [data-premium-draft-sides]"))
+            ) {
+                return;
+            }
             if (pickPhase === PickPhaseVals.PICK && pendingPick > 0) {
                 void commitCreature(pendingPick);
             } else if (pickPhase === PickPhaseVals.INITIAL_PICK && pendingBundle >= 0) {
@@ -3224,6 +3232,62 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
                 ? "artifact"
                 : undefined;
     const draftAdvice = adviceKind && !commitWaiting && premium.advice?.entitlement.active ? premium.advice : undefined;
+    const showDraftPlan = Boolean(
+        userTeam &&
+        adviceKind &&
+        draftPlanOverride !== false &&
+        (draftAdvice ?? premium.retainedAdvice)?.entitlement.active,
+    );
+    let pendingDraftPick: PremiumDraftPickPreview | undefined;
+    if (showDraftPlan && isYourTurn) {
+        if (
+            adviceKind === "creature" &&
+            pendingPick > 0 &&
+            getCreatureLevel(pendingPick) === requiredLevel &&
+            !picked.includes(pendingPick) &&
+            !banned.includes(pendingPick) &&
+            !opponentTaken.includes(pendingPick)
+        ) {
+            pendingDraftPick = { creatureIds: [pendingPick], label: t(creatureName(pendingPick)) };
+        } else if (adviceKind === "bundle" && !bundleLocked) {
+            const bundle = initialBundles[pendingBundle];
+            if (bundle) {
+                const [first, second, id] = bundle;
+                pendingDraftPick = {
+                    creatureIds: [first, second],
+                    artifact: { tier: 1, id },
+                    label: `${t(creatureName(first))} + ${t(creatureName(second))}`,
+                };
+            }
+        } else if (adviceKind === "artifact" && pendingArtifact > 0 && !artifactTier2) {
+            const candidate = Artifact.getTier2ArtifactProperties(pendingArtifact as Artifact.Tier2Artifact);
+            if (candidate)
+                pendingDraftPick = {
+                    creatureIds: [],
+                    artifact: { tier: 2, id: pendingArtifact },
+                    label: t(candidate.name),
+                };
+        }
+    }
+    const planScale = showDraftPlan ? draftPlanScale(viewport, baseDraftScale, DRAFT_BOARD_WIDTH) : undefined;
+    const draftScale = planScale ?? baseDraftScale;
+    const banLayout = draftBanLayout(viewport, draftScale, { width: DRAFT_BOARD_WIDTH, height: DRAFT_BOARD_HEIGHT });
+    const sideBan = banPlacement === "left" || banPlacement === "right" ? banPlacement : undefined;
+    const visibleBans =
+        (doctrine === Doctrine.Doctrine.THREE_REVEALS || doctrine === Doctrine.Doctrine.SEE_ALL) &&
+        banned.some((id) => !!UNIT_ID_TO_NAME[id]);
+    const planDock =
+        planScale === undefined
+            ? undefined
+            : draftPlanDock(
+                  viewport,
+                  planScale,
+                  DRAFT_BOARD_WIDTH,
+                  DRAFT_BOARD_PADDING,
+                  visibleBans ? sideBan : undefined,
+              );
+    const effectiveBanPlacement =
+        sideBan && !(planDock ? planDock.columns : banLayout.docked) ? "inline" : banPlacement;
     const focusedChoice =
         adviceKind === "creature"
             ? inspectedId || pendingPick
@@ -3336,8 +3400,7 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
                         demoted={!!(inspectedId || inspectedArtifact)}
                     />
                 )}
-                {/* One fixed-size board. The shell around it only paints background, so enlarging the window
-                (or going fullscreen) adds empty background around this box and never reflows it. */}
+                {/* The choice frame scales as a unit, including when it makes room for a draft plan. */}
                 <Box
                     sx={draftBoardSx(draftScale)}
                     onMouseMove={trackCursor}
@@ -3510,7 +3573,7 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
                                 placement={effectiveBanPlacement}
                                 banned={banned}
                                 doctrine={doctrine}
-                                columns={banLayout.columns}
+                                columns={planDock?.columns ?? banLayout.columns}
                                 maxHeight={banLayout.maxHeight}
                             />
                         ))}
@@ -3547,7 +3610,11 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
                                     advice={draftAdvice}
                                     retainedAdvice={premium.retainedAdvice}
                                     kind={adviceKind}
-                                    phaseKey={phaseIdentity}
+                                    expanded={showDraftPlan}
+                                    onExpandedChange={setDraftPlanOverride}
+                                    scrollToPlan={draftPlanOverride === true}
+                                    pendingPick={pendingDraftPick}
+                                    dock={planDock?.sides}
                                     focusedValue={focusedChoice}
                                     touch={touch}
                                     guideControl={

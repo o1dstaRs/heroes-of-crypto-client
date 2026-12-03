@@ -2,12 +2,15 @@ import { type GridSettings, type HoCMath } from "@heroesofcrypto/common";
 import { GlProgram, Mesh, MeshGeometry, Shader } from "pixi.js";
 import { rotatingAuraProjection } from "./RotatingAuraProjection";
 
+export const PEGASUS_POWER_CORE = { offsetY: -0.1, radiusX: 1.85, radiusY: 1.25 } as const;
+
 /** A procedural source of power projected onto the floor, independent of gameplay reach. */
 export function pegasusCoreProjection(center: HoCMath.XY, gs: GridSettings, narrowing: number) {
+    const cell = gs.getCellSize();
     return rotatingAuraProjection(
-        { x: center.x, y: center.y - gs.getCellSize() * 0.1 },
-        gs.getCellSize() * 1.85,
-        gs.getCellSize() * 1.25,
+        { x: center.x, y: center.y + cell * PEGASUS_POWER_CORE.offsetY },
+        cell * PEGASUS_POWER_CORE.radiusX,
+        cell * PEGASUS_POWER_CORE.radiusY,
         0,
         gs,
         narrowing,
@@ -16,31 +19,7 @@ export function pegasusCoreProjection(center: HoCMath.XY, gs: GridSettings, narr
     );
 }
 
-export function createPegasusPowerCore(projection: NonNullable<ReturnType<typeof pegasusCoreProjection>>) {
-    const geometry = new MeshGeometry(projection);
-    const shader = new Shader({
-        glProgram: GlProgram.from({
-            name: "pegasus-power-core",
-            vertex: `#version 300 es
-in vec2 aPosition;
-in vec2 aUV;
-out vec2 vUV;
-out vec4 vColor;
-uniform mat3 uProjectionMatrix;
-uniform mat3 uWorldTransformMatrix;
-uniform mat3 uTransformMatrix;
-uniform vec4 uWorldColorAlpha;
-uniform vec4 uColor;
-void main(){
-    vUV=aUV; vColor=uColor*uWorldColorAlpha;
-    gl_Position=vec4((uProjectionMatrix*uWorldTransformMatrix*uTransformMatrix*vec3(aPosition,1.)).xy,0.,1.);
-}`,
-            fragment: `#version 300 es
-precision highp float;
-in vec2 vUV;
-in vec4 vColor;
-out vec4 finalColor;
-uniform float uTime;
+export const pegasusPowerCoreMaterial = /* glsl */ `
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float noise(vec2 p){
     vec2 i=floor(p),f=fract(p); f=f*f*f*(f*(f*6.-15.)+10.);
@@ -52,11 +31,11 @@ float fbm(vec2 p){
     for(int i=0;i<4;i++){v+=w*noise(p);p=turn*p*2.03+vec2(17.1,9.2);w*=.48;}
     return v;
 }
-void main(){
+vec4 pegasusPowerCoreColor(vec2 vUV,float uTime){
     vec2 p=(vUV-.5)*2.;
     float r=length(p),t=uTime;
     float edge=1.-smoothstep(.58,.98,r);
-    if(edge<=0.){finalColor=vec4(0.);return;}
+    if(edge<=0.)return vec4(0.);
     // A continuous luminous bed, with low-contrast material motion instead of isolated ridges.
     vec2 flow=p*2.2+vec2(t*.035,-t*.025);
     float broad=fbm(flow);
@@ -85,8 +64,37 @@ void main(){
     light/=1.+max(light.r,max(light.g,light.b))*.55;
     light*=edge*.85;
     // Coverage remains nonzero for the camera's premultiplied composite; opacity is applied once.
-    finalColor=vec4(light,min(.96,max(light.r,max(light.g,light.b))))*vColor;
+    return vec4(light,min(.96,max(light.r,max(light.g,light.b))));
+}`;
+
+export function createPegasusPowerCore(projection: NonNullable<ReturnType<typeof pegasusCoreProjection>>) {
+    const geometry = new MeshGeometry(projection);
+    const shader = new Shader({
+        glProgram: GlProgram.from({
+            name: "pegasus-power-core",
+            vertex: `#version 300 es
+in vec2 aPosition;
+in vec2 aUV;
+out vec2 vUV;
+out vec4 vColor;
+uniform mat3 uProjectionMatrix;
+uniform mat3 uWorldTransformMatrix;
+uniform mat3 uTransformMatrix;
+uniform vec4 uWorldColorAlpha;
+uniform vec4 uColor;
+void main(){
+    vUV=aUV; vColor=uColor*uWorldColorAlpha;
+    gl_Position=vec4((uProjectionMatrix*uWorldTransformMatrix*uTransformMatrix*vec3(aPosition,1.)).xy,0.,1.);
 }`,
+            fragment: `#version 300 es
+precision highp float;
+in vec2 vUV;
+in vec4 vColor;
+out vec4 finalColor;
+uniform float uTime;
+${pegasusPowerCoreMaterial}
+void main(){finalColor=pegasusPowerCoreColor(vUV,uTime)*vColor;}
+`,
         }),
         resources: {
             aura: {

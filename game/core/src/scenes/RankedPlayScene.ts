@@ -1799,10 +1799,9 @@ export class RankedPlayScene extends Sandbox {
                 const len = Math.hypot(dx, dy);
                 if (len >= 0.001) dir = { x: dx / len, y: dy / len };
             }
-            // A dodged unit in the blast gets the same MISS label a dodged single-target shot gets, rather
-            // than a "0" damage number — the splash entry exists purely to carry that.
+            // Splash dodges deliver the same target-bound cue as a dodged single-target shot.
             if (entry.missed) {
-                this.combatVisuals?.showMissLabel(pos, dir);
+                this.combatVisuals?.showMissLabel(pos, dir, unit);
                 continue;
             }
             this.combatVisuals?.showFloatingDamage(

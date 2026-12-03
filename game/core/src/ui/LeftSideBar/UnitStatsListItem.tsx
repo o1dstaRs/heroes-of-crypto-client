@@ -81,7 +81,7 @@ import { getTeamFlagBackground } from "../TeamAmountFlag";
 import { PremiumUnitInspectionContext, PremiumUnitQuestionButton } from "../premium/PremiumUnitInspection";
 import { UnitSpells, unitSpellEntries } from "./UnitSpells";
 import { CreatureNameFlag } from "./CreatureNameFlag";
-import { t, tf } from "../../i18n/i18n";
+import { getLanguage, t, tf } from "../../i18n/i18n";
 import { localizeAbilityDescription } from "../../i18n/abilityDescription";
 
 interface IAbilityStackProps {
@@ -555,6 +555,7 @@ const AbilityCell: React.FC<{
             <Box
                 tabIndex={0}
                 aria-label={t(ability.name)}
+                data-help-cursor
                 sx={{
                     position: "relative",
                     // Sized in px from the measured bar width so the tiles neither overhang a 128px bar
@@ -655,21 +656,17 @@ const AbilityStack: React.FC<IAbilityStackProps & { metrics: ISidebarMetrics; ha
     );
 };
 
-/**
- * Effects show a badge after stacking; accumulating abilities also show their initial zero and first stack.
- */
-const StackCountBadge: React.FC<{ stacks?: number; minimum?: number; tileSize: number }> = ({
-    stacks,
-    minimum = 2,
+const StatusCornerBadge: React.FC<{ value: number | string; label: string; tileSize: number }> = ({
+    value,
+    label,
     tileSize,
 }) => {
-    if (stacks === undefined || stacks < minimum) return null;
     const fontSize = Math.min(15, Math.max(10, Math.round(tileSize * 0.24)));
     const badgeHeight = fontSize + 6;
 
     return (
         <Box
-            aria-label={`Current stacks: ${stacks}`}
+            aria-label={label}
             sx={{
                 position: "absolute",
                 // Keep the larger count inside the tile so the icon well cannot clip its top edge.
@@ -697,10 +694,22 @@ const StackCountBadge: React.FC<{ stacks?: number; minimum?: number; tileSize: n
                 pointerEvents: "none",
             }}
         >
-            {stacks}
+            {value}
         </Box>
     );
 };
+
+/**
+ * Effects show a badge after stacking; accumulating abilities also show their initial zero and first stack.
+ */
+const StackCountBadge: React.FC<{ stacks?: number; minimum?: number; tileSize: number }> = ({
+    stacks,
+    minimum = 2,
+    tileSize,
+}) =>
+    stacks === undefined || stacks < minimum ? null : (
+        <StatusCornerBadge value={stacks} label={`Current stacks: ${stacks}`} tileSize={tileSize} />
+    );
 
 /**
  * One labelled, wrapping row of buff (or debuff) icons. Buffs used to render either as a narrow column
@@ -1158,6 +1167,7 @@ const EffectTiles: React.FC<{
                         <Box
                             tabIndex={0}
                             aria-label={t(effect.name)}
+                            data-help-cursor
                             sx={{
                                 position: "relative",
                                 display: "inline-flex",
@@ -1193,16 +1203,34 @@ const EffectTiles: React.FC<{
                                     willChange: "opacity, transform",
                                 }}
                             />
-                            <StackCountBadge
-                                stacks={effect.stacks}
-                                minimum={effect.name === HoCConstants.TRIUMPHANT_ROAR ? 1 : undefined}
-                                tileSize={effectTileSize(metrics)}
-                            />
+                            {effect.baseAttackReduction === undefined ? (
+                                <StackCountBadge
+                                    stacks={effect.stacks}
+                                    minimum={effect.name === HoCConstants.TRIUMPHANT_ROAR ? 1 : undefined}
+                                    tileSize={effectTileSize(metrics)}
+                                />
+                            ) : (
+                                <BaseAttackLossBadge
+                                    amount={effect.baseAttackReduction}
+                                    tileSize={effectTileSize(metrics)}
+                                />
+                            )}
                         </Box>
                     </Tooltip>
                 ))}
             </Box>
         </>
+    );
+};
+
+const BaseAttackLossBadge: React.FC<{ amount: number; tileSize: number }> = ({ amount, tileSize }) => {
+    const text = amount.toLocaleString(getLanguage(), { useGrouping: false, maximumFractionDigits: 1 });
+    return (
+        <StatusCornerBadge
+            value={`−${text}`}
+            label={tf("{amount} base attack lost", { amount: text })}
+            tileSize={tileSize}
+        />
     );
 };
 
@@ -1233,6 +1261,7 @@ const StatValue = React.forwardRef<
     <Box
         ref={ref}
         {...tooltipProps}
+        data-help-cursor
         sx={{ display: "inline-flex", alignItems: "center", width: "fit-content", minWidth: 0 }}
     >
         {typeof icon === "string" ? (
@@ -2298,6 +2327,7 @@ const UnitStatsListItemInner: React.FC<UnitStatsListItemProps> = ({
                                                         sx={commonTooltipSx}
                                                     >
                                                         <Box
+                                                            data-help-cursor
                                                             sx={{
                                                                 display: "flex",
                                                                 alignItems: "center",

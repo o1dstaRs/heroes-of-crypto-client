@@ -279,6 +279,7 @@ export class CommonFlagPops {
         cellSize: number,
         follow?: () => Anchor | undefined,
         restart = false,
+        attackGain = 0,
     ): Promise<void> {
         const restartable = restart || commonFlagRestarts(this.kind);
         const existing = this.pops.find((pop) => pop.unitId === unitId);
@@ -287,6 +288,7 @@ export class CommonFlagPops {
             if (restartable) {
                 existing.startedAtMs = this.now();
                 existing.follow = follow;
+                if (existing.sprite instanceof FlagMotionCel) existing.sprite.attackGain = attackGain;
                 existing.container.position.set(anchor.x, anchor.y + existing.offsetY);
                 this.update(0);
             }
@@ -320,6 +322,7 @@ export class CommonFlagPops {
                 sprite.anchor.set(0.5, 1);
                 sprite.width = sprite.height = size;
             } else if (sprite instanceof FlagMotionCel) {
+                sprite.attackGain = attackGain;
                 sprite.y = (-size * FLAG_MOTION_HEIGHT_RATIO) / 2;
             }
             container.addChild(sprite);

@@ -215,10 +215,11 @@ describe("ButtonManager hourglass eligibility", () => {
         FightStateManager.getInstance().getFightProperties().startFight();
         let activeUnit: Unit | undefined;
         let rendered: IVisibleButton[] = [];
-        const { ctx } = makeContext({
+        let denied = true;
+        const { ctx, rec } = makeContext({
             getCurrentActiveUnit: () => activeUnit,
             hasUnactedTeammateInCurrentLap: () => true,
-            isHourglassDenied: () => true,
+            isHourglassDenied: () => denied,
             setVisibleButtons: (buttons) => {
                 rendered = buttons;
             },
@@ -234,6 +235,13 @@ describe("ButtonManager hourglass eligibility", () => {
             text: "Time Denial — an active holder prevents either side from using Hourglass.",
         });
         expect(rendered.some((button) => button.name === "Hourglass")).toBe(false);
+        manager.propagateButtonClicked("Hourglass", VisibleButtonState.FIRST);
+        expect(rec.actions).toEqual([]);
+
+        denied = false;
+        manager.refreshButtons(true);
+        expect(rendered.find((button) => button.name === "Hourglass")?.isDisabled).toBe(false);
+        expect(rendered.some((button) => button.name === "TimeDenial")).toBe(false);
     });
 });
 

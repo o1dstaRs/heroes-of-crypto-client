@@ -1,9 +1,9 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { GridConstants, GridSettings, type HoCMath } from "@heroesofcrypto/common";
 import { Container, Texture, TextureSource } from "pixi.js";
 
 import { Sandbox } from "./Sandbox";
-import { projectBattlefieldPoint } from "./sandbox/BattlefieldVisualGrid";
+import { projectBattlefieldPoint, projectedBattlefieldMetricsAtPoint } from "./sandbox/BattlefieldVisualGrid";
 import { RangedProjectiles, type IFireProjectileOptions } from "./sandbox/RangedProjectiles";
 import { throughShotImpactProgress } from "./sandbox/throughShotImpact";
 
@@ -22,7 +22,7 @@ const flush = async () => {
     for (let index = 0; index < 30; index++) await Promise.resolve();
 };
 
-const fixture = (double = false) => {
+const fixture = (double = false, releaseOffset = 0) => {
     const events: string[] = [];
     const width = gs.getMaxX() - gs.getMinX();
     const logical = (fraction: number) => ({ x: gs.getMinX() + width * fraction, y: gs.getMaxY() * 0.5 });
@@ -96,6 +96,7 @@ const fixture = (double = false) => {
     const scene = Object.assign(Object.create(Sandbox.prototype), {
         sc_sceneSettings: { getGridSettings: () => gs },
         unitsHolder: { getAllUnits: () => units },
+        rangedProjectiles: projectiles,
         dyingVisualUnits: new Set(),
         sceneDestroyed: false,
         isSceneDestroyed: () => scene.sceneDestroyed,
@@ -116,8 +117,13 @@ const fixture = (double = false) => {
             showFloatingDamage: (_position: HoCMath.XY, amount: number) => events.push(`damage:${amount}`),
         },
         fireUnitProjectile: (_unit: typeof cannon, options: IFireProjectileOptions) => {
-            shots.push(options);
-            return projectiles.fire(options);
+            const shot = {
+                ...options,
+                from: { ...options.from, x: options.from.x + releaseOffset * width },
+                cannonballDiameter: gs.getCellSize() * 0.4,
+            };
+            shots.push(shot);
+            return projectiles.fire(shot);
         },
         hoverManager: { clearAttackVisuals: () => {}, clearHoverSilhouette: () => {} },
         createActionEngine: () => ({
@@ -156,6 +162,7 @@ const fixture = (double = false) => {
 
 test("a piercing shot sounds a miss only when it reaches that victim, preserving later hits", async () => {
     const f = fixture();
+    const bursts = spyOn(f.projectiles, "spawnCannonExplosion");
     Object.assign(
         f.event.damage.splash.find((hit) => hit.unitId === "near")!,
         { amount: 0, unitsDied: 0, missed: true },
@@ -173,6 +180,7 @@ test("a piercing shot sounds a miss only when it reaches that victim, preserving
     expect(f.events.filter((event) => event === "miss")).toHaveLength(1);
     expect(f.events).not.toContain("near:hurt");
     expect(f.events).toContain("far:hurt");
+    expect(bursts.mock.calls.map(([point]) => point)).toEqual([f.far.getProjectileImpactPoint()]);
 });
 
 test("a piercing cannonball presents each hit and lethal casualty while it is still travelling", async () => {
@@ -304,23 +312,41 @@ test.each([
     expect(seen).toEqual([0.3, 0.5, 0.8]);
 });
 
-test("ranked Through Shot keeps its full flight and explodes over the last recorded victim", async () => {
-    const f = fixture();
-    const pending = f.play();
-    await flush();
-    const shot = f.shots[0];
-    expect(shot.cannonPiercing).toBe(true);
-    expect(shot.cannonExplodeOnImpact).toBe(true);
-    expect(shot.cannonImpactPosition).toEqual(f.far.getProjectileImpactPoint());
-    expect(shot.to.x).toBeGreaterThan(shot.cannonImpactPosition!.x);
-    const state = f.projectiles as unknown as { cannonExplosions: { sprite: { x: number; y: number } }[] };
-    f.advance(0.4);
-    expect(state.cannonExplosions).toHaveLength(0);
-    f.advance(1);
-    await pending;
-    expect(state.cannonExplosions).toHaveLength(1);
-    expect(state.cannonExplosions[0].sprite.x).toBe(shot.cannonImpactPosition!.x);
-    expect(state.cannonExplosions[0].sprite.y).toBe(shot.cannonImpactPosition!.y);
-    f.projectiles.update(1);
-    expect(state.cannonExplosions).toHaveLength(0);
-});
+test.each([false, true])(
+    "burst timing follows the released ball through each target (obstacle: %s)",
+    async (blocked) => {
+        const f = fixture(false, 0.08);
+        if (blocked)
+            f.scene.attackHandler.evaluateRangeAttack = () => ({ attackObstacle: { position: f.logical(0.92) } });
+        const bursts = spyOn(f.projectiles, "spawnCannonExplosion");
+        const pending = f.play();
+        await flush();
+        const shot = f.shots[0];
+        expect(shot.cannonPiercing).toBe(true);
+        const contactProgress = (unit: typeof f.near) => {
+            const { x } = unit.getProjectileImpactPoint();
+            const bodyRadius = 0.3 * projectedBattlefieldMetricsAtPoint(unit.getPosition(), gs).width;
+            return (x - shot.from.x - bodyRadius - shot.cannonballDiameter! / 2) / (shot.to.x - shot.from.x);
+        };
+        const first = contactProgress(f.near);
+        const second = contactProgress(f.far);
+        f.advance(first - 0.001);
+        expect(bursts).not.toHaveBeenCalled();
+        f.advance(0.002);
+        expect(bursts.mock.calls.map(([point]) => point)).toEqual([f.near.getProjectileImpactPoint()]);
+        expect(f.events).toContain("damage:11");
+
+        f.advance(second - first - 0.002);
+        expect(bursts).toHaveBeenCalledTimes(1);
+        f.advance(0.002);
+        const unitContacts = [f.near.getProjectileImpactPoint(), f.far.getProjectileImpactPoint()];
+        expect(bursts.mock.calls.map(([point]) => point)).toEqual(unitContacts);
+        expect(f.events).toContain("damage:22");
+        expect(f.projectiles.hasActive()).toBe(true);
+
+        f.advance(1 - second);
+        await pending;
+        f.projectiles.update(1);
+        expect(bursts.mock.calls.map(([point]) => point)).toEqual(blocked ? [...unitContacts, shot.to] : unitContacts);
+    },
+);

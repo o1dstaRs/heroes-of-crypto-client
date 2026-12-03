@@ -169,6 +169,7 @@ function triumphantRoar(root: Container): (ageMs: number) => void {
 export class FlagMotionCel extends Container {
     public readonly durationMs: number;
     public captionOpacity = 0;
+    public attackGain = 0;
     private readonly applyPose: (ageMs: number) => void;
     public constructor(
         private readonly kind: FlagMotionKind,

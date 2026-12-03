@@ -1,10 +1,15 @@
-import { harpyCastlingDurations, sampleHarpyCastling, type HarpyCastlingPhase } from "./HarpyCastlingMotion";
+import {
+    castlingAnimation,
+    harpyCastlingDurations,
+    sampleHarpyCastling,
+    type HarpyCastlingPhase,
+} from "./HarpyCastlingMotion";
 import { RenderableUnit } from "../RenderableUnit";
 import { GridSettings, HoCMath, TeamType, GridMath } from "@heroesofcrypto/common";
 import { HoverManager } from "../HoverManager";
 import { Container, Sprite } from "pixi.js";
 import { NomadChargeDust } from "./NomadChargeDust";
-import { NOMAD_CHARGE_GAIT_MULTIPLIER, nomadHoofDistance } from "./NomadChargeEarthPhysics";
+import { NOMAD_CHARGE_GAIT_MULTIPLIER, nomadHoofDistance, RAPID_CHARGE_TIMING } from "./NomadChargeEarthPhysics";
 import {
     projectBattlefieldPoint,
     projectedBattlefieldMetricsAtPoint,
@@ -15,8 +20,6 @@ import {
 export let MOVEMENT_PARTICLES_ENABLED = false;
 
 // Rapid Charge: a fast accelerating dash with a motion-blur streak instead of a flat-speed glide.
-const RC_MIN_SPEED_MULT = 0.7; // starts a touch slower than a normal move...
-const RC_MAX_SPEED_MULT = 3.0; // ...and ramps up to a hard sprint by the last cell
 const RC_BLUR_BASE = 2; // gaussian blur on the live sprite at the start of the dash
 const RC_BLUR_RANGE = 8; // extra blur added as it reaches top speed
 const RC_AFTERIMAGE_SPACING_CELLS = 0.4; // drop a ghost every ~0.4 cells travelled
@@ -284,7 +287,7 @@ export class MoveAnimationManager {
             const py = dx / len;
             const mx = (from.x + to.x) / 2;
             const my = (from.y + to.y) / 2;
-            const bow = len * 0.3;
+            const bow = len * castlingAnimation.swapBow;
             return { x: mx + px * bow * side, y: my + py * bow * side };
         };
         const distanceCells = Math.hypot(fB.x - fA.x, fB.y - fA.y) / this.context.getGridSettings().getCellSize();
@@ -308,7 +311,9 @@ export class MoveAnimationManager {
             a: { unit: unitA, from: fA, to: tA, ctrl: arcCtrl(fA, tA, 1) },
             b: { unit: unitB, from: fB, to: tB, ctrl: arcCtrl(fB, tB, -1) },
             elapsed: 0,
-            duration: harpy ? harpy.durations.reduce((sum, duration) => sum + duration, 0) : 0.225,
+            duration: harpy
+                ? harpy.durations.reduce((sum, duration) => sum + duration, 0)
+                : castlingAnimation.swapSeconds,
             onComplete,
             onCancel,
         };
@@ -372,6 +377,7 @@ export class MoveAnimationManager {
     }
     private stepHarpyCastling(s: ISwapAnimState): void {
         const h = s.harpy!;
+        const { passengerLiftCells, flightLiftCells, carryCadenceCells, carryCadenceSpeed } = castlingAnimation.harpy;
         const pose = sampleHarpyCastling(s.elapsed, h.durations, s.a.from, s.b.from, s.b.to, s.a.to);
         const gs = this.context.getGridSettings();
         const root = this.context.getWorldRoot();
@@ -380,7 +386,7 @@ export class MoveAnimationManager {
         const passenger = s.b.unit;
         caster.setPosition(pose.caster.x, pose.caster.y);
         passenger.setPosition(pose.passenger.x, pose.passenger.y);
-        passenger.setTransportVisual(pose.passengerLift * cell * 0.65);
+        passenger.setTransportVisual(pose.passengerLift * cell * passengerLiftCells);
         passenger.syncVisual(root, gs, true);
         const gripping = ["grip", "lift", "carry", "drop", "release"].includes(pose.phase);
         if (gripping) {
@@ -393,12 +399,12 @@ export class MoveAnimationManager {
                 pose.phase === "grip" || pose.phase === "release"
                     ? 1
                     : pose.phase === "carry"
-                      ? 2 + Math.floor((((distance * 1.35) / 1.3) % 1) * 2)
+                      ? 2 + Math.floor((((distance * carryCadenceSpeed) / carryCadenceCells) % 1) * 2)
                       : 2;
             caster.setHarpyCastFrame(frame);
             if (pose.phase === "carry") caster.setBoardFacingFromMovement(s.b.to.x - s.b.from.x);
             const blending = pose.phase === "grip" ? pose.progress : 1;
-            caster.setTransportVisual(h.shoulderHeight + pose.casterLift * cell * 0.35, passenger, blending);
+            caster.setTransportVisual(h.shoulderHeight + pose.casterLift * cell * flightLiftCells, passenger, blending);
         } else {
             if (pose.phase === "return" && h.phase !== "return") {
                 caster.returnToIdleAnimation();
@@ -410,10 +416,10 @@ export class MoveAnimationManager {
             caster.setBoardWalkDistanceCells(Math.hypot(pose.caster.x - legStart.x, pose.caster.y - legStart.y) / cell);
             const altitude =
                 pose.phase === "return"
-                    ? h.shoulderHeight + Math.sin(pose.progress * Math.PI) * cell * 0.35
+                    ? h.shoulderHeight + Math.sin(pose.progress * Math.PI) * cell * flightLiftCells
                     : pose.phase === "land"
                       ? h.shoulderHeight * pose.casterLift
-                      : (h.shoulderHeight + cell * 0.35) * pose.casterLift;
+                      : (h.shoulderHeight + cell * flightLiftCells) * pose.casterLift;
             caster.setTransportVisual(altitude);
             if (pose.phase === "land" && h.phase !== "land") caster.finishBoardWalkAnimationAfterFullCycle();
         }
@@ -454,7 +460,8 @@ export class MoveAnimationManager {
         let effSpeed = speed;
         if (anim.rapidCharge) {
             const progress = Math.min(1, (anim.currentSegment + anim.t) / anim.totalSegments);
-            const accel = RC_MIN_SPEED_MULT + (RC_MAX_SPEED_MULT - RC_MIN_SPEED_MULT) * progress * progress;
+            const { minSpeedMultiplier, maxSpeedMultiplier } = RAPID_CHARGE_TIMING;
+            const accel = minSpeedMultiplier + (maxSpeedMultiplier - minSpeedMultiplier) * progress * progress;
             effSpeed = speed * accel;
             unit.setMotionBlur(anim.groundCharge ? 0 : RC_BLUR_BASE + RC_BLUR_RANGE * progress);
         }

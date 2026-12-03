@@ -92,7 +92,7 @@ test("the explicit Craft cast cue is retained in combat", () => {
     expect(f.calls).toEqual(["preload:blacksmith_craft", "spawn:blacksmith_craft"]);
 });
 
-test("Triumphant Roar plays once on each living recipient per attack and can play again on a later kill", () => {
+test("Triumphant Roar shows the Attack gained per living recipient and refreshes on a later kill", () => {
     const unit = (dead = false) => ({ isDead: () => dead, flashBuffApplied: mock(() => undefined) });
     const cyclops = unit(),
         ally = unit(),
@@ -116,17 +116,39 @@ test("Triumphant Roar plays once on each living recipient per attack and can pla
     const rally = (unitId: string) => ({ unitId, name: "Triumphant Roar", kind: "buff" });
 
     scene.applyTurnEngineEvents(
-        [{ type: "effects_applied", applications: [rally("cyclops"), rally("ally"), rally("ally"), rally("fallen")] }],
+        [
+            {
+                type: "effects_applied",
+                applications: [rally("cyclops"), rally("ally"), rally("ally"), rally("ally"), rally("fallen")],
+            },
+        ],
         units,
     );
     expect(spawnCommonFlagPop).toHaveBeenCalledTimes(2);
-    expect(spawnCommonFlagPop).toHaveBeenCalledWith(cyclops, "triumphant_roar");
-    expect(spawnCommonFlagPop).toHaveBeenCalledWith(ally, "triumphant_roar");
+    expect(spawnCommonFlagPop).toHaveBeenCalledWith(
+        cyclops,
+        "triumphant_roar",
+        "combat",
+        undefined,
+        undefined,
+        false,
+        1,
+    );
+    expect(spawnCommonFlagPop).toHaveBeenCalledWith(ally, "triumphant_roar", "combat", undefined, undefined, false, 3);
     expect(fallen.flashBuffApplied).not.toHaveBeenCalled();
 
-    scene.applyTurnEngineEvents([{ type: "effects_applied", applications: [rally("ally")] }], units);
+    scene.applyTurnEngineEvents([{ type: "effects_applied", applications: [rally("ally"), rally("ally")] }], units);
     expect(ally.flashBuffApplied).toHaveBeenCalledTimes(2);
     expect(spawnCommonFlagPop).toHaveBeenCalledTimes(3);
+    expect(spawnCommonFlagPop).toHaveBeenLastCalledWith(
+        ally,
+        "triumphant_roar",
+        "combat",
+        undefined,
+        undefined,
+        false,
+        2,
+    );
 });
 
 test.each([
@@ -169,7 +191,7 @@ test.each([
     expect(f.calls).toEqual([`preload:${kind}`, `spawn:${kind}`]);
 });
 
-test("other dedicated passive, healing, resurrection, and damage badges stay out of combat", async () => {
+test("other dedicated passive, healing, and damage badges stay out of combat", () => {
     const grid = mock(() => {
         throw new Error("A suppressed badge must not allocate a layer or read the board");
     });
@@ -180,7 +202,26 @@ test("other dedicated passive, healing, resurrection, and damage badges stay out
     visuals.spawnHealCross(unit);
     visuals.spawnCrusadePop(unit);
     visuals.spawnUnyieldingPowerPop(unit);
-    visuals.spawnAngelResurrectionPop(unit);
     visuals.spawnDevourEssencePop(unit);
     expect(grid).not.toHaveBeenCalled();
+});
+
+test("Angel's cast and automatic resurrection both reach the combat atlas", () => {
+    const { unit, visuals } = fixture();
+    Object.assign(unit, { getName: () => "Angel" });
+    const spawn = mock();
+    visuals.angelResurrectionPops = { spawn };
+    const scene = Object.assign(Object.create(Sandbox.prototype), {
+        combatVisuals: visuals,
+        unitsHolder: { getAllUnits: () => new Map([[unit.getId(), unit]]) },
+    });
+    const cast = { type: "spell_cast", casterId: unit.getId(), spellName: "Resurrection" };
+    const revived = { type: "unit_resurrected", unitId: unit.getId() };
+    scene.renderAngelResurrectionEvent(cast);
+    scene.renderAngelResurrectionEvent(cast);
+    scene.renderAngelResurrectionEvent(revived);
+    expect(spawn).toHaveBeenCalledTimes(2);
+    for (const [id, anchor, cell] of spawn.mock.calls) {
+        expect([id, anchor, cell]).toEqual([unit.getId(), unit.getFlagEffectAnchor(), 64]);
+    }
 });

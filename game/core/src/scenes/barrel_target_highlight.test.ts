@@ -138,13 +138,13 @@ const fixture = (attackerAbilities: string[] = [], meleeAttackerCell?: XY) => {
 describe("Cemetery barrel targeting", () => {
     test("only a still-standing barrel is a target", () => {
         const f = fixture();
-        expect(f.scene.isHoveringAttackableObstacle(position(f.barrels[0]))).toBe(true);
+        expect(f.scene.resolveObstacleAttack(position(f.barrels[0]))).toBeDefined();
         expect(f.scene.updateObstacleHover()).toBe(true);
 
         expect(f.grid.clearScatteredMountainAt(f.barrels[0].x, f.barrels[0].y)).toBe(true);
-        expect(f.scene.isHoveringAttackableObstacle(position(f.barrels[0]))).toBe(false);
+        expect(f.scene.resolveObstacleAttack(position(f.barrels[0]))).toBeUndefined();
         expect(f.scene.updateObstacleHover()).toBe(false);
-        expect(f.scene.isHoveringAttackableObstacle(position(f.barrels[1]))).toBe(true);
+        expect(f.scene.resolveObstacleAttack(position(f.barrels[1]))).toBeDefined();
     });
 
     test("hovering a standing barrel highlights it before attack-type gating", () => {
@@ -189,7 +189,7 @@ describe("Cemetery barrel targeting", () => {
         (mode) => {
             const f = fixture();
             f.scene[mode] = () => true;
-            expect(f.scene.isHoveringAttackableObstacle(position(f.barrels[0]))).toBe(false);
+            expect(f.scene.resolveObstacleAttack(position(f.barrels[0]))).toBeUndefined();
             expect(f.scene.attemptObstacleAttack(position(f.barrels[0]))).toBe(false);
             expect(f.scene.executeObstacleAttackSequence).not.toHaveBeenCalled();
         },
@@ -235,13 +235,15 @@ describe("barrel-aimed melee riders", () => {
         });
         Object.assign(f.scene.hoverManager, {
             updateHoverSilhouette: () => {},
+            drawMeleeAttackOrigin: () => f.calls.push("melee landing"),
             addTargetHighlight: (unit: Unit) => highlightedUnits.push(unit.getId()),
             addAOEDamagePrediction: (_damage: string, _kills: string | undefined, anchor: XY) => forecasts.push(anchor),
         });
-        (f.attacker as unknown as { getBattlefieldPreviewAt(): undefined }).getBattlefieldPreviewAt = () => undefined;
 
         expect(f.scene.updateObstacleHover()).toBe(true);
 
+        expect(f.calls).toContain("melee landing");
+        expect(f.calls).not.toContain("arrow");
         expect(highlightedUnits).toEqual([victim.getId()]);
         expect(priced).toEqual([`${source} -> ${victim.getId()}`]);
         expect(forecasts).toEqual([victim.getPosition()]);

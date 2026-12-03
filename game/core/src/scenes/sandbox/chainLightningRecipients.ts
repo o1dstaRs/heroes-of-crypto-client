@@ -3,7 +3,7 @@ import type { IVisibleDamage } from "@heroesofcrypto/common";
 /** Preserve the attacked target even if the physical blow killed it before the magical rider ran. */
 export function chainLightningRecipients(damage?: IVisibleDamage) {
     if (!damage || damage.missed) return [];
-    const hits = damage.secondary?.filter((entry) => entry.source === "chain_lightning" && entry.amount > 0) ?? [];
+    const hits = damage.secondary?.filter((entry) => entry.source === "chain_lightning") ?? [];
     if (!hits.length) return [];
     const points = [{ unitId: damage.unitId, position: damage.unitPosition }];
     const seen = new Set<string>(damage.unitId ? [damage.unitId] : []);

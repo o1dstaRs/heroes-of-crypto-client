@@ -317,6 +317,7 @@ export function projectPremiumDraft(draft: PremiumDraftState, plannedUpgrades: r
         artifacts,
         zones,
         placementLevel,
+        placementDepth: ownDepth,
         upgrades,
         upgradeSource,
         setup: !!draft.setup,

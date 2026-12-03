@@ -1782,6 +1782,7 @@ const renderApplication = async (): Promise<void> => {
     // face (letters and digits), then make it Pixi's default before any scene creates a TextStyle.
     await document.fonts?.load('16px "HoC Forge"', "START БИТВА 0123456789").catch(() => undefined);
     TextStyle.defaultTextStyle.fontFamily = HOC_GAME_FONT_FAMILY;
+    document.documentElement.style.setProperty("--hoc-cursor-default", `url("${images.cursor_default}") 0 0, auto`);
     document.documentElement.style.setProperty(
         "--hoc-cursor-interactive",
         `url("${images.cursor_interactive_point_x}") 0 0`,

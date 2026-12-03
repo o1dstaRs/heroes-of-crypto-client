@@ -812,10 +812,12 @@ describe("UnitsOverlay chip visibility", () => {
         const centerY = overlay.container.y + internals.toggleBtn.y;
 
         // Near a square corner: inside the new control, but outside the former circular hit area.
-        expect(overlay.hitToggle(centerX + internals.btnRadius * 0.85, centerY + internals.btnRadius * 0.85)).toBe(
-            true,
-        );
+        const cornerX = centerX + internals.btnRadius * 0.85;
+        const cornerY = centerY + internals.btnRadius * 0.85;
         expect(overlay.hitToggle(centerX + internals.btnRadius * 1.05, centerY)).toBe(false);
+        overlay.handlePointerMove(cornerX, cornerY);
+        expect(overlay.hasInteractiveHover()).toBe(true);
+        expect(overlay.handlePointerDown(cornerX, cornerY)).toBe(true);
 
         overlay.destroy();
     });

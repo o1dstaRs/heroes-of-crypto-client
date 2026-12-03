@@ -54,7 +54,7 @@ test("Dazed Halo keeps orbiting after the mace has faded, follows the flag and e
     }
 });
 
-test("Triumphant Roar draws its own shockwaves and restarts on a later rally", async () => {
+test("Triumphant Roar draws its own shockwaves and replaces its Attack gain on a later rally", async () => {
     const load = spyOn(Assets, "load");
     const root = new Container();
     const anchor = { x: 20, y: 30 };
@@ -65,16 +65,18 @@ test("Triumphant Roar draws its own shockwaves and restarts on a later rally", a
         () => now,
     );
     try {
-        await layer.spawn("ally", anchor, 64);
+        await layer.spawn("ally", anchor, 64, undefined, false, 3);
         const art = root.children[0].children[0] as FlagMotionCel;
         expect(art).toBeInstanceOf(FlagMotionCel);
+        expect(art.attackGain).toBe(3);
         expect(load).not.toHaveBeenCalled();
         const waves = art.children[0].children.slice(0, 3);
         now = 420;
         layer.update(0);
         expect(waves.every((wave) => wave.alpha > 0)).toBe(true);
         expect(waves[0].scale.x).toBeGreaterThan(waves[2].scale.x);
-        await layer.spawn("ally", anchor, 64);
+        await layer.spawn("ally", anchor, 64, undefined, false, 1);
+        expect(art.attackGain).toBe(1);
         expect(waves.every((wave) => wave.alpha === 0)).toBe(true);
         expect(root.children).toHaveLength(1);
         now = 1719;

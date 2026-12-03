@@ -15,6 +15,7 @@ import { blacksmithWalkColorFilter } from "./BlacksmithWalkColorFilter";
 import { healerLabWalkPalette } from "./HealerLabWalkPalette";
 import { dryadIdlePalette } from "./DryadIdlePalette";
 import { DRYAD_RANGED_SOLES } from "./DryadRangedRegistration";
+import { MISS_STEALTH } from "./sandbox/missStealth";
 
 import {
     AbilityFactory,
@@ -4296,6 +4297,11 @@ assetTest("Medusa releases the arm serpent once from the empty palm and cancels 
         unit.ensureVisual(world, gridSettings);
         const view = unit as unknown as { sprite: Sprite; oneShotAnim?: { frameIndex: number } };
         for (const state of ["attack", "attack_up", "attack_down"]) {
+            unit.returnToIdleAnimation();
+            const target = { x: team === TeamVals.LEFT ? 1000 : -1000, y: 1000 };
+            unit.faceBoardTarget(target);
+            unit.ensureVisual(world, gridSettings);
+            const aimOrigin = unit.getRangedProjectileAimOrigin(target, target, gridSettings, state);
             const meta = animationAtlases["Medusa Lab"][state];
             expect(meta.frameDurationsMs!.reduce((total, ms) => total + ms, 0)).toBeCloseTo(700 / 1.2, 6);
             expect(meta.frameDurationsMs!.slice(0, 5).reduce((total, ms) => total + ms, 0)).toBeCloseTo(425 / 1.2, 6);
@@ -4313,14 +4319,17 @@ assetTest("Medusa releases the arm serpent once from the empty palm and cancels 
                             y: hand.y - view.sprite.anchor.y * view.sprite.texture.height,
                         }),
                     );
-                    const origin = unit.getRangedProjectileOrigin({ x: 1000, y: 1000 }, gridSettings);
+                    const origin = unit.getRangedProjectileOrigin(target, gridSettings);
                     expect(origin.x).toBeCloseTo(expected.x, 6);
                     expect(origin.y).toBeCloseTo(expected.y, 6);
-                    const target = unit.getElfLabFreeShotTarget(origin, 400)!;
-                    expect(Math.hypot(target.x - origin.x, target.y - origin.y)).toBeCloseTo(400, 6);
+                    expect(aimOrigin.x).toBeCloseTo(origin.x, 6);
+                    expect(aimOrigin.y).toBeCloseTo(origin.y, 6);
+                    const freeShot = unit.getElfLabFreeShotTarget(origin, 400)!;
+                    expect(Math.hypot(freeShot.x - origin.x, freeShot.y - origin.y)).toBeCloseTo(400, 6);
                     expect(unit.getDryadArrowLength()).toBeCloseTo(480 * Math.abs(view.sprite.scale.x), 6);
                 }),
             ).toBe(true);
+            unit.ensureVisual(world, gridSettings);
             for (const [i, ms] of meta.frameDurationsMs!.entries()) {
                 expect(releases).toBe(i < 5 ? 0 : 1);
                 unit.stepOneShotAnimation(ms);
@@ -7903,27 +7912,42 @@ describe("RenderableUnit dodge animation", () => {
         expect(unit.isDodging()).toBe(false);
     });
 
-    test("a miss briefly fades only the target's body and keeps the stack flag in place", () => {
+    test("a miss adds a green echo and scan bands that follow the target without moving its flag", () => {
         const started = 10_000;
         const clock = spyOn(performance, "now").mockReturnValue(started);
         const target = createVisualUnit();
         try {
             const { unit, worldRoot } = target;
-            const sprite = worldRoot.children.find((child) => child.zIndex === 4000 - pos.y)!;
+            const sprite = worldRoot.children.find((child) => child.zIndex === 4000 - pos.y) as Sprite;
             const anchor = unit.getFlagEffectAnchor(gridSettings);
             const position = { x: sprite.x, y: sprite.y };
+            const { peakMs, durationMs, minimumOpacity } = MISS_STEALTH;
             unit.playMissStealth();
             for (const [elapsed, alpha] of [
                 [0, 1],
-                [65, 0.72],
-                [182.5, 0.86],
-                [300, 1],
+                [peakMs, minimumOpacity],
+                [(peakMs + durationMs) / 2, (1 + minimumOpacity) / 2],
+                [durationMs, 1],
             ]) {
                 unit.ensureVisual(worldRoot, gridSettings, started + elapsed);
                 expect(sprite.alpha).toBeCloseTo(alpha, 5);
                 expect({ x: sprite.x, y: sprite.y }).toEqual(position);
                 expect(unit.getFlagEffectAnchor(gridSettings)).toEqual(anchor);
                 expect(unit.isDodging()).toBe(false);
+                const effect = worldRoot.children.find((child) => child.label === "miss-stealth");
+                if (elapsed === peakMs) {
+                    expect(effect).toBeDefined();
+                    expect(effect!.eventMode).toBe("none");
+                    expect({ x: effect!.x, y: effect!.y }).toEqual(position);
+                    expect(effect!.scale.x).toBe(sprite.scale.x);
+                    const [echo, scan] = effect!.children as Sprite[];
+                    expect(echo.texture).toBe(sprite.texture);
+                    expect(scan.texture).toBe(sprite.texture);
+                    expect(echo.tint).toBe(MISS_STEALTH.echo.color);
+                    expect(echo.x).toBeLessThan(0);
+                    expect(scan.mask).toBeInstanceOf(Graphics);
+                }
+                if (elapsed === durationMs) expect(effect).toBeUndefined();
             }
         } finally {
             clock.mockRestore();

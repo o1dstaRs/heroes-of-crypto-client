@@ -40,6 +40,8 @@ export interface IVisibleImpact {
      * Rendered as a small count badge on the icon's top-right corner.
      */
     stacks?: number;
+    /** Total base attack lost to Dulling Defense, as a positive amount. */
+    baseAttackReduction?: number;
     /** Permanently removed by Predatory Assimilation; retained only so the sidebar can show STOLEN. */
     isStolen?: boolean;
     /**
@@ -219,6 +221,8 @@ export interface ISpellEffectSummary {
 }
 
 export type TargetingCursor = "ranged" | "magic";
+export type MeleeCursor = `melee-${0 | 1 | 2 | 3 | 4 | 5 | 6 | 7}`;
+export type BattlefieldCursor = "default" | "interactive" | TargetingCursor | MeleeCursor;
 
 export interface IHoverInfo {
     attackType: AttackType;
@@ -233,12 +237,7 @@ export interface IHoverInfo {
     spellElement?: SpellElement;
     /** Main damage/healing/buff value, rendered separately from the longer rules text. */
     spellEffectSummary?: ISpellEffectSummary;
-    /** A legal attack hover keeps the default pointer when there is no bow or wand to show. */
-    isHoveringAttackTarget?: boolean;
-    /** Bow or wand for a locally actionable target under the pointer. */
-    targetingCursor?: TargetingCursor;
-    /** The direction from the melee landing toward the target. */
-    meleeCursorDirection?: "left" | "right";
+    battlefieldCursor?: BattlefieldCursor;
 }
 
 export interface IWindowSize {

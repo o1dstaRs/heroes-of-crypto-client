@@ -8,6 +8,7 @@ export interface EffectCaptionView {
     root: Container;
     text: Text;
     owner: Container;
+    baseText: string;
 }
 /** Reserve two readable lines before layout so new captions cannot overlap neighboring flag effects. */
 export function addEffectCaption(
@@ -51,11 +52,13 @@ export function addEffectCaption(
     text.label = `effect-name:${caption.name}`;
     root.addChild(text);
     owner.addChild(root);
-    const view = { root, text, owner };
+    const view = { root, text, owner, baseText: caption.name };
     updateEffectCaption(view);
     return view;
 }
-export function updateEffectCaption(view: EffectCaptionView, mirrorOwner = view.owner): void {
+export function updateEffectCaption(view: EffectCaptionView, mirrorOwner = view.owner, attackGain = 0): void {
     // Some motif rows already counter the board flip; cancel it exactly once for their caption too.
     view.root.scale.x = glyphScaleX() * (mirrorOwner.scale.x < 0 ? -1 : 1);
+    const caption = attackGain > 0 ? `${view.baseText} +${attackGain}` : view.baseText;
+    if (view.text.text !== caption) view.text.text = caption;
 }

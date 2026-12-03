@@ -45,3 +45,16 @@ test.each([false, true])("names stay beneath art, beside damage, and readable wi
         world.destroy({ children: true });
     }
 });
+
+test("Triumphant Roar appends the gained Attack to its existing caption", () => {
+    const owner = new Container();
+    try {
+        const caption = addEffectCaption(owner, "Triumphant Roar", 64);
+        updateEffectCaption(caption, owner, 3);
+        expect(caption.text.text).toBe("Triumphant Roar +3");
+        updateEffectCaption(caption, owner, 1);
+        expect(caption.text.text).toBe("Triumphant Roar +1");
+    } finally {
+        owner.destroy({ children: true });
+    }
+});

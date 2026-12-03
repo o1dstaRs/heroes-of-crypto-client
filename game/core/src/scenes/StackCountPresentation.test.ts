@@ -223,6 +223,94 @@ describe("stack counts at damage impact", () => {
         },
     );
 
+    test.each([
+        { losses: [2, 3], counts: [8, 5] },
+        { losses: [2, 0, 3], counts: [8, 8, 5] },
+    ])(
+        "a melee exchange presents each hit and keeps its final count without a snapshot: %j",
+        async ({ losses, counts }) => {
+            FightStateManager.getInstance().getFightProperties().startFight();
+            const attacker = createUnit();
+            const target = createUnit();
+            attacker.syncVisual = () => {};
+            attacker.getAnimationTextureKey = target.getAnimationTextureKey = () => undefined;
+            const units = new Map([attacker, target].map((unit) => [unit.getId(), unit]));
+            const finishSwings: (() => void)[] = [];
+            const countsAtWindup: number[] = [];
+            const countsAtImpact: number[] = [];
+            const scene = Object.assign(Object.create(RankedPlayScene.prototype), {
+                lastAuthoritativeSequence: 0,
+                currentActiveUnit: attacker,
+                sc_sceneSettings: { getGridSettings: () => gs },
+                sc_sceneLog: sceneLog,
+                unitsHolder: { getAllUnits: () => units },
+                drawer: { getUnitsContainer: () => undefined },
+                captureSceneState: () => ({
+                    units: [...units.values()].map((unit) => ({ properties: unit.getUnitProperties() })),
+                }),
+                combatVisuals: visualsFor(target, () => countsAtImpact.push(target.getDisplayedAmount())),
+                pendingEffectPops: [],
+                isSceneDestroyed: () => false,
+                scheduleSceneTimeout: () => 1,
+                clearSceneTimeout: () => {},
+                prepareDirectionalAttackState: () => "attack",
+                offsetReplayDamagePosition: (pos: unknown) => pos,
+                playUnitCombatSound: () => {},
+                applyReplayEvents: () => {},
+                delayReplay: async () => {},
+                playReplayOneShot: (unit: RenderableUnit, state: string) => {
+                    if (unit !== attacker || state !== "attack") return Promise.resolve();
+                    countsAtWindup.push(target.getDisplayedAmount());
+                    return new Promise<void>((resolve) => finishSwings.push(resolve));
+                },
+            });
+            const playback = scene.playAuthoritativeActionRecord(
+                { type: "melee_attack", attackerId: attacker.getId(), targetId: target.getId() },
+                [
+                    {
+                        type: "unit_attacked",
+                        attackType: "melee",
+                        attackerId: attacker.getId(),
+                        targetId: target.getId(),
+                        unitIdsDied: [],
+                        animations: [],
+                        damage: {
+                            render: true,
+                            amount: losses.length * 20,
+                            hits: losses.map((unitsDied) => ({ amount: 20, unitsDied })),
+                        },
+                    },
+                ],
+                undefined,
+                1,
+            );
+            for (const count of counts) {
+                await flush();
+                expect(finishSwings).toHaveLength(1);
+                expect(target.getDisplayedAmount()).toBe(count);
+                finishSwings.shift()!();
+            }
+            expect(await playback).toBe(true);
+            expect(countsAtWindup).toEqual([10, ...counts.slice(0, -1)]);
+            expect(countsAtImpact).toEqual([...counts]);
+            expect(target.getAmountAlive()).toBe(10);
+            expect(target.getDisplayedAmount()).toBe(5);
+
+            expect(
+                await scene.playAuthoritativeActionRecord(
+                    { type: "end_turn", unitId: attacker.getId() },
+                    [{ type: "unit_waited", unitId: attacker.getId() }],
+                    undefined,
+                    2,
+                ),
+            ).toBe(true);
+            expect(target.getDisplayedAmount()).toBe(5);
+            applyRankedUnitSnapshotStats(target, { ...target.getUnitProperties(), amount_alive: 5, amount_died: 5 });
+            expect(target.getAmountAlive()).toBe(5);
+            expect(target.getDisplayedAmount()).toBe(5);
+        },
+    );
+
     test("queued ranked actions reconcile counts before the next record starts", async () => {
         const unit = createUnit();
         const counts: number[] = [];

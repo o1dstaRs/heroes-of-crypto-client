@@ -3,26 +3,66 @@ import { Container, Graphics, Mesh, MeshGeometry, Texture, type Shader } from "p
 import { projectBattlefieldPoint, projectedRectPoints } from "./sandbox/BattlefieldVisualGrid";
 import { createPegasusWindShader, createPegasusFeatherShader } from "./PegasusFloorAuraShader";
 import { createPegasusPowerCore, pegasusCoreProjection } from "./PegasusPowerCore";
-import { griffinTornadoShape, griffinTornadoBounds, GRIFFIN_TORNADO_VISUAL_SCALE } from "./GriffinTornadoAura";
+import { griffinTornadoShape, griffinTornadoBounds, GRIFFIN_TORNADO_ART } from "./GriffinTornadoAura";
 
 // Four detailed feather cutouts; all movement and gold lighting remain engine-driven.
 export const PEGASUS_WINGED_SWORD_AURA_KEY = "vfx_pegasus_feather_atlas_v7";
-const SEGMENTS = 40;
-const ROWS = 20;
 const TAU = Math.PI * 2;
 type Footprint = { width: number; height: number };
 
 // Compress only painted depth: preserve the upper edge and lift the lower edge to the red mark.
-const PEGASUS_BASE_DEPTH_SCALE = 1.25;
-const PEGASUS_BASE_VERTICAL_OFFSET = -0.37;
 export const PEGASUS_ART_DEPTH_SCALE = 0.86;
+export const PEGASUS_AURA_ART = {
+    resource: `${PEGASUS_WINGED_SWORD_AURA_KEY}.webp`,
+    segments: 40,
+    rows: 20,
+    widthScale: GRIFFIN_TORNADO_ART.widthScale,
+    eyeScale: GRIFFIN_TORNADO_ART.eyeScale,
+    eyeInset: GRIFFIN_TORNADO_ART.eyeInset,
+    baseDepthScale: 1.25,
+    depthScale: PEGASUS_ART_DEPTH_SCALE,
+    offsetY: -0.37,
+    shoulder: 0.09,
+    opacity: 0.62,
+    fadeMilliseconds: 600,
+    retentionMilliseconds: 5000,
+    stars: {
+        count: 10,
+        spacing: 2.3999632297,
+        spread: 0.61803398875,
+        innerProgress: 0.22,
+        progressSpan: 0.6,
+        angularSpeed: 0.13,
+        pulseSpeed: 1.5,
+        size: 0.085,
+        sizePulse: 0.04,
+        heightScale: 0.72,
+        shapes: [
+            { radius: 2.5, color: 0xffa323, alpha: 0.025 },
+            { radius: 1.6, color: 0xffbd54, alpha: 0.07 },
+            {
+                points: [0, -1.4, 0.16, -0.16, 1.4, 0, 0.16, 0.16, 0, 1.4, -0.16, 0.16, -1.4, 0, -0.16, -0.16],
+                color: 0xffca73,
+                alpha: 0.85,
+            },
+            {
+                points: [0, -0.8, 0.12, -0.12, 0.8, 0, 0.12, 0.12, 0, 0.8, -0.12, 0.12, -0.8, 0, -0.12, -0.12],
+                color: 0xfff2cf,
+                alpha: 1,
+            },
+            { radius: 0.28, color: 0xfff5d9, alpha: 1 },
+        ],
+    },
+};
+const { segments: SEGMENTS, rows: ROWS } = PEGASUS_AURA_ART;
+
 export function pegasusAuraShape(footprint: Footprint, range: number, cell: number, facing: -1 | 1 = 1) {
     const base = griffinTornadoShape(footprint, range, cell, facing);
-    const depth = (range + footprint.height / 2) * cell * PEGASUS_BASE_DEPTH_SCALE;
+    const depth = (range + footprint.height / 2) * cell * PEGASUS_AURA_ART.baseDepthScale;
     return {
         ...base,
         ry: depth * PEGASUS_ART_DEPTH_SCALE,
-        offsetY: PEGASUS_BASE_VERTICAL_OFFSET * cell + depth * (1 - PEGASUS_ART_DEPTH_SCALE),
+        offsetY: PEGASUS_AURA_ART.offsetY * cell + depth * (1 - PEGASUS_ART_DEPTH_SCALE),
     };
 }
 
@@ -35,7 +75,7 @@ export function pegasusFloorPoint(
 ): HoCMath.XY {
     const t = Math.max(0, Math.min(1, progress));
     // Round out the diagonal shoulders without extending the cardinal bounds or the clear eye.
-    const shoulder = 1 + 0.09 * Math.sin(angle * 2) ** 2;
+    const shoulder = 1 + PEGASUS_AURA_ART.shoulder * Math.sin(angle * 2) ** 2;
     return {
         x:
             center.x +
@@ -102,7 +142,7 @@ export function resetPegasusWingedSwordAuras(container?: Container, now = perfor
             storm.front.destroyed ||
             storm.core?.destroyed ||
             storm.shells.some((mesh) => mesh.destroyed) ||
-            now - storm.seen > 5000
+            now - storm.seen > PEGASUS_AURA_ART.retentionMilliseconds
         ) {
             dispose(storm);
             storms.delete(key);
@@ -178,21 +218,16 @@ export function drawPegasusWingedSwordAura(
             front,
             shells: [makeShell(false), makeShell(true), makeShell(false, true), makeShell(true, true)],
             masks,
-            stars: Array.from({ length: 10 }, (_, i) => {
+            stars: Array.from({ length: PEGASUS_AURA_ART.stars.count }, (_, i) => {
                 const star = new Graphics();
                 star.label = "pegasus-golden-star-" + i;
                 star.eventMode = "none";
                 // Immutable geometry: broad warm halo, long four-point rays, white-hot core.
-                star.circle(0, 0, 2.5).fill({ color: 0xffa323, alpha: 0.025 });
-                star.circle(0, 0, 1.6).fill({ color: 0xffbd54, alpha: 0.07 });
-                star.poly([0, -1.4, 0.16, -0.16, 1.4, 0, 0.16, 0.16, 0, 1.4, -0.16, 0.16, -1.4, 0, -0.16, -0.16]).fill({
-                    color: 0xffca73,
-                    alpha: 0.85,
-                });
-                star.poly([0, -0.8, 0.12, -0.12, 0.8, 0, 0.12, 0.12, 0, 0.8, -0.12, 0.12, -0.8, 0, -0.12, -0.12]).fill(
-                    0xfff2cf,
-                );
-                star.circle(0, 0, 0.28).fill(0xfff5d9);
+                for (const { radius, points, color, alpha } of PEGASUS_AURA_ART.stars.shapes) {
+                    if (radius !== undefined) star.circle(0, 0, radius);
+                    else if (points) star.poly(points);
+                    star.fill({ color, alpha });
+                }
                 front.addChild(star);
                 return star;
             }),
@@ -214,12 +249,12 @@ export function drawPegasusWingedSwordAura(
         range,
         gs,
         narrowing,
-        GRIFFIN_TORNADO_VISUAL_SCALE,
-        PEGASUS_BASE_DEPTH_SCALE * PEGASUS_ART_DEPTH_SCALE,
+        PEGASUS_AURA_ART.widthScale,
+        PEGASUS_AURA_ART.baseDepthScale * PEGASUS_ART_DEPTH_SCALE,
     );
     const layout = [center.x, center.y, footprint.width, footprint.height, range, cell, facing, ...bounds].join(":");
     const age = Math.max(0, now - storm.started);
-    const opacity = 0.62 * Math.min(1, age / 600);
+    const opacity = PEGASUS_AURA_ART.opacity * Math.min(1, age / PEGASUS_AURA_ART.fadeMilliseconds);
     storm.back.visible = storm.front.visible = true;
     storm.back.alpha = storm.front.alpha = opacity;
     storm.seen = now;
@@ -272,15 +307,17 @@ export function drawPegasusWingedSwordAura(
         uniforms.uniforms.uTime = age / 1000;
         uniforms.update();
     }
+    const stars = PEGASUS_AURA_ART.stars;
+    const seconds = age / 1000;
     storm.stars.forEach((star, i) => {
-        const phase = i * 2.3999632297;
-        const progress = 0.22 + 0.6 * ((i * 0.61803398875) % 1);
-        const world = pegasusFloorPoint(center, shape, phase - age * 0.00013, progress);
+        const phase = i * stars.spacing;
+        const progress = stars.innerProgress + stars.progressSpan * ((i * stars.spread) % 1);
+        const world = pegasusFloorPoint(center, shape, phase - seconds * stars.angularSpeed, progress);
         const point = projectBattlefieldPoint(world, gs);
         star.position.set(point.x, point.y);
-        const pulse = 0.5 + 0.5 * Math.sin(age * 0.0015 + phase);
-        const size = cell * (0.085 + 0.04 * pulse);
-        star.scale.set(size, size * 0.72);
+        const pulse = 0.5 + 0.5 * Math.sin(seconds * stars.pulseSpeed + phase);
+        const size = cell * (stars.size + stars.sizePulse * pulse);
+        star.scale.set(size, size * stars.heightScale);
         star.alpha = 0.3 + 0.7 * pulse ** 3;
         star.visible = world.x >= bounds[0] && world.x <= bounds[2] && world.y >= bounds[1] && world.y <= bounds[3];
     });

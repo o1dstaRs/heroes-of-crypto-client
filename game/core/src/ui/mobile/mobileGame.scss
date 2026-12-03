@@ -252,6 +252,17 @@ body[data-hoc-touch-game="true"] {
                 filter: grayscale(0.7);
             }
 
+            &[data-action="TimeDenial"]:disabled {
+                opacity: 1;
+                filter: none;
+                color: #a58f72;
+
+                img {
+                    opacity: 0.55;
+                    filter: grayscale(0.7);
+                }
+            }
+
             &:focus-visible {
                 outline: 2px solid #dcb158;
                 outline-offset: -2px;
@@ -397,6 +408,12 @@ body[data-hoc-touch-game="true"] {
             b {
                 font-size: 24px;
                 line-height: 30px;
+            }
+
+            > .hoc-touch-denied-medallion {
+                position: relative;
+                display: grid;
+                overflow: visible;
             }
         }
 

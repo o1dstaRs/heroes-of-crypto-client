@@ -57,4 +57,9 @@ test("live and replay recipients keep primary once, preserve bounce order and su
     expect(chainLightningRecipients({ ...damage, missed: true })).toEqual([]);
     expect(chainLightningRecipients({ ...damage, secondary: [] })).toEqual([]);
     expect(chainLightningRecipients({ ...damage, unitId: undefined })).toHaveLength(2);
+    expect(
+        chainLightningRecipients({ ...damage, secondary: damage.secondary.map((hit) => ({ ...hit, amount: 0 })) }).map(
+            (point) => point.unitId,
+        ),
+    ).toEqual(["primary", "second"]);
 });

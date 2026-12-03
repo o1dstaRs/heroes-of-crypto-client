@@ -59,7 +59,7 @@ const synergyNames: Record<string, readonly string[]> = {
 const rosterInfo = (ids: readonly number[]) => [...new Set(ids)].flatMap((id) => creatureInfo(id) ?? []);
 const totalPicks = CreaturePoolByLevel.reduce((total, count) => total + count, 0);
 
-/** Describe confirmed picks using game rules, without treating a partial roster as a win prediction. */
+/** Describe the visible draft and the player's projected roster using game rules. */
 export const premiumDraftAssessment = (draft: PremiumDraftState): PremiumDraftAssessment => {
     const own = rosterInfo(draft.picked);
     const enemy = rosterInfo(draft.opponentPicked);

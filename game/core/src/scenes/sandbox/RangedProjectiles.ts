@@ -3,7 +3,15 @@ import { readCyclopsImpactMode, type CyclopsImpactMode } from "./CyclopsFracture
 import {
     ARBALESTER_BOLT_SPEED_MULTIPLIER,
     CANNON_PIERCING_FLIGHT_MULTIPLIER,
+    CENTAUR_SPEAR_LENGTH_CELLS,
+    CENTAUR_SPEAR_TIP_OFFSET_CELLS,
+    CHAKRAM_DIAMETER_CELLS,
     CHAKRAM_FLIGHT_SPEED,
+    CHAKRAM_RICOCHET_MS,
+    CHAKRAM_SPARKS_FPS,
+    CHAKRAM_SPIN_PER_SECOND,
+    CHAKRAM_SPRITE_PADDING,
+    GARGANTUAN_ROCK,
     MEDUSA_SERPENT_ANCHOR,
     ORC_AXE_FLIGHT_SPEED,
     RANGED_FLIGHT_SPEED,
@@ -24,7 +32,7 @@ import {
     CANNON_FLIGHT_BALL_DIAMETER,
     CANNON_FLIGHT_BALL_ANCHOR,
     CANNON_EXPLOSION_SPEED_MULTIPLIER,
-    CANNON_EXPLOSION_RADIUS_SCALE,
+    CANNON_EXPLOSION_WIDTH_CELLS,
 } from "../TsarCannonImpact";
 import {
     GARGANTUAN_IMPACT_ANCHOR_Y,
@@ -62,6 +70,11 @@ export interface IRangedProjectilesContext {
 /** Creature names (lower-case) that fire a larger "cannonball" projectile. */
 export const BIG_PROJECTILE_UNITS = new Set<string>(["cyclops", "tsar cannon", "gargantuan"]);
 
+export interface ProjectileContact {
+    point: HoCMath.XY;
+    direction: HoCMath.XY;
+}
+
 export interface IFireProjectileOptions {
     from: HoCMath.XY;
     to: HoCMath.XY;
@@ -69,7 +82,7 @@ export interface IFireProjectileOptions {
     /** Optional cancellation for an individual lab shot, including a pending texture load. */
     signal?: AbortSignal;
     /** Invoked only on arrival; cancellation and scene teardown never count as a hit. */
-    onImpact?: () => void;
+    onImpact?: (contact?: ProjectileContact) => void;
     /** Remaining destinations after `to`, traversed by the same projectile at constant speed. */
     path?: HoCMath.XY[];
     /** Append the actual release position after all destinations, including ricochets. */
@@ -129,7 +142,7 @@ export interface IFireProjectileOptions {
     gargantuanRockHeight?: number;
     gargantuanImpactPosition?: HoCMath.XY;
 
-    onProgress?: (progress: number) => void;
+    onProgress?: (progress: number, flight: { from: HoCMath.XY; to: HoCMath.XY; cannonballDiameter?: number }) => void;
 }
 
 interface IProjectile {
@@ -173,13 +186,13 @@ interface IProjectile {
     sprite?: Sprite;
     spin: number; // radians of blade rotation accumulated in flight
     resolve: () => void;
-    onImpact?: () => void;
+    onImpact?: IFireProjectileOptions["onImpact"];
     removeAbortListener?: () => void;
     path: HoCMath.XY[];
     waypoint: number;
     onWaypoint?: (index: number) => void;
 
-    onProgress?: (progress: number) => void;
+    onProgress?: IFireProjectileOptions["onProgress"];
 }
 
 interface IRockImpact {
@@ -204,8 +217,8 @@ const BIG_RADIUS_FACTOR = 0.32; // cannonball radius relative to cell
 const BIG_ARC_FACTOR = 0.4; // cannonball lob height relative to cell
 const BOLT_LEN_FACTOR = 0.55; // default bolt length relative to cell
 const BOLT_WIDTH_FACTOR = 0.07; // default bolt core width relative to cell
-const CHAKRAM_RADIUS_FACTOR = 0.34; // disc radius relative to cell
-const CHAKRAM_SPIN_PER_DT = 90; // radians per dt-unit — a hard, weapon-like spin
+const CHAKRAM_RADIUS_FACTOR = CHAKRAM_DIAMETER_CELLS / 2;
+const CHAKRAM_SPIN_PER_DT = CHAKRAM_SPIN_PER_SECOND * 4;
 const ORC_AXE_SPIN_PER_DT = 48; // slower, weightier end-over-end rotation
 const CHAKRAM_BLADES = 3; // cut-outs around the ring, echoing the art
 // Vine dart: long, thin and fast, so it reads as a whip of wood rather than a log being lobbed.
@@ -625,7 +638,7 @@ export class RangedProjectiles {
                 projectile.sprite = this.makeDirectionalSprite(
                     this.zenaChakramTexture,
                     (opts.chakramDiameter ?? cell * CHAKRAM_RADIUS_FACTOR * 2) *
-                        (this.zenaChakramSparkFrames ? 512 / 280 : 1),
+                        (this.zenaChakramSparkFrames ? CHAKRAM_SPRITE_PADDING : 1),
                 );
             }
             if (opts.medusaArmSerpent && this.medusaArmSerpentFrames?.length) {
@@ -693,18 +706,24 @@ export class RangedProjectiles {
                 y += Math.sin(Math.PI * t) * p.arc;
             }
             this.draw(p, x, y);
-            p.onProgress?.(t);
+            p.onProgress?.(t, p);
+            if (p.g.destroyed) continue;
 
             if (t >= 1) {
                 if (p.cyclopsRock) this.spawnCyclopsImpact(p);
                 if (p.gargantuanRock) this.spawnGargantuanImpact(p);
-                if (p.tsarCannonball && p.cannonExplodeOnImpact) this.spawnCannonExplosion(p);
+                if (p.tsarCannonball && p.cannonExplodeOnImpact) {
+                    this.spawnCannonExplosion(p.cannonImpactPosition ?? p.to, p.cell);
+                }
                 p.sprite?.destroy();
                 p.g.destroy();
                 this.projectiles.splice(i, 1);
                 p.removeAbortListener?.();
                 try {
-                    p.onImpact?.();
+                    p.onImpact?.({
+                        point: p.to,
+                        direction: { x: p.to.x - p.from.x, y: p.to.y - p.from.y },
+                    });
                 } finally {
                     p.resolve();
                 }
@@ -713,7 +732,7 @@ export class RangedProjectiles {
         for (let i = this.zenaBursts.length - 1; i >= 0; i--) {
             const burst = this.zenaBursts[i];
             burst.elapsed += dt * 4000;
-            const t = Math.min(1, burst.elapsed / 100);
+            const t = Math.min(1, burst.elapsed / CHAKRAM_RICOCHET_MS);
             burst.sparks.rotation -= dt * 25;
             burst.sparks.texture = this.zenaBounceFrames![Math.min(7, Math.floor(t * 8))];
             burst.sparks.width = burst.sparks.height = burst.diameter * (3.2 + t * 1.2);
@@ -922,7 +941,7 @@ export class RangedProjectiles {
         const sprite = new Sprite(this.centaurSpearTexture);
         sprite.anchor.set(0.5);
         // About one third longer than the Arbalester bolt while retaining the selected weapon's handle.
-        const targetLength = cell * 1.13;
+        const targetLength = cell * CENTAUR_SPEAR_LENGTH_CELLS;
         sprite.scale.set(targetLength / Math.max(1, this.centaurSpearTexture.width));
         return sprite;
     }
@@ -982,10 +1001,12 @@ export class RangedProjectiles {
         if (!this.gargantuanHeldStoneTexture) return undefined;
         const sprite = this.makeDirectionalSprite(
             this.gargantuanHeldStoneTexture,
-            (diameter ?? cell * 0.78) * (512 / 496),
+            (diameter ?? cell * GARGANTUAN_ROCK.fallbackDiameterCells) *
+                (GARGANTUAN_ROCK.textureSize / GARGANTUAN_ROCK.paintedDiameter),
         );
         // Match the unit's board projection and upward world Y at release.
-        sprite.scale.y = -(height ?? diameter ?? cell * 0.78) / 496;
+        sprite.scale.y =
+            -(height ?? diameter ?? cell * GARGANTUAN_ROCK.fallbackDiameterCells) / GARGANTUAN_ROCK.paintedDiameter;
         return sprite;
     }
     private makeDirectionalSprite(texture: Texture, targetLength: number): Sprite {
@@ -997,6 +1018,12 @@ export class RangedProjectiles {
     private drawDirectionalSprite(p: IProjectile, x: number, y: number): void {
         const sprite = p.sprite!;
         if (!sprite.parent) this.context.attachToWorldRoot(sprite, PROJECTILE_Z);
+        if (p.centaurSpear && p.dist > 0) {
+            // Keep the release registered to the hand and meet the target with the painted tip.
+            const offset = Math.min(p.dist, p.cell * CENTAUR_SPEAR_TIP_OFFSET_CELLS) * Math.min(1, p.traveled / p.dist);
+            x -= Math.cos(p.angle) * offset;
+            y -= Math.sin(p.angle) * offset;
+        }
         sprite.position.set(x, y);
         // Beholder's projectile is a front-facing round eye, not an arrow: keep its vertical pupil upright
         // while the orb translates along the trajectory. Directional weapons still point into the shot.
@@ -1107,7 +1134,7 @@ export class RangedProjectiles {
         const sprite = p.sprite!;
         if (!sprite.parent) this.context.attachToWorldRoot(sprite, PROJECTILE_Z);
         sprite.position.set(x, y);
-        sprite.rotation = p.spin * 0.055;
+        sprite.rotation = p.spin * GARGANTUAN_ROCK.rollMultiplier;
         sprite.visible = true;
     }
     private drawTsarCannonMoltenBall(p: IProjectile, x: number, y: number): void {
@@ -1386,14 +1413,13 @@ export class RangedProjectiles {
             // Missing optional VFX must never interrupt combat or manufacture a delayed impact.
         }
     }
-    private spawnCannonExplosion(p: IProjectile): void {
-        if (!this.cannonExplosionFrames) return;
+    public spawnCannonExplosion(contact: HoCMath.XY, cellSize: number): void {
+        if (this.destroyed || !this.cannonExplosionFrames) return;
         const sprite = this.makeDirectionalSprite(
             this.cannonExplosionFrames[0],
-            p.cell * 2.8 * CANNON_EXPLOSION_RADIUS_SCALE,
+            cellSize * CANNON_EXPLOSION_WIDTH_CELLS,
         );
         sprite.scale.y *= -1;
-        const contact = p.cannonImpactPosition ?? p.to;
         sprite.position.set(contact.x, contact.y);
         this.context.attachToWorldRoot(sprite, PROJECTILE_Z + 3);
         this.fitCannonExplosionArtwork(sprite);
@@ -1669,7 +1695,9 @@ export class RangedProjectiles {
             p.sprite.rotation = p.spin;
             if (this.zenaChakramSparkFrames?.length) {
                 // spin advances 22.5 rad per real second; painted sparks animate at 20 fps.
-                const frame = Math.floor((p.spin / 22.5) * 20) % this.zenaChakramSparkFrames.length;
+                const frame =
+                    Math.floor((p.spin / CHAKRAM_SPIN_PER_SECOND) * CHAKRAM_SPARKS_FPS) %
+                    this.zenaChakramSparkFrames.length;
                 p.sprite.texture = this.zenaChakramSparkFrames[frame];
             }
             return;

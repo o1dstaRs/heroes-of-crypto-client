@@ -33,12 +33,14 @@ import { usePremiumAdviceView } from "./usePremiumAdviceView";
 import { PremiumPreviewContext } from "./PremiumPreviewContext";
 import { premiumDraftChoices } from "./premiumDraftChoices";
 import { t, tf } from "../../i18n/i18n";
+import type { DraftPlanDock } from "../PickAndBan/draftPlanLayout";
+import type { PremiumDraftPickPreview } from "./premiumDraftForecast";
 
 /**
  * The draft planner projects formations with common's A19 placement model, whose weights are 4.3 MB of
  * the bundle. Every ranked fight imports this module for its advice hooks, so a static import made all
- * players download the planner's model before the board appeared. Setup preloads it for entitled players,
- * and the draft starts the download when the player shows interest in the plan.
+ * players download the planner's model before the board appeared. Keep it in the planner chunk so picks
+ * can render while an entitled player's plan loads.
  */
 type PlannerModule = typeof import("./PremiumDraftPlanner");
 let plannerModule: PlannerModule | undefined;
@@ -59,8 +61,14 @@ const PremiumDraftPlanner: React.FC<React.ComponentProps<PlannerModule["PremiumD
     return (
         <React.Suspense
             fallback={
-                props.inline ? (
-                    <Box sx={{ height: "100%", display: "grid", placeItems: "center" }}>
+                props.draftSides ? (
+                    <Box
+                        sx={
+                            props.draftSides.dock
+                                ? { position: "absolute", right: "calc(100% + 50px)", top: 0 }
+                                : { minHeight: "100%", display: "grid", placeItems: "center" }
+                        }
+                    >
                         <CircularProgress size="sm" aria-label={t("Loading draft plan")} />
                     </Box>
                 ) : null
@@ -348,19 +356,43 @@ export const PremiumDraftGuide: React.FC<{
     retainedAdvice?: PremiumAdvice;
     draft: PremiumDraftState;
     kind: PremiumChoice["kind"];
-    phaseKey: string;
+    expanded?: boolean;
+    onExpandedChange?: (expanded: boolean) => void;
+    scrollToPlan?: boolean;
+    pendingPick?: PremiumDraftPickPreview;
+    dock?: DraftPlanDock;
     focusedValue?: number;
     touch?: boolean;
     guideControl?: React.ReactNode;
     children: React.ReactNode;
-}> = ({ advice, retainedAdvice, draft, kind, phaseKey, focusedValue, touch = false, guideControl, children }) => {
+}> = ({
+    advice,
+    retainedAdvice,
+    draft,
+    kind,
+    expanded = false,
+    onExpandedChange,
+    scrollToPlan = false,
+    pendingPick,
+    dock,
+    focusedValue,
+    touch = false,
+    guideControl,
+    children,
+}) => {
     const latest = advice ?? retainedAdvice;
     const shown = latest?.entitlement.active ? latest : undefined;
     const impression = usePremiumAdviceView(advice?.gameId, advice?.adviceId);
-    const [openPhase, setOpenPhase] = useState<string>();
     const planId = useId();
     const hasToolbar = Boolean(shown || guideControl);
-    const expanded = !!shown && openPhase === phaseKey;
+    const showPlan = !!shown && expanded;
+    const compactPlan = showPlan && !dock;
+    const choices = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() => {
+        const scroller = choices.current;
+        // An automatically opened plan leaves the choices in view on compact screens.
+        if (scroller) scroller.scrollTop = compactPlan && scrollToPlan ? scroller.clientHeight : 0;
+    }, [compactPlan, scrollToPlan]);
     const recommendations =
         draft.isYourTurn && advice?.entitlement.active
             ? premiumDraftChoices(advice.choices)
@@ -396,6 +428,7 @@ export const PremiumDraftGuide: React.FC<{
                         minHeight: touch ? 44 : 30,
                         gap: 1,
                         px: 1,
+                        pr: touch ? "48px" : undefined,
                         borderBottom: "1px solid var(--hoc-premium-border)",
                         background:
                             "linear-gradient(90deg, var(--hoc-premium-subtle), color-mix(in srgb, var(--hoc-premium-subtle) 60%, transparent), var(--hoc-premium-subtle))",
@@ -433,11 +466,11 @@ export const PremiumDraftGuide: React.FC<{
                             <Box
                                 component="button"
                                 type="button"
-                                aria-expanded={expanded}
-                                aria-controls={planId}
+                                aria-expanded={showPlan}
+                                aria-controls={showPlan ? planId : undefined}
                                 onPointerEnter={preload}
                                 onFocus={preload}
-                                onClick={() => setOpenPhase(expanded ? undefined : phaseKey)}
+                                onClick={() => onExpandedChange?.(!showPlan)}
                                 sx={{
                                     display: "flex",
                                     alignItems: "center",
@@ -452,26 +485,50 @@ export const PremiumDraftGuide: React.FC<{
                                     fontWeight: 600,
                                     whiteSpace: "nowrap",
                                     cursor: "pointer",
+                                    '&[aria-expanded="true"]': { color: "var(--hoc-premium-text)" },
                                     "&:hover, &:focus-visible": {
                                         color: "var(--hoc-premium-text)",
                                         textDecoration: "underline",
                                     },
                                 }}
                             >
-                                {expanded ? t("Back to picks") : t("Draft plan")}
+                                {t("Draft plan")}
                                 <ExpandMoreRounded
-                                    sx={{ fontSize: 19, transform: expanded ? "rotate(180deg)" : undefined }}
+                                    sx={{ fontSize: 19, transform: showPlan ? "rotate(180deg)" : undefined }}
                                 />
                             </Box>
                         )}
                     </Box>
                 </Box>
             )}
-            <Box sx={{ display: expanded ? "none" : "block", flex: "1 1 0", minHeight: 0 }}>{children}</Box>
-            {shown && (
-                <Box id={planId} hidden={!expanded} sx={{ flex: "1 1 0", minHeight: 0 }}>
-                    {expanded && (
-                        <PremiumDraftPlanner inline advice={{ ...shown, choices: recommendations }} draft={draft}>
+            <Box
+                ref={choices}
+                sx={{
+                    position: "relative",
+                    flex: "1 1 0",
+                    minHeight: 0,
+                    ...(compactPlan && {
+                        containerType: "size",
+                        overflowX: "hidden",
+                        overflowY: "auto",
+                        overscrollBehavior: "contain",
+                        scrollbarWidth: "thin",
+                        scrollbarColor: "var(--hoc-premium-border) transparent",
+                        touchAction: "pan-y",
+                    }),
+                }}
+            >
+                <Box sx={{ height: "100%", minHeight: 0, px: compactPlan ? "1%" : undefined }}>{children}</Box>
+                {showPlan && (
+                    <Box
+                        id={planId}
+                        sx={{ display: dock ? "contents" : "block", minHeight: dock ? undefined : "100%" }}
+                    >
+                        <PremiumDraftPlanner
+                            draftSides={{ dock, pendingPick }}
+                            advice={{ ...shown, choices: recommendations }}
+                            draft={draft}
+                        >
                             {!!recommendations.length && (
                                 <Box
                                     component="ol"
@@ -494,9 +551,9 @@ export const PremiumDraftGuide: React.FC<{
                                 </Box>
                             )}
                         </PremiumDraftPlanner>
-                    )}
-                </Box>
-            )}
+                    </Box>
+                )}
+            </Box>
         </Box>
     );
 };

@@ -37,6 +37,11 @@ export function stepChargeEarth(body: EarthBody, dt: number, cell: number): bool
 
 export const NOMAD_CHARGE_GAIT_MULTIPLIER = 2;
 export const NOMAD_CHARGE_CYCLE_CELLS = 1.3 / NOMAD_CHARGE_GAIT_MULTIPLIER;
+export const RAPID_CHARGE_TIMING = {
+    minSpeedMultiplier: 0.7,
+    maxSpeedMultiplier: 3,
+    arrivalFadeSeconds: 0.3,
+};
 // Authored 8-cel walk: rear support at 0/4, fore contact at 3/7.
 export const NOMAD_HOOF_PHASES = [0, 3 / 8, 4 / 8, 7 / 8] as const;
 export function nomadHoofDistance(index: number): number {

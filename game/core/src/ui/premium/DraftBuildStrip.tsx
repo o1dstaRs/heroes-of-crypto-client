@@ -1,4 +1,4 @@
-import { Artifact } from "@heroesofcrypto/common";
+import { Artifact, Augment } from "@heroesofcrypto/common";
 import { Box } from "@mui/joy";
 import React from "react";
 
@@ -6,7 +6,7 @@ import { images } from "../../generated/image_imports";
 import { DoctrineIcon } from "../DoctrineIcon";
 import { SYNERGY_KEY_TO_IMAGE } from "../LeftSideBar/SynergiesConstants";
 import type { DraftUpgradeSource, projectPremiumDraft } from "./premiumDraftProjection";
-import { t } from "../../i18n/i18n";
+import { t, tf } from "../../i18n/i18n";
 
 type Projection = ReturnType<typeof projectPremiumDraft>;
 
@@ -93,12 +93,16 @@ export const DraftBuildStrip: React.FC<{
     doctrine?: number;
     /** Premium's top Tier-2 artifact while this player is choosing one. */
     projectedTier2?: number;
-}> = ({ plan, doctrine, projectedTier2 }) => {
+    /** An artifact included in the current unconfirmed pick. */
+    pendingArtifactTier?: 1 | 2;
+    forecast?: boolean;
+}> = ({ plan, doctrine, projectedTier2, pendingArtifactTier, forecast = false }) => {
     const pickedTier2 = plan.artifacts.some((artifact) => artifact.tier === 2);
     const projectedArtifact =
         !pickedTier2 && projectedTier2 ? Artifact.getTier2ArtifactProperties(projectedTier2) : undefined;
     const synergies = plan.synergies.filter((item) => item.level > 0);
     const projectedUpgrades = plan.upgradeSource === "planned";
+    const showForecast = forecast && projectedUpgrades;
     if (!doctrine && !plan.artifacts.length && !projectedArtifact && !plan.upgrades.length && !synergies.length)
         return null;
     return (
@@ -126,7 +130,13 @@ export const DraftBuildStrip: React.FC<{
                             key={artifact.tier}
                             testId={`artifact-t${artifact.tier}`}
                             src={image(artifact.imageKey)}
-                            label={<span style={{ color: "#bfa78f" }}>T{artifact.tier}</span>}
+                            projected={artifact.tier === pendingArtifactTier}
+                            label={
+                                <span style={{ color: "#bfa78f" }}>
+                                    T{artifact.tier}
+                                    {artifact.tier === pendingArtifactTier && "?"}
+                                </span>
+                            }
                             title={`Tier ${artifact.tier}: ${artifact.name}. ${Artifact.formatArtifactDescription(artifact)}`}
                         />
                     ))}
@@ -142,17 +152,34 @@ export const DraftBuildStrip: React.FC<{
                 </Group>
             )}
             {plan.upgrades.length > 0 && (
-                <Group name={sourceLabel(plan.upgradeSource)}>
-                    {plan.upgrades.map((upgrade) => (
-                        <Chip
-                            key={upgrade.kind}
-                            testId={`upgrade-${upgrade.kind}`}
-                            projected={projectedUpgrades}
-                            src={image(UPGRADE_IMAGE_KEYS[upgrade.kind] ?? "")}
-                            label={upgrade.value}
-                            title={`${projectedUpgrades ? "Planned" : "Selected"}: ${upgrade.kind} ${upgrade.value}${UPGRADE_EFFECTS[upgrade.kind] ? `, ${UPGRADE_EFFECTS[upgrade.kind]}` : ""}.${projectedUpgrades ? " The board is drawn as this plan would leave it." : ""}`}
-                        />
-                    ))}
+                <Group name={showForecast ? t("Projected augments") : sourceLabel(plan.upgradeSource)}>
+                    {showForecast && (
+                        <Box sx={{ flexBasis: "100%", color: "#d7b084", fontSize: 11 }}>{t("Projected augments")}</Box>
+                    )}
+                    {plan.upgrades.map((upgrade) => {
+                        const sniperLevel = upgrade.kind === "Sniper" && Augment.ToSniperAugment[upgrade.value];
+                        const [attack, range] = sniperLevel ? Augment.getSniperPower(sniperLevel) : [0, 0];
+                        const depth = upgrade.kind === "Placement" ? plan.placementDepth : 0;
+                        const effect = range
+                            ? tf("+{attack}% ranged attack and +{range}% range", { attack, range })
+                            : UPGRADE_EFFECTS[upgrade.kind];
+                        return (
+                            <Chip
+                                key={upgrade.kind}
+                                testId={`upgrade-${upgrade.kind}`}
+                                projected={projectedUpgrades}
+                                src={image(UPGRADE_IMAGE_KEYS[upgrade.kind] ?? "")}
+                                label={
+                                    showForecast && range
+                                        ? tf("+{range}% range", { range })
+                                        : showForecast && depth
+                                          ? tf("{count} columns", { count: depth })
+                                          : upgrade.value
+                                }
+                                title={`${projectedUpgrades ? "Planned" : "Selected"}: ${upgrade.kind} ${upgrade.value}${effect ? `, ${effect}` : ""}.${projectedUpgrades ? " The board is drawn as this plan would leave it." : ""}`}
+                            />
+                        );
+                    })}
                 </Group>
             )}
             {synergies.length > 0 && (

@@ -31,13 +31,13 @@ const noSelectStyle: React.CSSProperties = {
 
 const GameScreen: React.FC<SceneComponentProps> = ({ entry: { name, SceneClass } }) => {
     const manager = usePixiManager();
-    useGameCursor();
     const { touch } = useGameLayout();
     const initializedRef = useRef(false);
 
     // Canvases + wrapper
     const glCanvasRef = useRef<HTMLCanvasElement>(null);
     const debugCanvasRef = useRef<HTMLCanvasElement>(null);
+    useGameCursor(debugCanvasRef, !touch);
     const wrapperRef = useRef<HTMLDivElement>(null);
     const navigate = useNavigate();
     // react-router v7's useNavigate() returns a NEW function identity after every navigation (it is
@@ -148,7 +148,6 @@ const GameScreen: React.FC<SceneComponentProps> = ({ entry: { name, SceneClass }
                         position: "absolute",
                         inset: 0,
                         pointerEvents: "auto",
-                        cursor: "var(--hoc-targeting-cursor, inherit)",
                         ...noSelectStyle,
                     }}
                 />

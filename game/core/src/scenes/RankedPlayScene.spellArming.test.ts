@@ -106,15 +106,15 @@ function fixture(team: TeamType, charges: number) {
     });
     const card = caster.getBookSpellByName("Lightning Strike")!;
     const bounds = card.getSprite().getBounds();
-    const select = () => scene.MouseDown({ x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 });
-    return { scene, caster, enemy, submitted, select, grid, unitsHolder, fight, log, layer };
+    const cardPoint = { x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 };
+    const select = () => scene.MouseDown(cardPoint);
+    return { scene, caster, enemy, submitted, select, cardPoint, grid, unitsHolder, fight, log, layer };
 }
 
 describe("ranked spell selection", () => {
     test("shows a wand over a legal recipient and clears it on invalid hover, handoff, and cancellation", () => {
         const f = fixture(TeamVals.LEFT, 2);
         try {
-            f.select();
             Object.assign(f.scene, {
                 rangedProjectiles: { hasActive: () => false },
                 isPlayingActionAnimation: () => false,
@@ -128,26 +128,32 @@ describe("ranked spell selection", () => {
                 drawDamagePrediction() {},
                 drawSpellCastPreview() {},
             });
-            expect(f.scene.getTargetingCursor()).toBeUndefined();
+            f.scene.pointerVisualWorld = f.cardPoint;
+            expect(f.scene.getBattlefieldCursor()).toBe("interactive");
+            f.select();
+            expect(f.scene.getBattlefieldCursor()).toBe("default");
 
-            f.scene.sc_mouseWorld = f.enemy.getPosition();
-            f.scene.hover();
-            expect(f.scene.getTargetingCursor()).toBe("magic");
+            f.scene.MouseMove(f.enemy.getPosition(), false);
+            expect(f.scene.getBattlefieldCursor()).toBe("magic");
             f.scene.isAwaitingAuthoritativeTurnHandoff = () => true;
-            expect(f.scene.getTargetingCursor()).toBeUndefined();
+            f.scene.clearCommittedBoardActionPreview();
+            f.scene.refreshBattlefieldHover();
+            expect(f.scene.getBattlefieldCursor()).toBe("default");
             f.scene.isAwaitingAuthoritativeTurnHandoff = () => false;
+            f.scene.refreshBattlefieldHover();
+            expect(f.scene.getBattlefieldCursor()).toBe("magic");
 
             f.scene.getUnitAtPosition = () => f.caster;
             f.scene.sc_mouseWorld = f.caster.getPosition();
             f.scene.hover();
-            expect(f.scene.getTargetingCursor()).toBeUndefined();
+            expect(f.scene.getBattlefieldCursor()).toBe("default");
 
             f.scene.getUnitAtPosition = () => f.enemy;
             f.scene.sc_mouseWorld = f.enemy.getPosition();
             f.scene.hover();
-            expect(f.scene.getTargetingCursor()).toBe("magic");
+            expect(f.scene.getBattlefieldCursor()).toBe("magic");
             f.scene.currentActiveSpell = undefined;
-            expect(f.scene.getTargetingCursor()).toBeUndefined();
+            expect(f.scene.getBattlefieldCursor()).toBe("interactive");
         } finally {
             f.layer.destroy({ children: true });
         }

@@ -104,6 +104,33 @@ test.each([1, 3])("shows the Triumphant Roar buff's %i accumulated Attack points
     expect(renderedUnit(unit, impact)).toContain('aria-label="Current stacks: ' + stacks + '"');
 });
 
+test.each([
+    { power: 2, description: "Base attack permanently reduced by 2.;;", amount: 2 },
+    { power: 0, description: "Base attack permanently reduced by {}.;4.5;", amount: 4.5 },
+])(
+    "shows Dulling Defense's $amount points of base attack loss on the debuff icon",
+    async ({ power, description, amount }) => {
+        const unit = HoCConfig.getCreatureConfig(TeamVals.LEFT, "Life", "Squire", "squire_512", 10);
+        unit.applied_debuffs = ["Dulling Defense"];
+        unit.applied_debuffs_laps = [HoCConstants.NUMBER_OF_LAPS_TOTAL];
+        unit.applied_debuffs_descriptions = [description];
+        unit.applied_debuffs_powers = [power];
+        const impact = (Object.create(PixiScene.prototype) as PixiScene).getUnitVisibleImpact(unit);
+        expect(impact.debuffs[0]).toMatchObject({ name: "Dulling Defense", baseAttackReduction: amount });
+
+        let displayed = "";
+        await new HTMLRewriter()
+            .on(`[aria-label="Dulling Defense"] [aria-label="${amount} base attack lost"]`, {
+                text(chunk) {
+                    displayed += chunk.text;
+                },
+            })
+            .transform(new Response(renderedUnit(unit, impact)))
+            .text();
+        expect(displayed).toBe(`−${amount}`);
+    },
+);
+
 test.each([{ shots: 6 }, { shots: 5 }, { shots: 0 }])(
     "shows $shots remaining shots alongside scrolls within the three-row stat grid",
     async ({ shots }) => {

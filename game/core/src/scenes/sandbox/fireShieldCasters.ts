@@ -1,5 +1,9 @@
 import type { IVisibleDamage } from "@heroesofcrypto/common";
 
+/** Pause after the melee exchange before its reflected burn. */
+export const FIRE_SHIELD_REFLECTION_DELAY_MS = 280;
+export const FIRE_SHIELD_BURN_SCALE = 0.85;
+
 /** Fire Shield entries name the burned striker, not the owner of the shield. */
 export function fireShieldCasterIds(attackerId: string, targetId: string, damage?: IVisibleDamage): string[] {
     if (!damage || damage.missed) return [];

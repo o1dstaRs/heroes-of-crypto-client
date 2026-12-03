@@ -75,12 +75,7 @@ test("the real ranked Premium components render only inside the preview's scope"
             <PremiumContext.Provider value={premium.advice}>
                 <PremiumShield testOnly />
                 <PremiumMark kind="creature" value={choice.value} />
-                <PremiumDraftGuide
-                    advice={premium.advice}
-                    draft={rankedPickPreviewView(state)}
-                    kind="creature"
-                    phaseKey="first-pick"
-                >
+                <PremiumDraftGuide advice={premium.advice} draft={rankedPickPreviewView(state)} kind="creature">
                     {null}
                 </PremiumDraftGuide>
             </PremiumContext.Provider>

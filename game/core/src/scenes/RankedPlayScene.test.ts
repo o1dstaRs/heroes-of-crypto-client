@@ -1360,13 +1360,19 @@ describe("ranked placement scene state", () => {
             "Base attack permanently reduced by {} by Dulling Defense.;2;",
         ]);
         expect(liveUnit.getUnitProperties().applied_debuffs_powers).toEqual([0]);
+        expect(
+            PixiScene.prototype.getUnitVisibleImpact(liveUnit.getUnitProperties()).debuffs[0]?.baseAttackReduction,
+        ).toBe(2);
 
         // Repeated triggers replace the row's accumulated value rather than duplicating it.
-        expect(applyRankedUnitSnapshotStats(liveUnit, snapshotProperties(4))).toBe(true);
+        expect(applyRankedUnitSnapshotStats(liveUnit, snapshotProperties(4.5))).toBe(true);
         expect(liveUnit.getUnitProperties().applied_debuffs).toEqual(["Dulling Defense"]);
         expect(liveUnit.getUnitProperties().applied_debuffs_descriptions).toEqual([
-            "Base attack permanently reduced by {} by Dulling Defense.;4;",
+            "Base attack permanently reduced by {} by Dulling Defense.;4.5;",
         ]);
+        expect(
+            PixiScene.prototype.getUnitVisibleImpact(liveUnit.getUnitProperties()).debuffs[0]?.baseAttackReduction,
+        ).toBe(4.5);
 
         // The same non-destructive path must remove effects absent from a later authoritative snapshot.
         expect(applyRankedUnitSnapshotStats(liveUnit, snapshotProperties())).toBe(true);
@@ -1374,6 +1380,7 @@ describe("ranked placement scene state", () => {
         expect(liveUnit.getUnitProperties().applied_debuffs_laps).toEqual([]);
         expect(liveUnit.getUnitProperties().applied_debuffs_descriptions).toEqual([]);
         expect(liveUnit.getUnitProperties().applied_debuffs_powers).toEqual([]);
+        expect(PixiScene.prototype.getUnitVisibleImpact(liveUnit.getUnitProperties()).debuffs).toEqual([]);
     });
 
     test("syncs the accumulated Miner armor loss into the ranked debuff display", () => {

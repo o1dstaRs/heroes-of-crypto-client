@@ -5,6 +5,7 @@ import { styled } from "@mui/system";
 
 import { images } from "../../generated/image_imports";
 import { TRIM_WIDTH_PX as BOARD_EDGE_TRIM_WIDTH_PX } from "../boardEdgeTrim";
+import { WaitDenialSlash } from "../WaitDenialSlash";
 
 const spellbookIconImage = images.combat_toolbar_ember_spellbook;
 const hourglassIconImage = images.combat_toolbar_ember_hourglass;
@@ -16,7 +17,6 @@ const skipIconImage = images.combat_toolbar_ember_next;
 const luckShieldIconImage = images.combat_toolbar_ember_luck;
 const activeOptionIconImage = new URL("../../../images/icon_active_option.webp", import.meta.url).toString();
 const inactiveOptionIconImage = new URL("../../../images/icon_inactive_option.webp", import.meta.url).toString();
-const DENIED_SLASH_FRAME_COUNT = 14;
 import { IVisibleButton, VisibleButtonState } from "../../scenes/VisibleState";
 import { useButtonContext } from "../context/ButtonContext";
 
@@ -285,6 +285,7 @@ const ButtonComponent: React.FC<ButtonComponentProps> = ({
                         <StyledIconButton
                             onClick={isDisabled && iconImage === spellbookIconImage ? undefined : handleClick}
                             disabled={isDisabled}
+                            aria-label={t(showDeniedSlash ? "Wait" : text)}
                             rotationDegrees={isHourglass ? rotationDegrees : initialRotation}
                             clickEffectNeeded={iconImage !== spellbookIconImage && iconImage !== hourglassIconImage}
                             style={
@@ -311,24 +312,7 @@ const ButtonComponent: React.FC<ButtonComponentProps> = ({
                                 iconImage !== spellbookIconImage && iconImage !== hourglassIconImage
                             }
                         />
-                        {showDeniedSlash && (
-                            <Box
-                                aria-hidden="true"
-                                sx={{
-                                    position: "absolute",
-                                    inset: "2%",
-                                    borderRadius: "50%",
-                                    backgroundImage: `url(${images.pick_ban_slash_variant2_atlas})`,
-                                    backgroundRepeat: "no-repeat",
-                                    backgroundSize: `${DENIED_SLASH_FRAME_COUNT * 100}% 100%`,
-                                    // Reuse the completed authored cut exactly; the atlas's preceding frames
-                                    // only animate how the same slash is drawn during pick/ban.
-                                    backgroundPosition: "100% 0",
-                                    pointerEvents: "none",
-                                    zIndex: 5,
-                                }}
-                            />
-                        )}
+                        {showDeniedSlash && <WaitDenialSlash />}
                     </Box>
                 </Tooltip>
                 {showOnBadge && (

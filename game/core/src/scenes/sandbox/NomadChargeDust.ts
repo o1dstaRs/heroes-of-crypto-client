@@ -1,7 +1,7 @@
 import { Container, Graphics, Mesh, MeshGeometry, type Shader } from "pixi.js";
 import { createChargeEarthGeometry } from "./NomadChargeEarthGeometry";
 import { createChargeNoise, createChargeEarthShader, createNomadChargeDustShader } from "./NomadChargeDustShader";
-import { stepChargeEarth, type EarthBody } from "./NomadChargeEarthPhysics";
+import { RAPID_CHARGE_TIMING, stepChargeEarth, type EarthBody } from "./NomadChargeEarthPhysics";
 
 interface Puff {
     node: Mesh<MeshGeometry, Shader>;
@@ -47,11 +47,11 @@ export class NomadChargeDust {
     public constructor(private readonly root: Container) {}
     /** Arrival deadline covers every existing layer, including ground shadows. */
     public finish(): void {
-        for (const p of this.puffs) p.fadeRemaining = Math.min(p.fadeRemaining, 0.3);
-        for (const c of this.clods) c.fadeRemaining = Math.min(c.fadeRemaining, 0.3);
+        for (const p of this.puffs) p.fadeRemaining = Math.min(p.fadeRemaining, RAPID_CHARGE_TIMING.arrivalFadeSeconds);
+        for (const c of this.clods) c.fadeRemaining = Math.min(c.fadeRemaining, RAPID_CHARGE_TIMING.arrivalFadeSeconds);
     }
     private fade(remaining: number): number {
-        const t = Math.min(1, Math.max(0, remaining / 0.3));
+        const t = Math.min(1, Math.max(0, remaining / RAPID_CHARGE_TIMING.arrivalFadeSeconds));
         return t * t * (3 - 2 * t);
     }
     private random(): number {

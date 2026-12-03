@@ -100,6 +100,7 @@ const SynergiesRow = ({
                             <Box
                                 component="img"
                                 src={SYNERGY_KEY_TO_IMAGE[synergyKey as keyof typeof SYNERGY_KEY_TO_IMAGE]}
+                                data-help-cursor
                                 sx={{
                                     width: `${iconSize}px`,
                                     height: `${iconSize}px`,

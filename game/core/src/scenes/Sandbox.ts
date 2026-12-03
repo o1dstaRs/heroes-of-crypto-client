@@ -80,7 +80,11 @@ import {
 import { lastCannonHit } from "./TsarCannonImpact";
 import { angelResurrectionActor } from "./sandbox/angelResurrectionEvent";
 import { chainLightningRecipients } from "./sandbox/chainLightningRecipients";
-import { fireShieldCasterIds } from "./sandbox/fireShieldCasters";
+import {
+    FIRE_SHIELD_BURN_SCALE,
+    FIRE_SHIELD_REFLECTION_DELAY_MS,
+    fireShieldCasterIds,
+} from "./sandbox/fireShieldCasters";
 import { isInfestHatchSummon } from "./sandbox/InfestHatchPops";
 import { CHAMPION_ARROW_ATLAS_KEY, resetChampionArrowAuras } from "./ChampionArrowAura";
 import { hamstringRecipients } from "./hamstringFlagEffects";
@@ -211,7 +215,14 @@ import { projectRangedObstacles, type RangedObstaclePreview } from "./rangedObst
 import { PremiumTurnOverlay } from "./PremiumTurnOverlay";
 import { DamageStatisticHolder } from "./DamageStats";
 import { FightStatsTracker } from "./FightStatsTracker";
-import { VisibleButtonState, IVisibleUnit, type IFightResultSetup, type TargetingCursor } from "./VisibleState";
+import {
+    VisibleButtonState,
+    IVisibleUnit,
+    type BattlefieldCursor,
+    type IFightResultSetup,
+    type MeleeCursor,
+    type TargetingCursor,
+} from "./VisibleState";
 import { captureFightResultSetup } from "./fightResultSetup";
 import { images } from "../generated/image_imports";
 import { SceneSettings } from "./SceneSettings";
@@ -256,6 +267,7 @@ import {
     placementFacingDirectionForTeam,
     previewPlacementFacing,
     preservesFacingForPureVerticalSingleCellAttack,
+    rangedShotAnimation,
     RenderableUnit,
 } from "./RenderableUnit";
 import type { HelpingHandReplayStatState } from "./sandbox/HelpingHandReplayState";
@@ -270,8 +282,6 @@ import {
     footprintHeightOf,
     footprintWidthOf,
     HoverManager,
-    meleeSwordFacingAngle,
-    meleeSwordTargetPoint,
     rangeTargetEdgeMarkerPosition,
     rangeTargetEdgeMarkerRowScale,
     rangeTargetEdgeTrajectoryEndpoint,
@@ -302,13 +312,17 @@ import { LightingLayer } from "./sandbox/LightingLayer";
 import { MOVEMENT_PARTICLES_ENABLED, MoveAnimationManager } from "./sandbox/MoveAnimationManager";
 import { CombatVisuals } from "./sandbox/CombatVisuals";
 import { spellFootprint } from "./sandbox/SpellFootprint";
-import { RangedProjectiles, BIG_PROJECTILE_UNITS, type IFireProjectileOptions } from "./sandbox/RangedProjectiles";
+import {
+    RangedProjectiles,
+    BIG_PROJECTILE_UNITS,
+    type IFireProjectileOptions,
+    type ProjectileContact,
+} from "./sandbox/RangedProjectiles";
 import {
     projectBattlefieldPoint,
     projectedBattlefieldMetricsAtPoint,
     projectedCellPoints,
     projectedRangeAttackCellSideCenter,
-    rangeAttackFootprintEdgePoint,
     rangeAttackCellSideCenter,
     unprojectBattlefieldPoint,
 } from "./sandbox/BattlefieldVisualGrid";
@@ -357,7 +371,6 @@ import {
     rangeTargetEdgeMarkerCell,
     rangeTargetEdgeOutwardNotchTip,
     rangeTargetExteriorEdges,
-    rangeTrajectoryFootprintExit,
 } from "./rangeTargetEdges";
 import { isGreenTeam } from "./teamColors";
 
@@ -581,9 +594,12 @@ const footprintExtentOf = (unit: Unit): IFootprintExtent => ({
     height: unit.getFootprintHeight(),
 });
 
-/** Horizontal sword facing for the resolved landing: the blade always points from attacker to target. */
-export const resolveMeleeCursorDirection = (attackFromX: number, targetX: number): "left" | "right" =>
-    targetX >= attackFromX ? "right" : "left";
+/** The Mac sword's eight facings, measured from the attacker's landing toward the targeted cell. */
+export const resolveMeleeCursorDirection = (from: HoCMath.XY, target: HoCMath.XY): MeleeCursor => {
+    const direction = Math.atan2(target.y - from.y, glyphScaleX(target.x - from.x)) * (4 / Math.PI);
+    const octant = Math.sign(direction) * Math.round(Math.abs(direction));
+    return `melee-${(octant + 8) % 8}` as MeleeCursor;
+};
 
 /** Full arrow at 1/1; every penalized ranged band uses the broken-arrow badge. */
 export const rangedDamageModifierIcon = (
@@ -1063,6 +1079,12 @@ export class Sandbox extends PixiScene {
     private creatureAnimationLabReservedCells?: HoCMath.XY[];
     private pointerVisualWorld: HoCMath.XY = { x: 0, y: 0 };
     private unitHoverPosition?: HoCMath.XY;
+    private battlefieldHoverState?: {
+        unit: RenderableUnit;
+        attackType: AttackType;
+        spell?: PixiRenderableSpell;
+        spellBookOpen: boolean;
+    };
     private isActiveUnitMoving = false;
     private gridMatrix: number[][];
     private gridMatrixNoUnits: number[][];
@@ -1996,6 +2018,7 @@ export class Sandbox extends PixiScene {
     }
     public override clearLocalAimTarget(): void {
         this.unitHoverPosition = undefined;
+        this.battlefieldHoverState = undefined;
         this.localAim = undefined;
         this.hoverTargetingCursor = undefined;
         this.syncLocalAim();
@@ -2032,6 +2055,81 @@ export class Sandbox extends PixiScene {
             (aim.targetUnitId || (aim.cell && this.canAimAreaSpellAt(spell, unit, aim.cell)))
             ? cursor
             : undefined;
+    }
+    private isBattlefieldHoverBlocked(): boolean {
+        return (
+            FightStateManager.getInstance().getFightProperties().hasFightFinished() ||
+            this.sc_visibleState?.hasFinished ||
+            this.sc_moveBlocked ||
+            this.isPlayingActionAnimation() ||
+            this.rangedProjectiles.hasActive() ||
+            this.isAwaitingAuthoritativeTurnHandoff()
+        );
+    }
+    public override refreshBattlefieldHover(): void {
+        const actor = this.currentActiveUnit;
+        if (!actor || !this.unitHoverPosition || this.isBattlefieldHoverBlocked()) {
+            this.battlefieldHoverState = undefined;
+            return;
+        }
+        const last = this.battlefieldHoverState;
+        if (
+            last?.unit !== actor ||
+            last.attackType !== actor.getAttackTypeSelection() ||
+            last.spell !== this.currentActiveSpell ||
+            last.spellBookOpen !== this.sc_renderSpellBookOverlay
+        ) {
+            this.MouseMove(this.pointerVisualWorld, false);
+        }
+    }
+    public override getBattlefieldCursor(): BattlefieldCursor {
+        if (this.isBattlefieldHoverBlocked()) return "default";
+        const fight = FightStateManager.getInstance().getFightProperties();
+        const actor = this.currentActiveUnit;
+        if (this.sc_renderSpellBookOverlay) {
+            if (!actor || !this.canShowHoverForActiveUnit() || this.isBoardInputLockedByAI()) return "default";
+            const spell = this.getSpellBookSpellAt(this.pointerVisualWorld);
+            return spell?.canUse(actor.getStackPower()) ? "interactive" : "default";
+        }
+        if (!fight.hasFightStarted()) {
+            if (this.placementBenchToggleHovered || this.getUnitsOverlay()?.hasInteractiveHover()) {
+                return "interactive";
+            }
+            if (this.splitDragActive) return this.splitDragTargetCells?.length ? "interactive" : "default";
+            if (this.pendingBarrelPlacement || this.hasActiveSelection) {
+                return this.hoverManager.hoverSelectedCells?.length && !this.hoverManager.hoverSelectedCellsSwitchToRed
+                    ? "interactive"
+                    : "default";
+            }
+        }
+
+        if (actor && !actor.isDead() && this.canShowHoverForActiveUnit() && !this.isBoardInputLockedByAI()) {
+            const targeting = this.getTargetingCursor();
+            if (targeting) return targeting;
+            if (this.currentActiveSpell || this.isFreeThroughShotAiming()) return "default";
+            const aim = this.localAim;
+            if (aim?.unitId === actor.getId()) {
+                if (aim.kind === PlayAimKind.MOVE) return "interactive";
+                if (aim.kind === PlayAimKind.MELEE && aim.cell) {
+                    const grid = this.sc_sceneSettings.getGridSettings();
+                    const cell =
+                        aim.targetUnitId && this.unitHoverPosition
+                            ? GridMath.getCellForPosition(grid, this.unitHoverPosition)
+                            : aim.cell;
+                    const target = GridMath.getPositionForCell(
+                        cell,
+                        grid.getMinX(),
+                        grid.getStep(),
+                        grid.getHalfStep(),
+                    );
+                    const from = aim.attackFrom
+                        ? this.footprintCenterForAnchor(actor, aim.attackFrom)
+                        : actor.getPosition();
+                    return resolveMeleeCursorDirection(from, target);
+                }
+            }
+        }
+        return this.sc_hoveredUnitProperties ? "interactive" : "default";
     }
     public override setOpponentAim(intent?: OpponentAim): void {
         this.opponentAim = intent;
@@ -3881,7 +3979,8 @@ export class Sandbox extends PixiScene {
         const statusUnits = this.beginCombatStatusPresentation(action, record.stateAfter);
         this.deferConsumedShieldsUntilImpact(record.events, statusUnits);
         if (FightStateManager.getInstance().getFightProperties().hasFightStarted()) {
-            this.beginStackCountPresentation();
+            // A batched journal can play multiple records before their final snapshot is applied.
+            this.beginStackCountPresentation(true);
         }
         switch (action.type) {
             case "start_fight": {
@@ -4733,7 +4832,7 @@ export class Sandbox extends PixiScene {
                 undefined,
                 record.events,
                 undefined,
-                lineEnd,
+                { position: lineEnd, obstacle: false },
             );
             if (this.isSceneDestroyed()) return false;
             this.applyReplayEvents(record.events, record.stateAfter);
@@ -4752,6 +4851,8 @@ export class Sandbox extends PixiScene {
             action.type === "melee_attack" && action.attackFrom
                 ? this.takeFireWallBurn(record.events, attacker.getId()).burn
                 : undefined;
+        const amountBeforeApproach =
+            approachBurn && attacker instanceof RenderableUnit ? attacker.getDisplayedAmount() : undefined;
         if (action.type === "melee_attack" && action.attackFrom) {
             const approached = await this.replayMeleeApproach(
                 attacker,
@@ -4768,21 +4869,16 @@ export class Sandbox extends PixiScene {
         );
         const destroyedUnitIds = new Set(attackEvent.unitIdsDied.filter((id) => teardownEventUnitIds.has(id)));
         const replayRetaliationDamage = this.getReplayRetaliationDamage(attacker, target, attackEvent, record);
+        // Start from the on-board counts. A record without a ranked snapshot carries a copy
+        // of the pre-action state in stateAfter, which already includes the creatures about to die.
         const amountsBefore = new Map<string, number>();
         for (const [id, unit] of this.unitsHolder.getAllUnits()) {
-            const afterAmount =
-                record.stateAfter.units.find((entry) => entry.properties.id === id)?.properties.amount_alive ?? 0;
-            const primaryLoss = attackEvent.damage.splash?.length
-                ? attackEvent.damage.splash
-                      .filter((hit) => hit.unitId === id)
-                      .reduce((sum, hit) => sum + hit.unitsDied, 0)
-                : id === (attackEvent.damage.unitId ?? target.getId())
-                  ? (attackEvent.damage.hits ?? []).reduce((sum, hit) => sum + hit.unitsDied, 0)
-                  : 0;
+            const presented = unit instanceof RenderableUnit ? unit.getDisplayedAmount() : unit.getAmountAlive();
             amountsBefore.set(
                 id,
                 this.preDeferredActionUnitHp?.get(id)?.amount ??
-                    Math.max(unit.getAmountAlive(), afterAmount + primaryLoss),
+                    (unit === attacker ? amountBeforeApproach : undefined) ??
+                    presented,
             );
         }
         const exchange = this.buildCombatExchange(
@@ -4921,9 +5017,7 @@ export class Sandbox extends PixiScene {
             opts = { ...opts, labIronCannonball: true };
             const gs = this.sc_sceneSettings.getGridSettings();
             const dy = opts.to.y - unit.getVisualCenter(gs).y;
-            const state =
-                previewState ??
-                (Math.abs(dy) < gs.getCellSize() * 0.35 ? "attack" : dy > 0 ? "attack_up" : "attack_down");
+            const state = previewState ?? rangedShotAnimation(dy, gs.getCellSize());
             await this.rangedProjectiles.prepare(opts);
             if (
                 !(await this.waitForTexture(unit.getAnimationTextureKey(state) ?? "")) ||
@@ -5008,15 +5102,10 @@ export class Sandbox extends PixiScene {
         }
         await this.rangedProjectiles.prepare(opts);
         if (!(await this.waitForProjectileHitReaction(unit))) return;
-        const center = unit.getProjectileImpactPoint(this.sc_sceneSettings.getGridSettings());
+        const gs = this.sc_sceneSettings.getGridSettings();
+        const center = unit.getProjectileImpactPoint(gs);
         const dy = opts.to.y - center.y;
-        const state =
-            previewState ??
-            (Math.abs(dy) < this.sc_sceneSettings.getGridSettings().getCellSize() * 0.35
-                ? "attack"
-                : dy > 0
-                  ? "attack_up"
-                  : "attack_down");
+        const state = previewState ?? rangedShotAnimation(dy, gs.getCellSize());
         if ((opts.dryadArrow || opts.medusaArmSerpent || zenaLabThrow) && authoredShooter) {
             await this.fireDryadLabProjectile(unit, opts, state, releaseSound);
             return;
@@ -5548,8 +5637,6 @@ export class Sandbox extends PixiScene {
             this.combatVisuals?.prepareCommonFlagPop?.("blind_fury");
         for (const { kind } of troglodyteFlagApplications(dullingEvents))
             this.combatVisuals?.prepareCommonFlagPop?.(kind);
-        if ([attacker, target].some((unit) => unit.hasAbilityActive?.("Piercing Spear")))
-            this.combatVisuals?.prepareCommonFlagPop?.("piercing_spear");
         if ([attacker, target].some((unit) => unit.hasAbilityActive?.("Aggr")))
             this.combatVisuals?.prepareCommonFlagPop?.("aggr");
         if (hamstringRecipients(dullingEvents).length) this.combatVisuals?.prepareCommonFlagPop?.("hamstring");
@@ -5932,7 +6019,7 @@ export class Sandbox extends PixiScene {
                     let gazeReaction = Promise.resolve();
                     let chakramFlight = Promise.resolve();
                     let impacted = false;
-                    const impact = (): void => {
+                    const impact = (projectileContact?: ProjectileContact): void => {
                         if (impacted || this.isSceneDestroyed()) return;
                         impacted = true;
                         if (!melee) this.presentRangedSplashObstacles(source, dullingEvents);
@@ -6054,8 +6141,12 @@ export class Sandbox extends PixiScene {
                             this.combatVisuals?.spawnCommonFlagPop(renderedVictim, "backstab");
                         this.spawnBlindFuryOnImpact(renderedVictim, strike);
                         this.spawnLeatherArmorOnImpact(renderedVictim, strike, event.attackType);
-                        if (receivedDamage && renderedVictim && source.hasAbilityActive?.("Piercing Spear"))
-                            this.combatVisuals?.spawnCommonFlagPop(renderedVictim, "piercing_spear");
+                        if (
+                            receivedDamage &&
+                            (renderedVictim || projectileContact) &&
+                            source.hasAbilityActive?.("Piercing Spear")
+                        )
+                            this.showPiercingSpearImpact(source, victim, projectileContact);
                         if (receivedDamage) {
                             presentDeepWounds?.(source, renderedVictim);
                             this.onCombatImpact?.(source, victimTeam, strike.amount, event.attackType);
@@ -6722,7 +6813,7 @@ export class Sandbox extends PixiScene {
         capturedUnits?: ReadonlyMap<string, RenderableUnit>,
         events?: readonly GameEvent[],
         deathState?: { amountsBefore: ReadonlyMap<string, number>; deadIds: ReadonlySet<string> },
-        endpoint?: HoCMath.XY,
+        endpoint?: { position: HoCMath.XY; obstacle: boolean },
     ): Promise<Set<string>> {
         if (event.damage?.secondary?.some((hit) => hit.source === "petrifying_gaze"))
             this.combatVisuals?.preparePetrifyingGazePop?.();
@@ -6764,166 +6855,176 @@ export class Sandbox extends PixiScene {
         for (let hitIndex = 0; hitIndex < volleyCount; hitIndex++) {
             if (this.isSceneDestroyed()) break;
             const aim = outgoing[hitIndex]?.position ?? event.animations[hitIndex]?.toPosition ?? target.getPosition();
+            const blocker = endpoint
+                ? undefined
+                : this.attackHandler.evaluateRangeAttack(
+                      units,
+                      attacker,
+                      attacker.getPosition(),
+                      aim,
+                      true,
+                      false,
+                      false,
+                  ).attackObstacle?.position;
             const lineEnd =
-                endpoint ??
-                this.attackHandler.evaluateRangeAttack(units, attacker, attacker.getPosition(), aim, true, false, false)
-                    .attackObstacle?.position ??
+                endpoint?.position ??
+                blocker ??
                 GridMath.projectLineToFieldEdge(gs, attacker.getPosition().x, attacker.getPosition().y, aim.x, aim.y);
             const to = projectBattlefieldPoint(lineEnd, gs);
             const opts = this.getReplayProjectileOptions(attacker, target, to, undefined, false);
-            // A piercing shot keeps travelling to the field edge. It must not explode on the
-            // primary victim, and its contacts are owned by the authoritative splash progress.
             opts.to = to;
             opts.cannonPiercing = true;
-            // Preserve the piercing flight and authoritative hit timing, but finish its painted blast
-            // on the last recorded victim (or the blocking obstacle), never beyond the visible board.
-            const lastHit = lastCannonHit(
-                attacker.getPosition(),
-                aim,
-                (waves[hitIndex] ?? []).map((hit) => ({
-                    getPosition: () => hit.position,
-                    impact:
-                        units.get(hit.unitId)?.getProjectileImpactPoint(gs) ??
-                        projectBattlefieldPoint(hit.position, gs),
-                })),
-            );
-            opts.cannonImpactPosition = endpoint ? to : lastHit?.impact;
-            opts.cannonExplodeOnImpact = !!opts.cannonImpactPosition;
-            const from = opts.from;
-            const dx = to.x - from.x;
-            const dy = to.y - from.y;
-            const distance = Math.hypot(dx, dy);
+            opts.cannonExplodeOnImpact = endpoint?.obstacle ?? !!blocker;
+            opts.cannonImpactPosition = opts.cannonExplodeOnImpact ? to : undefined;
             const reactions: Promise<void>[] = [];
-            const progress = throughShotImpactProgress(
-                from,
-                to,
-                (waves[hitIndex] ?? []).map((hit) => {
-                    const unit = units.get(hit.unitId);
-                    const position = unit?.getProjectileImpactPoint(gs) ?? projectBattlefieldPoint(hit.position, gs);
-                    const metrics = projectedBattlefieldMetricsAtPoint(hit.position, gs);
-                    const radius =
-                        (distance > 0
-                            ? (0.3 *
-                                  (Math.abs(dx) * metrics.width * (unit?.getFootprintWidth() ?? 1) +
-                                      Math.abs(dy) * metrics.height * (unit?.getFootprintHeight() ?? 1))) /
-                              distance
-                            : 0) + (opts.big ? gs.getCellSize() * 0.32 : 0);
-                    return { value: hit, position, radius };
-                }),
-                (hit) => {
-                    if (this.isSceneDestroyed()) return;
-                    let primaryReaction = Promise.resolve();
-                    const unit = units.get(hit.unitId);
-                    if (hit.missed) {
-                        this.playSceneGameSound(
-                            "miss",
-                            undefined,
-                            `miss:${attacker.getId()}:${hitIndex}:${hit.unitId}`,
-                        );
-                        if (unit)
-                            this.showAttackMissedVfx(attacker, unit, {
-                                ...event.damage,
-                                unitId: hit.unitId,
-                                missed: true,
-                            });
-                    }
-                    let amount = Math.max(0, (remaining.get(hit.unitId) ?? 0) - hit.unitsDied);
-                    remaining.set(hit.unitId, amount);
-                    if (!hit.missed) {
-                        unit?.presentCombatBuffsAtImpact?.();
-                        const absorbed = event.damage?.secondary?.some(
-                            (entry) =>
-                                entry.source === "water_shield" && entry.unitId === hit.unitId && entry.amount > 0,
-                        );
-                        if (hit.amount > 0 || !absorbed) unit?.presentCombatStatusAtImpact?.();
-                    }
-                    unit?.presentDamageCasualties(hit.unitsDied);
-                    if (!hit.missed) this.showShieldAbsorbsAtImpact(event.damage, new Set([hit.unitId]), from);
-                    this.popRecordedDullingDefense(events, new Set([hit.unitId]));
-                    this.popRecordedResistances(events, new Set([hit.unitId]));
-                    this.popRecordedStun(events, new Set([hit.unitId]));
-                    this.popRecordedHamstring(events, new Set([hit.unitId]));
-                    this.popRecordedShatterArmor(events, new Set([hit.unitId]));
-                    this.popRecordedTroglodyteEffects(events, new Set([hit.unitId]));
-                    this.spawnBlindFuryOnImpact(unit, hit);
-                    this.spawnLeatherArmorOnImpact(unit, hit, "range");
-                    if (!hit.missed) this.onReplayUnitImpact(new Set([hit.unitId]), events);
-                    this.showGravechainVfx(
-                        event.damage,
-                        { attackerId: attacker.getId(), response: false, hitIndex },
-                        units,
-                        new Set([hit.unitId]),
-                    );
-                    if (event.damage.buffsStolen?.length)
-                        this.spawnBorrowedGraceVfx(event.damage, attacker, units, hitIndex, hit.unitId);
-                    if (hit.amount > 0) {
-                        const center = unit?.getVisualCenter(gs) ?? projectBattlefieldPoint(hit.position, gs);
-                        const direction = { x: center.x - from.x, y: center.y - from.y };
-                        if (unit) {
-                            if (!hit.missed) presentDeepWounds?.(attacker, unit);
-                            this.playUnitCombatSound(unit, "hurt");
-                            this.onCombatImpact?.(attacker, unit.getTeam(), hit.amount, "range");
+            let presentContacts: ((progress: number) => void) | undefined;
+            const onProgress: NonNullable<IFireProjectileOptions["onProgress"]> = (
+                progress,
+                { from, to, cannonballDiameter },
+            ) => {
+                if (presentContacts) return presentContacts(progress);
+                // The authored release can move the muzzle after these targets have been selected.
+                const dx = to.x - from.x;
+                const dy = to.y - from.y;
+                const distance = Math.hypot(dx, dy);
+                const projectileRadius =
+                    cannonballDiameter !== undefined ? cannonballDiameter / 2 : opts.big ? gs.getCellSize() * 0.32 : 0;
+                presentContacts = throughShotImpactProgress(
+                    from,
+                    to,
+                    (waves[hitIndex] ?? []).map((hit) => {
+                        const unit = units.get(hit.unitId);
+                        const position =
+                            unit?.getProjectileImpactPoint(gs) ?? projectBattlefieldPoint(hit.position, gs);
+                        const metrics = projectedBattlefieldMetricsAtPoint(hit.position, gs);
+                        const radius =
+                            (distance > 0
+                                ? (0.3 *
+                                      (Math.abs(dx) * metrics.width * (unit?.getFootprintWidth() ?? 1) +
+                                          Math.abs(dy) * metrics.height * (unit?.getFootprintHeight() ?? 1))) /
+                                  distance
+                                : 0) + projectileRadius;
+                        return { value: { hit, position }, position, radius };
+                    }),
+                    ({ hit, position }) => {
+                        if (this.isSceneDestroyed()) return;
+                        if (opts.tsarCannonball && !hit.missed) {
+                            this.rangedProjectiles.spawnCannonExplosion(position, gs.getCellSize());
                         }
-                        this.combatVisuals.showFloatingDamage(
-                            unit ? this.offsetReplayDamagePosition(center, unit, direction) : center,
-                            hit.amount,
-                            direction,
-                            hit.unitsDied,
-                            undefined,
-                            undefined,
-                            unit?.getDamagePredictionAnchor(gs),
-                            undefined,
-                            undefined,
-                            undefined,
-                            unit,
-                        );
-                    }
-                    const burnLoss = hit.missed
-                        ? 0
-                        : this.presentFireforgedImpact(event.damage, hit.unitId, from, unit);
-                    if (burnLoss > 0) {
-                        amount = Math.max(0, amount - burnLoss);
+                        let primaryReaction = Promise.resolve();
+                        const unit = units.get(hit.unitId);
+                        if (hit.missed) {
+                            this.playSceneGameSound(
+                                "miss",
+                                undefined,
+                                `miss:${attacker.getId()}:${hitIndex}:${hit.unitId}`,
+                            );
+                            if (unit)
+                                this.showAttackMissedVfx(attacker, unit, {
+                                    ...event.damage,
+                                    unitId: hit.unitId,
+                                    missed: true,
+                                });
+                        }
+                        let amount = Math.max(0, (remaining.get(hit.unitId) ?? 0) - hit.unitsDied);
                         remaining.set(hit.unitId, amount);
-                    }
-                    if (hit.amount > 0) {
-                        reactions.push(
-                            this.presentGazeAtImpact(
-                                event.damage?.secondary,
-                                hit.unitId,
-                                from,
-                                unit,
-                                remaining,
-                                deadIds,
-                                (id) => {
-                                    const killed = units.get(id);
-                                    if (killed && !shownDeaths.has(id)) {
-                                        shownDeaths.add(id);
-                                        onDeath(killed);
-                                    }
-                                },
-                                hitIndex + 1 < waves.length,
-                                () => primaryReaction,
-                            ),
-                        );
-                    }
-                    if (unit && hit.unitsDied + burnLoss > 0 && amount === 0 && deadIds.has(hit.unitId)) {
-                        if (!shownDeaths.has(hit.unitId)) {
-                            shownDeaths.add(hit.unitId);
-                            onDeath(unit);
+                        if (!hit.missed) {
+                            unit?.presentCombatBuffsAtImpact?.();
+                            const absorbed = event.damage?.secondary?.some(
+                                (entry) =>
+                                    entry.source === "water_shield" && entry.unitId === hit.unitId && entry.amount > 0,
+                            );
+                            if (hit.amount > 0 || !absorbed) unit?.presentCombatStatusAtImpact?.();
                         }
-                    } else if (unit && hit.amount > 0 && !shownDeaths.has(hit.unitId)) {
-                        primaryReaction = this.playReplayOneShot(unit, "hit", 3000, true);
-                        reactions.push(primaryReaction);
-                        if (unit.getUnitProperties().level > 2)
-                            this.applyReplayHitKnockback(unit, attacker, hit.amount);
-                    }
-                },
-            );
+                        unit?.presentDamageCasualties(hit.unitsDied);
+                        if (!hit.missed) this.showShieldAbsorbsAtImpact(event.damage, new Set([hit.unitId]), from);
+                        this.popRecordedDullingDefense(events, new Set([hit.unitId]));
+                        this.popRecordedResistances(events, new Set([hit.unitId]));
+                        this.popRecordedStun(events, new Set([hit.unitId]));
+                        this.popRecordedHamstring(events, new Set([hit.unitId]));
+                        this.popRecordedShatterArmor(events, new Set([hit.unitId]));
+                        this.popRecordedTroglodyteEffects(events, new Set([hit.unitId]));
+                        this.spawnBlindFuryOnImpact(unit, hit);
+                        this.spawnLeatherArmorOnImpact(unit, hit, "range");
+                        if (!hit.missed) this.onReplayUnitImpact(new Set([hit.unitId]), events);
+                        this.showGravechainVfx(
+                            event.damage,
+                            { attackerId: attacker.getId(), response: false, hitIndex },
+                            units,
+                            new Set([hit.unitId]),
+                        );
+                        if (event.damage.buffsStolen?.length)
+                            this.spawnBorrowedGraceVfx(event.damage, attacker, units, hitIndex, hit.unitId);
+                        if (hit.amount > 0) {
+                            const center = unit?.getVisualCenter(gs) ?? projectBattlefieldPoint(hit.position, gs);
+                            const direction = { x: center.x - from.x, y: center.y - from.y };
+                            if (unit) {
+                                if (!hit.missed) presentDeepWounds?.(attacker, unit);
+                                this.playUnitCombatSound(unit, "hurt");
+                                this.onCombatImpact?.(attacker, unit.getTeam(), hit.amount, "range");
+                            }
+                            this.combatVisuals.showFloatingDamage(
+                                unit ? this.offsetReplayDamagePosition(center, unit, direction) : center,
+                                hit.amount,
+                                direction,
+                                hit.unitsDied,
+                                undefined,
+                                undefined,
+                                unit?.getDamagePredictionAnchor(gs),
+                                undefined,
+                                undefined,
+                                undefined,
+                                unit,
+                            );
+                        }
+                        const burnLoss = hit.missed
+                            ? 0
+                            : this.presentFireforgedImpact(event.damage, hit.unitId, from, unit);
+                        if (burnLoss > 0) {
+                            amount = Math.max(0, amount - burnLoss);
+                            remaining.set(hit.unitId, amount);
+                        }
+                        if (hit.amount > 0) {
+                            reactions.push(
+                                this.presentGazeAtImpact(
+                                    event.damage?.secondary,
+                                    hit.unitId,
+                                    from,
+                                    unit,
+                                    remaining,
+                                    deadIds,
+                                    (id) => {
+                                        const killed = units.get(id);
+                                        if (killed && !shownDeaths.has(id)) {
+                                            shownDeaths.add(id);
+                                            onDeath(killed);
+                                        }
+                                    },
+                                    hitIndex + 1 < waves.length,
+                                    () => primaryReaction,
+                                ),
+                            );
+                        }
+                        if (unit && hit.unitsDied + burnLoss > 0 && amount === 0 && deadIds.has(hit.unitId)) {
+                            if (!shownDeaths.has(hit.unitId)) {
+                                shownDeaths.add(hit.unitId);
+                                onDeath(unit);
+                            }
+                        } else if (unit && hit.amount > 0 && !shownDeaths.has(hit.unitId)) {
+                            primaryReaction = this.playReplayOneShot(unit, "hit", 3000, true);
+                            reactions.push(primaryReaction);
+                            if (unit.getUnitProperties().level > 2)
+                                this.applyReplayHitKnockback(unit, attacker, hit.amount);
+                        }
+                    },
+                );
+                presentContacts(progress);
+            };
             this.showRepeatedAttackFlag(attacker, hitIndex + rangedBlockerEvents(attacker.getId(), events).length);
             const attack = usesAuthoredRangedRelease(attacker.getName())
                 ? Promise.resolve()
                 : this.playReplayOneShot(attacker, attackState, 5000, true);
-            await this.fireUnitProjectile(attacker, { ...opts, onProgress: progress, onImpact: () => progress(1) });
+            await this.fireUnitProjectile(attacker, { ...opts, onProgress });
             await Promise.all([attack, ...reactions]);
             if (usesAuthoredRangedRelease(attacker.getName())) await this.waitForProjectileHitReaction(attacker);
         }
@@ -6974,7 +7075,7 @@ export class Sandbox extends PixiScene {
             const unit = units.get(hit.unitId) as RenderableUnit | undefined;
             const center = unit?.getVisualCenter(gs) ?? projectBattlefieldPoint(hit.position, gs);
             const direction = { x: center.x - origin.x, y: center.y - origin.y };
-            this.combatVisuals?.spawnFireBurn(center, gs.getCellSize(), 0.85);
+            this.combatVisuals?.spawnFireBurn(center, gs.getCellSize(), FIRE_SHIELD_BURN_SCALE);
             this.combatVisuals?.showFloatingDamage(
                 unit ? this.offsetReplayDamagePosition(center, unit, direction) : center,
                 hit.amount,
@@ -7018,13 +7119,23 @@ export class Sandbox extends PixiScene {
             );
         }
     }
+    private showPiercingSpearImpact(source: RenderableUnit, victim: RenderableUnit, contact?: ProjectileContact): void {
+        if (contact) {
+            this.combatVisuals?.spawnPiercingSpearImpact?.(contact.point, contact.direction);
+            return;
+        }
+        const gs = this.sc_sceneSettings.getGridSettings();
+        const from = source.getProjectileImpactPoint?.(gs) ?? source.getVisualCenter(gs);
+        const point = victim.getProjectileImpactPoint?.(gs) ?? victim.getVisualCenter(gs);
+        this.combatVisuals?.spawnPiercingSpearImpact?.(point, { x: point.x - from.x, y: point.y - from.y });
+    }
     private async playReplayProjectile(
         attacker: RenderableUnit,
         target: RenderableUnit,
         toPosition?: HoCMath.XY,
-        onImpact?: () => void,
+        onImpact?: IFireProjectileOptions["onImpact"],
         exchangeChakram?: boolean,
-        onProgress?: (progress: number) => void,
+        onProgress?: IFireProjectileOptions["onProgress"],
         damage?: IVisibleDamage,
         releaseSound = true,
     ): Promise<void> {
@@ -7047,9 +7158,9 @@ export class Sandbox extends PixiScene {
         attacker: RenderableUnit,
         target: RenderableUnit,
         toPosition?: HoCMath.XY,
-        onImpact?: () => void,
+        onImpact?: IFireProjectileOptions["onImpact"],
         exchangeChakram?: boolean,
-        onProgress?: (progress: number) => void,
+        onProgress?: IFireProjectileOptions["onProgress"],
         damage?: IVisibleDamage,
     ): IFireProjectileOptions {
         const gs = this.sc_sceneSettings.getGridSettings();
@@ -9277,9 +9388,8 @@ export class Sandbox extends PixiScene {
         this.hoverManager.hoverAttackFromCell = undefined;
         this.hoverRangeAttackObstacle = undefined;
         this.emitLocalMoveIntent(undefined);
-        this.sc_isHoveringAttackTarget = false;
+        this.localAim = undefined;
         this.hoverTargetingCursor = undefined;
-        this.sc_meleeCursorDirection = undefined;
 
         if (this.sc_hoverInfoArr.length !== 1 || this.sc_hoverInfoArr[0] !== hint) {
             this.cleanupHoverText(false);
@@ -10444,16 +10554,19 @@ export class Sandbox extends PixiScene {
         // global (screen) space to match.
         return this.pixiApp.worldToScreen(worldPos.x, worldPos.y);
     }
+    private getSpellBookSpellAt(worldPos: HoCMath.XY): PixiRenderableSpell | undefined {
+        const caster = this.currentActiveUnit;
+        if (
+            !(caster instanceof RenderableUnit) ||
+            (this.spellBookOverlay && !this.spellBookOverlay.isReadyFor(caster))
+        ) {
+            return undefined;
+        }
+        return caster.getHoveredSpell(this.spellbookGlobalFromWorld(worldPos), true);
+    }
     private handleSpellbookClick(worldPos: HoCMath.XY): void {
         const caster = this.currentActiveUnit;
-        if (this.spellBookOverlay && !this.spellBookOverlay.isReadyFor(caster)) {
-            this.closeSpellBook();
-            return;
-        }
-        const hovered =
-            caster instanceof RenderableUnit
-                ? caster.getHoveredSpell(this.spellbookGlobalFromWorld(worldPos), true)
-                : undefined;
+        const hovered = this.getSpellBookSpellAt(worldPos);
         if (!hovered || !caster) {
             this.closeSpellBook();
             return;
@@ -11222,9 +11335,6 @@ export class Sandbox extends PixiScene {
             this.attackHandler.canLandRangeAttack(unit, this.grid.getEnemyAggrMatrixByUnitId(unit.getId())) &&
             HoCMath.getDistance(unit.getPosition(), target.getPosition()) > GridConstants.STEP * 1.5
         );
-    }
-    private isHoveringAttackableObstacle(worldPos: HoCMath.XY): boolean {
-        return !!this.resolveObstacleAttack(worldPos);
     }
     private attemptObstacleAttack(worldPos: HoCMath.XY): boolean {
         const resolved = this.resolveObstacleAttack(worldPos);
@@ -12800,18 +12910,14 @@ export class Sandbox extends PixiScene {
             const actualHitCell = GridMath.getCellForPosition(gs, actualHit);
             const reachesAimedStone = actualHitCell.x === hoveredCell.x && actualHitCell.y === hoveredCell.y;
             this.hoverRangeAttackObstacle = projectileHits.at(-1);
-            // Match ordinary creature targeting exactly: the fletching starts where this ray exits the
-            // shooter's occupied footprint, not at the unit's centre underneath its artwork.
-            const shotStart = projectBattlefieldPoint(
-                rangeTrajectoryFootprintExit(
-                    unit.getPosition(),
-                    actualHit,
-                    gs.getHalfStep() * unit.getFootprintWidth(),
-                    gs.getHalfStep() * unit.getFootprintHeight(),
-                ),
-                gs,
-            );
             const projectedActualHit = projectBattlefieldPoint(actualHit, gs);
+            const firstHit = projectileHits[0]?.position ?? actualHit;
+            const shotStart = this.rangedGuideOrigin(
+                unit,
+                firstHit,
+                gs,
+                this.dungeonVisuals?.getObstacleProjectileImpactPoint?.(firstHit),
+            );
             // Obstacle aiming is still an ordinary ranged trajectory: finish it with the same broadhead
             // and socket-contact animation used for creature, free-ray and Area Throw targets. Feed the
             // returned socket point to the moving shaft pieces so they disappear into the adapter rather
@@ -12857,24 +12963,9 @@ export class Sandbox extends PixiScene {
             cell: GridMath.getCellForPosition(this.sc_sceneSettings.getGridSettings(), hoveredObstacleCenter),
         };
         const attackFromPos = this.getObstacleAttackFromPosition(unit, attackFromCell);
-        const cellCenter = hoveredObstacleCenter;
         this.hoverManager.updateHoverSilhouette(attackFromPos);
-        // Aim at the target's own grid anchor, not the raw pointer. The sword keeps one fixed cell-size
-        // scale, while the projected endpoints determine only its position and facing.
-        //
-        // Suppressed once the swing is committed: the marker is redrawn every frame while the pointer
-        // rests on the target, so clearing it once at attack time was immediately undone.
         if (!this.isStrikeInFlight()) {
-            const attackPreview = unit.getBattlefieldPreviewAt(attackFromPos, gs);
-            this.hoverManager.drawAttackArrow(
-                attackPreview ? { x: attackPreview.x, y: attackPreview.y } : projectBattlefieldPoint(attackFromPos, gs),
-                projectBattlefieldPoint(cellCenter, gs),
-                undefined,
-                undefined,
-                "melee",
-                true,
-                meleeSwordFacingAngle(attackFromPos, cellCenter),
-            );
+            this.hoverManager.drawMeleeAttackOrigin();
         }
         // Every unit the blow's riders will hit, outlined and priced exactly as a unit-target hover prices them.
         // Lightning Spin goes off whatever the blow is aimed at, so every enemy around the attacker's body takes a
@@ -12912,7 +13003,7 @@ export class Sandbox extends PixiScene {
         for (const struckUnit of new Set(riderHits.map((hit) => hit.unit))) {
             this.hoverManager.addTargetHighlight(struckUnit);
         }
-        // Like the sword marker, the forecast is withheld once the swing is committed.
+        // Withhold the forecast once the swing is committed.
         if (!this.isStrikeInFlight()) {
             this.drawObstacleStrikeRiderPredictions(unit, attackFromCell, riderHits);
         }
@@ -12937,7 +13028,7 @@ export class Sandbox extends PixiScene {
             )
                 .filter((cell) => cell.x !== hoveredCell.x || cell.y !== hoveredCell.y)
                 .map((cell) => GridMath.getPositionForCell(cell, gs.getMinX(), gs.getStep(), gs.getHalfStep()));
-            const struckBarrels = [cellCenter, ...(piercedBarrel ? [piercedBarrel] : []), ...spunBarrels];
+            const struckBarrels = [hoveredObstacleCenter, ...(piercedBarrel ? [piercedBarrel] : []), ...spunBarrels];
             this.dungeonVisuals.highlightScatteredMountains(struckBarrels);
             if (struckBarrels.length > 1) {
                 this.sc_hoverInfoArr = [multiTombstoneCaption(struckBarrels.length)];
@@ -12945,7 +13036,7 @@ export class Sandbox extends PixiScene {
                 return true;
             }
         } else {
-            this.hoverManager.highlightObstacle(cellCenter, gs.getCellSize());
+            this.hoverManager.highlightObstacle(hoveredObstacleCenter, gs.getCellSize());
         }
         showHit();
         return true;
@@ -13011,14 +13102,12 @@ export class Sandbox extends PixiScene {
                     4096) +
                 1,
         };
-        const shotStart = rangeAttackFootprintEdgePoint(
-            unit.getPosition(),
+        const projectedShotStart = this.rangedGuideOrigin(
+            unit,
             lineEnd,
-            unit.getFootprintWidth(),
-            unit.getFootprintHeight(),
             gs,
+            obstacleOnly ? this.dungeonVisuals?.getObstacleProjectileImpactPoint?.(lineEnd) : undefined,
         );
-        const projectedShotStart = projectBattlefieldPoint(shotStart, gs);
         const projectedShotEnd = projectBattlefieldPoint(lineEnd, gs);
         const projectedCasingJoint = this.hoverManager.drawRangeTerminalArrowhead(projectedShotEnd, projectedShotStart);
         this.hoverManager.drawAttackArrow(projectedShotStart, projectedCasingJoint);
@@ -13107,7 +13196,6 @@ export class Sandbox extends PixiScene {
             return true;
         }
         this.clearBlockedActionHint(true);
-        this.sc_isHoveringAttackTarget = true;
         this.hoverTargetingCursor = "ranged";
         return true;
     }
@@ -13200,7 +13288,7 @@ export class Sandbox extends PixiScene {
                     unitSnapshot,
                     result.events,
                     { amountsBefore, deadIds },
-                    lineEnd,
+                    { position: lineEnd, obstacle: !!evaluation.attackObstacle },
                 );
             } else {
                 unit.faceBoardTarget?.(lineEnd);
@@ -13266,7 +13354,7 @@ export class Sandbox extends PixiScene {
                 ? GridMath.getPositionForCell(impactCell, gs.getMinX(), gs.getStep(), gs.getHalfStep())
                 : undefined;
             if (impactPos) {
-                const projectedShotStart = projectBattlefieldPoint(activeUnit.getPosition(), gs);
+                const projectedShotStart = this.rangedGuideOrigin(activeUnit, impactPos, gs);
                 const projectedImpactCenter = projectBattlefieldPoint(impactPos, gs);
                 // Area Throw targets a free 3x3 impact cell rather than a creature edge, but it still uses
                 // the ordinary terminal broadhead. Keep the point centred on the selected cell and stop
@@ -13821,13 +13909,18 @@ export class Sandbox extends PixiScene {
         const divisor = evaluation.rangeAttackDivisors[0] ?? this.attackHandler.getRangeAttackDivisor(shooter, aimPos);
 
         const shooterLogical = shooter.getPosition();
-        const shooterCenter = projectBattlefieldPoint(shooterLogical, gs);
+        const release = this.rangedGuideOrigin(
+            shooter,
+            obstaclePreview.firstImpact?.position ?? impactUnit.getPosition(),
+            gs,
+            obstaclePreview.firstImpact
+                ? this.dungeonVisuals?.getObstacleProjectileImpactPoint?.(impactLogical)
+                : impactUnit.getProjectileImpactPoint?.(gs),
+        );
         const smokeLogical = this.resolveSmokeEntryPoint(shooterLogical, impactLogical);
         this.hoverManager.drawAttackArrow(
-            shooterCenter,
-            obstaclePreview.firstImpact
-                ? this.hoverManager.drawRangeTerminalArrowhead(impactPos, shooterCenter)
-                : impactPos,
+            release,
+            obstaclePreview.firstImpact ? this.hoverManager.drawRangeTerminalArrowhead(impactPos, release) : impactPos,
             undefined,
             smokeLogical ? projectBattlefieldPoint(smokeLogical, gs) : undefined,
         );
@@ -14081,8 +14174,7 @@ export class Sandbox extends PixiScene {
         // The engine can advance the round before presentation of the last action has finished.
         const attackLap = FightStateManager.getInstance().getFightProperties().getCurrentLap();
         const initialChakram = attacker.hasAbilityActive("Chakram");
-        // The click has committed the attack. Drop the aim silhouette, directional sword, damage
-        // prediction and attack cursor immediately instead of leaving them over the board until impact.
+        // Clear the aim preview and attack cursor as soon as the click commits the attack.
         this.clearCommittedBoardActionPreview();
 
         // Create a local damage object for animation
@@ -15207,9 +15299,8 @@ export class Sandbox extends PixiScene {
         this.hoverManager.hoverAttackFromCell = undefined;
         this.hoverManager.hoveredUnitHighlight = undefined;
         this.hoverRangeAttackObstacle = undefined;
-        this.sc_isHoveringAttackTarget = false;
+        this.localAim = undefined;
         this.hoverTargetingCursor = undefined;
-        this.sc_meleeCursorDirection = undefined;
         this.sc_hoverInfoArr = [];
         this.sc_hoverTextUpdateNeeded = true;
     }
@@ -15364,9 +15455,7 @@ export class Sandbox extends PixiScene {
             this.sc_visibleStateUpdateNeeded = true;
         }
 
-        // Once the engine accepts the move, remove every click/hover preview in the same frame. Previously
-        // the silhouette was locked first and clearHoverSilhouette() therefore did nothing, while the
-        // sword and target shadow survived for the entire run-up to a melee strike.
+        // Clear click and hover previews before locking the silhouette for the accepted move.
         this.clearCommittedBoardActionPreview();
         this.hoverManager.setSilhouetteLocked(true);
         this.currentActivePath = undefined;
@@ -15958,8 +16047,8 @@ export class Sandbox extends PixiScene {
         if (state === "piercing_spear") {
             const victim = this.penetratingBiteLabVictim(unit);
             if (!victim) return { ok: false, message: "Поставьте противника на поле для превью копья" };
-            this.combatVisuals?.spawnCommonFlagPop(victim, "piercing_spear", "preview");
-            return { ok: true, message: `${unit.getName()} → ${victim.getName()}: Пробивающее копьё · 0,65 с` };
+            this.showPiercingSpearImpact(unit, victim);
+            return { ok: true, message: `${unit.getName()} → ${victim.getName()}: Пробивающее копьё` };
         }
         if (state === "backstab") {
             this.combatVisuals?.spawnCommonFlagPop(unit, "backstab", "preview");
@@ -16037,7 +16126,7 @@ export class Sandbox extends PixiScene {
             return { ok: true, message: `${unit.getName()}: Глубокие раны ${level} · 0,65 с` };
         }
         if (state === "angel_resurrection") {
-            this.combatVisuals?.spawnAngelResurrectionPop(unit, "preview");
+            this.combatVisuals?.spawnAngelResurrectionPop(unit);
             return { ok: true, message: `${unit.getName()}: Воскрешение · 0,65 с` };
         }
         if (BLACKSMITH_FLAG_KINDS.includes(state as BlacksmithFlagKind)) {
@@ -16424,8 +16513,6 @@ export class Sandbox extends PixiScene {
             const arbalester = unit.getName() === "Arbalester";
             const cannon = unit.getName() === "Tsar Cannon";
             const centaur = unit.getName() === "Centaur";
-            if (centaur && unit.hasAbilityActive?.("Piercing Spear"))
-                this.combatVisuals?.prepareCommonFlagPop?.("piercing_spear");
             const dryad = ["Dryad", "Elf"].includes(unit.getName());
             const medusa = unit.getName() === "Medusa";
             const beholder = unit.getName() === "Beholder";
@@ -16529,7 +16616,7 @@ export class Sandbox extends PixiScene {
                     dryadArrow: dryad,
                     medusaSerpent: medusa,
                     onImpact: target
-                        ? () => {
+                        ? (contact) => {
                               if (
                                   this.isSceneDestroyed() ||
                                   this.unitsHolder.getAllUnits().get(target.getId()) !== target ||
@@ -16539,7 +16626,7 @@ export class Sandbox extends PixiScene {
                               target.playOneShotAnimation("hit", undefined, true);
                               this.spawnLeatherArmorOnImpact(target, { amount: 1 }, "range");
                               if (centaur && unit.hasAbilityActive?.("Piercing Spear"))
-                                  this.combatVisuals?.spawnCommonFlagPop(target, "piercing_spear", "preview");
+                                  this.showPiercingSpearImpact(unit, target, contact);
                               // Forced lab preview; real combat only presents successful Hamstrung events.
                               if (unit.hasAbilityActive?.("Hamstring") && target.canFly())
                                   this.combatVisuals?.spawnCommonFlagPop(target, "hamstring", "preview");
@@ -16610,7 +16697,7 @@ export class Sandbox extends PixiScene {
             unit.hasAbilityActive?.("Piercing Spear")
         ) {
             const victim = this.penetratingBiteLabVictim(unit);
-            if (victim) this.combatVisuals?.spawnCommonFlagPop(victim, "piercing_spear", "preview");
+            if (victim) this.showPiercingSpearImpact(unit, victim);
         }
         if (
             started &&
@@ -16830,6 +16917,7 @@ export class Sandbox extends PixiScene {
         this.buttonManager?.refreshButtons(true);
     }
     private clearBoardHoverPreviews(): void {
+        this.localAim = undefined;
         this.hoverTargetingCursor = undefined;
         this.hoverManager.clearAttackVisuals();
         this.dungeonVisuals.clearScatteredMountainHighlight();
@@ -16985,20 +17073,11 @@ export class Sandbox extends PixiScene {
                 this.hoverManager.clear();
                 return;
             }
-            if (this.currentActiveUnit instanceof RenderableUnit) {
-                const hoveredSpell = this.currentActiveUnit.getHoveredSpell(
-                    this.spellbookGlobalFromWorld(this.pointerVisualWorld),
-                    true,
-                );
-                this.setHoveredSpell(hoveredSpell, this.currentActiveUnit);
-
-                // If hovering inside spellbook, skip other board interactions?
-                // Probably yes, to avoid clicking units "through" the book.
-                // Assuming SpellBook renders on top.
-                if (hoveredSpell) {
-                    this.hoverManager.clear();
-                    return;
-                }
+            const hoveredSpell = this.getSpellBookSpellAt(this.pointerVisualWorld);
+            this.setHoveredSpell(hoveredSpell, this.currentActiveUnit);
+            if (hoveredSpell) {
+                this.hoverManager.clear();
+                return;
             }
         } else {
             this.setHoveredSpell(undefined);
@@ -17603,11 +17682,10 @@ export class Sandbox extends PixiScene {
                     if (attackFrom || isRangeAttackContext) {
                         // Clear previous frame's highlights/visuals before adding new ones
                         this.hoverManager.clearAttackVisuals(true);
-                        let shootableRangeEdges: RangeTargetEdgeVisual[] = [];
-                        if (isRangeAttackContext) {
-                            shootableRangeEdges = this.rangeTargetEdgeVisuals(this.currentActiveUnit, targetUnit);
-                        }
-                        let attackFromPos: HoCMath.XY | undefined;
+                        const shootableRangeEdges = isRangeAttackContext
+                            ? this.rangeTargetEdgeVisuals(this.currentActiveUnit, targetUnit)
+                            : [];
+                        let attackFromPos: HoCMath.XY;
                         let attackFromCell: HoCMath.XY;
 
                         if (attackFrom) {
@@ -17630,53 +17708,19 @@ export class Sandbox extends PixiScene {
                             this.hoverManager.hideSilhouettesOnly();
                         }
 
-                        // Target visual center
-                        let tVis: HoCMath.XY;
-                        if (targetUnit instanceof RenderableUnit) {
-                            tVis = targetUnit.getVisualCenter(gs);
-                        } else {
-                            tVis = targetUnit.getPosition();
-                        }
-
-                        const arrowStartLogical = attackFromPos ?? this.currentActiveUnit.getPosition();
-                        let arrowStartPos: HoCMath.XY;
-
-                        if (!isRangeAttackContext) {
-                            // Melee facing belongs to the selected logical landing cell. Do not start
-                            // from the full-body sprite's shifted foot anchor: it can collapse adjacent
-                            // right and bottom-right sides into the same visual direction.
-                            arrowStartPos = projectBattlefieldPoint(arrowStartLogical, gs);
-                        } else {
-                            // A ranged trajectory starts at the exact centre of the shooter's logical cell.
-                            // The unit preview is foot-anchored and therefore must not be used as line origin.
-                            arrowStartPos = projectBattlefieldPoint(arrowStartLogical, gs);
-                        }
-
-                        let arrowEndPos: HoCMath.XY | undefined;
-                        let arrowEndVisual: HoCMath.XY | undefined;
-                        let optimalRangeEdge: RangeTargetEdgeVisual | undefined;
-                        let relayedRangeAim: GridMath.IClosestSideCenter | undefined;
-
-                        if (!isRangeAttackContext && attackFromPos) {
-                            // Pick one of eight stable anchors around the target footprint (four edge
-                            // midpoints + four corners), then project that logical anchor through the same
-                            // transform as the painted grid. This matches the side selected by the pointer.
-                            // Half the target's body on each axis: the blade stops on the edge it is
-                            // actually pointing at, which is a different distance on a rectangle's two axes.
-                            arrowEndPos = projectBattlefieldPoint(
-                                meleeSwordTargetPoint(
-                                    attackFromPos,
-                                    targetUnit.getPosition(),
-                                    gs.getHalfStep() * targetUnit.getFootprintWidth(),
-                                    gs.getHalfStep() * targetUnit.getFootprintHeight(),
-                                ),
-                                gs,
-                            );
-                            arrowEndVisual = arrowEndPos;
-                        } else {
-                            optimalRangeEdge = optimalRangeTargetEdge(
+                        let rangePreview:
+                            | {
+                                  aim: GridMath.IClosestSideCenter;
+                                  edge?: RangeTargetEdgeVisual;
+                                  endLogical: HoCMath.XY;
+                                  throughShot: boolean;
+                                  evaluation: ReturnType<AttackHandler["evaluateRangeAttack"]>;
+                              }
+                            | undefined;
+                        if (isRangeAttackContext) {
+                            const optimalRangeEdge = optimalRangeTargetEdge(
                                 shootableRangeEdges,
-                                arrowStartLogical,
+                                attackFromPos,
                                 // Two-shot attackers may keep an intercepted edge (see rangeTargetEdgeVisuals):
                                 // aim through the screen when no edge reaches the target cleanly. The shot
                                 // itself asks the same question, so the two cannot drift apart.
@@ -17685,7 +17729,7 @@ export class Sandbox extends PixiScene {
                             // The one visible arrow is selected by shot quality, not by which edge strip
                             // the pointer happens to cross: retain the most damage first, then use the
                             // nearest edge-center as a deterministic tie-breaker.
-                            const rangeAim: GridMath.IClosestSideCenter | undefined = optimalRangeEdge
+                            let rangeAim: GridMath.IClosestSideCenter | undefined = optimalRangeEdge
                                 ? {
                                       cell: { ...optimalRangeEdge.cell },
                                       side: optimalRangeEdge.side,
@@ -17695,7 +17739,7 @@ export class Sandbox extends PixiScene {
                                       this.grid.getMatrix(),
                                       gs,
                                       this.sc_mouseWorld,
-                                      arrowStartLogical,
+                                      attackFromPos,
                                       targetUnit.getPosition(),
                                       this.currentActiveUnit.isSmallSize(),
                                       targetUnit.isSmallSize(),
@@ -17704,125 +17748,84 @@ export class Sandbox extends PixiScene {
                                       this.currentActiveUnit.hasAbilityActive("Large Caliber") ||
                                           this.currentActiveUnit.hasAbilityActive("Area Throw"),
                                   );
-                            relayedRangeAim = rangeAim;
-                            arrowEndPos = rangeAim?.position;
-                            arrowEndVisual = rangeAim
-                                ? projectedRangeAttackCellSideCenter(rangeAim.cell, rangeAim.side, gs)
-                                : undefined;
-                        }
 
-                        // Fallback when getClosestSideCenter can't pick a side (e.g. the attacker is
-                        // aligned with the target and the near cell reads blocked). Legacy drew no line
-                        // here; snapping to the target CENTER made the trajectory read center-to-center.
-                        // Aim at the target's NEAR EDGE along the attacker -> target line instead, so it
-                        // stays "center -> the edge we pointed at".
-                        if (!arrowEndPos) {
-                            const targetCell =
-                                GridMath.getCellForPosition(gs, this.sc_mouseWorld) ?? targetUnit.getBaseCell();
-                            const targetCenter = GridMath.getPositionForCell(
-                                targetCell,
-                                gs.getMinX(),
-                                gs.getStep(),
-                                gs.getHalfStep(),
-                            );
-                            const dx = targetCenter.x - arrowStartLogical.x;
-                            const dy = targetCenter.y - arrowStartLogical.y;
-                            const fallbackSide =
-                                Math.abs(dx) >= Math.abs(dy)
-                                    ? dx >= 0
-                                        ? GridMath.RangeAttackCellSide.LEFT
-                                        : GridMath.RangeAttackCellSide.RIGHT
-                                    : dy >= 0
-                                      ? GridMath.RangeAttackCellSide.DOWN
-                                      : GridMath.RangeAttackCellSide.UP;
-                            relayedRangeAim = {
-                                cell: targetCell,
-                                side: fallbackSide,
-                                position: rangeAttackCellSideCenter(targetCell, fallbackSide, gs),
-                            };
-                            arrowEndPos = rangeAttackCellSideCenter(targetCell, fallbackSide, gs);
-                            arrowEndVisual = projectedRangeAttackCellSideCenter(targetCell, fallbackSide, gs);
-                        }
-                        if (isRangeAttackContext && shootableRangeEdges.length === 0) {
-                            // `getClosestSideCenterDetailed` is only a geometric fallback; it must never
-                            // resurrect an aiming rail after the authoritative edge checks proved that no
-                            // ray reaches the hovered creature. Keep the one legitimate exception: a
-                            // standing mountain/barrel on that fallback ray is an actual attack target, and
-                            // the obstacle branch below will shorten the trajectory to that real impact.
-                            const fallbackEvaluation = this.attackHandler.evaluateRangeAttack(
-                                this.unitsHolder.getAllUnits(),
-                                this.currentActiveUnit,
-                                this.currentActiveUnit.getPosition(),
-                                arrowEndPos,
-                                false,
-                                this.sc_isSelection,
-                                this.currentActiveUnit.hasAbilityActive("Large Caliber") ||
-                                    this.currentActiveUnit.hasAbilityActive("Area Throw"),
-                            );
-                            if (!fallbackEvaluation.attackObstacle) {
-                                this.hoverManager.clearAttackVisuals();
-                                this.hoverManager.clearHoverSilhouette();
-                                this.hoverManager.hoverAttackFromCell = undefined;
-                                this.hoverRangeAttackObstacle = undefined;
-                                return;
-                            }
-                        }
-                        if (isRangeAttackContext) {
-                            arrowStartPos = projectBattlefieldPoint(
-                                rangeTrajectoryFootprintExit(
-                                    arrowStartLogical,
-                                    arrowEndPos!,
-                                    gs.getHalfStep() * this.currentActiveUnit.getFootprintWidth(),
-                                    gs.getHalfStep() * this.currentActiveUnit.getFootprintHeight(),
-                                ),
-                                gs,
-                            );
-                            if (optimalRangeEdge) {
-                                // Draw after resolving the footprint exit so the arrow and every casing use
-                                // exactly the same rail. The arrow center/size remain unchanged; the casing
-                                // line now terminates at the first opaque pixel of its fletching.
-                                this.hoverManager.drawRangeTargetEdge(optimalRangeEdge, arrowStartPos);
-                                const cameraScale = this.pixiApp.getCamera().scale;
-                                arrowEndVisual = rangeTargetEdgeTrajectoryEndpoint(
-                                    arrowStartPos,
-                                    optimalRangeEdge.markerCenter,
-                                    optimalRangeEdge.side,
-                                    gs.getCellSize(),
-                                    { x: cameraScale.x, y: cameraScale.y },
-                                    optimalRangeEdge.markerScale,
+                            // Aim at the near edge of the hovered cell when the side resolver finds no aim.
+                            if (!rangeAim) {
+                                const targetCell =
+                                    GridMath.getCellForPosition(gs, this.sc_mouseWorld) ?? targetUnit.getBaseCell();
+                                const targetCenter = GridMath.getPositionForCell(
+                                    targetCell,
+                                    gs.getMinX(),
+                                    gs.getStep(),
+                                    gs.getHalfStep(),
                                 );
+                                const dx = targetCenter.x - attackFromPos.x;
+                                const dy = targetCenter.y - attackFromPos.y;
+                                const fallbackSide =
+                                    Math.abs(dx) >= Math.abs(dy)
+                                        ? dx >= 0
+                                            ? GridMath.RangeAttackCellSide.LEFT
+                                            : GridMath.RangeAttackCellSide.RIGHT
+                                        : dy >= 0
+                                          ? GridMath.RangeAttackCellSide.DOWN
+                                          : GridMath.RangeAttackCellSide.UP;
+                                rangeAim = {
+                                    cell: targetCell,
+                                    side: fallbackSide,
+                                    position: rangeAttackCellSideCenter(targetCell, fallbackSide, gs),
+                                };
                             }
+                            if (shootableRangeEdges.length === 0) {
+                                // With no shootable target edge, draw a trajectory only when this fallback ray
+                                // hits a mountain or barrel. That impact supplies the endpoint below.
+                                const fallbackEvaluation = this.attackHandler.evaluateRangeAttack(
+                                    this.unitsHolder.getAllUnits(),
+                                    this.currentActiveUnit,
+                                    this.currentActiveUnit.getPosition(),
+                                    rangeAim.position,
+                                    false,
+                                    this.sc_isSelection,
+                                    this.currentActiveUnit.hasAbilityActive("Large Caliber") ||
+                                        this.currentActiveUnit.hasAbilityActive("Area Throw"),
+                                );
+                                if (!fallbackEvaluation.attackObstacle) {
+                                    this.hoverManager.clearAttackVisuals();
+                                    this.hoverManager.clearHoverSilhouette();
+                                    this.hoverManager.hoverAttackFromCell = undefined;
+                                    this.hoverRangeAttackObstacle = undefined;
+                                    return;
+                                }
+                            }
+                            // Through Shot reaches the field edge and can hit units past the aimed target.
+                            const throughShot = this.currentActiveUnit.hasAbilityActive("Through Shot");
+                            const endLogical = throughShot
+                                ? GridMath.projectLineToFieldEdge(
+                                      gs,
+                                      attackFromPos.x,
+                                      attackFromPos.y,
+                                      rangeAim.position.x,
+                                      rangeAim.position.y,
+                                  )
+                                : rangeAim.position;
+                            // Outlines, splash cells, damage labels and falloff all use this shot.
+                            rangePreview = {
+                                aim: rangeAim,
+                                edge: optimalRangeEdge,
+                                endLogical,
+                                throughShot,
+                                evaluation: this.attackHandler.evaluateRangeAttack(
+                                    this.unitsHolder.getAllUnits(),
+                                    this.currentActiveUnit,
+                                    attackFromPos,
+                                    endLogical,
+                                    throughShot,
+                                    false,
+                                    this.currentActiveUnit.hasAbilityActive("Large Caliber") ||
+                                        this.currentActiveUnit.hasAbilityActive("Area Throw"),
+                                ),
+                            };
                         }
-                        let finalArrowEndPos = arrowEndPos!;
-                        // Through Shot keeps flying past the aimed target to the field edge, so the
-                        // trajectory line matches every unit it actually hits (parity with legacy).
-                        if (this.currentActiveUnit.hasAbilityActive("Through Shot")) {
-                            finalArrowEndPos = GridMath.projectLineToFieldEdge(
-                                gs,
-                                arrowStartLogical.x,
-                                arrowStartLogical.y,
-                                finalArrowEndPos.x,
-                                finalArrowEndPos.y,
-                            );
-                        }
-                        tVis = this.currentActiveUnit.hasAbilityActive("Through Shot")
-                            ? projectBattlefieldPoint(finalArrowEndPos, gs)
-                            : (arrowEndVisual ?? projectBattlefieldPoint(finalArrowEndPos, gs));
-
-                        // Resolve the ray once, after selecting the arrow's exact aim and firing point.
-                        // Outlines, splash cells, damage labels and falloff must all describe this shot.
-                        const shotEvaluation = isRangeAttackContext
-                            ? this.attackHandler.evaluateRangeAttack(
-                                  this.unitsHolder.getAllUnits(),
-                                  this.currentActiveUnit,
-                                  arrowStartLogical,
-                                  finalArrowEndPos,
-                                  this.currentActiveUnit.hasAbilityActive("Through Shot"),
-                                  false,
-                                  this.currentActiveUnit.hasAbilityActive("Large Caliber") ||
-                                      this.currentActiveUnit.hasAbilityActive("Area Throw"),
-                              )
-                            : undefined;
+                        const shotEvaluation = rangePreview?.evaluation;
                         if (!isRangeAttackContext) {
                             this.hoverManager.addTargetHighlight(targetUnit);
                         } else if (!this.highlightRangeAttackUnits(targetUnit, shotEvaluation)) {
@@ -17833,8 +17836,8 @@ export class Sandbox extends PixiScene {
                             kind: isRangeAttackContext ? PlayAimKind.RANGED : PlayAimKind.MELEE,
                             unitId: this.currentActiveUnit.getId(),
                             targetUnitId: targetUnit.getId(),
-                            cell: isRangeAttackContext ? relayedRangeAim?.cell : targetUnit.getBaseCell(),
-                            targetSide: isRangeAttackContext && relayedRangeAim ? relayedRangeAim.side + 1 : undefined,
+                            cell: rangePreview?.aim.cell ?? targetUnit.getBaseCell(),
+                            targetSide: rangePreview ? rangePreview.aim.side + 1 : undefined,
                             attackFrom: attackFromCell,
                         };
                         if (isRangeAttackContext) this.hoverTargetingCursor = "ranged";
@@ -17944,14 +17947,14 @@ export class Sandbox extends PixiScene {
                         // divisors[0] (the first body on the ray) mispriced it by up to 8x.
                         let rangeAttackDivisors: number[] = [];
                         let rangeAttackGroups: Unit[][] = [];
-                        if (shotEvaluation) {
+                        if (rangePreview) {
                             // Take the divisors the ENGINE resolved for this exact shot rather than the raw
                             // distance band: evaluateRangeAttack folds SMOKE in (a ray that crosses a
                             // smoked cell doubles the divisor, capped at 1/8), so the badge shows 1/2 where
                             // the shot really lands 1/2. Falls back to the pure distance band if the
                             // evaluation produced no divisor (nothing on the ray).
-                            rangeAttackDivisors = shotEvaluation.rangeAttackDivisors;
-                            rangeAttackGroups = shotEvaluation.affectedUnits;
+                            rangeAttackDivisors = rangePreview.evaluation.rangeAttackDivisors;
+                            rangeAttackGroups = rangePreview.evaluation.affectedUnits;
                             // The badge sits on the unit the number is drawn over, so show ITS falloff band.
                             const damageUnitHitIndex = rangeAttackGroups.findIndex((group) =>
                                 group.some((unit) => unit.getId() === damageUnit.getId()),
@@ -17959,7 +17962,10 @@ export class Sandbox extends PixiScene {
                             rangeDivisor =
                                 rangeAttackDivisors[damageUnitHitIndex] ??
                                 rangeAttackDivisors[0] ??
-                                this.attackHandler.getRangeAttackDivisor(this.currentActiveUnit, finalArrowEndPos);
+                                this.attackHandler.getRangeAttackDivisor(
+                                    this.currentActiveUnit,
+                                    rangePreview.endLogical,
+                                );
                         }
 
                         // --- The multiplier chain the ENGINE builds before calling calculateAttackDamage ---
@@ -18615,10 +18621,13 @@ export class Sandbox extends PixiScene {
 
                         // Double Shot can spend both projectiles on barrels before reaching the creature.
                         // Splash attacks instead mark barrels in their impact area, ignoring those along the line.
-                        const obstaclePreview =
-                            isRangeAttackContext && arrowEndPos
-                                ? this.rangedObstaclePreview(this.currentActiveUnit, arrowEndPos, shotEvaluation)
-                                : undefined;
+                        const obstaclePreview = rangePreview
+                            ? this.rangedObstaclePreview(
+                                  this.currentActiveUnit,
+                                  rangePreview.aim.position,
+                                  rangePreview.evaluation,
+                              )
+                            : undefined;
                         const blockedByObstacle = obstaclePreview?.blocker;
                         const projectedObstacleHits = obstaclePreview?.hits ?? [];
 
@@ -18626,20 +18635,34 @@ export class Sandbox extends PixiScene {
                         const blockedVisual = firstImpact
                             ? projectBattlefieldPoint(firstImpact.position, gs)
                             : undefined;
+                        const victim = shotEvaluation?.affectedUnits[0]?.[0] ?? targetUnit;
+                        const rangeStart = rangePreview
+                            ? this.rangedGuideOrigin(
+                                  this.currentActiveUnit,
+                                  firstImpact?.position ?? victim.getPosition(),
+                                  gs,
+                                  firstImpact
+                                      ? this.dungeonVisuals?.getObstacleProjectileImpactPoint?.(firstImpact.position)
+                                      : victim instanceof RenderableUnit
+                                        ? victim.getProjectileImpactPoint(gs)
+                                        : undefined,
+                              )
+                            : undefined;
                         // End at the first projectile impact, even when a second projectile can reach farther.
                         // The engine's blocker still owns click routing and the damage forecast.
-                        const blockedCasingJoint = blockedVisual
-                            ? this.hoverManager.drawRangeTerminalArrowhead(blockedVisual, arrowStartPos)
-                            : undefined;
+                        const blockedCasingJoint =
+                            blockedVisual && rangeStart
+                                ? this.hoverManager.drawRangeTerminalArrowhead(blockedVisual, rangeStart)
+                                : undefined;
                         const blockedSmokeLogical = firstImpact
-                            ? this.resolveSmokeEntryPoint(arrowStartLogical, firstImpact.position)
+                            ? this.resolveSmokeEntryPoint(attackFromPos, firstImpact.position)
                             : undefined;
 
-                        if (blockedByObstacle) {
+                        if (blockedByObstacle && rangeStart) {
                             this.hoverRangeAttackObstacle = blockedByObstacle;
                             this.hoverManager.drawAttackArrow(
-                                arrowStartPos,
-                                blockedCasingJoint ?? tVis,
+                                rangeStart,
+                                blockedCasingJoint ?? blockedVisual ?? rangeStart,
                                 undefined,
                                 blockedSmokeLogical ? projectBattlefieldPoint(blockedSmokeLogical, gs) : undefined,
                             );
@@ -18688,22 +18711,36 @@ export class Sandbox extends PixiScene {
                                       }
                                     : undefined,
                             );
-                            const smokeLogical = firstImpact
-                                ? blockedSmokeLogical
-                                : isRangeAttackContext
-                                  ? this.resolveSmokeEntryPoint(arrowStartLogical, finalArrowEndPos)
-                                  : undefined;
-                            this.hoverManager.drawAttackArrow(
-                                arrowStartPos,
-                                blockedCasingJoint ?? tVis,
-                                undefined,
-                                smokeLogical ? projectBattlefieldPoint(smokeLogical, gs) : undefined,
-                                isRangeAttackContext ? "arrow" : "melee",
-                                true,
-                                !isRangeAttackContext && attackFromPos
-                                    ? meleeSwordFacingAngle(attackFromPos, targetUnit.getPosition())
-                                    : undefined,
-                            );
+                            if (rangePreview && rangeStart) {
+                                const smokeLogical = firstImpact
+                                    ? blockedSmokeLogical
+                                    : this.resolveSmokeEntryPoint(attackFromPos, rangePreview.endLogical);
+                                const { aim, edge, endLogical, throughShot } = rangePreview;
+                                let end = blockedCasingJoint;
+                                if (!end && edge && !throughShot) {
+                                    this.hoverManager.drawRangeTargetEdge(edge, rangeStart);
+                                    const cameraScale = this.pixiApp.getCamera().scale;
+                                    end = rangeTargetEdgeTrajectoryEndpoint(
+                                        rangeStart,
+                                        edge.markerCenter,
+                                        edge.side,
+                                        gs.getCellSize(),
+                                        cameraScale,
+                                        edge.markerScale,
+                                    );
+                                }
+                                end ??= throughShot
+                                    ? projectBattlefieldPoint(endLogical, gs)
+                                    : projectedRangeAttackCellSideCenter(aim.cell, aim.side, gs);
+                                this.hoverManager.drawAttackArrow(
+                                    rangeStart,
+                                    end,
+                                    undefined,
+                                    smokeLogical ? projectBattlefieldPoint(smokeLogical, gs) : undefined,
+                                );
+                            } else {
+                                this.hoverManager.drawMeleeAttackOrigin();
+                            }
                             isAttacking = true;
 
                             // Red-highlight every secondary target the strike will hit — including a
@@ -18977,44 +19014,20 @@ export class Sandbox extends PixiScene {
         this.updateSplitHint(p);
         const fightProps = FightStateManager.getInstance().getFightProperties();
         if (fightProps.hasFightStarted()) {
+            if (this.currentActiveUnit) {
+                this.battlefieldHoverState = {
+                    unit: this.currentActiveUnit,
+                    attackType: this.currentActiveUnit.getAttackTypeSelection(),
+                    spell: this.currentActiveSpell,
+                    spellBookOpen: this.sc_renderSpellBookOverlay,
+                };
+            }
             this.hoverManager.hoverPlacementCell = undefined;
             this.hoverManager.hoverPlacementCellTeam = undefined;
         }
-        // Mirror "cursor is over an attackable enemy" into the scene's hover-info surface so the
-        // HoMM-style attack cursor (themed melee/ranged/magic PNG) only renders while actively aiming
-        // at a valid target. Flag a hover-text refresh so UpdateHoverInfo re-emits this frame.
-        const wasHoveringTarget = this.sc_isHoveringAttackTarget;
-        const previousMeleeCursorDirection = this.sc_meleeCursorDirection;
-        // Mountains are attackable too, and they are not units, so hoverAttackTargetUnit never covers
-        // them: aiming at a destructible centre showed the plain cursor even though the very next click
-        // would chip it. hoverRangeAttackObstacle is the blocked-shot case -- the mountain intercepting a
-        // shot aimed at someone behind it -- which is just as much an attack as aiming at the rock itself.
-        const pointerMeleeAttack = this.resolveUnitMeleeAttack(p);
-        if (pointerMeleeAttack) {
-            // Face the blade from where the body will stand, not from its anchor cell: hover() draws its
-            // arrow from that same footprint centre, and for a multi-cell unit the two are half a cell
-            // apart — enough to flip the cursor the wrong way when the pointer sits between them.
-            const attackFromPosition = this.footprintCenterForAnchor(
-                pointerMeleeAttack.unit,
-                pointerMeleeAttack.attackFrom,
-            );
-            this.sc_meleeCursorDirection = resolveMeleeCursorDirection(attackFromPosition.x, p.x);
-        } else {
-            this.sc_meleeCursorDirection = undefined;
-        }
-        this.sc_isHoveringAttackTarget =
-            !!this.hoverManager.hoverAttackTargetUnit ||
-            !!pointerMeleeAttack ||
-            !!this.hoverRangeAttackObstacle ||
-            this.isHoveringAttackableObstacle(p);
-        if (
-            wasHoveringTarget !== this.sc_isHoveringAttackTarget ||
-            previousMeleeCursorDirection !== this.sc_meleeCursorDirection
-        ) {
-            this.sc_hoverTextUpdateNeeded = true;
-        }
     }
     public override Deselect(_onlyWhenNotStarted = false, _refreshStats = true): void {
+        this.localAim = undefined;
         this.hoverTargetingCursor = undefined;
         this.cancelBarrelPlacement();
         // ESC routes here (HandleEscapeKey -> Deselect); also close the spellbook and drop its
@@ -20745,6 +20758,20 @@ export class Sandbox extends PixiScene {
             ? unit.aimProjectileRelease(painted, target, gs)
             : painted;
     }
+    private rangedGuideOrigin(
+        unit: Unit,
+        facingTarget: HoCMath.XY,
+        gs: GridSettings,
+        contact = projectBattlefieldPoint(facingTarget, gs),
+    ): HoCMath.XY {
+        if (!(unit instanceof RenderableUnit)) return projectBattlefieldPoint(unit.getPosition(), gs);
+        const name = unit.getName();
+        const cannon = name === "Tsar Cannon" && this.creatureAnimationLabEnabled;
+        const authored = usesAuthoredRangedRelease(name) && (name !== "Zena" || unit.hasAbilityActive("Chakram"));
+        const center = cannon ? unit.getVisualCenter(gs) : unit.getProjectileImpactPoint(gs);
+        const state = cannon || authored ? rangedShotAnimation(contact.y - center.y, gs.getCellSize()) : undefined;
+        return unit.getRangedProjectileAimOrigin(contact, facingTarget, gs, state);
+    }
     private canLandRangeAttack(unit: Unit): boolean {
         return (
             this.attackHandler?.canLandRangeAttack(unit, this.grid.getEnemyAggrMatrixByUnitId(unit.getId())) ?? false
@@ -21035,21 +21062,25 @@ export class Sandbox extends PixiScene {
                     shouldRefreshVisibleState = true;
                     break;
                 case "effects_applied": {
-                    const rallied = new Set(
-                        event.applications
-                            .filter(
-                                (entry) =>
-                                    entry.kind === "buff" &&
-                                    entry.name === HoCConstants.TRIUMPHANT_ROAR &&
-                                    !entry.resisted,
-                            )
-                            .map((entry) => entry.unitId),
-                    );
-                    for (const id of rallied) {
+                    // Each recorded application grants one Attack. A multi-kill can rally the same ally several times.
+                    const rallied = new Map<string, number>();
+                    for (const { unitId, kind, name, resisted } of event.applications) {
+                        if (kind !== "buff" || name !== HoCConstants.TRIUMPHANT_ROAR || resisted) continue;
+                        rallied.set(unitId, (rallied.get(unitId) ?? 0) + 1);
+                    }
+                    for (const [id, attackGain] of rallied) {
                         const unit = this.renderableForEffectPop(id);
                         if (!unit || unit.isDead()) continue;
                         unit.flashBuffApplied();
-                        this.combatVisuals?.spawnCommonFlagPop(unit, "triumphant_roar");
+                        this.combatVisuals?.spawnCommonFlagPop(
+                            unit,
+                            "triumphant_roar",
+                            "combat",
+                            undefined,
+                            undefined,
+                            false,
+                            attackGain,
+                        );
                     }
                     if (this.sc_selectedUnitProperties && rallied.has(this.sc_selectedUnitProperties.id)) {
                         this.refreshSelectedUnitCard();
@@ -24207,13 +24238,13 @@ export class Sandbox extends PixiScene {
     private pendingBarrelPlacement?: { team: TeamType; index: number };
     private barrelDragPointerOrigin?: HoCMath.XY;
     private barrelDragPointerMoved = false;
-    private beginStackCountPresentation(): Map<RenderableUnit, number> {
+    private beginStackCountPresentation(fromPresentedCounts = false): Map<RenderableUnit, number> {
         this.shownShieldAbsorbs = new WeakSet();
         this.combatVisuals?.captureHelpingHandPresentation?.();
         const amounts = new Map<RenderableUnit, number>();
         for (const unit of this.unitsHolder.getAllUnits().values()) {
             if (!(unit instanceof RenderableUnit)) continue;
-            const amount = unit.getAmountAlive();
+            const amount = fromPresentedCounts ? unit.getDisplayedAmount() : unit.getAmountAlive();
             amounts.set(unit, amount);
             unit.beginDamagePresentation(amount);
         }
@@ -24376,5 +24407,3 @@ registerScene("Heroes", "Sandbox", Sandbox);
 
 const CHAKRAM_FLIGHTLESS_HOP_MS = 150;
 /** Gap between the blade crescents of one double strike on the same unit. */
-/** Pause between a contact's response (or the unanswered blow) and its Fire Shield burn. */
-const FIRE_SHIELD_REFLECTION_DELAY_MS = 280;
