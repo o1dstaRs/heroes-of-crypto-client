@@ -73,8 +73,18 @@ pub const Cleanse = struct { actor: u8, target: u8, progress: f64 };
 pub const BorrowedBuff = struct { receiver: u8, donor: u8, spell: st.SpellId, laps: f64 };
 pub const RayContact = struct { target: u8, progress: f64 };
 pub const RangedKill = struct { actor: u8, target: u8 };
-pub const MirrorHit = struct { source: u8, target: u8, damage: f64, casualties: f64, lethal: bool };
+pub const ReflectedHit = struct { source: u8, target: u8, damage: f64, casualties: f64, lethal: bool };
 pub const SwordBurn = struct { source: u8, target: u8 };
+pub const LightningHit = struct {
+    source: u8,
+    target: u8,
+    damage: f64,
+    casualties: f64,
+    lethal: bool,
+    shield: ?enum { water, covenant },
+    waterSpentBefore: bool,
+    covenantBefore: bool,
+};
 pub const FuseHit = struct { target: u8, damage: f64, casualties: f64, lethal: bool };
 pub const CapturedFuse = struct { source: u8, hits: std.ArrayList(FuseHit) = .empty };
 
@@ -132,7 +142,9 @@ pub const Strike = struct {
     gaze_start: usize,
     gravechain_start: usize,
     mirror_start: usize,
+    fire_shield_start: usize,
     sword_start: usize,
+    lightning_start: usize,
     end: ?*const Snapshot = null,
 };
 
@@ -147,8 +159,10 @@ pub const Capture = struct {
     incomplete: bool = false,
     fuses: std.ArrayList(CapturedFuse) = .empty,
     gravechains: std.ArrayList(Gravechain) = .empty,
-    mirror_hits: std.ArrayList(MirrorHit) = .empty,
+    mirror_hits: std.ArrayList(ReflectedHit) = .empty,
+    fire_shield_hits: std.ArrayList(ReflectedHit) = .empty,
     sword_burns: std.ArrayList(SwordBurn) = .empty,
+    lightning_hits: std.ArrayList(LightningHit) = .empty,
 
     pub fn init(state: *const st.State, allocator: std.mem.Allocator) Capture {
         return .{ .state = state, .boundaries = std.heap.ArenaAllocator.init(allocator) };
@@ -160,7 +174,9 @@ pub const Capture = struct {
         self.fuses = .empty;
         self.gravechains = .empty;
         self.mirror_hits = .empty;
+        self.fire_shield_hits = .empty;
         self.sword_burns = .empty;
+        self.lightning_hits = .empty;
         _ = self.boundaries.reset(.retain_capacity);
     }
 
@@ -204,7 +220,9 @@ pub fn begin(state: *const st.State, kind: Kind, aim: Aim) void {
         .gaze_start = gaze.pending(state).len,
         .gravechain_start = capture.gravechains.items.len,
         .mirror_start = capture.mirror_hits.items.len,
+        .fire_shield_start = capture.fire_shield_hits.items.len,
         .sword_start = capture.sword_burns.items.len,
+        .lightning_start = capture.lightning_hits.items.len,
     };
     capture.count += 1;
 }
@@ -235,6 +253,15 @@ pub fn miss(state: *const st.State, actor: u8, target: u8) void {
     if (strike.miss_count == strike.misses.len) return;
     strike.misses[strike.miss_count] = .{ .actor = state.units[actor].uid, .target = state.units[target].uid };
     strike.miss_count += 1;
+}
+
+/// The web presents the spin's own verdict for the chosen target, or the attacker on a reply.
+pub fn spinMiss(state: *const st.State, actor: u8, target: u8, is_attack: bool) void {
+    const capture = captureFor(state) orelse return;
+    if (capture.count == 0) return;
+    const strike = &capture.strikes[capture.count - 1];
+    const primary: ?u8 = if (is_attack) strike.target else if (strike.reply) |response| response.target else null;
+    if (primary == state.units[target].uid) miss(state, actor, target);
 }
 
 pub fn cleanse(state: *const st.State, actor: u8, target: u8, progress: f64) void {
@@ -297,6 +324,49 @@ pub fn recordMirrorHit(state: *const st.State, source: u8, target: u8, damage: f
 pub fn recordSwordBurn(state: *const st.State, source: u8, target: u8) void {
     const capture = captureFor(state) orelse return;
     capture.sword_burns.append(capture.boundaries.allocator(), .{ .source = source, .target = target }) catch return;
+}
+
+pub fn applyFireShieldDamage(state: *st.State, source: u8, target: u8, damage: f64) f64 {
+    const capture = captureFor(state) orelse return engine.applyDamageFrom(state, target, damage, 0, false, st.Element.FIRE, source);
+    const victim = &state.units[target];
+    const hp = engine.cumulativeHp(victim);
+    const amount = victim.amount_alive;
+    const dealt = engine.applyDamageFrom(state, target, damage, 0, false, st.Element.FIRE, source);
+    if (dealt > 0) capture.fire_shield_hits.append(capture.boundaries.allocator(), .{
+        .source = state.units[source].uid,
+        .target = victim.uid,
+        .damage = hp - engine.cumulativeHp(victim),
+        .casualties = amount - victim.amount_alive,
+        .lethal = victim.isDead(),
+    }) catch {};
+    return dealt;
+}
+
+pub fn applyLightningDamage(state: *st.State, source: u8, target: u8, damage: f64) f64 {
+    const capture = captureFor(state) orelse return engine.applyDamageFrom(state, target, damage, 0, false, st.Element.UNSET, null);
+    const victim = &state.units[target];
+    const hp = engine.cumulativeHp(victim);
+    const amount = victim.amount_alive;
+    const water = victim.buffs.get(.water_shield) != null;
+    const water_spent = victim.water_shield_spent;
+    const covenant = victim.buffs.get(.ember_covenant_blessing) != null;
+    const dealt = engine.applyDamageFrom(state, target, damage, 0, false, st.Element.UNSET, null);
+    capture.lightning_hits.append(capture.boundaries.allocator(), .{
+        .source = state.units[source].uid,
+        .target = victim.uid,
+        .damage = @max(0, hp - engine.cumulativeHp(victim)),
+        .casualties = @max(0, amount - victim.amount_alive),
+        .lethal = victim.isDead(),
+        .shield = if (covenant and victim.buffs.get(.ember_covenant_blessing) == null)
+            .covenant
+        else if (water and victim.buffs.get(.water_shield) == null)
+            .water
+        else
+            null,
+        .waterSpentBefore = water_spent,
+        .covenantBefore = covenant,
+    }) catch {};
+    return dealt;
 }
 
 pub fn beginFuse(state: *const st.State, source: u8) ?*CapturedFuse {

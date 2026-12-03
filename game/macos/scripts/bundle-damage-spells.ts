@@ -4,15 +4,28 @@ import { join } from "node:path";
 import { resolveAnimationsOutputLocation } from "../../core/src/assetLocations";
 import { animationAtlases } from "../../core/src/generated/animation_atlases";
 import { ICE_RELIEF_SAMPLE_RADIUS, ICE_STATUE_MATERIAL } from "../../core/src/scenes/iceStatueMaterial";
+import { SLASH_DROP_LIFE } from "../../core/src/scenes/sandbox/BloodImpactVfx";
+import { BRUTALITY_ANATOMY } from "../../core/src/scenes/sandbox/brutality_anatomy";
+import { FIRE_SHIELD_REFLECTION_DELAY_MS } from "../../core/src/scenes/sandbox/fireShieldCasters";
 import { ICE_FRACTURE_SECONDS, ICE_SHATTER_SECONDS } from "../../core/src/scenes/sandbox/IceShatter";
-import { FIRE_WALL_AFTERBURN_SEC } from "../../core/src/scenes/sandbox/FireWallCrossingEffect";
+import { PIERCING_SPEAR_IMPACT_MS } from "../../core/src/scenes/sandbox/PiercingSpearImpact";
+import { FIRE_BURN_MAX_SECONDS, FIRE_WALL_AFTERBURN_SEC } from "../../core/src/scenes/sandbox/FireWallCrossingEffect";
 import { FIRE_RING_LIFE_MS, METEOR_FALL_MS, METEOR_IMPACT_MS } from "../../core/src/scenes/sandbox/SpellFireSprites";
 import {
     FIREFORGED_SWORD_BURN_MS,
     FIRE_STRIKE_BURN_MS,
     FIRE_STRIKE_EXPLOSION_SPEED,
 } from "../../core/src/scenes/sandbox/SpellFireParticles";
-import { LIGHTNING_LEAD_MS, LIGHTNING_LIFE_MS } from "../../core/src/scenes/sandbox/ThunderbirdLightningTiming";
+import {
+    LIGHTNING_JUMP_MS,
+    LIGHTNING_LEAD_MS,
+    LIGHTNING_LIFE_MS,
+} from "../../core/src/scenes/sandbox/ThunderbirdLightningTiming";
+import {
+    brutalityCut,
+    ZENA_BRUTALITY_LIFE,
+    ZENA_BRUTALITY_PLAYBACK_SPEED,
+} from "../../core/src/scenes/sandbox/ZenaBrutalityVfx";
 import {
     FIREBALL_FLIGHT,
     FIRE_SPELL_PLAYBACK_SPEED,
@@ -57,13 +70,24 @@ writeFileSync(
         ballFlight: FIREBALL_FLIGHT,
         strikeBurn: FIRE_STRIKE_BURN_MS / FIRE_STRIKE_EXPLOSION_SPEED,
         swordBurn: FIREFORGED_SWORD_BURN_MS,
+        fireShieldDelay: FIRE_SHIELD_REFLECTION_DELAY_MS / 1000,
+        fireShieldBurn: FIRE_BURN_MAX_SECONDS,
+        piercingSpearImpact: PIERCING_SPEAR_IMPACT_MS,
         ringLife: FIRE_RING_LIFE_MS,
         meteorLife: METEOR_FALL_MS + METEOR_IMPACT_MS,
         lightningLead: LIGHTNING_LEAD_MS,
+        lightningJump: LIGHTNING_JUMP_MS,
         lightningLife: LIGHTNING_LIFE_MS,
         fireWallAfterburn: FIRE_WALL_AFTERBURN_SEC,
         iceFracture: ICE_FRACTURE_SECONDS,
         iceShatter: ICE_SHATTER_SECONDS,
+        chakramWoundLife: SLASH_DROP_LIFE,
+        zenaBrutality: {
+            life: ZENA_BRUTALITY_LIFE,
+            // A 60 Hz browser simulation tick advances the effect by 1/240 s.
+            agePerSecond: ZENA_BRUTALITY_PLAYBACK_SPEED / 4,
+            cuts: Object.fromEntries(Object.keys(BRUTALITY_ANATOMY).map((name) => [name, brutalityCut(name)])),
+        },
     }),
 );
 

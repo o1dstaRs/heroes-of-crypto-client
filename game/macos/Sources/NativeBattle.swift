@@ -58,6 +58,11 @@ enum BattlefieldMap: Int, CaseIterable, Decodable {
 }
 
 struct Stack: Decodable, Equatable, Identifiable {
+    struct HelpingHand: Decodable, Equatable {
+        let caster: Int
+        let penalty: Int
+    }
+
     let id: Int
     let name: String
     let team: Team
@@ -90,10 +95,13 @@ struct Stack: Decodable, Equatable, Identifiable {
     let book: [StackSpell]
     let statuses: [StackStatus]
     var auras: [BattleAura]? = nil
+    var helpingHand: HelpingHand? = nil
     let cells: [Cell]
 
     var cumulativeHealth: Double { amount > 0 ? Double(amount - 1) * maxHP + max(0, hp) : 0 }
     var hasWaterShield: Bool { statuses.contains { $0.kind == .buff && $0.name == "Water Shield" } }
+    var isHidden: Bool { statuses.contains { $0.kind == .buff && $0.name == "Hidden" && $0.laps > 0 } }
+    var isParalyzed: Bool { statuses.contains { $0.kind != .buff && $0.name == "Paralysis" && $0.laps > 0 } }
     var hasEmberCovenant: Bool {
         statuses.contains { $0.kind == .buff && $0.name == "Ember Covenant Blessing" && $0.laps > 0 }
     }
@@ -120,6 +128,7 @@ struct Stack: Decodable, Equatable, Identifiable {
         case damageMin = "damage_min"
         case damageMax = "damage_max"
         case stackPower = "stack_power"
+        case helpingHand = "helping_hand"
     }
 }
 
@@ -208,7 +217,7 @@ enum MomentKind: String, Decodable {
     case endTurn = "end_turn"
 }
 
-enum ShotSide: Int32, Decodable {
+enum ShotSide: Int32, Decodable, CaseIterable {
     case left, right, down, up
 
     func point(on cell: Cell) -> CGPoint {
@@ -221,6 +230,13 @@ enum ShotSide: Int32, Decodable {
         case .up: CGPoint(x: x + 0.5, y: y + 1)
         }
     }
+}
+
+struct BattleInspectedRangeCell: Decodable, Equatable {
+    let cell: Cell
+    let sides: UInt8
+
+    func exposes(_ side: ShotSide) -> Bool { sides & (1 << side.rawValue) != 0 }
 }
 
 struct BattleAttackAngle: Decodable, Equatable {
@@ -409,6 +425,7 @@ struct Moment: Decodable, Equatable {
         let name: String
         var borrowedFrom: Int? = nil
         var laps: Double? = nil
+        var attackGain: Double? = nil
     }
 
     struct Miss: Decodable, Equatable {
@@ -467,9 +484,11 @@ struct Moment: Decodable, Equatable {
     var spellArea: [Cell]? = nil
     var crossedFire: [Cell]? = nil
     var mirrorSources: [Int]? = nil
-    var mirrorHits: [MirrorHit]? = nil
+    var mirrorHits: [ReflectedHit]? = nil
+    var fireShieldHits: [ReflectedHit]? = nil
     var swordBurns: [SwordBurn]? = nil
-    struct MirrorHit: Decodable, Equatable {
+    var lightningHits: [LightningHit]? = nil
+    struct ReflectedHit: Decodable, Equatable {
         let source, target: Int
         let damage: Double
         let casualties: Int
@@ -478,6 +497,17 @@ struct Moment: Decodable, Equatable {
 
     struct SwordBurn: Decodable, Equatable {
         let source, target: Int
+    }
+
+    struct LightningHit: Decodable, Equatable {
+        enum Shield: String, Decodable { case water, covenant }
+
+        let source, target: Int
+        let damage: Double
+        let casualties: Int
+        let lethal: Bool
+        let shield: Shield?
+        let waterSpentBefore, covenantBefore: Bool
     }
 
     var counterattack: Counterattack? = nil
@@ -541,6 +571,7 @@ struct BattleView: Decodable, Equatable {
     let lava: [Cell]
     let obstacleTargets: [Cell]
     let canWait: Bool
+    var timeDenied: Bool? = nil
     let spells: [BattleSpell]
     let preparedSpell: Int32?
     let spellCells: [Cell]
@@ -577,6 +608,7 @@ struct BattleView: Decodable, Equatable {
     func actionHint(at cell: Cell, target: Stack?, canAttackHere: Bool, locale: Locale = Locale(identifier: "en")) -> String? {
         guard playerTurn, preparedSpell == nil, let actor = activeStack, !canAttackHere else { return nil }
         let enemy = target.flatMap { $0.team == actor.team ? nil : $0 }
+        if enemy?.isHidden == true { return GameLocalization.text("Hidden", locale: locale) }
         if let enemy, enemy.id == terrifyingGazeTarget {
             return GameLocalization.format("Terrifying Gaze — can't attack %@", locale: locale,
                                            GameLocalization.text(enemy.name, locale: locale))
@@ -585,11 +617,13 @@ struct BattleView: Decodable, Equatable {
         if let aggrTarget, enemy?.id != aggrTarget,
            enemy != nil || stones.contains(cell) || canAimThrough == true || aimingArea,
            let source = stacks.first(where: { $0.id == aggrTarget }) {
+            if source.isHidden && source.team != actor.team {
+                return GameLocalization.text("Aggr — must attack the unit that provoked it", locale: locale)
+            }
             return GameLocalization.format("Aggr — must attack %@", locale: locale,
                                            GameLocalization.text(source.name, locale: locale))
         }
-        if target?.id != actor.id && actor.immobilized &&
-            actor.statuses.contains(where: { $0.name == "Paralysis" && $0.laps > 0 }) {
+        if target?.id != actor.id && actor.immobilized && actor.isParalyzed {
             return GameLocalization.text("Paralyzed — can't move", locale: locale)
         }
         return nil
@@ -714,6 +748,19 @@ final class NativeBattle: @unchecked Sendable {
             return buffer
         }
         return try? JSONDecoder().decode(BattleThroughAim.self, from: data)
+    }
+    func inspectRange(shooter: Int, revision: Int) -> [BattleInspectedRangeCell] {
+        guard let id = UInt8(exactly: shooter), let revision = UInt32(exactly: revision) else { return [] }
+        let data = lock.withLock {
+            var buffer = Data(count: 16 * 1024)
+            let length = buffer.withUnsafeMutableBytes { bytes in
+                hoc_macos_inspect_range(handle, id, revision, bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count)
+            }
+            guard length > 0, length <= buffer.count else { return Data() }
+            buffer.count = length
+            return buffer
+        }
+        return (try? JSONDecoder().decode([BattleInspectedRangeCell].self, from: data)) ?? []
     }
     func fireThrough(_ point: CGPoint) -> Bool {
         lock.withLock { hoc_macos_fire_through(handle, point.x, point.y) }

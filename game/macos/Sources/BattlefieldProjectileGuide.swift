@@ -46,7 +46,7 @@ struct BattlefieldProjectileGuide: View {
         let headWidth = min(length * 0.6, 56 * 1.35 * 0.8 * 0.7 * 0.9 * 1.15 * 1.15 * 1.2 * 1.07 * scale * rowScale)
         let tailWidth = min(length * 0.6, 74.24 * 0.8 * 0.7 * 1.1 * 0.85 * 0.85 * 1.2 * 1.15 * scale)
         let socket = length - headWidth * 0.43
-        let start = tailWidth * 0.12
+        let start: CGFloat = 0
         let end = max(start, socket + 16 * scale)
         var shaft = context
         shaft.clip(to: Path(CGRect(x: start, y: -cellSize, width: end - start, height: cellSize * 2)))
@@ -56,7 +56,7 @@ struct BattlefieldProjectileGuide: View {
         for center in stride(from: phase - spacing, to: end + casingWidth, by: spacing) {
             draw(casing, at: center, width: casingWidth, anchorX: 0.5, anchorY: 26 / 54, in: shaft)
         }
-        draw(tail, at: 0, width: tailWidth, anchorX: 0.66, anchorY: 91.5 / 176, in: context)
+        draw(tail, at: 0, width: tailWidth, anchorX: 0.78, anchorY: 91.5 / 176, in: context)
         draw(head, at: length, width: headWidth, anchorX: 0.66, anchorY: 144.5 / 260, in: context)
 
         let travel = max(1, socket - start)

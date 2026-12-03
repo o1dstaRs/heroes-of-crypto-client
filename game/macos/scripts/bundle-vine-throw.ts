@@ -2,7 +2,12 @@ import { copyFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { VINE_BARK_MATERIAL, VINE_PARTICLE_MATERIAL } from "../../core/src/scenes/sandbox/VineMaterialShader";
-import { vineThrowGrowthSeconds, VINE_THROW_AIM, VINE_THROW_WINDUP_MS } from "../../core/src/settings/vineThrowTiming";
+import {
+    VINE_LAYER_TIME_SCALE,
+    VINE_THROW_AIM,
+    VINE_THROW_WINDUP_MS,
+    vineThrowGrowthSeconds,
+} from "../../core/src/settings/vineThrowTiming";
 
 const output = process.argv[2];
 if (!output) throw new Error("Pass the app's Resources directory.");
@@ -32,8 +37,8 @@ await Promise.all([
         join(output, "vine-throw.json"),
         JSON.stringify({
             windup: VINE_THROW_WINDUP_MS / 1000,
-            growthBase: vineThrowGrowthSeconds(0),
-            growthPerCell: vineThrowGrowthSeconds(1) - vineThrowGrowthSeconds(0),
+            growthBase: vineThrowGrowthSeconds(0) / VINE_LAYER_TIME_SCALE,
+            growthPerCell: (vineThrowGrowthSeconds(1) - vineThrowGrowthSeconds(0)) / VINE_LAYER_TIME_SCALE,
             aim: VINE_THROW_AIM,
         }),
     ),

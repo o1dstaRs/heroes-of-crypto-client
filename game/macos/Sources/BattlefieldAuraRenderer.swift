@@ -1,10 +1,18 @@
 import CoreGraphics
 import Foundation
 import Metal
+import Observation
 
 /// Draw premultiplied aura meshes at the canvas's pixel density so their soft edges and dust stay sharp.
 @MainActor
 final class BattlefieldAuraRenderer {
+    @Observable
+    final class StillFrames {
+        var revision = 0
+    }
+
+    static let stillFrames = StillFrames()
+
     struct Vertex {
         let position: SIMD2<Float>
         let uv: SIMD2<Float>
@@ -27,6 +35,11 @@ final class BattlefieldAuraRenderer {
         let mesh: Mesh
         let layers: [Layer]
         var uniforms: [SIMD4<Float>]? = nil
+    }
+
+    // Callers keep the output textures reserved until this readback completes.
+    private struct Readback: @unchecked Sendable {
+        let texture: MTLTexture
     }
 
     static let gpu: (device: MTLDevice, queue: MTLCommandQueue)? = {
@@ -77,9 +90,8 @@ final class BattlefieldAuraRenderer {
         color.destinationAlphaBlendFactor = .oneMinusSourceAlpha
     }
 
-    static func fieldVertices(area: CGRect, visible: CGRect, projection: BattlefieldProjection) -> [Vertex] {
-        // The web's 16 × 16 mesh keeps its full-field UVs even at a clipped board edge.
-        let steps = 16
+    static func fieldVertices(area: CGRect, visible: CGRect, projection: BattlefieldProjection, steps: Int = 16) -> [Vertex] {
+        // Retain full-field UVs at a clipped board edge.
         let rowWidth = steps + 1
         let plane = (0...steps).flatMap { row in
             (0...steps).map { column in
@@ -148,22 +160,47 @@ final class BattlefieldAuraRenderer {
             let p = (vertex.position - origin) / size
             return Vertex(position: SIMD2(p.x * 2 - 1, 1 - p.y * 2), uv: vertex.uv)
         }
-        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm,
-                                                                   width: Int(ceil(bounds.width * scale)),
-                                                                   height: Int(ceil(bounds.height * scale)),
-                                                                   mipmapped: false)
-        descriptor.usage = .renderTarget
-        descriptor.storageMode = device.hasUnifiedMemory ? .shared : .managed
         guard let buffer = device.makeBuffer(bytes: normalized, length: normalized.count * MemoryLayout<Vertex>.stride),
-              let output = device.makeTexture(descriptor: descriptor) else { return nil }
+              let output = makeOutput(width: Int(ceil(bounds.width * scale)),
+                                      height: Int(ceil(bounds.height * scale))) else { return nil }
         return Mesh(bounds: bounds, count: normalized.count, vertices: buffer, output: output)
     }
 
-    func image(_ mesh: Mesh, layers: [Range<Int>], uniforms: SIMD4<Float>, direction: Float = 0) -> CGImage? {
+    func separateOutput(for mesh: Mesh) -> Mesh? {
+        guard let output = makeOutput(width: mesh.output.width, height: mesh.output.height) else { return nil }
+        return Mesh(bounds: mesh.bounds, count: mesh.count, vertices: mesh.vertices, output: output)
+    }
+
+    private func makeOutput(width: Int, height: Int) -> MTLTexture? {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: width, height: height,
+                                                                  mipmapped: false)
+        descriptor.usage = .renderTarget
+        descriptor.storageMode = device.hasUnifiedMemory ? .shared : .managed
+        return device.makeTexture(descriptor: descriptor)
+    }
+
+    func completedImage(_ mesh: Mesh, layers: [Range<Int>], uniforms: SIMD4<Float>, direction: Float) async -> CGImage? {
         let passes = layers.prefix(materials.count).enumerated().map {
             Layer(material: $0.offset, vertices: $0.element, parameter: direction)
         }
-        return images([Target(mesh: mesh, layers: passes)], uniforms: [uniforms])?.first
+        let target = Target(mesh: mesh, layers: passes)
+        return await completedImages([target], uniforms: [uniforms])?.first
+    }
+
+    func completedImages(_ targets: [Target], uniforms: [SIMD4<Float>], texture: MTLTexture? = nil) async -> [CGImage]? {
+        guard let command = command(for: targets, uniforms: uniforms, texture: texture) else { return nil }
+        let outputs = targets.map { Readback(texture: $0.mesh.output) }
+        return await withCheckedContinuation { continuation in
+            command.addCompletedHandler { @Sendable completed in
+                guard completed.status == .completed else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                let images = outputs.compactMap { Self.read($0.texture) }
+                continuation.resume(returning: images.count == outputs.count ? images : nil)
+            }
+            command.commit()
+        }
     }
 
     func volumeTexture(bytes: Data, size: Int) -> MTLTexture? {
@@ -185,15 +222,7 @@ final class BattlefieldAuraRenderer {
     }
 
     func images(_ targets: [Target], uniforms: [SIMD4<Float>] = [], texture: MTLTexture? = nil) -> [CGImage]? {
-        guard let command = queue.makeCommandBuffer() else { return nil }
-        for target in targets {
-            guard encode(target, in: command, uniforms: target.uniforms ?? uniforms, texture: texture) else { return nil }
-        }
-        if !device.hasUnifiedMemory {
-            guard let sync = command.makeBlitCommandEncoder() else { return nil }
-            for target in targets { sync.synchronize(resource: target.mesh.output) }
-            sync.endEncoding()
-        }
+        guard let command = command(for: targets, uniforms: uniforms, texture: texture) else { return nil }
         command.commit()
         command.waitUntilCompleted()
         guard command.status == .completed else { return nil }
@@ -203,6 +232,19 @@ final class BattlefieldAuraRenderer {
             frames.append(frame)
         }
         return frames
+    }
+
+    private func command(for targets: [Target], uniforms: [SIMD4<Float>], texture: MTLTexture?) -> MTLCommandBuffer? {
+        guard let command = queue.makeCommandBuffer() else { return nil }
+        for target in targets {
+            guard encode(target, in: command, uniforms: target.uniforms ?? uniforms, texture: texture) else { return nil }
+        }
+        if !device.hasUnifiedMemory {
+            guard let sync = command.makeBlitCommandEncoder() else { return nil }
+            for target in targets { sync.synchronize(resource: target.mesh.output) }
+            sync.endEncoding()
+        }
+        return command
     }
 
     private func encode(_ target: Target, in command: MTLCommandBuffer, uniforms: [SIMD4<Float>],
@@ -227,7 +269,7 @@ final class BattlefieldAuraRenderer {
         return true
     }
 
-    static func read(_ texture: MTLTexture) -> CGImage? {
+    nonisolated static func read(_ texture: MTLTexture) -> CGImage? {
         let width = texture.width
         let height = texture.height
         let rowBytes = width * 4

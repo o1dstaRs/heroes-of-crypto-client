@@ -24,7 +24,8 @@ struct BattleVineRules: Decodable, Sendable {
     static var windupSeconds: TimeInterval { bundled?.windup ?? 0.376 }
     static func growthSeconds(_ cells: Int) -> TimeInterval {
         if let rules = bundled { return rules.growthBase + Double(cells) * rules.growthPerCell }
-        return (0.22 + Double(cells) * 0.065) / (1.4 * 1.5)
+        // Native playback schedules contact in wall time. The web spends four wall seconds per VineLayer second.
+        return (0.22 + Double(cells) * 0.065) / (1.4 * 1.5 * 0.25)
     }
 }
 

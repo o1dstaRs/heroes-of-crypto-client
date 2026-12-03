@@ -2,7 +2,10 @@
 // These classes cover the display operations used by those modules and have no browser or GPU dependencies.
 type Transform = [number, number, number, number, number, number];
 type Paint = { color?: number; alpha?: number; width?: number };
-type Shape = { kind: "points"; points: number[] } | { kind: "circle"; x: number; y: number; radius: number };
+type Shape =
+    | { kind: "points"; points: number[] }
+    | { kind: "circle"; x: number; y: number; radius: number }
+    | { kind: "ellipse"; x: number; y: number; rx: number; ry: number };
 
 function concatenate([a, b, c, d, x, y]: Transform, [e, f, g, h, u, v]: Transform): Transform {
     return [a * e + c * f, b * e + d * f, a * g + c * h, b * g + d * h, a * u + c * v + x, b * u + d * v + y];
@@ -163,6 +166,11 @@ export class GraphicsContext {
         return this;
     }
 
+    ellipse(x: number, y: number, rx: number, ry: number): this {
+        this.shape = { kind: "ellipse", x, y, rx, ry };
+        return this;
+    }
+
     star(x: number, y: number, points: number, radius: number, inner: number): this {
         const outline: number[] = [];
         for (let i = 0; i < points * 2; i++) {
@@ -209,6 +217,12 @@ export class Graphics extends Container {
         if (this.shape.kind === "points") this.shape.points.push(x, y);
         return this;
     }
+    closePath(): this {
+        if (this.shape.kind === "points" && this.shape.points.length >= 2) {
+            this.shape.points.push(this.shape.points[0], this.shape.points[1]);
+        }
+        return this;
+    }
     poly(points: number[]): this {
         this.shape = { kind: "points", points };
         return this;
@@ -217,11 +231,17 @@ export class Graphics extends Container {
         this.shape = { kind: "circle", x, y, radius };
         return this;
     }
+    ellipse(x: number, y: number, rx: number, ry: number): this {
+        this.shape = { kind: "ellipse", x, y, rx, ry };
+        return this;
+    }
     fill(paint: Paint | number): this {
         return this.stroke(typeof paint === "number" ? { color: paint } : paint);
     }
     stroke(paint: Paint): this {
         if (this.shape.kind === "circle") this.context.circle(this.shape.x, this.shape.y, this.shape.radius);
+        else if (this.shape.kind === "ellipse")
+            this.context.ellipse(this.shape.x, this.shape.y, this.shape.rx, this.shape.ry);
         else this.context.poly(this.shape.points);
         this.context.stroke(paint);
         return this;
@@ -247,7 +267,7 @@ export class Filter {
 export class Matrix {}
 export const GlProgram = { from: () => null };
 
-// Each command has a shared transform and paint followed by a sprite, path, or circle. Layer
+// Each command has a shared transform and paint followed by a sprite, path, circle, or ellipse. Layer
 // packets retain Pixi depth so the native wall flames can interleave with creature sprites.
 export function recordLayer(layer: Container, world: Transform = [1, 0, 0, -1, 0, 0]): Float32Array {
     const list: number[] = [];
@@ -274,9 +294,12 @@ export function recordLayer(layer: Container, world: Transform = [1, 0, 0, -1, 0
             );
         } else if (node instanceof Graphics) {
             for (const { shape, paint } of node.context.shapes) {
-                const header = [alpha * (paint.alpha ?? 1), add, paint.color ?? 0xffffff, blur, ...matrix];
-                if (shape.kind === "circle") list.push(2, ...header, shape.x, shape.y, shape.radius);
-                else list.push(1, ...header, paint.width ?? 0, shape.points.length, ...shape.points);
+                const header = [alpha * (paint.alpha ?? 1), add, paint.color ?? 0xffffff, blur];
+                if (shape.kind === "circle") list.push(2, ...header, ...matrix, shape.x, shape.y, shape.radius);
+                else if (shape.kind === "ellipse") {
+                    if (shape.rx <= 0 || shape.ry <= 0) continue;
+                    list.push(3, ...header, ...matrix, shape.x, shape.y, shape.rx, shape.ry, paint.width ?? 0);
+                } else list.push(1, ...header, ...matrix, paint.width ?? 0, shape.points.length, ...shape.points);
             }
         }
         const children = node.sortableChildren

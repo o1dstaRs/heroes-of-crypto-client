@@ -11,6 +11,8 @@ final class SkirmishModel {
     var effectsEnabled: Bool { audio.level(for: .effects).audible }
     private(set) var log: [String] = []
     private(set) var inspected: Int?
+    private(set) var pinnedStackID: Int?
+    private(set) var inspectedRange: [BattleInspectedRangeCell] = []
     private(set) var playback = BattlePlayback()
     private(set) var isAnimating = false
     private(set) var sidebarPlayback: SidebarPlayback?
@@ -35,6 +37,7 @@ final class SkirmishModel {
     @ObservationIgnored private var loadoutEngine: SandboxLoadoutEngine?
     @ObservationIgnored private var opening: [SandboxStack] = []
     @ObservationIgnored private var engine: NativeBattle?
+    @ObservationIgnored private var rangeInspectionTask: Task<Void, Never>?
     @ObservationIgnored private var opponentTask: Task<Void, Never>?
     @ObservationIgnored private var appliedAutoplay = false
     @ObservationIgnored private var barrelSeed: UInt32?
@@ -140,6 +143,7 @@ final class SkirmishModel {
         sidebarPlayback = nil
         sound.stopMovement()
         clearFightRecording()
+        clearPinnedInspection()
         engine = nil
         resetTurnClock()
         autoplay = false
@@ -198,6 +202,7 @@ final class SkirmishModel {
         prepareRosterPreview(for: creature)
         pendingCreature = pendingCreature?.id == creature.id ? nil : creature
         if pendingCreature != nil {
+            clearPinnedInspection()
             inspected = nil
             CreatureAnimation.prewarm(creature.name, action: .idle)
         }
@@ -335,6 +340,7 @@ final class SkirmishModel {
         isReplaying = true
         finalLog = log
         log = recordedLog[first.revision] ?? []
+        clearPinnedInspection()
         inspected = nil
         battle = first
         playback = BattlePlayback()
@@ -432,6 +438,39 @@ final class SkirmishModel {
 
     func duplicateSelectedStack(split: Int? = nil) {
         guard let battle, let index = editingIndex, let definition = catalogue.first(where: { $0.id == opening[index].creature }) else { return }
+        let copy = opening[index]
+        if let split, split < 1 || split >= copy.amount { return }
+        guard let anchor = setup?.availableAnchors(for: copy.footprint ?? definition.footprint,
+                                                   team: copy.team, on: battle, zone: teamPreview[copy.team]?.cells).first else {
+            problem = "There’s no room for another stack in \(copy.team.title)’s deployment zone."
+            return
+        }
+        duplicateStack(at: index, split: split, to: anchor, select: true)
+    }
+
+    private func stackSplitAnchors(_ stack: Stack, in battle: BattleView) -> Set<Cell> {
+        guard let setup, !battle.started, !isAnimating, stack.amount > 1,
+              battle.stacks.contains(where: { $0.id == stack.id }) else { return [] }
+        let available = setup.rosterPlacements(for: stack.footprint, on: battle, deployment: teamPreview)
+        return Set(available.anchors.compactMap { $0.value == stack.team ? $0.key : nil })
+    }
+
+    func beginStackSplit(_ stack: Stack) -> Set<Cell> {
+        guard let battle else { return [] }
+        let anchors = stackSplitAnchors(stack, in: battle)
+        guard !anchors.isEmpty else { return [] }
+        cancelSelection()
+        inspected = stack.id
+        return anchors
+    }
+
+    func splitStack(_ id: Int, amount: Int, at anchor: Cell) {
+        guard let battle, let index = battle.stacks.firstIndex(where: { $0.id == id }), opening.indices.contains(index),
+              stackSplitAnchors(battle.stacks[index], in: battle).contains(anchor) else { return }
+        duplicateStack(at: index, split: amount, to: anchor, select: false)
+    }
+
+    private func duplicateStack(at index: Int, split: Int?, to anchor: Cell, select: Bool) {
         var next = opening
         var copy = next[index]
         if let split {
@@ -439,15 +478,14 @@ final class SkirmishModel {
             next[index].amount -= split
             copy.amount = split
         }
-        guard let anchor = setup?.availableAnchors(for: copy.footprint ?? definition.footprint,
-                                                   team: copy.team, on: battle, zone: teamPreview[copy.team]?.cells).first else {
-            problem = "There’s no room for another stack in \(copy.team.title)’s deployment zone."
-            return
-        }
         copy.x = anchor.x
         copy.y = anchor.y
         next.append(copy)
-        replaceSandbox(next, selection: split == nil ? next.count - 1 : index)
+        let selection = select ? (split == nil ? next.count - 1 : index) : nil
+        if replaceSandbox(next, selection: selection), !select,
+           let battle, battle.stacks.indices.contains(index) {
+            inspected = battle.stacks[index].id
+        }
     }
 
     private var editingIndex: Int? {
@@ -487,6 +525,7 @@ final class SkirmishModel {
             playback = BattlePlayback()
             sidebarPlayback = nil
             isAnimating = false
+            clearPinnedInspection()
             battle = view
             inspected = view.deploying
             opening = stacks
@@ -558,6 +597,7 @@ final class SkirmishModel {
 
     func select(_ stack: Stack) {
         guard let engine, let battle else { return }
+        clearPinnedInspection()
         if !battle.started {
             let accepted = engine.select(stack.id)
             if accepted {
@@ -573,11 +613,48 @@ final class SkirmishModel {
         }
     }
 
+    func togglePinnedStack(_ stack: Stack) {
+        guard let battle, battle.winner == nil, !battle.stalled, !isAnimating, !isReplaying, !spellbookOpen,
+              battle.stacks.contains(where: { $0.id == stack.id }) else { return }
+        pinnedStackID = pinnedStackID == stack.id ? nil : stack.id
+        inspected = stack.id
+        if !battle.started {
+            pendingCreature = nil
+            placingBarrel = nil
+            hoveredRosterCreature = nil
+            if let engine, battle.deploying != nil, engine.clearDeploymentSelection() { refresh() }
+        }
+        refreshRangeInspection()
+    }
+
+    private func clearPinnedInspection() {
+        pinnedStackID = nil
+        rangeInspectionTask?.cancel()
+        rangeInspectionTask = nil
+        inspectedRange = []
+    }
+
+    private func refreshRangeInspection() {
+        rangeInspectionTask?.cancel()
+        rangeInspectionTask = nil
+        inspectedRange = []
+        guard let engine, let battle, battle.started, battle.winner == nil, !battle.stalled, !isReplaying,
+              let shooter = pinnedStackID, battle.stacks.contains(where: { $0.id == shooter }) else { return }
+        let revision = battle.revision
+        rangeInspectionTask = Task { [weak self] in
+            let cells = await Task.detached(priority: .userInitiated) { engine.inspectRange(shooter: shooter, revision: revision) }.value
+            guard !Task.isCancelled, let self, self.engine === engine,
+                  self.battle?.revision == revision, self.pinnedStackID == shooter else { return }
+            inspectedRange = cells
+        }
+    }
+
     func ready() {
         guard let engine, canStart else { return }
         pendingCreature = nil
         placingBarrel = nil
         hoveredRosterCreature = nil
+        clearPinnedInspection()
         inspected = nil
         loadoutEngine?.beginBattleLog(stacks: battle?.stacks ?? [])
         update(engine.ready())
@@ -612,7 +689,7 @@ final class SkirmishModel {
             spellbookOpen = false
             if spell.aim != .army, let caster = battle?.activeStack {
                 append("\(caster.name) prepares \(spell.name) - pick a target", team: caster.team)
-                if spell.name == "Fire Wall" { append("Hold Shift to rotate the wall") }
+                if spell.name == "Fire Wall" { append("Press Shift to rotate the wall") }
             }
         }
         update(accepted, manualAction: spell.aim == .army)
@@ -634,6 +711,7 @@ final class SkirmishModel {
 
     func cancelSelection() {
         hoveredRosterCreature = nil
+        clearPinnedInspection()
         inspected = nil
         cancelBarrelPlacement()
         pendingCreature = nil
@@ -671,6 +749,7 @@ final class SkirmishModel {
         do {
             present(try engine?.view())
         } catch {
+            clearPinnedInspection()
             battle = nil
             problem = error.localizedDescription
         }
@@ -683,20 +762,33 @@ final class SkirmishModel {
             return
         }
         let prepared = makePlayback(next, previous: previous)
-        let loads = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? [] : prepared.prepareExchangeAssets()
-        guard !loads.isEmpty else {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            publish(next, previous: previous, playback: prepared)
+            return
+        }
+        let assets = prepared.prepareExchangeAssets()
+        guard !assets.openingReady else {
             publish(next, previous: previous, playback: prepared)
             return
         }
 
-        // Both combatants need their opening cels before the same clock starts their exchange.
+        // Give both opening cels a brief chance to land before starting their shared clock.
+        // On a cold atlas the sprite renderer holds the last available cel while decoding continues.
+        let clock = ContinuousClock()
+        let deadline = clock.now + .milliseconds(32)
         isAnimating = true
         turnTimeoutTask?.cancel()
         if previous.activeStack != nil {
             sidebarPlayback = SidebarPlayback(battle: previous, window: turnWindow, pausedAt: .now)
         }
         exchangePreparationTask = Task { [weak self] in
-            for load in loads { await load.value }
+            do {
+                while !assets.openingReady {
+                    let now = clock.now
+                    guard now < deadline else { break }
+                    try await clock.sleep(until: min(deadline, now + .milliseconds(4)), tolerance: .milliseconds(1))
+                }
+            } catch { return }
             guard let self, !Task.isCancelled else { return }
             exchangePreparationTask = nil
             let ready = makePlayback(next, previous: previous)
@@ -710,6 +802,11 @@ final class SkirmishModel {
 
     private func publish(_ next: BattleView?, previous: BattleView?, playback prepared: BattlePlayback? = nil) {
         battle = next
+        if let pinnedStackID, next?.stacks.contains(where: { $0.id == pinnedStackID }) != true {
+            clearPinnedInspection()
+        } else if pinnedStackID != nil, previous?.revision != next?.revision {
+            refreshRangeInspection()
+        }
         if let next, let previous, let prepared {
             report(next, previous: previous, playback: prepared)
             if isReplaying { return }
@@ -814,7 +911,8 @@ final class SkirmishModel {
                        idleResumes: playback.idleResumes, priorResponseFeedback: playback.responseFeedback,
                        priorFireTransitions: playback.fireTransitions, priorCombatCues: playback.combatCues,
                        priorCovenantBreaks: playback.covenantBreaks, priorCovenantAbsorbs: playback.covenantAbsorbs,
-                       priorCyclopsDeaths: playback.cyclopsDeaths, priorIceDeaths: playback.iceDeaths,
+                       priorCyclopsDeaths: playback.cyclopsDeaths, priorZenaDeaths: playback.zenaDeaths,
+                       priorIceDeaths: playback.iceDeaths,
                        priorWaterShieldBreaks: playback.waterShieldBreaks, priorGravechains: playback.gravechains,
                        priorLandings: playback.landings, priorMovementStates: playback.movementStates,
                        replay: isReplaying)

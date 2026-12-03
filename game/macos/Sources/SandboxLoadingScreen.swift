@@ -166,7 +166,7 @@ struct SandboxLoadingScreen: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            BattleCloseButton(label: "Back to Home", action: close).padding(16)
+            BattleCornerButton(label: "Back to Home", action: close).padding(16)
         }
         .overlay(alignment: .bottomTrailing) {
             BattleSystemControls(effectsEnabled: effectsEnabled, toggleEffects: toggleEffects).padding(16)

@@ -8,6 +8,7 @@ import { images } from "../../core/src/imageAssets";
 import { buffDebuffTextureName } from "../../core/src/pixi/PixiScene";
 import { effectCaption, EFFECT_FACTION_COLORS } from "../../core/src/scenes/effectCaptions";
 import { isPassiveEffectName } from "../../core/src/scenes/effect_pops";
+import { PARALYSIS_WASH_STRENGTH } from "../../core/src/scenes/ParalysisWashFilter";
 import { AI_TURN_BRAIN_STYLE } from "../../core/src/scenes/sandbox/AiTurnBrainLoop";
 import { BEHOLDER_DEBUFFS, beholderDebuffTextureName } from "../../core/src/scenes/sandbox/BeholderDebuffPops";
 import { BOAR_SALIVA_EFFECT } from "../../core/src/scenes/sandbox/BoarSalivaPops";
@@ -224,5 +225,6 @@ writeFileSync(
         appearanceSpeed: STATUS_EFFECT_APPEARANCE_SPEED,
         floatingResult: FLOATING_RESULT,
         missStealth: MISS_STEALTH,
+        paralysisWashStrength: PARALYSIS_WASH_STRENGTH,
     }),
 );

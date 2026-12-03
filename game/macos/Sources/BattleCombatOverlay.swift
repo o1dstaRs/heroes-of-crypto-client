@@ -173,8 +173,10 @@ struct BattleCombatOverlay {
         let healing = delta > 0
         let colors: (UInt32, UInt32) = if healing { (0x66ff99, 0x0b3d1e) }
             else if tone == .fireWall { (0xffb347, 0x5a1500) }
+            else if tone == .fireShield { (0xffb13c, 0x7a3800) }
             else if tone == .reflection { (0xbfefff, 0x12384d) }
             else if tone == .petrifyingGaze { (0xd8d8d8, 0x5a5a5a) }
+            else if tone == .chainLightning { (0xb86bff, 0x3b0a5c) }
             else { (0xff3333, 0x4a0000) }
         let style = Self.resultStyle
         let shadow = style.damage.shadow
@@ -340,7 +342,10 @@ struct BattleCombatOverlay {
         guard tile.hasCaption else { return }
         let fill = BattlePalette.color(BattleStatusEffects.captionColor(tile.name, source: tile.cue.statusSource))
         let font = Font.custom("Arial", size: tile.captionSize).weight(.bold)
-        let caption = GameLocalization.text(tile.name, locale: locale)
+        var caption = GameLocalization.text(tile.name, locale: locale)
+        if let attackGain = tile.cue.attackGain {
+            caption += " +\(attackGain.formatted(.number.locale(locale)))"
+        }
         let lines = wrap(caption, font: font, width: tile.captionWidth, in: context)
         let artBottom = bottom - tile.captionHeight
         for (index, line) in lines.enumerated() {

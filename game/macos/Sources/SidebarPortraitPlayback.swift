@@ -54,17 +54,26 @@ enum SidebarPortraits {
     static var aspect: CGFloat { catalogue?.aspect ?? 190 / 256 }
     static func artwork(for name: String) -> Artwork? { catalogue?.creatures[name] }
 
-    // Portrait browsing should not evict the battlefield's live combat atlases.
-    private static let cache: NSCache<NSString, BattlefieldAtlas.Sheet> = {
-        let cache = NSCache<NSString, BattlefieldAtlas.Sheet>()
-        cache.totalCostLimit = 64 * 1024 * 1024
-        return cache
-    }()
+    // Keep turn-to-turn opening pages resident while a visible portrait streams through its later pages.
+    private static let openingPages = Set(catalogue?.creatures.values.compactMap { $0.animation?.pages.first?.resource } ?? [])
+    private static let openings = pageCache(mebibytes: 112)
+    private static let playback = pageCache(mebibytes: 32)
     private static var loading: [String: Task<BattlefieldAtlas.Sheet?, Never>] = [:]
+
+    private static func pageCache(mebibytes: Int) -> NSCache<NSString, BattlefieldAtlas.Sheet> {
+        let cache = NSCache<NSString, BattlefieldAtlas.Sheet>()
+        cache.totalCostLimit = mebibytes * 1024 * 1024
+        return cache
+    }
+
+    private static func cache(for resource: String) -> NSCache<NSString, BattlefieldAtlas.Sheet> {
+        openingPages.contains(resource) ? openings : playback
+    }
 
     @discardableResult
     static func warm(_ resource: String, priority: TaskPriority = .utility) -> Task<BattlefieldAtlas.Sheet?, Never>? {
         if let task = loading[resource] { return task }
+        let cache = cache(for: resource)
         guard cache.object(forKey: resource as NSString) == nil,
               let url = Bundle.main.url(forResource: resource, withExtension: nil, subdirectory: "SidebarPortraits")
         else { return nil }
@@ -80,14 +89,13 @@ enum SidebarPortraits {
         return task
     }
 
+    static func page(_ resource: String, priority: TaskPriority = .userInitiated) async -> BattlefieldAtlas.Sheet? {
+        if let cached = cache(for: resource).object(forKey: resource as NSString) { return cached }
+        return await warm(resource, priority: priority)?.value
+    }
+
     static func frame(_ frame: SidebarPortraitClip.Frame, priority: TaskPriority = .userInitiated) async -> CGImage? {
-        let resource = frame.page.resource
-        let page: BattlefieldAtlas.Sheet?
-        if let cached = cache.object(forKey: resource as NSString) {
-            page = cached
-        } else {
-            page = await warm(resource, priority: priority)?.value
-        }
+        let page = await page(frame.page.resource, priority: priority)
         return page?.frame(columns: frame.page.columns, rows: frame.page.rows, index: frame.index)
     }
 }
@@ -144,7 +152,8 @@ struct SidebarAnimatedPortrait: View {
         let clock = ContinuousClock()
         var deadline = clock.now
         var prefetchedFrom: String?
-        var index = frameIndex
+        var currentPage: BattlefieldAtlas.Sheet?
+        var index = cycle.indices.contains(frameIndex) ? frameIndex : 0
         while !Task.isCancelled {
             let frame = cycle[index]
             let resource = frame.page.resource
@@ -153,10 +162,11 @@ struct SidebarAnimatedPortrait: View {
                     ?? cycle.first?.page
                 if let nextPage { SidebarPortraits.warm(nextPage.resource) }
                 prefetchedFrom = resource
+                currentPage = nil
             }
-            let image = await SidebarPortraits.frame(frame)
+            if currentPage == nil { currentPage = await SidebarPortraits.page(resource) }
             guard !Task.isCancelled else { return }
-            if let image {
+            if let image = currentPage?.frame(columns: frame.page.columns, rows: frame.page.rows, index: frame.index) {
                 bitmap = image
                 frameIndex = index
             }

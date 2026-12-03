@@ -427,25 +427,71 @@ fn rangeContact(from: *const st.Unit, aim: [2]f64, cell: Cell) ?Point {
     return null;
 }
 
+fn visibleRangeEdge(state: *const State, slot: u8, target: u8, cell: Cell, side: u8, through: bool, splash: bool) ?[2]f64 {
+    const from = &state.units[slot];
+    const to = &state.units[target];
+    if (side >= 4 or ai.occupant(state, cell) != target or
+        ai.occupant(state, neighbor(cell, side)) == target or !facesShooter(from, to, side)) return null;
+    if (!combat.sideObservableEx(state, cell, side, from.team, through, splash)) return null;
+    return combat.sideCenter(cell, side, from.pos_x, from.pos_y);
+}
+
+fn cleanRange(groups: *const combat.Groups, target: u8, through: bool, splash: bool) bool {
+    return groups.obstacle == null and if (splash or through)
+        std.mem.indexOfScalar(u8, groups.members[0..groups.n_members], target) != null
+    else
+        groups.n > 0 and groups.first(0) == target;
+}
+
+pub const InspectedCell = struct { cell: Cell, sides: u8 };
+
+pub fn inspectRange(state: *const State, slot: u8, output: *[st.MAX_UNITS * 4]InspectedCell) []const InspectedCell {
+    const from = &state.units[slot];
+    if (from.isDead() or !engine.canLandRangeAttack(state, from)) return &.{};
+    const shooter_cells = engine.unitCells(from);
+    for (shooter_cells.slice()) |cell| {
+        if (ai.occupant(state, cell) != slot) return &.{};
+    }
+    const through = from.has(.through_shot);
+    const splash = combat.isSplashShooter(from);
+    var count: usize = 0;
+    for (state.holderOrder()) |target| {
+        const to = &state.units[target];
+        if (to.isDead() or to.team == from.team) continue;
+        const target_cells = engine.unitCells(to);
+        for (target_cells.slice()) |cell| {
+            if (ai.occupant(state, cell) != target) break;
+        } else {
+            for (target_cells.slice()) |cell| {
+                var sides: u8 = 0;
+                for (0..4) |side| {
+                    const aim = visibleRangeEdge(state, slot, target, cell, @intCast(side), through, splash) orelse continue;
+                    var groups: combat.Groups = undefined;
+                    combat.evaluateGroups(&groups, state, slot, from.pos_x, from.pos_y, aim[0], aim[1], through, splash);
+                    if (cleanRange(&groups, target, through, splash)) sides |= @as(u8, 1) << @as(u3, @intCast(side));
+                }
+                output[count] = .{ .cell = cell, .sides = sides };
+                count += 1;
+            }
+        }
+    }
+    return output[0..count];
+}
+
 pub fn rangeEdge(state: *const State, slot: u8, target: u8, cell: Cell, side: u8, storage: ?std.mem.Allocator) ?Range {
     const from = &state.units[slot];
     const to = &state.units[target];
-    if (side >= 4 or to.isDead() or to.team == from.team or from.moved_this_turn or !engine.canLandRangeAttack(state, from) or
-        (state.disguise and to.isHidden()) or state.forbids(from, to.uid) or ai.occupant(state, cell) != target or
-        ai.occupant(state, neighbor(cell, side)) == target or !facesShooter(from, to, side)) return null;
+    if (to.isDead() or to.team == from.team or from.moved_this_turn or !engine.canLandRangeAttack(state, from) or
+        (state.disguise and to.isHidden()) or state.forbids(from, to.uid)) return null;
     const splash = combat.isSplashShooter(from);
     const through = from.has(.through_shot);
-    if (!combat.sideObservableEx(state, cell, side, from.team, through, splash)) return null;
-    const aim = combat.sideCenter(cell, side, from.pos_x, from.pos_y);
+    const aim = visibleRangeEdge(state, slot, target, cell, side, through, splash) orelse return null;
     var groups: combat.Groups = undefined;
     combat.evaluateGroups(&groups, state, slot, from.pos_x, from.pos_y, aim[0], aim[1], through, splash);
     const double = combat.doubleShotAbility(from) != null;
     const canClearScreen = groups.obstacle != null and double and terrain.hasScatteredMountains(state);
     const stops_at_obstacle = groups.obstacle != null and !canClearScreen;
-    const clean = groups.obstacle == null and if (splash or through)
-        std.mem.indexOfScalar(u8, groups.members[0..groups.n_members], target) != null
-    else
-        groups.n > 0 and groups.first(0) == target;
+    const clean = cleanRange(&groups, target, through, splash);
     if (!clean and !double and !stops_at_obstacle) return null;
     var reaches_target = groups.obstacle == null and groups.n > 0 and
         std.mem.indexOfScalar(u8, groups.group(0), target) != null;

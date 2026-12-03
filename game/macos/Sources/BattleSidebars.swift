@@ -28,7 +28,7 @@ struct LeftBattleSidebar: View {
     var body: some View {
         let playback = model.sidebarPlayback
         let displayedTurn = playback?.battle ?? battle
-        let focus = model.inspected ?? displayedTurn.active
+        let focus = model.pinnedStackID ?? model.inspected ?? displayedTurn.active
         let rosterPreview = model.rosterInspectionStack
         let preloadedNames = (battle.started ? battle.turnOrder : battle.stacks).prefix(2).map(\.name)
         VStack(spacing: 0) {
@@ -225,39 +225,29 @@ struct RightBattleSidebar: View {
                 .padding(.trailing, layout.sideInset + 4)
                 .padding(.top, layout.combatTop)
                 .padding(.bottom, 114)
+                systemControls
+                    .padding(.trailing, layout.sideInset + 4)
+                    .padding(.bottom, 16)
             } else {
-                SandboxPlacementSidebar(model: model, battle: battle, compact: layout.height <= 800,
-                                        canPlaceRosterCreature: canPlaceRosterCreature, splitAmount: splitAmount)
-                    .padding(.horizontal, layout.sideInset)
-                    .padding(.top, 24)
-                    .padding(.bottom, 146)
-                VStack(spacing: 6) {
-                    BattlePlate("PLAY RANKED", height: 36, tint: nil, action: openRanked)
-                    BattlePlate("INVITE A FRIEND", icon: "person.badge.plus", height: 27, tint: nil, action: inviteFriend)
+                VStack(spacing: 8) {
+                    SandboxPlacementSidebar(model: model, battle: battle, compact: layout.height <= 800,
+                                            canPlaceRosterCreature: canPlaceRosterCreature, splitAmount: splitAmount)
+                        .padding(.horizontal, layout.sideInset)
+                        .padding(.top, 24)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                    placementFooter
                 }
-                    .frame(maxWidth: 209)
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, layout.sideInset + 9)
-                    .padding(.bottom, 56)
             }
-            BattleSystemControls(effectsEnabled: model.effectsEnabled, toggleEffects: model.toggleEffects)
-                .padding(.trailing, layout.sideInset + 4)
-                .padding(.bottom, 16)
         }
         .overlay(alignment: .topTrailing) {
             HStack(spacing: 8) {
-                if !battle.started {
-                    BattlePlate("", icon: "arrow.counterclockwise", height: 32, tint: BattlePalette.color(0x381410)) {
-                        model.clearArmies()
-                    }
-                    .frame(width: 32)
-                    .accessibilityLabel("Start over")
-                    .help("Clear the board")
+                BattleCornerButton(label: "Start over", artwork: .startOver, hint: "Clear the board and start a new sandbox") {
+                    if battle.started { model.newBattle() } else { model.clearArmies() }
                 }
-                BattleCloseButton(label: "Close Sandbox", action: closeSandbox)
+                BattleCornerButton(label: "Close Sandbox", action: closeSandbox)
             }
-            .padding(.top, 8)
-            .padding(.trailing, layout.sideInset + 4)
+            .padding(.top, max(0, 16 - layout.height * 0.02) + layout.height * 0.01)
+            .padding(.trailing, 16)
         }
         .foregroundStyle(BattlePalette.parchment)
         .frame(maxHeight: .infinity)
@@ -270,6 +260,29 @@ struct RightBattleSidebar: View {
                 SandboxKeyboardShortcuts(perform: performShortcut).accessibilityHidden(true)
             }
         }
+    }
+
+    private var placementFooter: some View {
+        let inset: CGFloat = 16
+        // Match GameSystemControls on the web: 224 points for the center and 106.56 for each flank.
+        let wrapsControls = layout.width - 2 * inset <= 224 + 2 * 106.56
+        return VStack(alignment: .trailing, spacing: 8) {
+            VStack(spacing: 6) {
+                BattlePlate("PLAY RANKED", height: 36, tint: nil, action: openRanked)
+                BattlePlate("INVITE A FRIEND", icon: "person.badge.plus", height: 27, tint: nil, action: inviteFriend)
+            }
+            .frame(maxWidth: 209)
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .bottomTrailing) {
+                if !wrapsControls { systemControls }
+            }
+            if wrapsControls { systemControls }
+        }
+        .padding([.horizontal, .bottom], inset)
+    }
+
+    private var systemControls: some View {
+        BattleSystemControls(effectsEnabled: model.effectsEnabled, toggleEffects: model.toggleEffects)
     }
 
     private func performShortcut(_ shortcut: SandboxShortcut) -> Bool {
@@ -294,15 +307,29 @@ struct RightBattleSidebar: View {
         let displayedTurn = model.sidebarPlayback?.battle ?? battle
         let mode = displayedTurn.mode ?? .none
         let selectedSpell = displayedTurn.spell
+        let waitDenied = displayedTurn.timeDenied == true
         return VStack(spacing: 8) {
-            medallion("hourglass", label: "Wait", symbol: "hourglass", disabled: !displayedTurn.canWait,
-                      rotation: hourglassRotation) {
+            medallion("hourglass", label: "Wait", symbol: "hourglass", disabled: waitDenied || !displayedTurn.canWait,
+                      rotation: hourglassRotation,
+                      unavailableReason: waitDenied ? "Time Denial — an active holder prevents either side from using Hourglass." : nil) {
                 withAnimation(reduceMotion ? nil : .timingCurve(0.25, 0.1, 0.25, 1, duration: 0.3)) {
                     hourglassRotation += 180
                 }
                 model.perform(.wait)
             }
             .keyboardShortcut("w", modifiers: [])
+            .overlay {
+                if waitDenied {
+                    let side = max(1, layout.controlSize - 4)
+                    Capsule()
+                        .fill(BattlePalette.color(0xff5b50))
+                        .frame(width: side * 0.76, height: max(2, side * 0.08))
+                        .rotationEffect(.degrees(-45))
+                        .shadow(color: BattlePalette.color(0x160603).opacity(0.8), radius: 1)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
             medallion("luck", label: "Defend", symbol: "shield", disabled: false) { model.perform(.defend) }
             medallion("next", label: "End turn", symbol: "forward.end", disabled: false) { model.perform(.endTurn) }
                 .keyboardShortcut("e", modifiers: [])
@@ -338,6 +365,7 @@ struct RightBattleSidebar: View {
     private func medallion(_ icon: String, label: String, symbol: String, disabled: Bool,
                            duringAutomation: Bool = false, active: Bool = false,
                            rotation: Double = 0, selectedSpell: BattleSpell? = nil,
+                           unavailableReason: String? = nil,
                            action: @escaping () -> Void) -> some View {
         let unavailable = disabled || (!duringAutomation && (!battle.playerTurn || model.isAnimating))
         return Button(action: action) {
@@ -362,7 +390,7 @@ struct RightBattleSidebar: View {
         }
         .disabled(unavailable)
         .accessibilityLabel(label)
-        .help(Text(LocalizedStringKey(selectedSpell?.name ?? label)))
+        .help(Text(LocalizedStringKey(unavailableReason ?? selectedSpell?.name ?? label)))
     }
 
     private var damagePanel: some View {
@@ -492,22 +520,38 @@ struct BattleSystemControls: View {
     }
 }
 
-struct BattleCloseButton: View {
+struct BattleCornerButton: View {
+    enum Artwork: String {
+        case close = "ui_control_close_oxblood_bronze_v2"
+        case startOver = "ui_control_start_over_oxblood_bronze_v2"
+
+        var symbol: String { self == .close ? "xmark" : "arrow.counterclockwise" }
+    }
+
     let label: String
+    var artwork: Artwork = .close
+    var hint: String? = nil
     var side: CGFloat = 32
     var shortcut: KeyboardShortcut? = nil
     let action: () -> Void
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         Button(action: action) {
-            SidebarIcon(asset: "ui_control_close_oxblood_bronze_v2", symbol: "xmark")
-                .frame(width: side, height: side)
-                .contentShape(Rectangle())
+            Group {
+                if let art = BattleResources.scaledIcon(artwork.rawValue, pixelSide: Int((side * displayScale).rounded())) {
+                    Image(decorative: art, scale: displayScale).resizable().interpolation(.high)
+                } else {
+                    SidebarIcon(asset: artwork.rawValue, symbol: artwork.symbol)
+                }
+            }
+            .frame(width: side, height: side)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(BattleButtonStyle())
+        .buttonStyle(BattleButtonStyle(magnifies: true))
         .keyboardShortcut(shortcut)
-        .accessibilityLabel(label)
-        .help(label)
+        .accessibilityLabel(LocalizedStringKey(label))
+        .help(LocalizedStringKey(hint ?? label))
     }
 }
 

@@ -355,6 +355,30 @@ struct BattlefieldProjection {
     }
 }
 
+struct BattlefieldPlacementSplit {
+    let source: Stack
+    let commitsOnClick: Bool
+    private let landings: FootprintLandings
+    private(set) var anchor: Cell?
+    private(set) var amount = 1
+
+    init(source: Stack, anchors: Set<Cell>, commitsOnClick: Bool) {
+        self.source = source
+        self.commitsOnClick = commitsOnClick
+        landings = FootprintLandings(footprint: source.footprint, anchors: anchors)
+    }
+
+    mutating func follow(_ hit: BattlefieldProjection.Hit) {
+        // Lock the first legal destination. Travel from that point changes the amount, not the destination.
+        if anchor == nil { anchor = landings.anchor(covering: hit.cell) }
+        guard let anchor else { return }
+        let center = BattlefieldProjection.logicalCenter(source.footprint.cells(at: anchor))
+        let diagonal = (hit.logicalPoint.x - center.x + hit.logicalPoint.y - center.y) / sqrt(2)
+        let fraction = min(1, max(0, diagonal / 4))
+        amount = 1 + Int((fraction * CGFloat(source.amount - 2)).rounded())
+    }
+}
+
 struct BattleShotRange: Equatable {
     enum Tone { case neutral, friendly, enemy }
 
@@ -525,7 +549,7 @@ struct BattleAttackPreview: Equatable {
 }
 
 enum SandboxCursorMode: Hashable {
-    case standard, interactive, melee(MeleeDirection), ranged, magic
+    case standard, interactive, help, melee(MeleeDirection), ranged, magic
 
     enum MeleeDirection: Int, Hashable {
         case right, upRight, up, upLeft, left, downLeft, down, downRight

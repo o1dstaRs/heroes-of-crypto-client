@@ -25,7 +25,8 @@ enum FairyIdleAppearance {
     private static let renderer = CIContext(options: [.workingColorSpace: colorSpace, .outputColorSpace: colorSpace])
     private static let cache: NSCache<NSString, CachedImage> = {
         let result = NSCache<NSString, CachedImage>()
-        result.totalCostLimit = 32 * 1024 * 1024
+        // A 384px cel costs 576 KiB. Leave room for the repeating breath and the gesture cels.
+        result.totalCostLimit = 96 * 1024 * 1024
         return result
     }()
 

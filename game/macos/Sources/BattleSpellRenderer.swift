@@ -34,11 +34,47 @@ final class BattleSpellRenderer {
         let captionOpacity: Double
     }
 
+    struct ZenaFrame {
+        struct Figure {
+            let position: CGPoint
+            let rotation: Double
+
+            init?(_ value: JSValue?) {
+                guard let value, let x = value.forProperty("x")?.toDouble(), let y = value.forProperty("y")?.toDouble(),
+                      let rotation = value.forProperty("rotation")?.toDouble() else { return nil }
+                position = CGPoint(x: x, y: y)
+                self.rotation = rotation
+            }
+
+            func layer(in context: GraphicsContext) -> GraphicsContext {
+                var result = context
+                result.translateBy(x: position.x, y: position.y)
+                result.rotate(by: .radians(rotation))
+                return result
+            }
+        }
+
+        let outline: Path
+        let headStart: CGPoint
+        let alpha: Double
+        let body: Figure
+        let bodyAlpha: Double
+        let head: Figure
+        let headScale: CGFloat
+        let ground: Layer
+        let ink: Layer
+        let slash: Layer
+    }
+
     private struct Scheduled {
         enum Effect {
             case cast(BattleDamageCast)
             case crossing(BattleFireTraversal)
             case sword(BattleSwordImpact)
+            case fireShield(BattleFireShieldImpact)
+            case lightning(BattleChainLightning)
+            case wound(BattleChakram.Wound)
+            case piercingSpear(BattleProjectile.SpearImpact)
         }
 
         let effect: Effect
@@ -50,6 +86,10 @@ final class BattleSpellRenderer {
             case let .cast(cast): playbackStart.addingTimeInterval(cast.start)
             case let .crossing(move): playbackStart.addingTimeInterval(move.start)
             case let .sword(impact): playbackStart.addingTimeInterval(impact.start)
+            case let .fireShield(impact): playbackStart.addingTimeInterval(impact.start)
+            case let .lightning(chain): playbackStart.addingTimeInterval(chain.start)
+            case let .wound(hit): playbackStart.addingTimeInterval(hit.start)
+            case let .piercingSpear(hit): playbackStart.addingTimeInterval(hit.start)
             }
         }
 
@@ -58,6 +98,10 @@ final class BattleSpellRenderer {
             case let .cast(cast): playbackStart.addingTimeInterval(cast.ends)
             case let .crossing(move): playbackStart.addingTimeInterval(move.ends)
             case let .sword(impact): playbackStart.addingTimeInterval(impact.ends)
+            case let .fireShield(impact): playbackStart.addingTimeInterval(impact.ends)
+            case let .lightning(chain): playbackStart.addingTimeInterval(chain.ends)
+            case let .wound(hit): playbackStart.addingTimeInterval(hit.ends)
+            case let .piercingSpear(hit): playbackStart.addingTimeInterval(hit.ends)
             }
         }
     }
@@ -137,11 +181,52 @@ final class BattleSpellRenderer {
         return Layer(depth: 0, commands: copyBuffer(commands))
     }
 
+    func helpingHandLink(from: CGPoint, to: CGPoint, cell: CGFloat, stretch: CGFloat, time: TimeInterval, key: String) -> Layer? {
+        guard cell > 0, stretch > 0 else { return nil }
+        prepare()
+        let arguments: [Any] = [["x": from.x, "y": from.y], ["x": to.x, "y": to.y], cell, stretch, time, key]
+        guard let commands = api?.invokeMethod("sampleHelpingHandLink", withArguments: arguments),
+              commands.isObject else { return nil }
+        return Layer(depth: 5502, commands: copyBuffer(commands))
+    }
+
+    func zenaBrutality(_ death: BattleZenaDeath, pose: BattleZenaDeath.Pose, elapsed: TimeInterval, cell: CGFloat) -> ZenaFrame? {
+        guard let rules = BattleZenaDeath.rules else { return nil }
+        prepare()
+        let size = pose.cutoutSize
+        let arguments: [Any] = [death.stack.name, elapsed * rules.agePerSecond, size.width, size.height, pose.foot,
+                                cell, death.direction.x, death.direction.y, Double(death.motionSeed)]
+        guard let frame = api?.invokeMethod("sampleZenaBrutality", withArguments: arguments), frame.isObject,
+              let outline = frame.forProperty("outline")?.toArray() as? [NSNumber], outline.count >= 6,
+              let headStart = frame.forProperty("headStart"), let x = headStart.forProperty("x")?.toDouble(),
+              let y = headStart.forProperty("y")?.toDouble(), let alpha = frame.forProperty("alpha")?.toDouble(),
+              let body = frame.forProperty("body"), let bodyFigure = ZenaFrame.Figure(body),
+              let bodyAlpha = body.forProperty("alpha")?.toDouble(),
+              let head = frame.forProperty("head"), let headFigure = ZenaFrame.Figure(head),
+              let headScale = head.forProperty("scale")?.toDouble(),
+              let pool = frame.forProperty("ground"), let spray = frame.forProperty("ink"),
+              let slash = frame.forProperty("slash") else { return nil }
+        var path = Path()
+        path.move(to: CGPoint(x: outline[0].doubleValue, y: outline[1].doubleValue))
+        for index in stride(from: 2, to: outline.count - 1, by: 2) {
+            path.addLine(to: CGPoint(x: outline[index].doubleValue, y: outline[index + 1].doubleValue))
+        }
+        path.closeSubpath()
+        return .init(outline: path, headStart: CGPoint(x: x, y: y), alpha: alpha, body: bodyFigure,
+                     bodyAlpha: bodyAlpha, head: headFigure, headScale: headScale,
+                     ground: .init(depth: 0, commands: copyBuffer(pool)), ink: .init(depth: 0, commands: copyBuffer(spray)),
+                     slash: .init(depth: 0, commands: copyBuffer(slash)))
+    }
+
     func frame(playback: BattlePlayback, battle: BattleView, projection: BattlefieldProjection, now: Date) -> Frame? {
         if playbackStart != playback.started {
             playbackStart = playback.started
             if playback.resetsCombatCues { clear() }
             scheduled += playback.swordImpacts.map { Scheduled(effect: .sword($0), playbackStart: playback.started) }
+            scheduled += playback.fireShieldImpacts.map { Scheduled(effect: .fireShield($0), playbackStart: playback.started) }
+            scheduled += playback.chainLightning.map { Scheduled(effect: .lightning($0), playbackStart: playback.started) }
+            scheduled += playback.chakramWounds.map { Scheduled(effect: .wound($0), playbackStart: playback.started) }
+            scheduled += playback.piercingSpearImpacts.map { Scheduled(effect: .piercingSpear($0), playbackStart: playback.started) }
             for action in playback.actions {
                 if let cast = action.damageCast, cast.spell != .fireWall {
                     scheduled.append(Scheduled(effect: .cast(cast), playbackStart: playback.started))
@@ -292,6 +377,31 @@ final class BattleSpellRenderer {
         let size = projection.spriteCellSize
         func coords(_ point: CGPoint) -> [String: CGFloat] { ["x": point.x, "y": -point.y] }
         let start = event.starts.timeIntervalSince1970 * 1000
+        if case let .lightning(chain) = event.effect {
+            let targets = chain.targets.map { target in
+                coords(CreatureAnimation.boardPresentation(target.stack, position: target.position, projection: projection,
+                                                          facing: target.facing).ground)
+            }
+            return ["kind": "Chain Lightning", "start": start, "size": size, "targets": targets]
+        }
+        if case let .wound(hit) = event.effect {
+            let origin = projection.point(x: hit.origin.x, y: hit.origin.y)
+            let target = CreatureAnimation.boardPresentation(hit.stack, position: hit.position, projection: projection,
+                                                             facing: hit.facing).ground
+            let scale = max(0.001, projection.worldPointScale)
+            let stretch = projection.screenCellHeight / max(1, projection.screenCellWidth)
+            return ["kind": "Chakram Wound", "start": start, "size": projection.screenCellWidth / scale,
+                    "from": coords(origin), "to": coords(target), "scale": ["x": scale, "y": max(0.001, scale * stretch)]]
+        }
+        if case let .piercingSpear(hit) = event.effect {
+            let path = hit.strike.path(in: projection, direction: hit.direction)
+            return ["kind": "Piercing Spear Impact", "start": start, "size": size, "from": coords(path.from), "to": coords(path.to)]
+        }
+        if case let .fireShield(impact) = event.effect {
+            let target = spriteAnchor(impact.target, position: impact.position, facing: impact.facing, projection: projection,
+                                      pose: CreaturePose(action: .idle, time: 0), x: 0.5, y: 0.5)
+            return ["kind": "Fire Shield", "start": start, "size": size, "to": coords(target)]
+        }
         if case let .sword(impact) = event.effect {
             let origin = projection.point(x: impact.origin.x, y: impact.origin.y)
             let target = spriteAnchor(impact.target, position: impact.position,
@@ -301,8 +411,11 @@ final class BattleSpellRenderer {
                     "from": coords(origin), "to": coords(target), "targetUnitId": String(impact.target.id)]
         }
         if case let .crossing(move) = event.effect {
-            let cells = move.cells.map { cell in
-                ["cell": ["x": CGFloat(cell.x), "y": CGFloat(cell.y)], "center": coords(projection.center([cell]))]
+            let cells = move.cells.map { cell -> [String: Any] in
+                var entry: [String: Any] = ["cell": ["x": CGFloat(cell.x), "y": CGFloat(cell.y)],
+                                             "center": coords(projection.center([cell]))]
+                if let charge = move.rapidCharge { entry["delaySec"] = charge.crossingTime(at: cell) }
+                return entry
             }
             return ["kind": "Fire Wall Crossing", "start": start, "size": size, "flying": move.flying, "actor": move.actor,
                     "moveDuration": move.arrival - move.start, "speed": move.speed, "crossings": cells,
@@ -419,6 +532,16 @@ final class BattleSpellRenderer {
                 let rect = CGRect(x: value(11) - radius, y: value(12) - radius, width: radius * 2, height: radius * 2)
                 context.fill(Path(ellipseIn: rect), with: .color(BattlePalette.color(color)))
                 offset += 14
+            case 3:
+                guard offset + 15 < list.count else { return }
+                let rx = value(13), ry = value(14)
+                let rect = CGRect(x: value(11) - rx, y: value(12) - ry, width: rx * 2, height: ry * 2)
+                let path = Path(ellipseIn: rect)
+                let paint = GraphicsContext.Shading.color(BattlePalette.color(color))
+                let width = value(15)
+                if width > 0 { context.stroke(path, with: paint, lineWidth: width) }
+                else { context.fill(path, with: paint) }
+                offset += 16
             default: return
             }
         }

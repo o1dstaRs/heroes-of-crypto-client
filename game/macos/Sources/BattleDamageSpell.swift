@@ -35,6 +35,17 @@ struct BattleDamageSpellRules: Decodable {
         let rows: Int
     }
 
+    struct ZenaBrutality: Decodable {
+        struct Cut: Decodable {
+            let x: CGFloat
+            let y: CGFloat
+        }
+
+        let life: Double
+        let agePerSecond: Double
+        let cuts: [String: Cut]
+    }
+
     let atlases: [Atlas]
     let speed: Double
     let releaseFraction: Double
@@ -43,13 +54,19 @@ struct BattleDamageSpellRules: Decodable {
     let ballFlight: Flight
     let strikeBurn: Double
     let swordBurn: Double
+    let fireShieldDelay: TimeInterval?
+    let fireShieldBurn: TimeInterval?
+    let piercingSpearImpact: Double?
     let ringLife: Double
     let meteorLife: Double
     let lightningLead: Double
+    let lightningJump: Double?
     let lightningLife: Double
     let fireWallAfterburn: Double
     let iceFracture: Double
     let iceShatter: Double
+    let zenaBrutality: ZenaBrutality?
+    let chakramWoundLife: Double?
 
     static let bundled: Self? = {
         guard let url = Bundle.main.url(forResource: "damage-spells", withExtension: "json"),
@@ -133,6 +150,7 @@ struct BattleFireTraversal {
     let flying: Bool
     let start: TimeInterval
     let arrival: TimeInterval
+    var rapidCharge: BattleRapidCharge? = nil
 
     var ends: TimeInterval { arrival + (BattleDamageSpellRules.bundled?.fireWallAfterburn ?? 1.15) + 0.95 }
     var speed: Double {
@@ -151,4 +169,36 @@ struct BattleSwordImpact {
     let start: TimeInterval
 
     var ends: TimeInterval { start + (BattleDamageSpellRules.bundled?.swordBurn ?? 0) / 1000 }
+}
+
+struct BattleFireShieldImpact {
+    static var delay: TimeInterval { BattleDamageSpellRules.bundled?.fireShieldDelay ?? 0.28 }
+
+    let target: Stack
+    let position: CGPoint
+    let facing: CGFloat
+    let start: TimeInterval
+
+    var ends: TimeInterval { start + (BattleDamageSpellRules.bundled?.fireShieldBurn ?? 1.424) }
+}
+
+struct BattleChainLightning {
+    struct Target {
+        let stack: Stack
+        let position: CGPoint
+        let facing: CGFloat
+    }
+
+    let targets: [Target]
+    let start: TimeInterval
+
+    func impact(at index: Int) -> TimeInterval {
+        let rules = BattleDamageSpellRules.bundled
+        let lead = rules?.lightningLead ?? 35.0
+        let jump = rules?.lightningJump ?? 120.0
+        let delay = lead + Double(index) * jump
+        return start + delay / 1000
+    }
+
+    var ends: TimeInterval { impact(at: targets.count - 1) + (BattleDamageSpellRules.bundled?.lightningLife ?? 310) / 1000 }
 }

@@ -9,27 +9,36 @@ private struct BattlefieldPointerHint: View {
     let message: String
     let pointer: BattlefieldPointer
     let dragLocation: CGPoint?
-    @State private var size = CGSize.zero
 
     var body: some View {
-        GeometryReader { geometry in
-            if let anchor = dragLocation ?? pointer.location {
-                Text(LocalizedStringKey(message))
+        if let anchor = dragLocation ?? pointer.location {
+            HintLayout(anchor: anchor) {
+                Text(verbatim: message)
                     .font(BattleResources.display(13))
                     .foregroundStyle(BattlePalette.color(0xf2cca1))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
                     .background(BattlePalette.color(0x140c08).opacity(0.94), in: .rect(cornerRadius: 7))
                     .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(BattlePalette.bronze.opacity(0.75)) }
-                    .frame(maxWidth: max(1, min(300, geometry.size.width - 16)))
-                    .fixedSize(horizontal: true, vertical: true)
-                    .onGeometryChange(for: CGSize.self, of: { $0.size }) { size = $0 }
-                    .position(pointerHintPosition(anchor: anchor, size: size, viewport: geometry.size))
-                    .opacity(size.width > 0 ? 1 : 0)
                     .accessibilityIdentifier("BattlefieldPointerHint")
             }
+            .allowsHitTesting(false)
         }
-        .allowsHitTesting(false)
+    }
+
+    private struct HintLayout: Layout {
+        let anchor: CGPoint
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            proposal.replacingUnspecifiedDimensions()
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            guard let hint = subviews.first else { return }
+            let content = ProposedViewSize(width: max(1, min(300, bounds.width - 16)), height: nil)
+            let center = pointerHintPosition(anchor: anchor, size: hint.sizeThatFits(content), viewport: bounds.size)
+            hint.place(at: CGPoint(x: bounds.minX + center.x, y: bounds.minY + center.y), anchor: .center, proposal: content)
+        }
     }
 }
 
@@ -59,11 +68,16 @@ struct Battlefield: View {
     let deployedBarrels: [Cell: SandboxBarrelSlot]
     let deploymentZones: [Team: SandboxTeamPreview]
     let inspectedStackID: Int?
+    let pinnedStackID: Int?
+    let inspectedRange: [BattleInspectedRangeCell]
     let creatureLevel: (Stack) -> Int?
     let beginBarrelPlacement: (SandboxBarrelSlot) -> Void
     let choose: (Cell) -> Void
     let attack: (Int, BattleAttackAngle) -> Void
     let select: (Stack) -> Void
+    let pinStack: (Stack) -> Void
+    let beginStackSplit: (Stack) -> Set<Cell>
+    let splitStack: (Int, Int, Cell) -> Void
     let previewThrough: (CGPoint) -> BattleThroughAim?
     let fireThrough: (CGPoint) -> Void
     let rotateFireWall: () -> Void
@@ -78,6 +92,7 @@ struct Battlefield: View {
     @State private var dragCell: Cell?
     @State private var idleStarted = Date()
     @State private var inspection: UnitInspection?
+    @State private var placementSplit: BattlefieldPlacementSplit?
     @State private var firePitOffsets: [CGFloat] = []
 
     private struct UnitInspection: Identifiable {
@@ -92,6 +107,8 @@ struct Battlefield: View {
     private var canInspect: Bool {
         inspectionEnabled && turnPresentation.allowsPreviews && battle.winner == nil && !battle.stalled
     }
+
+    private var canRotateFireWall: Bool { canInspect && battle.playerTurn && battle.fireWallAims != nil }
 
     private var hoveredSpell: BattleSpellTarget? {
         battle.spellTargets?.first { $0.target == hoveredStackID }
@@ -135,22 +152,27 @@ struct Battlefield: View {
             if let projection {
                 let rosterLandings = placement.map { FootprintLandings(footprint: $0.footprint, anchors: Set(placements.keys)) }
                 let moveLandings = battle.movementLandings
-                let moveCells = canInspect && placement == nil && placingBarrel == nil ? moveLandings.coveredCells : []
+                let moveCells = canInspect && placement == nil && placingBarrel == nil && placementSplit == nil
+                    ? moveLandings.coveredCells : []
                 let placementCell = if let rosterDragLocation { projection.cell(at: rosterDragLocation) } else { hovered }
                 let hoveredUnit = battle.stacks.first { $0.id == hoveredStackID }
                 let draft = rosterPlacement(at: placementCell, from: rosterLandings)
-                let hint = placementCell.flatMap { cell -> String? in
+                let hintCell = placementCell ?? (placement == nil ? hoveredUnit?.anchor : nil)
+                let hint = hintCell.flatMap { cell -> String? in
                     guard canInspect else { return nil }
                     if placement != nil { return draft == nil ? placementHint : nil }
                     let canAttackHere = hoveredAttack != nil || hoveredThrough?.valid == true ||
                         battle.areaAims.contains { $0.aim == cell } || battle.obstacleTargets.contains(cell)
-                    let target = if let ray = hoveredThrough {
-                        battle.stacks.first { $0.id == ray.hits.first?.target }
-                    } else { hoveredUnit }
+                    let target = hoveredThrough?.hits.first.flatMap { hit in battle.stacks.first { $0.id == hit.target } }
+                        ?? hoveredUnit
                     return battle.actionHint(at: cell, target: target, canAttackHere: canAttackHere, locale: locale)
                 }
-                let landing = movePreview(from: moveLandings)
-                let ghost = draft ?? (dragged == nil && landing?.anchor != battle.movingStack?.anchor ? landing : nil)
+                let landing = placementSplit == nil ? movePreview(from: moveLandings) : nil
+                let splitGhost = placementSplit.flatMap { split in
+                    split.anchor.map { BattlefieldGhost(name: split.source.name, footprint: split.source.footprint,
+                                                        team: split.source.team, anchor: $0) }
+                }
+                let ghost = splitGhost ?? draft ?? (dragged == nil && landing?.anchor != battle.movingStack?.anchor ? landing : nil)
                 let cursorCell = battle.spell?.aim == .unit ? unitSpellCell(on: hoveredUnit) : placementCell
                 let cursorMode = inspectionEnabled ? SandboxCursorMode.resolve(at: cursorCell, aim: hoveredAttack, in: battle,
                     through: hoveredThrough, hoveringStack: hoveredUnit != nil,
@@ -159,14 +181,15 @@ struct Battlefield: View {
                 let dragPoint = dragged == nil ? nil : landing.map { target in
                     BattlefieldProjection.logicalCenter(target.footprint.cells(at: target.anchor))
                 }
-                let revealsRanges = canInspect && placement == nil && placingBarrel == nil && dragged == nil
-                let selectedRangeID = revealsRanges ? inspection?.id ?? inspectedStackID : nil
+                let revealsRanges = canInspect && placement == nil && placingBarrel == nil && dragged == nil && placementSplit == nil
+                let selectedRangeID = revealsRanges ? pinnedStackID ?? inspection?.id ?? inspectedStackID : nil
                 let hoveredRangeID = revealsRanges ? hoveredStackID : nil
                 let auras = BattlefieldAura.visible(in: battle, selectedID: selectedRangeID, hoveredID: hoveredRangeID,
                                                    draggedID: dragged, turn: turnPresentation)
                 ZStack(alignment: .topLeading) {
                     BattlefieldSprites(battle: battle, playback: playback, projection: projection,
                                        animating: animating, dragged: dragged, dragPoint: dragPoint, ghost: ghost,
+                                       placementSplit: placementSplit,
                                        targetTints: targetTints, auras: auras, staggerDuplicateIdle: staggerDuplicateIdle,
                                        viewport: geometry.size) { elapsed in
                         floor(projection, moveCells: moveCells)
@@ -177,8 +200,9 @@ struct Battlefield: View {
                         if revealsRanges {
                             let ranges = BattleShotRange.visible(in: battle, selectedID: selectedRangeID, hoveredID: hoveredRangeID)
                             if !ranges.isEmpty { BattleShotRangeOverlay(ranges: ranges, projection: projection) }
+                            if pinnedStackID != nil && !inspectedRange.isEmpty { rangedInspection(projection) }
                         }
-                        boardGuides(projection, landing: draft ?? landing)
+                        boardGuides(projection, landing: splitGhost ?? draft ?? landing)
                         spellAreaGuide(projection)
                         projectileGuide(projection, elapsed: elapsed)
                     }
@@ -200,6 +224,13 @@ struct Battlefield: View {
                     if let hint {
                         BattlefieldPointerHint(message: hint, pointer: pointer, dragLocation: rosterDragLocation)
                     }
+                    if canRotateFireWall, let hovered {
+                        Canvas { context, size in
+                            BattleTerrainAim.drawFireWallRotateHint(at: hovered, projection: projection, viewport: size, in: context)
+                        }
+                        .allowsHitTesting(false)
+                        .accessibilityLabel(Text(LocalizedStringKey(BattleTerrainAim.fireWallRotateHint)))
+                    }
                 }
                 .contentShape(Rectangle())
                 .clipped()
@@ -213,11 +244,9 @@ struct Battlefield: View {
                 )
                 .background {
                     BattlefieldSecondaryClick(enabled: canInspect,
-                        pointerMoved: { point in
-                            pointer.location = point
-                            refreshPointer(in: projection)
-                        },
-                        rotateFireWall: canInspect && battle.fireWallAims != nil ? rotateFireWall : nil) { point in
+                        pointerMoved: { point, shift in trackPointer(point, shift: shift, in: projection) },
+                        rotateFireWall: canRotateFireWall ? rotateFireWall : nil,
+                        primary: { routePrimary($0, in: projection) }) { point in
                         if let stack = projection.stackForInspection(at: point, among: battle.stacks) {
                             showInspection(stack, at: point, viewport: geometry.size)
                             return true
@@ -238,12 +267,24 @@ struct Battlefield: View {
                     if let inspection, !battle.stacks.contains(where: { $0.id == inspection.id }) {
                         self.inspection = nil
                     }
+                    if let split = placementSplit, battle.started ||
+                        !battle.stacks.contains(where: { $0.id == split.source.id && $0.amount == split.source.amount }) {
+                        placementSplit = nil
+                    }
+                }
+                .onChange(of: inspectedStackID) {
+                    if let split = placementSplit, inspectedStackID != split.source.id { placementSplit = nil }
                 }
                 .onChange(of: animating) { refreshPointer(in: projection) }
                 .onChange(of: inspectionEnabled) { refreshPointer(in: projection) }
                 .onChange(of: cursorMode, initial: true) { cursor?.setBoard(cursorMode) }
                 .onDisappear { cursor?.setBoard(.standard) }
-                .onChange(of: canInspect) { if !canInspect { inspection = nil } }
+                .onChange(of: canInspect) {
+                    if !canInspect {
+                        inspection = nil
+                        placementSplit = nil
+                    }
+                }
                 .task(id: battle.map) {
                     if battle.map == .firePit { firePitOffsets = await FirePit.registrationOffsets() }
                 }
@@ -251,6 +292,82 @@ struct Battlefield: View {
                 ContentUnavailableView("Battlefield unavailable", systemImage: "square.grid.3x3")
             }
         }
+    }
+
+    private func trackPointer(_ point: CGPoint?, shift: Bool, in projection: BattlefieldProjection) {
+        pointer.location = point
+        if let hit = point.flatMap({ projection.hit(at: $0) }) {
+            if placementSplit != nil {
+                placementSplit?.follow(hit)
+            } else if shift, canInspect, !battle.started, dragged == nil, placement == nil, placingBarrel == nil,
+                      let carried = battle.movingStack {
+                _ = startPlacementSplit(carried, at: hit, commitsOnClick: true)
+            }
+        }
+        refreshPointer(in: projection)
+    }
+
+    private func routePrimary(_ event: BattlefieldSecondaryClick.PrimaryEvent, in projection: BattlefieldProjection) -> Bool {
+        switch event {
+        case let .press(point, shift):
+            guard canInspect else { return false }
+            guard shift || placementSplit?.commitsOnClick == true else {
+                if battle.playerTurn { trackPointer(point, shift: false, in: projection) }
+                return false
+            }
+            let hit = projection.hit(at: point)
+            let stack = projection.stackForInspection(at: point, among: battle.stacks)
+            guard hit != nil || stack != nil else { return false }
+            pointer.location = point
+            refreshPointer(in: projection)
+            if shift && canRotateFireWall {
+                rotateFireWall()
+            } else if placementSplit?.commitsOnClick == true {
+                if let hit { placementSplit?.follow(hit) }
+                finishPlacementSplit()
+            } else if !battle.started {
+                // Prefer the clicked stack. A stack already picked up may be split from empty ground.
+                let started = stack.map { startPlacementSplit($0, at: hit, commitsOnClick: false) } ?? false
+                if !started {
+                    let carried = battle.movingStack.flatMap { $0.id == stack?.id ? nil : $0 }
+                    if carried.map({ startPlacementSplit($0, at: hit, commitsOnClick: false) }) != true, let stack {
+                        inspection = nil
+                        pinStack(stack)
+                    }
+                }
+            } else if let stack {
+                inspection = nil
+                pinStack(stack)
+            }
+            // A modified press never falls through to the ordinary move, cast, or attack gesture.
+            return true
+        case let .drag(point):
+            if placementSplit != nil { trackPointer(point, shift: false, in: projection) }
+        case let .release(point):
+            if placementSplit?.commitsOnClick == false {
+                trackPointer(point, shift: false, in: projection)
+                finishPlacementSplit()
+            }
+        case .cancel:
+            placementSplit = nil
+        }
+        return false
+    }
+
+    private func startPlacementSplit(_ stack: Stack, at hit: BattlefieldProjection.Hit?, commitsOnClick: Bool) -> Bool {
+        let anchors = beginStackSplit(stack)
+        guard !anchors.isEmpty else { return false }
+        inspection = nil
+        var split = BattlefieldPlacementSplit(source: stack, anchors: anchors, commitsOnClick: commitsOnClick)
+        if let hit { split.follow(hit) }
+        placementSplit = split
+        return true
+    }
+
+    private func finishPlacementSplit() {
+        let split = placementSplit
+        placementSplit = nil
+        if let split, let anchor = split.anchor { splitStack(split.source.id, split.amount, anchor) }
     }
 
     private func refreshPointer(in projection: BattlefieldProjection) {
@@ -385,12 +502,14 @@ struct Battlefield: View {
                     let active = canInspect && (stack.id == battle.active || (placement == nil && stack.id == battle.deploying))
                     let attack = attackTargets.contains(stack.id)
                     let pointedAt = canInspect && battle.preparedSpell == nil && hovered.map(stack.cells.contains) == true
-                    let inspecting = canInspect && inspection?.id == stack.id
+                    let splitting = canInspect && placementSplit?.source.id == stack.id
+                    let inspecting = canInspect && (inspection?.id == stack.id || pinnedStackID == stack.id || splitting)
                     guard active || attack || pointedAt || inspecting else { continue }
                     let path = Path(projection.footprintHighlight(for: stack.cells))
                     let emphasized = inspecting || pointedAt
-                    let tint = inspecting ? BattlePalette.gold : attack ? BattlePalette.opponent : active ? Color.white : BattlePalette.gold
-                    context.fill(path, with: .color(tint.opacity(emphasized ? 0.24 : active ? 0.10 : 0.13)))
+                    let tint = splitting ? BattlePalette.color(0x39d353)
+                        : inspecting ? BattlePalette.gold : attack ? BattlePalette.opponent : active ? Color.white : BattlePalette.gold
+                    context.fill(path, with: .color(tint.opacity(splitting ? 0.14 : emphasized ? 0.24 : active ? 0.10 : 0.13)))
                     context.stroke(path, with: .color(tint.opacity(emphasized ? 0.82 : 0.30)), lineWidth: emphasized ? 1.4 : 1)
                 }
                 if !battle.started {
@@ -403,11 +522,48 @@ struct Battlefield: View {
         .allowsHitTesting(false)
     }
 
+    private func rangedInspection(_ projection: BattlefieldProjection) -> some View {
+        Canvas { context, _ in
+            let clear = BattlePalette.color(0x52e2a3)
+            let blocked = BattlePalette.color(0xe38b83)
+            for entry in inspectedRange {
+                let path = Path(projection.tile(entry.cell).outline)
+                let reachable = entry.sides != 0
+                let color = reachable ? clear : blocked
+                context.fill(path, with: .color(color.opacity(reachable ? 0.18 : 0.13)))
+                context.stroke(path, with: .color(color.opacity(reachable ? 0.65 : 0.55)), lineWidth: 1)
+            }
+            for entry in inspectedRange {
+                for side in ShotSide.allCases where entry.exposes(side) {
+                    let center = side.point(on: entry.cell)
+                    let vertical = side == .left || side == .right
+                    let dx: CGFloat = vertical ? 0 : 0.5
+                    let dy: CGFloat = vertical ? 0.5 : 0
+                    let path = Path { line in
+                        line.move(to: projection.point(x: center.x - dx, y: center.y - dy))
+                        line.addLine(to: projection.point(x: center.x + dx, y: center.y + dy))
+                    }
+                    context.stroke(path, with: .color(clear.opacity(0.95)), lineWidth: 2.5)
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
     private func boardGuides(_ projection: BattlefieldProjection, landing: BattlefieldGhost?) -> some View {
         Canvas { context, _ in
             if showStackFootprints { drawStackFootprints(projection, in: context) }
             if let landing {
-                BattlefieldGuides.landing(landing.footprint.cells(at: landing.anchor), projection: projection, in: context)
+                let cells = landing.footprint.cells(at: landing.anchor)
+                if placementSplit?.anchor == landing.anchor {
+                    let path = Path(projection.footprintHighlight(for: cells))
+                    let gold = BattlePalette.color(0xffcc33)
+                    context.fill(path, with: .color(gold.opacity(0.16)))
+                    context.stroke(path, with: .color(gold.opacity(0.86)), lineWidth: 1.4)
+                } else {
+                    BattlefieldGuides.landing(cells, projection: projection, in: context)
+                }
             }
             guard canInspect, battle.playerTurn else { return }
             if let spell = hoveredSpell, let center = spell.splash {
@@ -520,7 +676,7 @@ struct Battlefield: View {
     @ViewBuilder
     private func meleeAttackGuide(_ projection: BattlefieldProjection) -> some View {
         if canInspect, battle.playerTurn, battle.preparedSpell == nil, let aim = hoveredAttack, aim.angle.side == nil,
-           let actor = battle.activeStack, let target = battle.stacks.first(where: { $0.id == aim.target }) {
+           let actor = battle.activeStack, battle.stacks.contains(where: { $0.id == aim.target }) {
             Canvas { context, _ in
                 let landing = actor.footprint.cells(at: aim.angle.cell)
                 let cellSize = projection.screenCellWidth
@@ -537,26 +693,6 @@ struct Battlefield: View {
                               style: StrokeStyle(lineWidth: borderWidth + 3 * scale, lineJoin: .round))
                 ground.stroke(outline, with: .color(BattlePalette.color(0xffe2a0)),
                               style: StrokeStyle(lineWidth: borderWidth, lineJoin: .round))
-                guard let sword = BattleResources.cgImage("cursor_melee") else { return }
-                let from = BattlefieldProjection.logicalCenter(landing)
-                let center = BattlefieldProjection.logicalCenter(target.cells)
-                let dx = from.x - center.x, dy = from.y - center.y
-                let axis = max(abs(dx), abs(dy))
-                guard axis > 0 else { return }
-                let edge = projection.point(x: center.x + dx / axis * CGFloat(target.footprint.width) / 2,
-                                            y: center.y + dy / axis * CGFloat(target.footprint.height) / 2)
-                let step = CGFloat.pi / 4
-                let angle = (atan2(-dy, -dx) / step).rounded() * step
-                let length = cellSize / 2
-                let swordCenter = CGPoint(x: edge.x - cos(angle) * length / 2, y: edge.y + sin(angle) * length / 2 * aspect)
-                var mark = context
-                mark.translateBy(x: swordCenter.x, y: swordCenter.y)
-                mark.scaleBy(x: 1, y: aspect)
-                mark.rotate(by: .radians(Double(atan2(CGFloat(23), CGFloat(-18)) - angle)))
-                let width = CGFloat(sword.width) * length / 29
-                let height = CGFloat(sword.height) * length / 29
-                mark.draw(Image(decorative: sword, scale: 1).interpolation(.none),
-                          in: CGRect(x: -width / 2, y: -height / 2, width: width, height: height))
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -570,13 +706,18 @@ struct Battlefield: View {
                                        to: projection.point(x: aim.end.x, y: aim.end.y),
                                        cellSize: projection.spriteCellSize, kind: .magic(positive: aim.positive))
         } else if canInspect, battle.playerTurn, battle.preparedSpell == nil,
-                  let actor = battle.activeStack, let target = rangedGuideEnd {
+                  let actor = battle.activeStack, let aim = rangedGuideAim {
             let origin = BattlefieldProjection.logicalCenter(actor.cells)
-            let from = BattlefieldProjection.footprintExit(from: origin, to: target, footprint: actor.footprint)
-            BattlefieldProjectileGuide(from: projection.point(x: from.x, y: from.y),
-                                       to: projection.point(x: target.x, y: target.y),
+            let victim = battle.stacks.first { $0.id == aim.victim }
+            let from = BattleProjectile.aimingOrigin(shooter: actor, at: origin, toward: aim.end, victim: victim,
+                landsOnGround: aim.landsOnGround,
+                previousFacing: playback.facing(for: actor, elapsed: elapsed, reducedMotion: false),
+                victimFacing: victim.map { playback.facing(for: $0, elapsed: elapsed, reducedMotion: false) },
+                in: projection)
+            BattlefieldProjectileGuide(from: from,
+                                       to: projection.point(x: aim.end.x, y: aim.end.y),
                                        cellSize: projection.spriteCellSize,
-                                       kind: .ranged(rowScale: 1 - 0.1 * min(1, max(0, target.y / 15))))
+                                       kind: .ranged(rowScale: 1 - 0.1 * min(1, max(0, aim.end.y / 15))))
         }
     }
 
@@ -589,17 +730,20 @@ struct Battlefield: View {
         return (actor, end, spell.positive)
     }
 
-    private var rangedGuideEnd: CGPoint? {
-        if let ray = hoveredThrough, ray.valid { return ray.end.point }
-        if let cell = hovered, let area = battle.areaAims.first(where: { $0.aim == cell }) {
-            return BattlefieldProjection.logicalCenter([area.splash.center])
+    private var rangedGuideAim: (end: CGPoint, victim: Int?, landsOnGround: Bool)? {
+        if let ray = hoveredThrough, ray.valid { return (ray.end.point, ray.hits.first?.target, true) }
+        if let area = hoveredArea {
+            return (BattlefieldProjection.logicalCenter([area.splash.center]), nil, true)
         }
-        if let angle = hoveredAttack?.angle, let side = angle.side {
-            return angle.range?.obstacle?.point ?? angle.splash.map { BattlefieldProjection.logicalCenter([$0.center]) }
-                ?? side.point(on: angle.cell)
+        if let attack = hoveredAttack, let side = attack.angle.side {
+            let angle = attack.angle
+            if let obstacle = angle.range?.obstacle { return (obstacle.point, nil, true) }
+            if let splash = angle.splash { return (BattlefieldProjection.logicalCenter([splash.center]), nil, true) }
+            let victim = angle.range?.primary ?? attack.target
+            return (side.point(on: angle.cell), victim, false)
         }
         if battle.mode == .ranged, let cell = hovered, battle.obstacleTargets.contains(cell) {
-            return BattlefieldProjection.logicalCenter([cell])
+            return (BattlefieldProjection.logicalCenter([cell]), nil, true)
         }
         return nil
     }

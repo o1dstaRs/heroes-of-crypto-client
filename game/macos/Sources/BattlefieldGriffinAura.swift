@@ -39,14 +39,29 @@ enum BattlefieldGriffinAura {
         let board: CGRect
         let artwork: CGRect
         let scale: CGFloat
+        let opacity: Double
     }
 
-    private struct Meshes {
+    @MainActor
+    private final class Meshes {
         let layout: Layout
         let back: BattlefieldAuraRenderer.Mesh
         let front: BattlefieldAuraRenderer.Mesh
         let clip: CGPath
         let eye: CGPath
+        var renderedAge: TimeInterval?
+        var latest: Frame?
+        var pending: Task<Void, Never>?
+        var needsStillRedraw = false
+
+        init(layout: Layout, back: BattlefieldAuraRenderer.Mesh, front: BattlefieldAuraRenderer.Mesh,
+             clip: CGPath, eye: CGPath) {
+            self.layout = layout
+            self.back = back
+            self.front = front
+            self.clip = clip
+            self.eye = eye
+        }
     }
 
     private static let art: Art? = {
@@ -59,23 +74,43 @@ enum BattlefieldGriffinAura {
 
     static var retention: TimeInterval { (art?.cacheMilliseconds ?? 5000) / 1000 }
 
+    static func prewarm() { _ = renderer }
+
     static func frame(center: CGPoint, footprint: Footprint, range: CGFloat, facing: CGFloat, board: CGRect,
                       projection: BattlefieldProjection, age: TimeInterval, opacity: Double,
-                      scale: CGFloat) -> Frame? {
-        guard let art, let renderer, range > 0, opacity > 0 else { return nil }
+                      scale: CGFloat, reduceMotion: Bool = false) -> (latest: Frame?, pending: Task<Void, Never>?) {
+        guard let art, let renderer, range > 0, opacity > 0 else { return (nil, nil) }
         let layout = Layout(center: center, footprint: footprint, range: range, facing: facing < 0 ? -1 : 1,
-                            board: board, artwork: projection.artworkRect, scale: max(1, scale))
-        guard let geometry = meshes(for: layout, art: art, projection: projection, renderer: renderer) else { return nil }
+                            board: board, artwork: projection.artworkRect, scale: max(1, scale), opacity: opacity)
+        guard let geometry = meshes(for: layout, art: art, projection: projection, renderer: renderer) else { return (nil, nil) }
         let elapsed = max(0, age)
-        let fade = min(1, elapsed * 1000 / art.fadeMilliseconds)
-        let alpha = min(1, max(art.minimumOpacity, opacity)) * fade
-        let uniforms = SIMD4(Float(elapsed * art.playbackRate), 0, 0, Float(alpha))
-        func layer(_ mesh: BattlefieldAuraRenderer.Mesh) -> Layer? {
-            renderer.image(mesh, layers: [0..<mesh.count, 0..<mesh.count], uniforms: uniforms)
-                .map { Layer(image: $0, bounds: mesh.bounds) }
+        if reduceMotion, geometry.renderedAge != elapsed { geometry.needsStillRedraw = true }
+        if geometry.pending == nil, geometry.renderedAge != elapsed {
+            let fade = min(1, elapsed * 1000 / art.fadeMilliseconds)
+            let alpha = min(1, max(art.minimumOpacity, opacity)) * fade
+            let uniforms = SIMD4(Float(elapsed * art.playbackRate), 0, 0, Float(alpha))
+            let targets = [geometry.back, geometry.front].map { mesh in
+                BattlefieldAuraRenderer.Target(mesh: mesh, layers: [
+                    .init(material: 0, vertices: 0..<mesh.count),
+                    .init(material: 1, vertices: 0..<mesh.count),
+                ])
+            }
+            geometry.pending = Task {
+                defer { geometry.pending = nil }
+                guard let images = await renderer.completedImages(targets, uniforms: [uniforms]) else { return }
+                let frame = Frame(back: .init(image: images[0], bounds: geometry.back.bounds),
+                                  front: .init(image: images[1], bounds: geometry.front.bounds),
+                                  clip: geometry.clip, eye: geometry.eye)
+                geometry.renderedAge = elapsed
+                geometry.latest = frame
+                if geometry.needsStillRedraw {
+                    geometry.needsStillRedraw = false
+                    BattlefieldAuraRenderer.stillFrames.revision += 1
+                }
+            }
         }
-        guard let back = layer(geometry.back), let front = layer(geometry.front) else { return nil }
-        return Frame(back: back, front: front, clip: geometry.clip, eye: geometry.eye)
+        let latest = (geometry.renderedAge ?? .infinity) <= elapsed ? geometry.latest : nil
+        return (latest, geometry.pending)
     }
 
     private static func meshes(for layout: Layout, art: Art, projection: BattlefieldProjection,
@@ -86,6 +121,10 @@ enum BattlefieldGriffinAura {
             return meshes
         }
 
+        if cached.count >= 8 {
+            guard let disposable = cached.firstIndex(where: { $0.pending == nil }) else { return nil }
+            cached.remove(at: disposable)
+        }
         let halfWidth = CGFloat(layout.footprint.width) / 2
         let halfHeight = CGFloat(layout.footprint.height) / 2
         let radiusX = (layout.range + halfWidth) * art.widthScale
@@ -136,7 +175,6 @@ enum BattlefieldGriffinAura {
         eye.addLines(between: (0..<steps).map { point(CGFloat($0) / CGFloat(steps) * 2 * .pi, 0) })
         eye.closeSubpath()
         let meshes = Meshes(layout: layout, back: back, front: front, clip: projection.outline(of: limits), eye: eye)
-        if cached.count >= 8 { cached.removeFirst() }
         cached.append(meshes)
         return meshes
     }

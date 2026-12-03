@@ -14,6 +14,11 @@ struct SkirmishSmoke {
         let data = try Data(contentsOf: url)
         let opening = try NativeBattle(snapshot: data).view()
         let setup = try SandboxSetup(resources: resources)
+        let abomination = try setup.creatures.first { $0.name == "Abomination" }.unwrap("missing Abomination")
+        let abominationStats = try setup.rosterPreview(for: abomination, resources: resources)
+        try require(abominationStats.hp == 530 && abominationStats.maxHP == 530 &&
+                    abominationStats.armor == 48 && abominationStats.rangeArmor == 48,
+                    "the native roster has stale Abomination stats")
         let fixtureStacks = try opening.stacks.map { stack in
             let creature = try setup.creatures.first { $0.name == stack.name }.unwrap("missing fixture creature \(stack.name)")
             let anchor = try stack.anchor.unwrap("missing fixture anchor for \(stack.name)")
@@ -36,8 +41,9 @@ struct SkirmishSmoke {
         let artwork = try BattlefieldArtwork.load(url.deletingLastPathComponent().appendingPathComponent("battlefield.json"))
         try checkGravechain(setup, artwork: artwork, resources: resources)
         try checkBarrelFrames(artwork)
-        try checkWindAuras(artwork)
-        try checkGriffinAura(artwork)
+        try await checkWindAuras(artwork)
+        try await checkGriffinAura(artwork)
+        try await checkPegasusAura(artwork)
         try checkWyvernAura(artwork)
         try checkArachnaAura(artwork)
         try checkAbominationAura(artwork)
@@ -61,6 +67,7 @@ struct SkirmishSmoke {
             try checkFootprintHighlights(projection)
         }
         try checkTerrain(url.deletingLastPathComponent())
+        try checkShiftBoardInput(opening)
         try checkSandbox(setup, stacks: fixtureStacks, resources: resources)
         try checkAuraFields(setup, resources: resources)
         try checkLoadouts(setup, stacks: fixtureStacks, resources: resources)
@@ -68,6 +75,7 @@ struct SkirmishSmoke {
         try checkPointerHints(data, opening: opening)
         try checkBattleLog(setup, resources: resources)
         try checkShotRange(setup, resources: resources)
+        try checkPiercingSpearImpact(setup, resources: resources, artwork: artwork)
         try checkInspectionDescriptions(opening.stacks)
         try await checkCounterattacks(setup, resources: resources)
         try checkRetaliationAfterMiss(setup, resources: resources)
@@ -84,6 +92,7 @@ struct SkirmishSmoke {
         try checkTurnClock()
         try checkSandboxShortcuts()
         try checkChakram(setup, resources: resources)
+        try checkCastling(setup, resources: resources)
         if Bundle.main.url(forResource: "animations", withExtension: "json") != nil {
             try await checkGoblinKnightIdle()
             try checkAnimationFrames(opening.stacks)
@@ -94,6 +103,7 @@ struct SkirmishSmoke {
             }
             try checkProjectileAssets(url.deletingLastPathComponent())
             try checkProjectileReleases(setup, resources: resources, artwork: artwork)
+            try checkBlackDragonFireBreath(artwork)
             try require(BattlefieldAtlas.frame("vfx_pegasus_feather_atlas_v7.webp", columns: 2, rows: 2, index: 3) != nil &&
                         BattlefieldAtlas.frame("vfx_griffin_tornado_silver_v2.webp", columns: 3, rows: 1, index: 2) != nil,
                         "missing the Pegasus feather or Griffin debris atlas")
@@ -127,7 +137,7 @@ struct SkirmishSmoke {
         try require(!battle.ready() && !battle.select(squire.id), "deployment command accepted during combat")
 
         var view = try advanceToPlayer(battle)
-        try require(view.playerTurn && view.canWait, "expected a player turn with Wait available")
+        try require(view.playerTurn && view.canWait && view.timeDenied == false, "expected a player turn with Wait available")
         try require(!battle.playOpponent(), "opponent command ran during the player’s turn")
         try require(!battle.choose(Cell(x: -1, y: 16)), "accepted an out-of-bounds move")
         try require(try battle.view() == view, "refused move mutated the board")
@@ -141,10 +151,15 @@ struct SkirmishSmoke {
         try checkFireWall(setup, resources: resources)
         try checkVineThrow(setup, artwork: artwork, resources: resources)
         try checkDamageSpells(setup, resources: resources)
+        try checkThunderbirdLightning(setup, resources: resources)
+        try checkZenaBrutality(setup, resources: resources)
+        try checkHelpingHand(setup, resources: resources)
         try checkStatusEffects(setup, resources: resources)
         try checkWaterShield(setup, resources: resources)
         try checkRangedMovement(data)
         try checkAttackAngles(data, artwork: artwork, resources: url.deletingLastPathComponent())
+        try checkRapidCharge(setup, resources: resources)
+        try checkRegenerationGift(setup, resources: resources)
         try checkProjectileTargeting(setup, resources: resources)
         try checkOrcProjectile(url.deletingLastPathComponent())
         try checkPikemanSkewer(url.deletingLastPathComponent())
@@ -238,6 +253,19 @@ struct SkirmishSmoke {
                     let traveled = playback.position(movedStack, at: midway, projection: projection).y - start.y
                     try require(abs(flag.top.y - origin.top.y - traveled) < 0.001 && playback.previousActive == active.id,
                                 "the moving flag lost its route clearance or changed active stacks before arrival")
+                    if !moved {
+                        let firing = Moment(kind: .shot, actor: active.id, target: enemies.first?.id,
+                                            aim: nil, aimSide: nil, spell: nil, splash: nil, route: [],
+                                            hurt: nil, healthChanges: nil, statusApplications: nil)
+                        let compound = BattlePlayback(moments: [walk.moment, firing], previous: view, next: after)
+                        let shot = try compound.actions.first { $0.moment.kind == .shot }
+                            .unwrap("missing the stationary action after movement")
+                        let windup = (shot.start + shot.impact) / 2
+                        let destination = BattlefieldProjection.logicalCenter(movedStack.cells)
+                        try require(shot.impact > shot.start &&
+                                    compound.logicalPosition(movedStack, at: windup) == destination,
+                                    "a stationary action rewound the stack to the start of its preceding move")
+                    }
                     moved = true
                 } else {
                     try require(fight.perform(.endTurn), "End turn was rejected")
@@ -538,6 +566,59 @@ struct SkirmishSmoke {
                     "the active shooter needs a single friendly frame with or without the pointer over it")
     }
 
+    @MainActor
+    private static func checkPiercingSpearImpact(_ setup: SandboxSetup, resources: URL, artwork: BattlefieldArtwork) throws {
+        let centaur = try setup.creatures.first { $0.name == "Centaur" }.unwrap("missing Centaur")
+        let squire = try setup.creatures.first { $0.name == "Squire" }.unwrap("missing Squire")
+        let stacks = [SandboxStack(creature: centaur.id, team: .player, amount: 25, x: 3, y: 7),
+                      SandboxStack(creature: squire.id, team: .opponent, amount: 80, x: 12, y: 10)]
+        let battle = try setup.makeBattle(map: .normal, stacks: stacks, automated: [], resources: resources)
+        try require(battle.ready(), "could not start the Piercing Spear fixture")
+        var before = try battle.view()
+        for _ in stacks where before.activeStack?.name != "Centaur" {
+            try require(battle.perform(.endTurn), "could not reach the Centaur's turn")
+            before = try battle.view()
+        }
+        let victim = try before.stacks.first { $0.name == "Squire" }.unwrap("missing the target of the spear")
+        let angle = try before.attackOptions.first { $0.target == victim.id }?.angles.first
+            .unwrap("missing the ranged shot angle")
+        try require(angle.map { battle.attack(victim.id, from: $0) } == true, "the Centaur's shot was refused")
+        let after = try battle.view()
+        let playback = BattlePlayback(moments: after.moments, previous: before, next: after)
+        let shot = try playback.actions.first { $0.moment.kind == .shot }.unwrap("the Centaur did not throw")
+        let hit = try playback.piercingSpearImpacts.first.unwrap("a damaging spear had no impact flash")
+        try require(playback.piercingSpearImpacts.count == 1 && hit.strike.victim.id == victim.id &&
+                    shot.shotFlight?.upperBound == hit.start && abs(hit.ends - hit.start - 0.3) < 0.000_01 &&
+                    playback.combatCues.contains { cue in
+                        guard case let .health(delta, _) = cue.kind else { return false }
+                        return delta < 0 && cue.stack.id == victim.id &&
+                            abs(cue.started.timeIntervalSince(playback.started) - hit.start) < 0.000_01
+                    }, "the flash and damage must coincide with spear arrival")
+        let field = BattlefieldProjection(data: artwork, width: 932, height: 900, legacySize: 900)
+        let flight = try (shot.spear?.path(in: field, direction: shot.direction)).unwrap("missing the spear trajectory")
+        let contact = hit.strike.path(in: field, direction: hit.direction)
+        let shooter = try before.activeStack.unwrap("missing the aimed shooter")
+        let guideOrigin = BattleProjectile.aimingOrigin(shooter: shooter, at: BattlefieldProjection.logicalCenter(shooter.cells),
+            toward: BattlefieldProjection.logicalCenter(victim.cells), victim: victim, landsOnGround: false,
+            previousFacing: hit.strike.facing, victimFacing: hit.strike.victimFacing, in: field)
+        try require(flight.from == contact.from && flight.to == contact.to && contact.to.y < field.center(victim.cells).y,
+                    "the flight and sparks must meet on the struck unit")
+        try require(flight.from == guideOrigin, "the aimed spear did not start at its release point")
+        if Bundle.main.url(forResource: "animations", withExtension: "json") != nil {
+            let offset = try (shot.projectile?.tipOffsetCells).unwrap("missing the painted tip registration")
+            try require(abs(offset - (1682.0 / 1774 - 0.5) * 1.13) < 0.000_01, "the spear tip must meet the flash")
+        }
+
+        var dodged = shot.moment
+        dodged.misses = [.init(actor: shot.moment.actor, target: victim.id)]
+        let shielded = Moment(kind: .shot, actor: shot.moment.actor, target: victim.id, aim: nil, aimSide: nil, spell: nil,
+                              route: [], hurt: [], healthChanges: [], statusApplications: nil)
+        for contact in [dodged, shielded] {
+            let blocked = BattlePlayback(moments: [contact], previous: before, next: before)
+            try require(blocked.piercingSpearImpacts.isEmpty, "a miss or a fully absorbed hit showed a piercing flash")
+        }
+    }
+
     private static func checkInspectionDescriptions(_ stacks: [Stack]) throws {
         for stack in stacks {
             for ability in stack.abilities {
@@ -561,6 +642,15 @@ struct SkirmishSmoke {
                                                                    power: 0, first: 27, second: 70))
         try require(sniper.description.contains("by 27%") && sniper.description.contains("by 70%"),
                     "the Sniper Augment did not display both live bonuses")
+        let english = Locale(identifier: "en")
+        let russian = Locale(identifier: "ru")
+        let firstLoss = StackStatus(kind: .debuff, name: "Dulling Defense", laps: 15, power: 2, first: nil, second: nil)
+        let accumulatedLoss = StackStatus(kind: .debuff, name: "Dulling Defense", laps: 15, power: 4.5, first: nil, second: nil)
+        try require(UnitInspectionDescriptions.statusBadge(firstLoss, locale: english) == "−2" &&
+                    UnitInspectionDescriptions.statusBadge(accumulatedLoss, locale: english) == "−4.5" &&
+                    UnitInspectionDescriptions.statusBadge(accumulatedLoss, locale: russian) == "−4,5" &&
+                    UnitInspectionDescriptions.status(accumulatedLoss).description.contains("reduced by 4.5"),
+                    "Dulling Defense did not show its actual cumulative base attack loss")
     }
 
     private static func checkSandboxShortcuts() throws {
@@ -630,6 +720,53 @@ struct SkirmishSmoke {
         }
         try require(action.actionEnd > disc.catchTime && playback.duration >= action.actionEnd,
                     "the turn ended before the catch animation")
+        let field = try BattlefieldProjection.worldUnits.unwrap("missing the browser's projectile field")
+        let projectile = try action.projectile.unwrap("missing the browser's chakram art")
+        let speed = try projectile.cellsPerSecond.unwrap("missing the chakram's flight speed")
+        try require(speed == 10.5 && projectile.atlasCanvasScale == 512.0 / 280 &&
+                    projectile.atlas?.secondsPerFrame == 0.05 && abs((projectile.impact?.duration ?? 0) - 0.1) < 0.000_01,
+                    "the chakram's speed, canvas or spark timing drifted from the browser")
+        for leg in disc.legs {
+            let from = leg.from.position(in: field, spriteCellSize: 1)
+            let to = leg.to.position(in: field, spriteCellSize: 1)
+            let time = hypot(to.x - from.x, to.y - from.y) / speed
+            try require(abs(leg.end - leg.start - time) < 0.000_01, "chakram time must follow its painted path")
+        }
+        let returnLeg = try disc.legs.last.unwrap("the disc never returned")
+        let bridgeLeg = try disc.legs.first { $0.start == disc.impacts[0].time }.unwrap("missing the first ricochet")
+        let separation = Cell(x: 12, y: 7)
+        try require(bridgeLeg.to.logical == BattlefieldProjection.logicalCenter([separation]),
+                    "the chakram skipped the recorded separating cell")
+        let from = disc.impacts[0].point
+        let to = disc.impacts[1].point
+        let bridge = [aim, separation, Cell(x: 12, y: 6)].map { field.center([$0]) }
+        let expected = from.neck || to.neck ? BattleChakram.alignBridge(bridge,
+            from: from.position(in: field, spriteCellSize: 1), to: to.position(in: field, spriteCellSize: 1))[1] : bridge[1]
+        let actual = bridgeLeg.to.position(in: field, spriteCellSize: 1)
+        try require(hypot(actual.x - expected.x, actual.y - expected.y) < 0.000_01,
+                    "the separating cell lost its projected alignment")
+        try require(bridgeLeg.flightStart == disc.impacts[0].time && returnLeg.flightStart == disc.impacts.last?.time,
+                    "the chakram kept the wrong spark phase after contact")
+        if Bundle.main.url(forResource: "animations", withExtension: "json") != nil {
+            func cel(at time: TimeInterval) throws -> CreatureAnimation.Frame {
+                let pose = playback.pose(for: shooter, elapsed: time, idleTime: 0, fallen: false)
+                return try CreatureAnimation.frame("Zena", pose: pose).unwrap("missing a Zena throw or catch cel")
+            }
+            try require(abs(disc.release - action.moveEnd - 0.305) < 0.000_01 && disc.releaseDiameter != nil &&
+                        abs(action.actionEnd - disc.catchTime - 0.305) < 0.000_01 &&
+                        (try cel(at: disc.release - 0.001)).index == 12 &&
+                        (try cel(at: disc.release + 0.001)).index == 13 &&
+                        (try cel(at: disc.catchTime - 0.001)).index == 13 &&
+                        (try cel(at: disc.catchTime + 0.001)).index == 12 &&
+                        (try cel(at: action.actionEnd - 0.001)).index == 0,
+                        "Zena's web windup, empty hand or reversed catch did not match")
+            let sidePose = CreaturePose(action: .attack, time: 0.305_001)
+            let side = try CreatureAnimation.frame("Zena", pose: sidePose).unwrap("missing Zena's side throw")
+            let up = try CreatureAnimation.frame("Zena", pose: .init(action: .attack, time: sidePose.time, verticalAttack: "up"))
+                .unwrap("missing Zena's upward throw")
+            try require(abs(side.widthRatio - 0.94) < 0.000_01 && up.widthRatio == 1,
+                        "the side throw lost its authored width correction")
+        }
     }
 
     @MainActor
@@ -689,6 +826,24 @@ struct SkirmishSmoke {
             action.target == BattlefieldProjection.logicalCenter([center]) && action.release.map { $0 < action.impact } == true
         }, "Double Throw needed two flights to the actual blast center")
         if Bundle.main.url(forResource: "animations", withExtension: "json") != nil {
+            let field = try BattlefieldProjection.worldUnits.unwrap("missing Gargantuan's projectile field")
+            let ground = field.center([center])
+            for volley in volleys {
+                let rock = try volley.stone.unwrap("missing Gargantuan's hand-to-floor trajectory")
+                let path = try rock.path(in: field, direction: volley.direction, spriteCellSize: 1).unwrap("missing the held rock dimensions")
+                let start = try volley.release.unwrap("missing the authored stone release")
+                let speed = try (volley.projectile?.cellsPerSecond).unwrap("missing stone flight speed")
+                let duration = hypot(path.to.x - path.from.x, path.to.y - path.from.y) / speed
+                let quarter = path.position(at: 0.25, arcHeight: 0.4)
+                let linear = path.from.y + (path.to.y - path.from.y) * 0.25
+                try require(abs(start - volley.moveEnd - 0.319_426_336) < 0.000_01 &&
+                            abs(volley.impact - start - duration) < 0.000_01 &&
+                            abs(path.to.y + path.paintedSize.height / 2 - ground.y) < 0.000_01 && path.to.x == ground.x &&
+                            abs(quarter.y - linear + sin(.pi / 4) * 0.4) < 0.000_01 && path.paintedSize.width < 0.6,
+                            "the rock must keep its held size, follow the web arc and land on the blast cell")
+            }
+            try require(shot.projectile?.atlasCanvasScale == 512.0 / 496 && shot.projectile?.spin == -22.5 * 0.055,
+                        "the rock lost its painted diameter or web roll")
             let impact = try shot.projectile?.impact.unwrap("missing the stone-impact effect")
             let first = impact?.image(at: 0, inBackground: false).flatMap(framePixels)
             let later = impact?.image(at: 0.12, inBackground: false).flatMap(framePixels)
@@ -961,7 +1116,8 @@ struct SkirmishSmoke {
                       SandboxStack(creature: squire.id, team: .player, amount: 30, x: 2, y: 5),
                       SandboxStack(creature: peasant.id, team: .opponent, amount: 1, x: 12, y: 8),
                       SandboxStack(creature: peasant.id, team: .opponent, amount: 1, x: 12, y: 9),
-                      SandboxStack(creature: squire.id, team: .opponent, amount: 30, x: 12, y: 4)]
+                      SandboxStack(creature: peasant.id, team: .opponent, amount: 1, x: 12, y: 5),
+                      SandboxStack(creature: squire.id, team: .opponent, amount: 30, x: 12, y: 1)]
         let battle = try setup.makeBattle(map: .normal, stacks: stacks, automated: [], resources: resources)
         try require(battle.ready(), "could not start the Triumphant Roar fixture")
         var before = try battle.view()
@@ -974,7 +1130,8 @@ struct SkirmishSmoke {
                     "the native roster lost the Cyclops balance change")
         try require(battle.choose(Cell(x: 12, y: 8)), "the Cyclops could not fire into the two stacks")
         let after = try battle.view()
-        try require(after.stacks.allSatisfy { $0.name != "Peasant" }, "the fixture needed two enemy stacks destroyed")
+        try require(after.stacks.filter { $0.name == "Peasant" }.count == 1,
+                    "the fixture needed two enemy stacks destroyed and one left for the next shot")
         let allies = before.stacks.filter { $0.team == .player }
         for ally in allies {
             let rallied = try after.stacks.first { $0.id == ally.id }.unwrap("missing the surviving ally")
@@ -987,9 +1144,22 @@ struct SkirmishSmoke {
         let playback = BattlePlayback(moments: after.moments, previous: before, next: after)
         let cues = playback.combatCues.filter { $0.statusName == "Triumphant Roar" }
         try require(Set(cues.map(\.stack.id)) == Set(allies.map(\.id)) &&
-                    cues.allSatisfy { $0.statusMotion?.kind == "triumphant_roar" &&
+                    cues.allSatisfy { $0.statusMotion?.kind == "triumphant_roar" && $0.attackGain == 2 &&
                         abs($0.started.timeIntervalSince(playback.started) - playback.impactTime) < 0.001 },
-                    "an ally missed its rally animation at impact")
+                    "each ally should show the two Attack gained at impact")
+
+        before = after
+        for _ in 0..<(stacks.count * 2) where before.activeStack?.name != cyclops.name {
+            try require(battle.perform(.endTurn), "could not return to Cyclops for the next rally")
+            before = try battle.view()
+        }
+        try require(before.activeStack?.name == cyclops.name && battle.choose(Cell(x: 12, y: 5)),
+                    "could not shoot the remaining Peasant")
+        let next = try battle.view()
+        let later = BattlePlayback(moments: next.moments, previous: before, next: next)
+            .combatCues.filter { $0.statusName == "Triumphant Roar" }
+        try require(Set(later.map(\.stack.id)) == Set(allies.map(\.id)) && later.allSatisfy { $0.attackGain == 1 },
+                    "the next rally should show +1 with three Attack now accumulated")
     }
 
     @MainActor
@@ -1038,7 +1208,9 @@ struct SkirmishSmoke {
                         playback.pose(for: attacker, elapsed: reply.start + 0.01, idleTime: 0, fallen: false).action == pose &&
                         playback.pose(for: target, elapsed: reply.start + 0.01, idleTime: 0, fallen: false).action == pose,
                         "the \(creature) response did not start with the attack")
-            for load in playback.prepareExchangeAssets() { await load.value }
+            let assets = playback.prepareExchangeAssets()
+            for load in assets.loads { await load.value }
+            try require(assets.openingReady, "the prepared exchange still has pending opening cels")
             if hasArtwork {
                 for stack in [attacker, target] {
                     let opening = playback.pose(for: stack, elapsed: reply.start, idleTime: 0, fallen: false)
@@ -1054,7 +1226,16 @@ struct SkirmishSmoke {
                     let destination = try strike.target.unwrap("missing the shot's destination")
                     let release = try strike.release.unwrap("missing the shot's release")
                     let speed = shooter.name == "Orc" ? 13.05 : 19.2
-                    let flight = hypot(destination.x - origin.x, destination.y - origin.y) / speed
+                    let distance: CGFloat
+                    if shooter.name == "Orc" {
+                        let axe = try strike.axe.unwrap("missing the Orc's projected throw")
+                        let field = try BattlefieldProjection.worldUnits.unwrap("missing web board geometry")
+                        let path = axe.path(in: field, direction: strike.direction, spriteCellSize: 1)
+                        distance = hypot(path.target.x - path.launch.point.x, path.target.y - path.launch.point.y)
+                    } else {
+                        distance = hypot(destination.x - origin.x, destination.y - origin.y)
+                    }
+                    let flight = max(1.0 / 60, distance / speed)
                     try require(abs(strike.impact - release - flight) < 0.001, "\(shooter.name) used the generic projectile speed")
                     if hasArtwork {
                         let windup = shooter.name == "Orc" ? 0.285 : 0.315
@@ -1533,6 +1714,19 @@ struct SkirmishSmoke {
         let later = try CreatureAnimation.frame("Nightmare", pose: CreaturePose(action: .idle, time: 0.4)).unwrap("lost Nightmare's idle body")
         try require(first.index == 0 && later.index == 0 && framePixels(first.image) == framePixels(later.image),
                     "Nightmare must animate its flames over the registered standing body")
+        for index in 0..<8 {
+            let pose = CreaturePose(action: .walk, time: (Double(index) + 0.5) * 0.125)
+            let frame = try CreatureAnimation.frame("Nightmare", pose: pose).unwrap("missing Nightmare walk cel \(index)")
+            let flames = CreatureAnimation.battlefieldImage(frame, creature: "Nightmare", pose: pose, idle: (0, 0),
+                                                             battlefieldTime: 0.4, reduceMotion: false)
+            let laterFlames = CreatureAnimation.battlefieldImage(frame, creature: "Nightmare", pose: pose, idle: (0, 0),
+                                                                  battlefieldTime: 0.85, reduceMotion: false)
+            let reduced = CreatureAnimation.battlefieldImage(frame, creature: "Nightmare", pose: pose, idle: (0, 0),
+                                                              battlefieldTime: 0.85, reduceMotion: true)
+            let pixels = try framePixels(flames).unwrap("empty Nightmare walk flames")
+            try require(frame.index == index && pixels != framePixels(frame.image) && pixels != framePixels(laterFlames) &&
+                        reduced === frame.image, "Nightmare walk cel \(index) lost its moving flames or Reduce Motion setting")
+        }
         let elf = try CreatureAnimation.frame("Elf", pose: CreaturePose(action: .idle, time: 0)).unwrap("missing Elf's neutral cel")
         let clothA = ElfIdleAppearance.image(elf.image, time: 0.6, idleAge: 4)
         let clothB = ElfIdleAppearance.image(elf.image, time: 1.8, idleAge: 4)
@@ -1628,6 +1822,19 @@ struct SkirmishSmoke {
                             "\(creature) shrank to fit its padded \(pose.action.rawValue) canvas")
             }
         }
+        let mantisIdle = try CreatureAnimation.frame("Mantis", pose: CreaturePose(action: .idle, time: 0))
+            .unwrap("missing Mantis’s standing pose")
+        let mantisMovement = [CreaturePose(action: .walk, time: 0),
+                              CreaturePose(action: .walk, time: 1, walkDistance: 2, walkLength: 5),
+                              CreaturePose(action: .walk, time: 0, landing: true)]
+        for pose in mantisMovement {
+            let flight = try CreatureAnimation.frame("Mantis", pose: pose).unwrap("missing Mantis’s flight pose")
+            let visibleBody = flight.heightScale * 0.6
+            try require(abs(visibleBody - mantisIdle.heightScale) < 0.001 &&
+                        abs(visibleBody * flight.widthRatio - mantisIdle.heightScale * mantisIdle.widthRatio) < 0.001 &&
+                        abs(flight.foot - (180 / 512.0 + 0.6 * mantisIdle.foot)) < 0.001,
+                        "Mantis changed scale or foot registration between standing and flying")
+        }
         let pegasusIdle = try CreatureAnimation.frame("Pegasus", pose: CreaturePose(action: .idle, time: 0))
             .unwrap("missing Pegasus's standing pose")
         let pegasusFlight = try CreatureAnimation.frame("Pegasus", pose: CreaturePose(action: .walk, time: 0))
@@ -1640,6 +1847,12 @@ struct SkirmishSmoke {
         try require(abs(pegasusFlight.anchorX - 579.0 / 1024) < 0.001 &&
                     abs(pegasusFlight.foot - (390 + 538 * pegasusIdle.foot) / 1024) < 0.001,
                     "Pegasus shifted inside its flight canvas")
+        let pegasusHit = try CreatureAnimation.frame("Pegasus", pose: CreaturePose(action: .hit, time: 0))
+            .unwrap("missing Pegasus's damage reaction")
+        let hitFigure = pegasusHit.heightScale * 768 / 1280
+        try require(pegasusHit.action == .hit && abs(hitFigure - pegasusIdle.heightScale) < 0.001 &&
+                    abs(hitFigure * pegasusHit.widthRatio - pegasusIdle.heightScale * pegasusIdle.widthRatio) < 0.001,
+                    "Pegasus changed size when switching to the padded hit canvas")
         for time in [0.0, 1.32, 26.94] {
             try require(CreatureAnimation.frame("Arbalester", pose: CreaturePose(action: .idle, time: time))?.image.width == 384,
                         "Arbalester idle used the reduced sheet or lost a page")
@@ -1743,7 +1956,7 @@ struct SkirmishSmoke {
     }
 
     @MainActor
-    private static func checkWindAuras(_ artwork: BattlefieldArtwork) throws {
+    private static func checkWindAuras(_ artwork: BattlefieldArtwork) async throws {
         guard MTLCreateSystemDefaultDevice() != nil else { return }
         let projection = BattlefieldProjection(data: artwork, width: 932, height: 900, legacySize: 900)
         let area = CGRect(x: 0, y: 6, width: 5, height: 5)
@@ -1755,12 +1968,20 @@ struct SkirmishSmoke {
             }.integral
         var previousFrame: Data?
         for (name, inward) in [("Dryad", false), ("Peasant", true)] {
-            let first = try BattlefieldWindAura.image(area: area, board: board, projection: projection, time: 1.23,
-                                                      opacity: 0.7, scale: 2, inward: inward).unwrap("\(name)'s aura did not render")
-            let next = try BattlefieldWindAura.image(area: area, board: board, projection: projection, time: 2.17,
-                                                     opacity: 0.7, scale: 2, inward: inward).unwrap("missing \(name)'s next aura frame")
-            let clipped = try BattlefieldWindAura.image(area: area, board: narrowed, projection: projection, time: 1.23,
-                                                        opacity: 0.7, scale: 2, inward: inward).unwrap("missing \(name)'s narrowed aura")
+            let opening = BattlefieldWindAura.frame(area: area, board: board, projection: projection, time: 1.23,
+                                                     opacity: 0.7, scale: 2, inward: inward)
+            let overlapping = BattlefieldWindAura.frame(area: area, board: board, projection: projection, time: 2.17,
+                                                         opacity: 0.7, scale: 2, inward: inward)
+            let first = try (await opening.pending?.value).unwrap("\(name)'s aura did not render")
+            let coalesced = try (await overlapping.pending?.value).unwrap("overlapping \(name) request did not settle")
+            try require(coalesced.image === first.image, "two requests wrote to \(name)'s pending Metal target")
+            let following = BattlefieldWindAura.frame(area: area, board: board, projection: projection, time: 2.17,
+                                                       opacity: 0.7, scale: 2, inward: inward)
+            try require(following.latest?.image === first.image, "\(name) lost its current aura while Metal drew the next frame")
+            let next = try (await following.pending?.value).unwrap("missing \(name)'s next aura frame")
+            let narrowedFrame = BattlefieldWindAura.frame(area: area, board: narrowed, projection: projection, time: 1.23,
+                                                           opacity: 0.7, scale: 2, inward: inward)
+            let clipped = try (await narrowedFrame.pending?.value).unwrap("missing \(name)'s narrowed aura")
             let frame = try framePixels(first.image).unwrap("\(name)'s aura rendered transparent")
             let nextFrame = try framePixels(next.image).unwrap("\(name)'s next aura frame rendered transparent")
             try require(first.bounds == next.bounds && frame != nextFrame,
@@ -1775,23 +1996,26 @@ struct SkirmishSmoke {
     }
 
     @MainActor
-    private static func checkGriffinAura(_ artwork: BattlefieldArtwork) throws {
+    private static func checkGriffinAura(_ artwork: BattlefieldArtwork) async throws {
         guard MTLCreateSystemDefaultDevice() != nil else { return }
         let projection = BattlefieldProjection(data: artwork, width: 932, height: 900, legacySize: 900)
         let board = CGRect(x: 0, y: 0, width: 16, height: 16)
         let center = CGPoint(x: 8, y: 8.5)
         func storm(_ age: TimeInterval, range: CGFloat = 2, facing: CGFloat = 1, center location: CGPoint? = nil,
-                   board limits: CGRect? = nil) throws -> BattlefieldGriffinAura.Frame {
-            try BattlefieldGriffinAura.frame(center: location ?? center, footprint: .wide, range: range, facing: facing,
-                                             board: limits ?? board,
-                                             projection: projection, age: age, opacity: 0.7, scale: 2)
-                .unwrap("Griffin's tornado shader did not render")
+                   board limits: CGRect? = nil) async throws -> BattlefieldGriffinAura.Frame {
+            func request() -> (latest: BattlefieldGriffinAura.Frame?, pending: Task<Void, Never>?) {
+                BattlefieldGriffinAura.frame(center: location ?? center, footprint: .wide, range: range, facing: facing,
+                                             board: limits ?? board, projection: projection, age: age, opacity: 0.7, scale: 2)
+            }
+            let initial = request()
+            if let pending = initial.pending { await pending.value }
+            return try request().latest.unwrap("Griffin's tornado shader did not render")
         }
-        let first = try storm(1.23)
-        let next = try storm(2.17)
-        let mirrored = try storm(1.23, facing: -1)
-        let narrowed = try storm(1.23, center: CGPoint(x: 2.5, y: 8.5), board: board.insetBy(dx: 2, dy: 2))
-        let still = try storm(0)
+        let first = try await storm(1.23)
+        let next = try await storm(2.17)
+        let mirrored = try await storm(1.23, facing: -1)
+        let narrowed = try await storm(1.23, center: CGPoint(x: 2.5, y: 8.5), board: board.insetBy(dx: 2, dy: 2))
+        let still = try await storm(0)
         let raw = try (still.back.image.dataProvider?.data).unwrap("missing Griffin's fade-in frame") as Data
         try require(raw.allSatisfy { $0 == 0 }, "Griffin's aura did not fade in from transparent")
         try require(first.back.bounds.midY < first.front.bounds.midY &&
@@ -1802,7 +2026,7 @@ struct SkirmishSmoke {
                     first.eye.contains(projection.point(x: center.x, y: center.y)),
                     "Griffin's clear center did not follow its facing")
         for range in [CGFloat(2), 3] {
-            let frame = try storm(1.23, range: range)
+            let frame = try await storm(1.23, range: range)
             let depth = range + 0.5
             let farEdge = projection.point(x: center.x, y: center.y + depth).y
             let nearEdge = projection.point(x: center.x, y: center.y - depth).y
@@ -1816,6 +2040,59 @@ struct SkirmishSmoke {
         try require(!narrowed.clip.contains(projection.point(x: 1.9, y: 8.5)) &&
                     narrowed.clip.contains(projection.point(x: 2.1, y: 8.5)),
                     "Griffin's tornado did not clip to the narrowed board")
+    }
+
+    @MainActor
+    private static func checkPegasusAura(_ artwork: BattlefieldArtwork) async throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { return }
+        let projection = BattlefieldProjection(data: artwork, width: 932, height: 900, legacySize: 900)
+        let board = CGRect(x: 0, y: 0, width: 16, height: 16)
+        let center = CGPoint(x: 8, y: 8.5)
+        func aura(at age: TimeInterval, facing: CGFloat = 1, position: CGPoint? = nil,
+                  limits: CGRect? = nil) async throws -> BattlefieldPegasusAura.Frame {
+            func request() -> (latest: BattlefieldPegasusAura.Frame?, pending: Task<Void, Never>?) {
+                BattlefieldPegasusAura.frame(owner: 1, center: position ?? center, footprint: .wide, range: 2, facing: facing,
+                                             board: limits ?? board, projection: projection, age: age, scale: 1)
+            }
+            if let task = request().pending { await task.value }
+            return try request().latest.unwrap("Pegasus could not render the web materials")
+        }
+
+        let initial = try await aura(at: 0)
+        let current = try await aura(at: 1.23)
+        let later = try await aura(at: 2.17)
+        let mirrored = try await aura(at: 1.23, facing: -1)
+        try require(initial.opacity == 0 && initial.layers.allSatisfy {
+            guard let pixels = $0.image.dataProvider?.data else { return false }
+            return (pixels as Data).allSatisfy { $0 == 0 }
+        }, "the Pegasus aura should fade in with its floor materials")
+        try require(abs(current.opacity - 0.62) < 0.000_01 && current.stars.count == 10 &&
+                    current.stars.map(\.position) != later.stars.map(\.position) &&
+                    BattlefieldPegasusAura.starShapes.count == 5, "the web's golden stars or opacity were lost")
+        let hasAtlas = Bundle.main.url(forResource: "vfx_pegasus_feather_atlas_v7.webp", withExtension: nil,
+                                       subdirectory: "Atlases") != nil
+        let expected: [BattlefieldPegasusAura.Material] = hasAtlas ? [.wind, .feathers, .core, .wind, .feathers]
+            : [.wind, .core, .wind]
+        try require(current.layers.map(\.material) == expected && zip(current.layers, later.layers).allSatisfy {
+            framePixels($0.0.image) != framePixels($0.1.image)
+        }, "The wind, feather, and center materials must animate on the floor in web draw order")
+        try require(current.eye.contains(projection.point(x: center.x, y: center.y)) &&
+                    mirrored.eye.boundingBox.midX > current.eye.boundingBox.midX, "the clear feather eye must follow Pegasus's facing")
+
+        let depth = 2.5 * 1.25
+        let top = center.y - 0.37 + depth
+        let bottom = top - 2 * depth * 0.86
+        try require(current.clip.contains(projection.point(x: center.x, y: top - 0.01)) &&
+                    current.clip.contains(projection.point(x: center.x, y: bottom + 0.01)) &&
+                    !current.clip.contains(projection.point(x: center.x, y: top + 0.01)) &&
+                    !current.clip.contains(projection.point(x: center.x, y: bottom - 0.01)),
+                    "Pegasus must keep the web's adjusted depth")
+        let narrow = board.insetBy(dx: 2, dy: 2)
+        let edge = try await aura(at: 1.23, position: CGPoint(x: 2.5, y: 8.5), limits: narrow)
+        try require(!edge.clip.contains(projection.point(x: 1.99, y: 8.5)) &&
+                    edge.clip.contains(projection.point(x: 2.01, y: 8.5)) &&
+                    edge.stars.allSatisfy { projection.outline(of: narrow).contains($0.position) },
+                    "the Pegasus aura spilled onto removed cells")
     }
 
     @MainActor
@@ -2014,6 +2291,85 @@ struct SkirmishSmoke {
     }
 
     @MainActor
+    private static func checkCastling(_ setup: SandboxSetup, resources: URL) throws {
+        let harpy = try setup.creatures.first { $0.name == "Harpy" }.unwrap("missing the Castling caster")
+        let squire = try setup.creatures.first { $0.name == "Squire" }.unwrap("missing the Castling passenger")
+        let engine = try setup.makeBattle(map: .normal, stacks: [
+            SandboxStack(creature: harpy.id, team: .player, amount: 20, x: 3, y: 8),
+            SandboxStack(creature: squire.id, team: .opponent, amount: 50, x: 12, y: 8),
+        ], automated: [], resources: resources)
+        try require(engine.ready(), "could not start the Castling fight")
+        func advanceToHarpy() throws -> BattleView {
+            var view = try engine.view()
+            for _ in 0..<4 where view.activeStack?.name != "Harpy" {
+                try require(engine.perform(.endTurn), "could not reach Harpy's turn")
+                view = try engine.view()
+            }
+            return view
+        }
+        let opening = try advanceToHarpy()
+        try require(opening.activeStack?.name == "Harpy" && engine.choose(Cell(x: 9, y: 8)),
+                    "Harpy could not fly into Castling range")
+        let view = try advanceToHarpy()
+        let spell = try view.spells.first { $0.name == "Castling" && $0.available }.unwrap("missing Castling from Harpy's spellbook")
+        try require(engine.chooseSpell(spell.id), "could not arm Castling")
+        let armed = try engine.view()
+        let target = try armed.stacks.first { $0.name == "Squire" }.unwrap("missing the passenger")
+        let anchor = try target.anchor.unwrap("missing the passenger's cell")
+        try require(armed.spellCells.contains(anchor) && engine.choose(anchor), "the engine refused a legal Castling swap")
+        let swapped = try engine.view()
+        let playback = BattlePlayback(moments: swapped.moments, previous: armed, next: swapped)
+        let action = try playback.actions.first { $0.moment.spell == "Castling" }.unwrap("missing the Castling action")
+        let swap = try action.castling.unwrap("Castling teleported without playback")
+        let caster = try swapped.stacks.first { $0.id == swap.caster }.unwrap("Harpy disappeared during the swap")
+        let passenger = try swapped.stacks.first { $0.id == swap.passenger }.unwrap("the passenger disappeared during the swap")
+        try require(abs(swap.end - swap.start - 0.537) < 0.002 && action.impact == swap.end && playback.duration >= swap.end,
+                    "the turn advanced before the web's landing time")
+        try require(playback.logicalPosition(caster, at: 0) == swap.origin && playback.logicalPosition(passenger, at: 0.08) == swap.pickup,
+                    "a Castling unit jumped to its result before pickup")
+        let approach = playback.logicalPosition(caster, at: 0.08)
+        try require(approach.x > swap.origin.x && approach.x < swap.pickup.x, "Harpy skipped the approach")
+        let grip = swap.sample(at: 0.15)
+        try require(grip.caster == swap.pickup && grip.passenger == swap.pickup && grip.flight?.gripBlend == 1 &&
+                    (grip.flight?.passengerLiftCells ?? 0) > 0, "Harpy skipped the lift")
+        let carry = swap.sample(at: 0.24)
+        let held = try carry.flight.unwrap("missing the carry pose")
+        let pose = playback.pose(for: caster, elapsed: 0.24, idleTime: 0, fallen: false)
+        try require(playback.isMoving(passenger, at: 0.24) && carry.caster == carry.passenger && held.passengerLiftCells == 0.65 &&
+                    pose.action == .cast && (pose.frameIndex == 2 || pose.frameIndex == 3) &&
+                    playback.facing(for: caster, elapsed: 0.24, reducedMotion: false) == -1,
+                    "Harpy failed to carry the passenger back using the loaded flight cels")
+        let offset = held.casterOffset(from: CGPoint(x: 3, y: 6), toward: CGPoint(x: 2, y: 4), shoulder: 5, cell: 1)
+        try require(offset == CGSize(width: -1, height: -2), "Harpy's grip detached from the passenger")
+        try require(playback.logicalPosition(passenger, at: 0.42) == swap.origin &&
+                    swap.sample(at: 0.42).flight?.gripBlend == nil &&
+                    playback.pose(for: caster, elapsed: 0.51, idleTime: 0, fallen: false).landing,
+                    "Harpy failed to drop the passenger before flying back to land")
+        try require(!playback.isMoving(caster, at: swap.end) && playback.logicalPosition(caster, at: swap.end) == swap.pickup &&
+                    playback.logicalPosition(passenger, at: swap.end) == swap.origin,
+                    "the swap did not settle in the engine's final cells")
+        let stolen = try BattleCastling(caster: passenger, passenger: caster.id, origin: swap.pickup, pickup: swap.origin,
+                                      start: 0, facing: -1).unwrap("missing the shared swap for Castling used by another creature")
+        try require(stolen.end == 0.225 && stolen.sample(at: 0.1).caster.y != swap.pickup.y && stolen.sample(at: stolen.end).caster == swap.origin,
+                    "a different caster did not use the web's curved swap")
+        if Bundle.main.url(forResource: "animations", withExtension: "json") != nil {
+            let carryCel = try CreatureAnimation.frame(caster.name, pose: pose).unwrap("the carried flight cel was not bundled")
+            let landing = playback.pose(for: caster, elapsed: 0.51, idleTime: 0, fallen: false)
+            let landingCel = try CreatureAnimation.frame(caster.name, pose: landing).unwrap("the Harpy landing was not bundled")
+            try require(carryCel.index == pose.frameIndex && landingCel.index >= 7, "Harpy lost its cast or landing cel")
+        }
+        let bitmap = try CGContext(data: nil, width: 128, height: 128, bitsPerComponent: 8, bytesPerRow: 512,
+                                   space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            .unwrap("could not make a grip silhouette")
+        bitmap.setFillColor(gray: 1, alpha: 1)
+        bitmap.fill(CGRect(x: 56, y: 36, width: 16, height: 64))
+        let gripImage = try bitmap.makeImage().unwrap("could not read a grip silhouette")
+        let shoulder = try BattleCastling.grip(in: gripImage).unwrap("could not locate the opaque shoulder")
+        try require(shoulder == CGPoint(x: 63.5 / 128, y: 40.5 / 128), "Castling used the padded canvas instead of the upper body")
+        print("Castling passed the spellbook, transport cels, curved swap and landing before turn handoff.")
+    }
+
+    @MainActor
     private static func checkBattleRoar(_ setup: SandboxSetup, resources: URL) throws {
         let behemoth = try setup.creatures.first { $0.name == "Behemoth" }.unwrap("missing Behemoth")
         let squire = try setup.creatures.first { $0.name == "Squire" }.unwrap("missing Squire")
@@ -2056,8 +2412,17 @@ struct SkirmishSmoke {
                 try require(battle.perform(.endTurn), "could not advance to Nightmare's turn")
                 view = try battle.view()
             }
+            try require(view.timeDenied == true && !view.canWait && !battle.perform(.wait),
+                        "Nightmare's Time Denial must mark and lock the Hourglass")
             let spell = try view.spells.first { $0.name == "Fire Wall" }.unwrap("Nightmare lost Fire Wall")
             try require(!battle.rotateFireWall() && battle.chooseSpell(spell.id), "could not arm Fire Wall")
+            if turns == 0 {
+                try require(battle.rotateFireWall() && battle.chooseSpell(nil), "could not cancel the rotated Fire Wall")
+                let cancelled = try battle.view()
+                try require(cancelled.preparedSpell == nil && cancelled.fireWallAims == nil && !battle.rotateFireWall(),
+                            "cancelling Fire Wall left its aim or rotation active")
+                try require(battle.chooseSpell(spell.id), "could not rearm Fire Wall after cancelling")
+            }
             for _ in 0..<turns { try require(battle.rotateFireWall(), "could not rotate Fire Wall") }
             let armed = try battle.view()
             let preview = try (armed.fireWallAims ?? []).first { $0.anchor == center }
@@ -2193,7 +2558,29 @@ struct SkirmishSmoke {
 
     @MainActor
     private static func checkProjectileReleases(_ setup: SandboxSetup, resources: URL, artwork: BattlefieldArtwork) throws {
-        let fixtures: [(String, Int, CGSize, [(String?, CGPoint, CGFloat)])] = [
+        // Each 320px flight cel contains an 88px ball. The web fits the ball to a 112px muzzle at 110%.
+        let cannonCanvas: CGFloat = 112.0 * 1.1 * (320.0 / 88)
+        let fixtures: [(String, Int, CGSize, [(String?, CGPoint, CGFloat?)])] = [
+            ("Arbalester", 5, CGSize(width: 512, height: 512), [
+                (nil, CGPoint(x: 425, y: 230), nil),
+                ("up", CGPoint(x: 400, y: 105), nil),
+                ("down", CGPoint(x: 425, y: 295), nil),
+            ]),
+            ("Beholder", 2, CGSize(width: 1152, height: 768), [
+                (nil, CGPoint(x: 698, y: 193), nil),
+                ("up", CGPoint(x: 667, y: 151), nil),
+                ("down", CGPoint(x: 667, y: 205), nil),
+            ]),
+            ("Centaur", 3, CGSize(width: 1536, height: 1024), [
+                (nil, CGPoint(x: 1125, y: 426), nil),
+                ("up", CGPoint(x: 1017, y: 300), nil),
+                ("down", CGPoint(x: 1090, y: 585), nil),
+            ]),
+            ("Cyclops", 4, CGSize(width: 768, height: 768), [
+                (nil, CGPoint(x: 614, y: 206), nil),
+                ("up", CGPoint(x: 621, y: 76), nil),
+                ("down", CGPoint(x: 646, y: 405), nil),
+            ]),
             ("Dryad", 3, CGSize(width: 768, height: 768), [
                 (nil, CGPoint(x: 465.63, y: 224.16), 297.46),
                 ("up", CGPoint(x: 505.585, y: 183.47), 339.825625),
@@ -2204,15 +2591,38 @@ struct SkirmishSmoke {
                 ("up", CGPoint(x: 953.212798, y: 399.118784), 350),
                 ("down", CGPoint(x: 1021.896009, y: 531.968296), 350),
             ]),
+            ("Gargantuan", 4, CGSize(width: 1024, height: 1024), [
+                (nil, CGPoint(x: 818.275266, y: 352.960548), 136.471162),
+                ("up", CGPoint(x: 802.643620, y: 240.676671), 136.759167),
+                ("down", CGPoint(x: 802.421960, y: 480.839408), 137.362749),
+            ]),
             ("Medusa", 5, CGSize(width: 1024, height: 1024), [
                 (nil, CGPoint(x: 814, y: 328), 480),
                 ("up", CGPoint(x: 775, y: 243), 480),
                 ("down", CGPoint(x: 771, y: 463), 480),
             ]),
+            ("Monk", 7, CGSize(width: 768, height: 768), [
+                (nil, CGPoint(x: 612.41, y: 187.71), nil),
+                ("up", CGPoint(x: 604.50, y: 64.53), nil),
+                ("down", CGPoint(x: 611.26, y: 344.09), nil),
+            ]),
+            ("Orc", 4, CGSize(width: 1280, height: 1024), [
+                (nil, CGPoint(x: 1008, y: 415), nil),
+                ("up", CGPoint(x: 984, y: 310), nil),
+                ("down", CGPoint(x: 1008, y: 510), nil),
+            ]),
+            ("Tsar Cannon", 4, CGSize(width: 1024, height: 1024), [
+                (nil, CGPoint(x: 845, y: 461), cannonCanvas),
+                ("up", CGPoint(x: 826.259033, y: 390.367072), cannonCanvas),
+                ("down", CGPoint(x: 847.034217, y: 523.645721), cannonCanvas),
+            ]),
         ]
         let tail = try (BattleProjectile.forShooter("Medusa")?.anchor).unwrap("missing the serpent's tail anchor")
         try require(tail.x == 0.04 && tail.y == 0.5, "anchor the serpent at its tail so it extends away from the palm")
         let projection = BattlefieldProjection(data: artwork, width: 932, height: 900, legacySize: 900)
+        let dryadPivots = ["straight": CGPoint(x: 366.75 / 768, y: 732.00 / 768),
+                           "up": CGPoint(x: 374.25 / 768, y: 734.50 / 768),
+                           "down": CGPoint(x: 372.00 / 768, y: 734.50 / 768)]
         for (name, index, canvas, aim) in fixtures {
             let creature = try setup.creatures.first { $0.name == name }.unwrap("missing \(name)")
             let stack = try setup.rosterPreview(for: creature, resources: resources)
@@ -2222,19 +2632,78 @@ struct SkirmishSmoke {
                 let pose = CreaturePose(action: .attack, time: release + 0.000_001, verticalAttack: direction)
                 let frame = try CreatureAnimation.frame(name, pose: pose).unwrap("missing \(name)'s release cel")
                 try require(frame.index == index, "\(name) launched on a different frame from the web")
+                if name == "Dryad", let pivot = dryadPivots[direction ?? "straight"] {
+                    try require(hypot(frame.anchorX - pivot.x, frame.foot - pivot.y) < 0.000_01,
+                                "Dryad's planted bow stance shifted at release")
+                }
                 for (position, facing) in [(CGPoint(x: 3.5, y: 6.5), 1.0), (CGPoint(x: 12.5, y: 10.5), -1.0)] {
                     let flight = try CreatureAnimation.projectileRelease(for: stack, at: position, direction: direction,
                         facing: facing, projection: projection).unwrap("missing \(name)'s authored launch point")
                     let body = CreatureAnimation.boardPresentation(stack, position: position, projection: projection, facing: facing)
-                    let height = body.height * frame.heightScale
-                    let width = height * CGFloat(frame.image.width) / CGFloat(frame.image.height) * body.widthScale * frame.widthRatio
+                    let size = body.canvasSize(for: frame)
+                    let height = size.height
+                    let width = size.width
                     let x = body.ground.x + facing * width * (pin.x / canvas.width - frame.anchorX)
                     let y = body.ground.y + height * (pin.y / canvas.height - frame.foot)
-                    try require(hypot(flight.point.x - x, flight.point.y - y) < 0.25 &&
-                                abs(flight.length - length * width / canvas.width) < 0.25,
+                    try require(hypot(flight.point.x - x, flight.point.y - y) < 0.25,
                                 "\(name)'s projectile failed to line up with its \(direction ?? "straight") release cel")
+                    if let length {
+                        let drawn = try flight.length.unwrap("missing \(name)'s authored projectile size")
+                        try require(abs(drawn - length * width / canvas.width) < 0.25,
+                                    "\(name)'s projectile size differed from the web")
+                        if name == "Gargantuan" {
+                            let stoneHeight = try flight.height.unwrap("missing the stone's projected height")
+                            try require(abs(stoneHeight - length * height / canvas.height) < 0.25,
+                                        "the stone's height did not follow the held rock")
+                        }
+                    } else {
+                        try require(flight.length == nil, "\(name)'s shot lost its existing projectile size")
+                    }
+                    if direction == "up", ["Arbalester", "Cyclops", "Orc"].contains(name) {
+                        let floor = projection.point(x: position.x, y: position.y)
+                        let target = CGPoint(x: floor.x, y: floor.y - 3 * projection.spriteCellSize)
+                        let close = try CreatureAnimation.projectileRelease(for: stack, at: position, direction: direction,
+                            facing: facing, projection: projection, toward: target).unwrap("missing \(name)'s close release")
+                        let slack = 0.1 * projection.spriteCellSize
+                        let share = slack / abs(x - floor.x)
+                        let chest = body.ground.y + height * (name == "Orc" ? -330.0 / canvas.height : 0.45 - frame.foot)
+                        try require(share < 1 && abs(close.point.x - floor.x - facing * slack) < 0.25 &&
+                                    abs(close.point.y - chest - (y - chest) * share) < 0.25,
+                                    "\(name) did not slide its near-vertical shot back along the release line")
+                    }
                 }
             }
+        }
+        print("Projectile release parity checked \(fixtures.reduce(0) { $0 + $1.3.count }) directional poses across \(fixtures.count) units.")
+    }
+
+    @MainActor
+    private static func checkBlackDragonFireBreath(_ artwork: BattlefieldArtwork) throws {
+        let projection = BattlefieldProjection(data: artwork, width: 1024, height: 790, legacySize: 1024)
+        let name = "Black Dragon"
+        let cell = projection.spriteCellSize
+        let board = CreatureAnimation.boardPresentation(name, footprint: .square, position: CGPoint(x: 8, y: 8),
+                                                         projection: projection, facing: 1)
+        let directions: [(String?, CGFloat)] = [(nil, 0), ("up", -1), ("down", 1)]
+        for (direction, vertical) in directions {
+            let pose = CreaturePose(action: .meleeAttack, time: 0.41, verticalAttack: direction)
+            let body = try CreatureAnimation.frame(name, pose: pose).unwrap("missing the dragon's exhaling pose")
+            try require(body.attackDirection == direction, "the dragon fell back to the straight attack")
+            func flame(at time: TimeInterval, facing: CGFloat = 1) -> BattleDragonFireBreath.Frame? {
+                BattleDragonFireBreath.frame(pose: CreaturePose(action: pose.action, time: time, verticalAttack: direction),
+                                             body: body, board: board, facing: facing, cell: cell, inBackground: false)
+            }
+            let right = try flame(at: pose.time).unwrap("missing Black Dragon's fire plume")
+            let left = try flame(at: pose.time, facing: -1).unwrap("missing the mirrored fire plume")
+            let later = try flame(at: 0.54).unwrap("the fire cut off before the dragon finished its breath")
+            let pixels = try framePixels(right.image).unwrap("could not sample the dragon's fire")
+            let slope: CGFloat = sin(right.angle)
+            try require(right.mouth.x > board.ground.x && left.mouth.x < board.ground.x && right.mouth.y == left.mouth.y &&
+                        cos(right.angle) > 0 && cos(left.angle) < 0 &&
+                        (vertical == 0 ? abs(slope) < 0.001 : slope * vertical > 0),
+                        "Fire Breath did not follow the dragon's mouth and facing")
+            try require(pixels.contains { $0 > 20 } && pixels != framePixels(later.image), "the fire plume did not animate")
+            try require(flame(at: 0.10) == nil && flame(at: 0.85) == nil, "fire appeared outside the authored exhale")
         }
     }
 
@@ -2278,6 +2747,15 @@ struct SkirmishSmoke {
         let release = try shot.release.unwrap("Orc's axe was never released")
         try require(shot.projectile?.resource == "orc_throwing_axe.webp" && shot.projectile?.releaseFrame == 4 &&
                     shot.direction == "up" && release < shot.impact, "Orc did not throw his authored axe")
+        let axe = try shot.axe.unwrap("missing the Orc's projected axe path")
+        let field = try BattlefieldProjection.worldUnits.unwrap("missing web board geometry")
+        let path = axe.path(in: field, direction: shot.direction, spriteCellSize: 1)
+        let seconds = hypot(path.target.x - path.launch.point.x, path.target.y - path.launch.point.y) / 13.05
+        let logicalEnd = shot.moment.projectileEnd?.point ?? axe.landing
+        let oldSeconds = hypot(logicalEnd.x - axe.origin.x, logicalEnd.y - axe.origin.y) / 13.05
+        try require(axe.victim?.id == option.target && abs(shot.impact - release - seconds) < 0.000_01 && seconds < oldSeconds,
+                    "the Orc's axe must reach the visible target at the web's flight speed")
+        print(String(format: "Orc axe fixture: %.0f ms from release to impact, previously %.0f ms.", seconds * 1000, oldSeconds * 1000))
         if Bundle.main.url(forResource: "animations", withExtension: "json") != nil {
             let timing = try CreatureAnimation.timing(for: "Orc", action: .attack, direction: shot.direction,
                                                       releaseFrame: 4).unwrap("missing Orc attack timing")
@@ -2561,6 +3039,142 @@ struct SkirmishSmoke {
     }
 
     @MainActor
+    private static func checkShiftBoardInput(_ opening: BattleView) throws {
+        let view = BattlefieldSecondaryClick.EventView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        var handled = [String]()
+        view.primary = { event in
+            switch event {
+            case let .press(_, shift):
+                guard shift else { return false }
+                handled.append("press")
+                return true
+            case .drag: handled.append("drag")
+            case .release: handled.append("release")
+            case .cancel: handled.append("cancel")
+            }
+            return false
+        }
+        func mouse(_ type: NSEvent.EventType, _ modifiers: NSEvent.ModifierFlags = []) throws -> NSEvent {
+            try NSEvent.mouseEvent(with: type, location: CGPoint(x: 25, y: 25), modifierFlags: modifiers,
+                timestamp: 0, windowNumber: 0, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)
+                .unwrap("could not create the Shift board mouse event")
+        }
+        let plain = try mouse(.leftMouseDown)
+        try require(view.routeClick(plain) === plain && handled.isEmpty, "ordinary clicks must reach their SwiftUI action")
+        try require(try view.routeClick(mouse(.leftMouseDown, .shift)) == nil &&
+                        view.routeClick(mouse(.leftMouseDragged)) == nil &&
+                        view.routeClick(mouse(.leftMouseUp)) == nil,
+                    "Shift-click and its release must not trigger a normal attack or move")
+        try require(handled == ["press", "drag", "release"] && view.routeClick(plain) === plain,
+                    "the modifier gesture either lost the drag or captured a later ordinary click")
+
+        let wolf = try opening.stacks.first { $0.name == "Wolf" && $0.amount > 2 }.unwrap("missing a rectangular split fixture")
+        let anchor = Cell(x: 4, y: 8), other = Cell(x: 4, y: 12)
+        let footprint = wolf.footprint.cells(at: anchor)
+        let center = BattlefieldProjection.logicalCenter(footprint)
+        var split = BattlefieldPlacementSplit(source: wolf, anchors: [anchor, other], commitsOnClick: false)
+        let corner = try footprint.last.unwrap("missing the split footprint")
+        split.follow(.init(cell: corner, logicalPoint: center))
+        try require(split.anchor == anchor && split.amount == 1, "Shift-drag did not preview one unit at the rectangular drop")
+        split.follow(.init(cell: other, logicalPoint: CGPoint(x: center.x + 3, y: center.y + 3)))
+        try require(split.anchor == anchor && split.amount == wolf.amount - 1, "the split must keep its destination and peel up to all but one")
+        split.follow(.init(cell: other, logicalPoint: CGPoint(x: center.x - 3, y: center.y - 3)))
+        try require(split.anchor == anchor && split.amount == 1, "returning down and left must shrink the split")
+    }
+
+    @MainActor
+    private static func checkRapidCharge(_ setup: SandboxSetup, resources: URL) throws {
+        if BattlefieldAuraRenderer.gpu != nil {
+            try require(BattleRapidCharge.prewarm(), "the shared charge dust shader did not produce an atlas")
+        }
+        let target = try setup.creatures.first { $0.name == "Peasant" }.unwrap("missing Peasant")
+        for name in ["Champion", "Nomad", "Wolf Rider"] {
+            let rider = try setup.creatures.first { $0.name == name }.unwrap("missing \(name)")
+            let stacks = [SandboxStack(creature: rider.id, team: .player, amount: rider.amount, x: 3, y: 8),
+                          SandboxStack(creature: target.id, team: .opponent, amount: target.amount, x: 12, y: 8)]
+            let fight = try setup.makeBattle(map: .normal, stacks: stacks, automated: [], resources: resources)
+            try require(fight.ready(), "could not start the Rapid Charge fixture")
+            let riderApproach = Cell(x: 5, y: 8), targetApproach = Cell(x: 9, y: 8)
+            var opening = try fight.view()
+            for _ in 0..<6 {
+                let actor = try opening.activeStack.unwrap("missing the active stack before the charge")
+                if actor.team == .player && actor.anchor == riderApproach &&
+                    opening.stacks.contains(where: { $0.team == .opponent && $0.anchor == targetApproach }) { break }
+                let approach = actor.team == .player ? riderApproach : targetApproach
+                let positioned = actor.anchor == approach ? fight.perform(.endTurn) : fight.choose(approach)
+                try require(positioned, "could not stage \(actor.name) for the charge")
+                opening = try fight.view()
+            }
+            let mover = try opening.activeStack.unwrap("missing the charging rider")
+            let victim = try opening.stacks.first { $0.team != mover.team }.unwrap("missing the charge target")
+            let approach = try opening.attackOptions.first { $0.target == victim.id }?.angles
+                .first { $0.side == nil && $0.cell != mover.anchor }
+                .unwrap("missing the melee approach")
+            try require(mover.name == name && approach.map { fight.attack(victim.id, from: $0) } == true,
+                        "the engine refused \(name)'s charge approach")
+            let landed = try fight.view()
+            let playback = BattlePlayback(moments: landed.moments, previous: opening, next: landed)
+            let action = try playback.actions.first { $0.moment.actor == mover.id && $0.moment.kind == .melee }
+                .unwrap("missing the recorded melee approach")
+            let charge = try action.rapidCharge.unwrap("the recorded approach did not charge")
+            let firstQuarter = charge.sample(at: charge.duration / 4).distance
+            let lastQuarter = action.routeDistance - charge.sample(at: charge.duration * 0.75).distance
+            try require(lastQuarter > firstQuarter && action.arrival < playback.movementTime(action.route) + action.start &&
+                        abs(action.arrival - action.impact) < 0.000_001, "the charge must accelerate into the strike")
+            try require(charge.contacts.count > 1 && charge.contacts[0].time == 0 &&
+                        charge.contacts.allSatisfy { $0.time <= charge.duration },
+                        "the charge lost ground contacts along its route")
+            let mid = charge.duration / 2
+            let pose = playback.pose(for: mover, elapsed: action.start + mid, idleTime: 0, fallen: false)
+            let expectedGait = charge.sample(at: mid).distance * (name == "Nomad" ? 2 : 1)
+            try require(pose.action == .walk && abs((pose.walkDistance ?? 0) - expectedGait) < 0.000_001,
+                        "the charge gait drifted from its travelled distance")
+            try require(abs(charge.fadeDuration - 0.3) < 0.000_001 &&
+                        charge.opacity(at: charge.duration + charge.fadeDuration) == 0,
+                        "charge particles must clear within 0.3 seconds of arrival")
+
+            let move = Moment(kind: .move, actor: mover.id, target: nil, aim: nil, aimSide: nil, spell: nil,
+                              route: action.route, hurt: nil, healthChanges: nil, statusApplications: nil)
+            let walking = BattlePlayback(moments: [move], previous: opening, next: landed)
+            try require(walking.actions.first?.rapidCharge == nil, "an ordinary move triggered Rapid Charge")
+        }
+    }
+
+    @MainActor
+    private static func checkRegenerationGift(_ setup: SandboxSetup, resources: URL) throws {
+        let troll = try setup.creatures.first { $0.name == "Troll" }.unwrap("missing Troll")
+        let squire = try setup.creatures.first { $0.name == "Squire" }.unwrap("missing Squire")
+        let stacks = [SandboxStack(creature: troll.id, team: .player, amount: troll.amount, x: 3, y: 7),
+                      SandboxStack(creature: squire.id, team: .player, amount: squire.amount, x: 3, y: 9),
+                      SandboxStack(creature: squire.id, team: .opponent, amount: squire.amount, x: 13, y: 7)]
+        let fight = try setup.makeBattle(map: .normal, stacks: stacks, automated: [], resources: resources)
+        try require(fight.ready(), "could not start the Wild Regeneration fixture")
+        var turn = try fight.view()
+        for _ in 0..<6 where turn.activeStack?.name != troll.name {
+            try require(fight.perform(.endTurn), "could not reach the Troll's turn")
+            turn = try fight.view()
+        }
+        let spell = try turn.spells.first { $0.name == "Wild Regeneration" && $0.available }
+            .unwrap("Wild Regeneration was unavailable")
+        try require(fight.chooseSpell(spell.id), "could not arm Wild Regeneration")
+        let armed = try fight.view()
+        let cell = Cell(x: 3, y: 9)
+        let ally = try armed.stacks.first { $0.anchor == cell }.unwrap("missing the Regeneration recipient")
+        try require(fight.choose(cell), "the confirmed Wild Regeneration cast was refused")
+        let result = try fight.view()
+        let playback = BattlePlayback(moments: result.moments, previous: armed, next: result)
+        let action = try playback.actions.first { $0.moment.spell == "Wild Regeneration" }.unwrap("missing the gift cast")
+        let gift = try action.regenerationGift.unwrap("the accepted cast produced no gift flight")
+        try require(gift.caster.id == armed.active && gift.recipient.id == ally.id && !gift.copied &&
+                    abs(gift.arrival - gift.start - 0.46) < 0.000_001 &&
+                    action.impact == gift.arrival && playback.duration >= gift.end,
+                    "the Wild Regeneration card must land on its recipient and finish fading")
+        let retained = BattlePlayback(moments: result.moments, previous: armed, next: armed, replay: true)
+        try require(retained.actions.first(where: { $0.regenerationGift != nil })?.regenerationGift?.copied == true,
+                    "the cast should show COPIED when the caster retains the ability")
+    }
+
+    @MainActor
     private static func checkProjectileTargeting(_ setup: SandboxSetup, resources: URL) throws {
         let cannon = try setup.creatures.first { $0.name == "Tsar Cannon" }.unwrap("missing Tsar Cannon")
         let elf = try setup.creatures.first { $0.name == "Elf" }.unwrap("missing Elf")
@@ -2584,7 +3198,16 @@ struct SkirmishSmoke {
             return (engine, view)
         }
 
+        let projectile = try BattleProjectile.forShooter(cannon.name).unwrap("missing the Tsar Cannon projectile")
+        try require(abs(projectile.widthCells * 88 / 320 - 0.34 * 1.1) < 0.000_001,
+                    "the cannonball fallback must match the web's painted ball diameter in cells")
         let (ranged, before) = try start(cannon)
+        let cannonID = try before.active.unwrap("missing the inspecting cannon")
+        let exposed = ranged.inspectRange(shooter: cannonID, revision: before.revision)
+        try require(exposed.first { $0.cell == screen.anchor }?.exposes(.left) == true &&
+                    exposed.first { $0.cell == rear.anchor }?.exposes(.left) == true &&
+                    ranged.inspectRange(shooter: cannonID, revision: before.revision + 1).isEmpty &&
+                    (try ranged.view()) == before, "Shift inspection must trace Through Shot through the screen without changing the battle")
         let enemyIDs = try [screen.anchor, rear.anchor].map { anchor in
             try before.stacks.first { $0.anchor == anchor }.unwrap("missing target along the line").id
         }
@@ -2599,10 +3222,29 @@ struct SkirmishSmoke {
         try require(ranged.previewThrough(CGPoint(x: -1, y: 0)) == nil && !ranged.fireThrough(CGPoint(x: -1, y: 0)),
                     "Through Shot accepted a pointer outside the grid")
         try require(ranged.fireThrough(aim), "the previewed Through Shot was refused")
-        let shot = try ranged.view().moments.first { $0.kind == .shot }.unwrap("the free shot was not recorded")
+        let throughResult = try ranged.view()
+        let shot = try throughResult.moments.first { $0.kind == .shot }.unwrap("the free shot was not recorded")
         try require(shot.projectileEnd == ray.end && shot.target == enemyIDs[0], "the free shot changed its previewed ray")
+        let piercing = BattlePlayback(moments: throughResult.moments, previous: before, next: throughResult)
+        let pierce = try piercing.actions.first(where: { $0.moment.kind == .shot }).unwrap("missing the piercing flight")
+        let flight = try pierce.shotFlight.unwrap("missing the cannon release")
+        let burst = try (pierce.projectile?.impact).unwrap("missing the cannon contact artwork")
+        let contacts = pierce.piercingImpactContacts
+        try require(contacts.map(\.target) == enemyIDs && contacts[0].progress < contacts[1].progress,
+                    "the cannon must play one contact effect per struck unit in flight order")
+        for contact in contacts {
+            let time = pierce.rayContactTime(contact)
+            try require(flight.contains(time) && piercing.reactions[contact.target]?.first?.start == time,
+                        "the cannon contact effect and hit reaction must start when the ball reaches that unit")
+            try require(piercing.duration >= time + burst.duration, "the cannon contact effect was cut off")
+        }
 
         let (doubleShot, screened) = try start(elf)
+        let elfID = try screened.active.unwrap("missing the inspecting Elf")
+        let screenedCells = doubleShot.inspectRange(shooter: elfID, revision: screened.revision)
+        try require(screenedCells.first { $0.cell == screen.anchor }?.exposes(.left) == true &&
+                    screenedCells.first { $0.cell == rear.anchor }?.sides == 0,
+                    "Shift inspection showed a Double Shot’s screened second target as clear")
         let rearID = try screened.stacks.first { $0.anchor == rear.anchor }.unwrap("missing the screened shot target").id
         let frontID = try screened.stacks.first { $0.anchor == screen.anchor }.unwrap("missing the intercepting stack").id
         let edge = try screened.attackOptions.first { $0.target == rearID }?.angles.first

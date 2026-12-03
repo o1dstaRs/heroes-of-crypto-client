@@ -16,12 +16,14 @@ extension SkirmishSmoke {
         try require(abs(peak.opacity - 1) < 0.0001, "the magic aim guide should pulse at 1.35 Hz")
 
         let size = CGSize(width: 144, height: 96)
-        let renderer = ImageRenderer(content: Canvas { context, _ in
+        let scene = Canvas { context, _ in
             for column in 0..<144 {
                 let tone = column.isMultiple(of: 2) ? Color.white : Color.black
                 context.fill(Path(CGRect(x: column, y: 0, width: 1, height: 96)), with: .color(tone))
             }
-        }.frame(width: size.width, height: size.height))
+            context.fill(Path(CGRect(x: 16, y: 15, width: 128, height: 6)), with: .color(.cyan))
+        }
+        let renderer = ImageRenderer(content: scene.frame(width: size.width, height: size.height))
         renderer.scale = 2
         let image = try renderer.cgImage.unwrap("could not stage the composed battlefield")
         let heat = BattlefieldOptics.heatSources([70, 38, 32, 29, 0.9, 0.7])
@@ -49,6 +51,32 @@ extension SkirmishSmoke {
             return count
         }
         try require(try changes(heated) > 60 && changes(shield) > 60, "the spells only repainted the pre-existing pixels")
+        let both = heat + [water]
+        let full = try BattlefieldOptics.refract(image, viewport: size, scale: 2, fields: both)
+            .unwrap("could not stage the full-size refraction control")
+        let capture = BattlefieldOptics.Capture()
+        let frame = try capture.frame(scene, size: size, scale: 2, fields: heat, waterFields: { [water] })
+            .unwrap("bounded refraction did not render")
+        let bounded = try frame.patch.unwrap("bounded refraction lost its patch")
+        try require(bounded.bounds == full.bounds && frame.scale == 2,
+                    "the capture moved the spell or reduced scale for a small refraction")
+        let large = CGSize(width: 2048, height: 1440)
+        let wideScale = BattlefieldOptics.Capture.rasterScale(size: large, displayScale: 2)
+        try require(wideScale < 2 && large.width * large.height * wideScale * wideScale <= 2_000_001,
+                    "large refraction captures exceeded the raster budget")
+        let fullPixels = NSBitmapImageRep(cgImage: full.image)
+        let boundedPixels = NSBitmapImageRep(cgImage: bounded.image)
+        for y in stride(from: 0, to: fullPixels.pixelsHigh, by: 8) {
+            for x in stride(from: 0, to: fullPixels.pixelsWide, by: 8) {
+                let a = fullPixels.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)
+                let b = boundedPixels.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)
+                guard let a, let b else { throw EngineError(message: "missing refraction pixels") }
+                try require(abs(a.redComponent - b.redComponent) < 0.025 &&
+                            abs(a.greenComponent - b.greenComponent) < 0.025 &&
+                            abs(a.blueComponent - b.blueComponent) < 0.025,
+                            "the bounded refraction did not match the original scene")
+            }
+        }
 
         let sprite = ImageRenderer(content: Canvas { context, _ in
             context.fill(Path(CGRect(x: 0, y: 0, width: 14, height: 17)), with: .color(.white))

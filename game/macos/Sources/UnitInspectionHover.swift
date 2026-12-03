@@ -32,7 +32,7 @@ struct UnitInspectionHoverHost: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .environment(\.unitInspectionHover, hover)
+            .environment(\.unitInspectionHover, enabled ? hover : nil)
             .overlay {
                 if enabled, let entry = hover.current {
                     GeometryReader { geometry in
@@ -75,7 +75,7 @@ private struct UnitInspectionHoverTarget: ViewModifier {
             .scaleEffect(magnifies && inside && !reduceMotion ? 1.05 : 1)
             .contentShape(Rectangle())
             .accessibilityHint(Text(verbatim: GameLocalization.text(detail.accessibilityHint, locale: locale)))
-            .modifier(SandboxCursorTarget(hovering: inside))
+            .modifier(SandboxCursorTarget(hovering: inside && hover != nil, hoverMode: .help))
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
                 frame = $0
                 if inside && (hover?.current?.owner ?? owner) == owner { show() }

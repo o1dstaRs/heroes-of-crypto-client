@@ -15,6 +15,7 @@ struct CreaturePose {
     var landing: Bool = false
     var playbackDuration: TimeInterval? = nil
     var verticalAttack: String? = nil
+    var frameIndex: Int? = nil
 }
 
 private struct CreatureBoardFraming: Decodable {
@@ -171,7 +172,7 @@ private struct CreatureClip: Decodable {
         let x: CGFloat
         let y: CGFloat
         let aspect: CGFloat
-        let length: CGFloat
+        let length: CGFloat?
     }
 
     struct IdleWind: Decodable {
@@ -215,6 +216,7 @@ private struct CreatureClip: Decodable {
     let registration: [Registration]?
     let browserIdleFraming: Bool?
     let browserDeathFraming: Bool?
+    let browserHitFraming: Bool?
     let idleWind: IdleWind?
 
     var cycle: TimeInterval {
@@ -265,6 +267,7 @@ enum CreatureAnimation {
         let widthRatio: CGFloat
         let anchorX: CGFloat
         let trim: CGRect?
+        var attackDirection: String? = nil
     }
 
     struct ShadowFrame {
@@ -393,7 +396,7 @@ enum CreatureAnimation {
         return flag
     }
 
-    static func cyclopsDeathFoot(for creature: String) -> CGFloat {
+    static func canonicalDeathFoot(for creature: String) -> CGFloat {
         clips[creature]?[CreatureAction.idle.rawValue]?.footAnchor ?? 0.97
     }
 
@@ -442,17 +445,41 @@ enum CreatureAnimation {
     }
 
     static func projectileRelease(for stack: Stack, at position: CGPoint, direction: String?, facing: CGFloat,
-                                  projection: BattlefieldProjection) -> (point: CGPoint, length: CGFloat)? {
+                                  projection: BattlefieldProjection, toward target: CGPoint? = nil, spriteCellSize: CGFloat? = nil)
+        -> (point: CGPoint, length: CGFloat?, height: CGFloat?)? {
         guard let key = clipKey(for: stack.name, action: .attack, direction: direction),
               let clip = clips[stack.name]?[key], let pin = clip.projectileRelease, let index = clip.releaseFrame,
               (0..<clip.frameCount).contains(index) else { return nil }
         // Match the release cel's drawing transform without waiting for its atlas to decode.
         let frame = registration(for: stack.name, key: key, clip: clip, index: index)
         let body = boardPresentation(stack, position: position, projection: projection, facing: facing)
-        let size = body.canvasSize(aspect: pin.aspect, heightScale: frame.height, widthRatio: frame.widthRatio)
-        let point = CGPoint(x: body.ground.x + facing * size.width * (pin.x - frame.anchorX),
+        let scale = (spriteCellSize ?? projection.spriteCellSize) / projection.spriteCellSize
+        let size = body.canvasSize(aspect: pin.aspect, heightScale: frame.height * scale, widthRatio: frame.widthRatio)
+        var point = CGPoint(x: body.ground.x + facing * size.width * (pin.x - frame.anchorX),
                             y: body.ground.y + size.height * (pin.y - frame.foot))
-        return (point, size.width * pin.length)
+        if let target {
+            let centerX = projection.point(x: position.x, y: position.y).x
+            let handOffset = point.x - centerX
+            let reach = abs(handOffset)
+            let ahead = (target.x - centerX) * (handOffset < 0 ? -1 : 1)
+            let slack = (spriteCellSize ?? projection.spriteCellSize) * 0.1
+            if reach >= 0.001 && ahead + slack < reach {
+                // The web slides very close shots toward the body so they still fly forward.
+                let share = max(0, (ahead + slack) / reach)
+                let centerY = body.ground.y + size.height * (stack.name == "Orc" ? -330.0 / 1024 : 0.45 - frame.foot)
+                point = CGPoint(x: centerX + handOffset * share, y: centerY + (point.y - centerY) * share)
+            }
+        }
+        let weaponWidth = stack.name == "Zena" && key == "attack" ? size.width / frame.widthRatio : size.width
+        let height = stack.name == "Gargantuan" ? pin.length.map { size.height * pin.aspect * $0 } : nil
+        return (point, pin.length.map { weaponWidth * $0 }, height)
+    }
+
+    static func projectileImpactHeight(for creature: String) -> CGFloat {
+        guard let clip = clips[creature]?[CreatureAction.idle.rawValue] else { return -0.48 }
+        let frame = registration(for: creature, key: CreatureAction.idle.rawValue, clip: clip, index: 0)
+        let anchor = creature == "Orc" ? -330.0 / 768 : 0.45 - frame.foot
+        return frame.height * anchor
     }
 
     private static func sheets(for creature: String, clip: CreatureClip) -> [BattlefieldAtlas.Asset] {
@@ -472,7 +499,11 @@ enum CreatureAnimation {
     static func combatSheets(for creature: String, action: CreatureAction, direction: String? = nil) -> [BattlefieldAtlas.Asset] {
         guard let key = clipKey(for: creature, action: action, direction: direction),
               let clip = clips[creature]?[key] else { return [] }
-        return sheets(for: creature, clip: clip)
+        let bodySheets = sheets(for: creature, clip: clip)
+        if creature == "Black Dragon", action == .attack || action == .meleeAttack, let flame = BattleDragonFireBreath.atlas {
+            return bodySheets + [flame]
+        }
+        return bodySheets
     }
 
     static func prewarm(_ creature: String, action: CreatureAction, direction: String? = nil,
@@ -530,9 +561,9 @@ enum CreatureAnimation {
             clip.walk?.frameIndex(distance: distance, length: pose.walkLength ?? distance,
                                   time: pose.time, introHold: clip.frameDuration)
         }
-        let index = pose.landing ? clip.walk?.landingFrame(at: time) :
-            (gaitIndex ?? clip.frameIndex(at: time, looping: looping, with: webSamples))
-        guard let index else { return nil }
+        let index = pose.frameIndex ?? (pose.landing ? clip.walk?.landingFrame(at: time) :
+            (gaitIndex ?? clip.frameIndex(at: time, looping: looping, with: webSamples)))
+        guard let index, (0..<clip.frameCount).contains(index) else { return nil }
         let image: CGImage?
         let source = clip.frameSources.flatMap { $0.indices.contains(index) ? $0[index] : nil }
         let limit = inBackground && creature != "Arbalester" ? 2048 : nil
@@ -574,14 +605,16 @@ enum CreatureAnimation {
         let frame = registration(for: creature, key: key, clip: clip, index: index)
         let trim = source?.trim
         let trimRatio = trim.map { $0.height / $0.width } ?? 1
+        let attackDirection = pose.verticalAttack.flatMap { key.hasSuffix("_\($0)") ? $0 : nil }
         return Frame(image: image, index: index, action: frame.action, foot: frame.foot, heightScale: frame.height,
-                     widthRatio: frame.widthRatio * trimRatio, anchorX: frame.anchorX, trim: trim?.rect)
+                     widthRatio: frame.widthRatio * trimRatio, anchorX: frame.anchorX, trim: trim?.rect,
+                     attackDirection: attackDirection)
     }
 
     static func battlefieldImage(_ sprite: Frame, creature: String, pose: CreaturePose,
                                  idle: (time: TimeInterval, age: TimeInterval), battlefieldTime: TimeInterval,
                                  reduceMotion: Bool, battleMageStanding: @autoclosure () -> CGImage? = nil) -> CGImage {
-        guard sprite.action == .idle else { return sprite.image }
+        guard sprite.action == .idle || (creature == "Nightmare" && sprite.action == .walk) else { return sprite.image }
         switch creature {
         case "Battle Mage" where pose.action == .idle:
             guard let standing = battleMageStanding() else { return sprite.image }
@@ -589,7 +622,8 @@ enum CreatureAnimation {
         case "Fairy":
             return FairyIdleAppearance.image(sprite.image, frame: sprite.index, elapsed: idle.time)
         case "Nightmare" where !reduceMotion:
-            return NightmareIdleAppearance.image(sprite.image, elapsed: idle.time)
+            let flameTime = battlefieldTime + (idle.time - idle.age)
+            return NightmareIdleAppearance.image(sprite.image, elapsed: flameTime, walking: sprite.action == .walk)
         case "Elf" where pose.action == .idle && !reduceMotion:
             return ElfIdleAppearance.image(sprite.image, time: battlefieldTime, idleAge: idle.age)
         case "Goblin Knight" where pose.action == .idle && !reduceMotion:
@@ -602,7 +636,7 @@ enum CreatureAnimation {
     private static func registration(for creature: String, key: String, clip: CreatureClip, index: Int)
         -> (action: CreatureAction, foot: CGFloat, height: CGFloat, widthRatio: CGFloat, anchorX: CGFloat) {
         let action = CreatureAction(rawValue: key) ?? (key.hasPrefix("melee_attack") ? .meleeAttack : .attack)
-        let browserFraming = clip.browserIdleFraming == true || clip.browserDeathFraming == true
+        let browserFraming = clip.browserIdleFraming == true || clip.browserDeathFraming == true || clip.browserHitFraming == true
         let geometry = browserFraming ? (height: CGFloat(1), foot: clip.footAnchor) :
             SpriteRegistration.geometry(creature, action: action, index: index, foot: clip.footAnchor)
         let registration = clip.registration.flatMap { $0.indices.contains(index) ? $0[index] : nil }
@@ -719,6 +753,11 @@ enum BattlefieldAtlas {
 
     static func prefetchStatus(_ resource: String, maxDimension: Int) {
         _ = prefetch(resource, maxDimension: maxDimension, on: statusDecodeQueue)
+    }
+
+    static func isPrepared(_ asset: Asset) -> Bool {
+        let key = cacheKey(asset.resource, asset.maxDimension)
+        return sheets.object(forKey: key as NSString) != nil || missing.contains(key)
     }
 
     static func prepareCombat(_ assets: [Asset]) -> [Task<Void, Never>] {

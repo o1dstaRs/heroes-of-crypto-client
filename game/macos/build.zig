@@ -168,6 +168,10 @@ fn nativeCombat(b: *std.Build) []const u8 {
         after("    const dealt = engine.applyDamageElement(s, to_i, burn, 0, false, st.Element.FIRE);",
             \\    if (dealt > 0) mac_strikes.recordSwordBurn(s, s.units[from_i].uid, to.uid);
         ),
+        .{
+            .seam = "const dealt = engine.applyDamageFrom(s, striker_i, dmg, 0, false, st.Element.FIRE, owner_i);",
+            .replacement = "const dealt = mac_strikes.applyFireShieldDamage(s, owner_i, striker_i, dmg);",
+        },
     } ++ strike_hooks));
     // Keep previews on the same bounce selection, terrain checks and falloff as an accepted shot.
     return std.mem.concat(b.allocator, u8, &.{
@@ -215,16 +219,32 @@ fn nativeCombat(b: *std.Build) []const u8 {
 // Put a boundary at a committed swing or launch, after the engine's eligibility checks. The
 // second-arrow miss is still a launch. Echo and Through Shot use the same launch boundaries.
 const strike_hooks = [_]Hook{
+    .{
+        .seam = "const dealt = engine.applyDamageFrom(s, to_i, primary, 0, false, st.Element.UNSET, null);",
+        .replacement = "const dealt = mac_strikes.applyLightningDamage(s, from_i, to_i, primary);",
+    },
+    .{
+        .seam = "const dealt = engine.applyDamageFrom(s, ei, dmg, 0, false, st.Element.UNSET, null);",
+        .replacement = "const dealt = mac_strikes.applyLightningDamage(s, from_i, ei, dmg);",
+    },
     after("    const missed = missRoll(s, att, tgt); // M1",
         \\    mac_strikes.begin(s, .melee, .{ .target = ti });
-        \\    if (missed) mac_strikes.miss(s, ai, ti);
+    ),
+    after("    const spin_attack = lightningSpin(s, ai, from, true, ai, rapid_cells, &died, &gc_attack, sweep);",
+        \\    if (missed and !spin_attack) mac_strikes.miss(s, ai, ti);
     ),
     after("    } else if (punch.applied) {",
         \\        mac_strikes.begin(s, .melee, .{ .target = ti });
         \\        if (punch.missed) mac_strikes.miss(s, ai, ti);
     ),
     after("    const missed = missRoll(s, tgt, att); // M3",
-        \\    mac_strikes.reply(s, ti, ai, missed);
+        \\    mac_strikes.reply(s, ti, ai, false);
+    ),
+    after("    const spin = lightningSpin(s, ti, tgt_base, false, ai, 1, died, &gc_response, sweep);",
+        \\    if (missed and !spin) mac_strikes.miss(s, ti, ai);
+    ),
+    before("        if (missed) continue;\n        var ability_multiplier = abilities.abilityMultiplier(from, a) * common;",
+        \\        if (missed) mac_strikes.spinMiss(s, from_i, ei, is_attack);
     ),
     before("    s.fight.replied |= engine.unitBit(ui);",
         \\    mac_strikes.spendReply(s, ui);

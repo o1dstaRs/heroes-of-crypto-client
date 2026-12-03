@@ -77,6 +77,9 @@ enum BattleResources {
     }
 
     static func prepareSandboxArtwork(for catalogue: [SandboxCreature]) async {
+        BattlefieldWindAura.prewarm()
+        BattlefieldGriffinAura.prewarm()
+        BattlefieldPegasusAura.prewarm()
         var names: Set<String> = [
             "board-0", "ready-plate", "army_icon", "board_icon", "flag_green_icon", "flag_red_icon", "tr_up",
             "ui_container_frame_1_9slice", "ui_container_frame_2_9slice",

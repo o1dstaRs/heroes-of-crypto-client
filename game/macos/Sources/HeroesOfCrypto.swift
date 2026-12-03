@@ -429,9 +429,11 @@ private struct SkirmishWindow: View {
                                 deployedBarrels: model.deployedBarrels,
                                 deploymentZones: model.teamPreview,
                                 inspectedStackID: model.inspected,
+                                pinnedStackID: model.pinnedStackID, inspectedRange: model.inspectedRange,
                                 creatureLevel: { stack in model.catalogue.first { $0.name == stack.name }?.level },
                                 beginBarrelPlacement: model.beginBarrelPlacement,
                                 choose: model.choose, attack: model.attack, select: model.select,
+                                pinStack: model.togglePinnedStack, beginStackSplit: model.beginStackSplit, splitStack: model.splitStack,
                                 previewThrough: model.previewThrough, fireThrough: model.fireThrough,
                                 rotateFireWall: model.rotateFireWall)
                         .frame(width: boardWidth, height: geometry.size.height)

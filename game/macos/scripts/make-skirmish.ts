@@ -20,6 +20,7 @@ import { normalizeLoadingScreenFireTuning } from "../../core/src/scenes/loadingS
 import { battlefieldStackFlag } from "../../core/src/scenes/battlefieldStackFlag";
 import { DEFAULT_MOVEMENT_AREA_TUNING } from "../../core/src/scenes/movementAreaTuning";
 import { BATTLEFIELD_GRID_ROWS } from "../../core/src/scenes/sandbox/BattlefieldVisualGrid";
+import { castlingAnimation } from "../../core/src/scenes/sandbox/HarpyCastlingMotion";
 import { AMBIENT_FIRE_DEFINITIONS } from "../../core/src/scenes/sandbox/ambientFireTuning";
 import { SPELL_BOOK_FURNITURE, spellIconTextureKey } from "../../core/src/scenes/spellIcons";
 import { ARMY_COLOR_PRESETS } from "../../core/src/settings/playerArmyColor";
@@ -68,6 +69,7 @@ import { setDeterministicRandomSource } from "../../heroes-of-crypto-common/src/
 import { exportBattleState } from "../../heroes-of-crypto-common/zig/parity/state_export";
 
 import { bundleAnimations } from "./bundle-animations";
+import { bundleStartOverControl } from "./bundle-corner-control";
 import { bundleInspection, inspectionSpellNames } from "./bundle-inspection";
 import { bundlePlacementFrames } from "./bundle-placement-frames";
 import { bundleProjectiles } from "./bundle-projectiles";
@@ -372,6 +374,7 @@ if (images) {
         ),
     );
     for (const file of new Set([
+        "icon_question_mark_128.webp",
         ...Object.values(SYNERGY_KEY_TO_IMAGE).map(resourceName),
         ...[...TIER1_ARTIFACT_LIST, ...TIER2_ARTIFACT_LIST].map(({ imageKey }) => `${imageKey}.webp`),
     ])) {
@@ -493,10 +496,12 @@ if (images) {
         const source = join(images, `${spellIconTextureKey(spell)}.webp`);
         if (existsSync(source)) copyFileSync(source, join(output, `spell-${key}.webp`));
     }
+    await bundleStartOverControl(output);
 }
 bundleProjectiles(output);
 writeFileSync(join(output, "battle-stack-flag.json"), JSON.stringify(battlefieldStackFlag));
 writeFileSync(join(output, "fight-results-timing.json"), JSON.stringify(FIGHT_RESULTS_TIMING));
+writeFileSync(join(output, "castling-animation.json"), JSON.stringify(castlingAnimation));
 await bundleAnimations(
     output,
     catalogue.map(({ creatureName }) => creatureName),

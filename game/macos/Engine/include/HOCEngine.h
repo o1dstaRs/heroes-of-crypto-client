@@ -39,6 +39,8 @@ bool hoc_macos_choose_cell(HOCSkirmish *battle, int32_t x, int32_t y);
 bool hoc_macos_attack_angle(HOCSkirmish *battle, uint8_t target_id, int32_t x, int32_t y, int32_t side);
 // Through Shot uses fractional y-up grid coordinates for both preview and release.
 size_t hoc_macos_preview_through(HOCSkirmish *battle, double x, double y, uint8_t *output, size_t capacity);
+// Read-only target cells and exposed edges for a pinned shooter, regardless of whose turn it is.
+size_t hoc_macos_inspect_range(const HOCSkirmish *battle, uint8_t id, uint32_t revision, uint8_t *output, size_t capacity);
 bool hoc_macos_fire_through(HOCSkirmish *battle, double x, double y);
 bool hoc_macos_select_stack(HOCSkirmish *battle, uint8_t id);
 bool hoc_macos_clear_deployment_selection(HOCSkirmish *battle);

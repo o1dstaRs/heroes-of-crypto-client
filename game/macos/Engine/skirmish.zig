@@ -27,7 +27,14 @@ const MomentKind = enum { place, move, melee, shot, obstacle, spell, wait, defen
 const Counterattack = struct { actor: u8, target: u8, spent: bool, splash: ?tactics.Splash = null };
 const HealthChange = struct { target: u8, delta: f64, casualties: f64 };
 const FuseExplosion = struct { source: u8, hits: []const strikes.FuseHit };
-const StatusApplication = struct { target: u8, kind: StatusKind, name: []const u8, borrowedFrom: ?u8 = null, laps: ?f64 = null };
+const StatusApplication = struct {
+    target: u8,
+    kind: StatusKind,
+    name: []const u8,
+    borrowedFrom: ?u8 = null,
+    laps: ?f64 = null,
+    attackGain: ?f64 = null,
+};
 const max_status_applications = st.MAX_UNITS * (st.MAX_SPELLS + st.MAX_DEBUFFS + st.MAX_EFFECTS);
 const Presentation = struct {
     flights: chakram.Flights = .{},
@@ -35,8 +42,10 @@ const Presentation = struct {
     strikes: ?[]const strikes.Strike = null,
     fuses: []const strikes.CapturedFuse = &.{},
     gravechains: []const strikes.Gravechain = &.{},
-    mirror_hits: []const strikes.MirrorHit = &.{},
+    mirror_hits: []const strikes.ReflectedHit = &.{},
+    fire_shield_hits: []const strikes.ReflectedHit = &.{},
     sword_burns: []const strikes.SwordBurn = &.{},
+    lightning_hits: []const strikes.LightningHit = &.{},
 };
 const Moment = struct {
     kind: MomentKind,
@@ -50,8 +59,10 @@ const Moment = struct {
     crossed_fire: engine.Swept = .{},
     mirror_sources: [st.MAX_UNITS]u16 = undefined,
     mirror_count: usize = 0,
-    mirror_hits: []const strikes.MirrorHit = &.{},
+    mirror_hits: []const strikes.ReflectedHit = &.{},
+    fire_shield_hits: []const strikes.ReflectedHit = &.{},
     sword_burns: []const strikes.SwordBurn = &.{},
+    lightning_hits: []const strikes.LightningHit = &.{},
     splash: ?tactics.Splash = null,
     counterattack: ?Counterattack = null,
     chakram_flights: chakram.Flights = .{},
@@ -195,8 +206,10 @@ const Battle = struct {
         @memcpy(moment.gaze_impacts[0..moment.gaze_len], presentation.gazes);
         moment.last_fuse_explosions = self.copyFuseExplosions(presentation.fuses);
         moment.gravechains = self.copyGravechains(presentation.gravechains);
-        moment.mirror_hits = self.strike_storage.allocator().dupe(strikes.MirrorHit, presentation.mirror_hits) catch &.{};
+        moment.mirror_hits = self.strike_storage.allocator().dupe(strikes.ReflectedHit, presentation.mirror_hits) catch &.{};
+        moment.fire_shield_hits = self.strike_storage.allocator().dupe(strikes.ReflectedHit, presentation.fire_shield_hits) catch &.{};
         moment.sword_burns = self.strike_storage.allocator().dupe(strikes.SwordBurn, presentation.sword_burns) catch &.{};
+        moment.lightning_hits = self.strike_storage.allocator().dupe(strikes.LightningHit, presentation.lightning_hits) catch &.{};
         if (moment.kind == .shot and flights.count != 0) {
             const first = &flights.items[0];
             if (first.actor == moment.actor) moment.target = first.contacts[0].target;
@@ -281,10 +294,18 @@ const Battle = struct {
                 const end_index = if (next) |later| later.mirror_start else moment.mirror_hits.len;
                 phase.mirror_hits = moment.mirror_hits[start..end_index];
             }
+            if (moment.fire_shield_hits.len > 0) {
+                const end_index = if (next) |later| later.fire_shield_start else moment.fire_shield_hits.len;
+                phase.fire_shield_hits = moment.fire_shield_hits[strike.fire_shield_start..end_index];
+            }
             if (moment.sword_burns.len > 0) {
                 const start = if (index == 0) 0 else strike.sword_start;
                 const end_index = if (next) |later| later.sword_start else moment.sword_burns.len;
                 phase.sword_burns = moment.sword_burns[start..end_index];
+            }
+            if (moment.lightning_hits.len > 0) {
+                const end_index = if (next) |later| later.lightning_start else moment.lightning_hits.len;
+                phase.lightning_hits = moment.lightning_hits[strike.lightning_start..end_index];
             }
             recordHealthChanges(phase, prior, end);
             recordStatusApplications(phase, prior, end, recorded[index..][0..1]);
@@ -406,7 +427,9 @@ const Battle = struct {
             .fuses = strike_capture.fuses.items,
             .gravechains = strike_capture.gravechains.items,
             .mirror_hits = strike_capture.mirror_hits.items,
+            .fire_shield_hits = strike_capture.fire_shield_hits.items,
             .sword_burns = strike_capture.sword_burns.items,
+            .lightning_hits = strike_capture.lightning_hits.items,
         });
         self.prepared_spell = null;
         self.recordEvents(events.slice());
@@ -543,11 +566,23 @@ fn addStatusApplication(moment: *Moment, status: StatusApplication) void {
 fn recordStatusList(moment: *Moment, target: u8, kind: StatusKind, before: anytype, after: anytype) void {
     for (after.items[0..after.len]) |status| {
         if (status.id.isAugment() or status.id.isArtifact() or status.laps >= st.LAPS_AURA) continue;
-        if (before.get(status.id)) |prior| {
-            if (status.laps <= prior.laps and status.power == prior.power and
-                status.src_x == prior.src_x and status.src_y == prior.src_y) continue;
+        const prior = before.get(status.id);
+        if (prior) |previous| {
+            if (status.laps <= previous.laps and status.power == previous.power and
+                status.src_x == previous.src_x and status.src_y == previous.src_y) continue;
         }
-        addStatusApplication(moment, .{ .target = target, .kind = kind, .name = status.id.name(), .laps = status.shownLaps() });
+        const name = status.id.name();
+        const gain = if (kind == .buff and std.mem.eql(u8, name, "Triumphant Roar"))
+            status.power - (if (prior) |previous| previous.power else 0)
+        else
+            0;
+        addStatusApplication(moment, .{
+            .target = target,
+            .kind = kind,
+            .name = name,
+            .laps = status.shownLaps(),
+            .attackGain = if (gain > 0) gain else null,
+        });
     }
 }
 
@@ -692,6 +727,7 @@ const Stack = struct {
     book: []const BookEntry,
     statuses: []const Status,
     auras: []const AuraView,
+    helping_hand: ?struct { caster: u8, penalty: u8 },
     cells: []const st.Cell,
 };
 
@@ -717,8 +753,10 @@ const MomentView = struct {
     spellArea: ?[]const st.Cell,
     crossedFire: []const st.Cell,
     mirrorSources: []const u16,
-    mirrorHits: []const strikes.MirrorHit,
+    mirrorHits: []const strikes.ReflectedHit,
+    fireShieldHits: []const strikes.ReflectedHit,
     swordBurns: []const strikes.SwordBurn,
+    lightningHits: []const strikes.LightningHit,
     splash: ?tactics.Splash,
     counterattack: ?Counterattack,
     chakramFlights: ?*const chakram.Flights,
@@ -753,7 +791,9 @@ const MomentView = struct {
             .crossedFire = moment.crossed_fire.slice(),
             .mirrorSources = moment.mirror_sources[0..moment.mirror_count],
             .mirrorHits = moment.mirror_hits,
+            .fireShieldHits = moment.fire_shield_hits,
             .swordBurns = moment.sword_burns,
+            .lightningHits = moment.lightning_hits,
             .splash = moment.splash,
             .counterattack = moment.counterattack,
             .chakramFlights = if (moment.chakram_flights.count > 0) &moment.chakram_flights else null,
@@ -1012,6 +1052,10 @@ export fn hoc_macos_view(battle: *Battle, output: ?[*]u8, capacity: usize) usize
             .book = books[count][0..book_count],
             .statuses = statuses[count][0..n_statuses],
             .auras = auras[count][0..n_auras],
+            .helping_hand = if (unit.hh_caster != st.NO_UID and unit.hh_penalty != st.NO_UID)
+                .{ .caster = unit.hh_caster, .penalty = unit.hh_penalty }
+            else
+                null,
             .cells = footprints[count].slice(),
         };
         count += 1;
@@ -1145,6 +1189,7 @@ export fn hoc_macos_view(battle: *Battle, output: ?[*]u8, capacity: usize) usize
         .vineTiles = vine_tiles[0..state.fight.n_vines],
         .obstacleTargets = obstacle_targets[0..n_obstacle_targets],
         .canWait = can_wait,
+        .timeDenied = engine.timeDenied(&state),
         .spells = spells[0..n_spells],
         .preparedSpell = battle.prepared_spell,
         .spellCells = spell_cells[0..n_spell_cells],
@@ -1233,6 +1278,19 @@ export fn hoc_macos_preview_through(battle: *Battle, x: f64, y: f64, output: ?[*
     var hits: [st.MAX_UNITS]projectile.ShotHit = undefined;
     const ray = projectile.throughShot(state, slot, point, &hits);
     const json = std.json.Stringify.valueAlloc(alloc, ray, .{}) catch return 0;
+    defer alloc.free(json);
+    if (output) |buffer| {
+        if (json.len <= capacity) @memcpy(buffer[0..json.len], json);
+    }
+    return json.len;
+}
+
+export fn hoc_macos_inspect_range(battle: *const Battle, id: u8, revision: u32, output: ?[*]u8, capacity: usize) usize {
+    const state = &battle.handle.state;
+    if (battle.revision != revision or !state.fight.started) return 0;
+    const slot = state.slotOf(id) orelse return 0;
+    var cells: [st.MAX_UNITS * 4]projectile.InspectedCell = undefined;
+    const json = std.json.Stringify.valueAlloc(alloc, projectile.inspectRange(state, slot, &cells), .{}) catch return 0;
     defer alloc.free(json);
     if (output) |buffer| {
         if (json.len <= capacity) @memcpy(buffer[0..json.len], json);
@@ -1360,7 +1418,9 @@ const OpponentTurn = struct {
             .fuses = turn.strike_capture.fuses.items,
             .gravechains = turn.strike_capture.gravechains.items,
             .mirror_hits = turn.strike_capture.mirror_hits.items,
+            .fire_shield_hits = turn.strike_capture.fire_shield_hits.items,
             .sword_burns = turn.strike_capture.sword_burns.items,
+            .lightning_hits = turn.strike_capture.lightning_hits.items,
         };
         const after = HealthSnapshot.capture(state);
         if (accepted and kind != .decide) turn.battle.journal.push(action, seed, state, events);

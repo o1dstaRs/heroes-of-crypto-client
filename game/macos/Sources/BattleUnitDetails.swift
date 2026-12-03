@@ -7,7 +7,8 @@ struct BattleUnitDetails: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        let abilitySize = compact ? 32 : min(56, max(44, (width - 26) / 4))
+        // Fit three larger ability icons in a regular sidebar, allowing room for the insets and gaps.
+        let abilitySize = compact ? 32 : min(104, max(56, ((width - 40) / 3).rounded(.down)))
         let spellSize: CGFloat = compact ? 32 : 42
         VStack(alignment: .leading, spacing: 6) {
             if !compact || !stack.abilities.isEmpty {
@@ -83,18 +84,18 @@ struct BattleUnitDetails: View {
                 ForEach(Array(statuses.enumerated()), id: \.offset) { _, status in
                     tile(UnitInspectionDescriptions.status(status, locale: locale), size: iconSize,
                          symbol: status.kind == .buff ? "arrow.up" : "arrow.down", prefersSpell: status.kind != .effect,
-                         count: status.name == "Triumphant Roar" ? Int(exactly: status.power) : nil)
+                         badge: UnitInspectionDescriptions.statusBadge(status, locale: locale))
                 }
             }
         }
     }
 
     private func tile(_ detail: UnitInspectionDescription, size: CGFloat, symbol: String, prefersSpell: Bool = false,
-                      count: Int? = nil) -> some View {
+                      badge: String? = nil) -> some View {
         art(detail.title, size: size, symbol: symbol, prefersSpell: prefersSpell)
             .overlay(alignment: .topTrailing) {
-                if let count, count > 0 {
-                    Text(count, format: .number)
+                if let badge {
+                    Text(verbatim: badge)
                         .font(.system(size: max(10, size * 0.24), weight: .black).monospacedDigit())
                         .foregroundStyle(BattlePalette.parchment)
                         .padding(.horizontal, 4)
@@ -107,7 +108,7 @@ struct BattleUnitDetails: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(LocalizedStringKey(detail.title)))
-            .accessibilityValue(count.map { $0.formatted() } ?? "")
+            .accessibilityValue(badge ?? "")
             .unitInspectionHover(detail, magnifies: true)
     }
 

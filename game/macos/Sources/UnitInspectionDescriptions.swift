@@ -116,6 +116,18 @@ enum UnitInspectionDescriptions {
         return UnitInspectionDescription(title: status.name, description: description, note: note)
     }
 
+    static func statusBadge(_ status: StackStatus, locale: Locale) -> String? {
+        guard status.power.isFinite, status.power > 0 else { return nil }
+        switch (status.kind, status.name) {
+        case (.buff, "Triumphant Roar"):
+            return Int(exactly: status.power)?.formatted(.number.locale(locale))
+        case (.debuff, "Dulling Defense") where status.laps > 0:
+            return "−" + statusNumber(status.power, locale: locale)
+        default:
+            return nil
+        }
+    }
+
     private static func statusNumber(_ value: Double, locale: Locale) -> String {
         value.formatted(.number.locale(locale).precision(.fractionLength(0...4)))
     }

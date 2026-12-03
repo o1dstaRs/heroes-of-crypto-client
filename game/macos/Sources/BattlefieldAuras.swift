@@ -11,13 +11,35 @@ enum BattlefieldAuraArt {
         context.draw(Image(decorative: image, scale: scale), in: bounds)
     }
 
+    static func drawPegasus(_ frame: BattlefieldPegasusAura.Frame, scale: CGFloat, in canvas: GraphicsContext) {
+        for layer in frame.layers {
+            var context = canvas
+            if layer.material != .feathers { context.blendMode = .plusLighter }
+            if layer.material == .core {
+                // The center glow is its own floor mesh inside the feather storm's clear eye.
+                context.draw(Image(decorative: layer.image, scale: scale), in: layer.bounds)
+            } else {
+                drawLayer(layer.image, bounds: layer.bounds, clip: frame.clip, eye: frame.eye, scale: scale, in: context)
+            }
+        }
+        for star in frame.stars {
+            var context = canvas
+            context.translateBy(x: star.position.x, y: star.position.y)
+            context.scaleBy(x: star.size.width, y: star.size.height)
+            context.opacity *= frame.opacity * star.opacity
+            for shape in BattlefieldPegasusAura.starShapes {
+                context.fill(Path(shape.path), with: .color(BattlePalette.color(shape.color).opacity(shape.alpha)))
+            }
+        }
+    }
+
     static func draw(_ aura: BattlefieldAura, center: CGPoint, facing: CGFloat, board: CGRect,
                      projection: BattlefieldProjection, time: TimeInterval, scale: CGFloat = 1, in canvas: GraphicsContext) {
         let bounds = aura.bounds(center: center)
         let inwardWind = aura.effect.name == "Absorb Penalties Aura"
         if inwardWind || aura.effect.name == "Guiding Winds Aura",
-           let rendered = BattlefieldWindAura.image(area: bounds, board: board, projection: projection, time: time,
-                                                    opacity: aura.opacity, scale: scale, inward: inwardWind) {
+           let rendered = BattlefieldWindAura.frame(area: bounds, board: board, projection: projection, time: time,
+                                                    opacity: aura.opacity, scale: scale, inward: inwardWind).latest {
             canvas.draw(Image(decorative: rendered.image, scale: scale), in: rendered.bounds)
             return
         }

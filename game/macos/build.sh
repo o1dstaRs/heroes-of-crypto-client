@@ -71,11 +71,13 @@ bun scripts/bundle-startup.ts "$contents/Resources"
 bun scripts/bundle-localization.ts "$contents/Resources"
 bun scripts/bundle-animation-timing.ts "$contents/Resources/animation-timing.json"
 bun scripts/bundle-wind-aura.ts "$contents/Resources"
+bun scripts/bundle-pegasus-aura.ts "$contents/Resources"
 bun scripts/bundle-arachna-aura.ts "$contents/Resources"
 bun scripts/bundle-abomination-sand.ts "$contents/Resources"
 bun scripts/bundle-valkyrie-aura.ts "$contents/Resources"
 bun scripts/bundle-cyclops-death.ts "$contents/Resources"
 bun scripts/bundle-smoke-cloud.ts "$contents/Resources"
+bun scripts/bundle-rapid-charge.ts "$contents/Resources"
 bun scripts/bundle-water-shield.ts "$contents/Resources"
 bun scripts/bundle-gravechain.ts "$contents/Resources"
 bun scripts/bundle-vine-throw.ts "$contents/Resources"
@@ -102,11 +104,13 @@ xcrun swiftc "${swift_flags[@]}" Sources/*.swift "$archive" -o "$contents/MacOS/
 
 if [[ "${1:-}" == "--test" ]]; then
     smoke="$contents/MacOS/skirmish-smoke"
-    xcrun swiftc "${swift_flags[@]}" Sources/NativeBattle.swift Sources/BattlefieldProjection.swift Sources/BattlePlayback.swift \
-        Sources/BattlefieldAuraRenderer.swift Sources/BattleCyclopsDeath.swift Sources/BattleCreatureShadow.swift Sources/BattleStackFlagLayout.swift \
+    xcrun swiftc "${swift_flags[@]}" Sources/NativeBattle.swift Sources/BattlefieldProjection.swift Sources/BattlePlayback.swift Sources/BattleCastling.swift \
+        Sources/BattleRapidCharge.swift Sources/BattleRegenerationGift.swift \
+        Sources/BattlefieldSecondaryClick.swift \
+        Sources/BattlefieldAuraRenderer.swift Sources/BattleCyclopsDeath.swift Sources/BattleZenaDeath.swift Sources/BattleCreatureShadow.swift Sources/BattleStackFlagLayout.swift \
         Sources/BattleIceMaterial.swift \
         Sources/BattleWaterShield.swift \
-        Sources/BattlefieldWindAura.swift Sources/BattlefieldGriffinAura.swift \
+        Sources/BattlefieldWindAura.swift Sources/BattlefieldGriffinAura.swift Sources/BattlefieldPegasusAura.swift \
         Sources/BattlefieldWyvernAura.swift Sources/BattlefieldArachnaAura.swift Sources/ArachnaContactSimulation.swift \
         Sources/BattlefieldAbominationAura.swift Tests/AbominationAuraSmoke.swift \
         Sources/BattlefieldValkyrieAura.swift Tests/ValkyrieAuraSmoke.swift \
@@ -114,12 +118,12 @@ if [[ "${1:-}" == "--test" ]]; then
         Sources/BattleGravechain.swift Tests/GravechainSmoke.swift \
         Sources/BattlefieldOptics.swift Tests/OpticsSmoke.swift \
         Sources/BattleDamageSpell.swift Sources/BattleStatusEffects.swift Sources/BattleChakram.swift Sources/SandboxKeyboardShortcuts.swift \
-        Sources/CreatureAnimation.swift Sources/BattleProjectile.swift Sources/FairyIdleAppearance.swift Sources/BattleMageIdleAppearance.swift \
+        Sources/CreatureAnimation.swift Sources/BattleDragonFireBreath.swift Sources/BattleProjectile.swift Sources/FairyIdleAppearance.swift Sources/BattleMageIdleAppearance.swift \
         Sources/ElfIdleAppearance.swift Sources/NightmareIdleAppearance.swift Sources/GoblinKnightIdleAppearance.swift \
         Sources/LeprechaunAppearance.swift \
         Sources/FirePitRegistration.swift Sources/SandboxTurnClock.swift Sources/SandboxSetup.swift Sources/SandboxLoadouts.swift \
         Sources/BattleFightSummary.swift Sources/UnitInspectionDescriptions.swift Sources/SidebarPortraitPlayback.swift \
-        Tests/SkirmishSmoke.swift Tests/CreaturePlacementSmoke.swift Tests/DamageSpellSmoke.swift Tests/StatusEffectSmoke.swift \
+        Tests/SkirmishSmoke.swift Tests/CreaturePlacementSmoke.swift Tests/DamageSpellSmoke.swift Tests/HelpingHandSmoke.swift Tests/StatusEffectSmoke.swift \
         Tests/BattleLogSmoke.swift "$archive" -o "$smoke"
     "$smoke" "$contents/Resources/skirmish.json" "$placement_audit"
     rm "$smoke"

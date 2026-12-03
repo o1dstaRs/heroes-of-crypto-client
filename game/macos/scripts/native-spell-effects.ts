@@ -2,7 +2,14 @@ import type { Container as PixiContainer } from "pixi.js";
 
 import { animationAtlases } from "../../core/src/generated/animation_atlases";
 import { images } from "../../core/src/generated/image_imports";
+import {
+    advanceBloodSpray,
+    advanceSlash,
+    createBloodSpray,
+    createSlash,
+} from "../../core/src/scenes/sandbox/BloodImpactVfx";
 import { FLAG_MOTION_WIDTH, FlagMotionCel, type FlagMotionKind } from "../../core/src/scenes/sandbox/FlagMotionCel";
+import { FIRE_SHIELD_BURN_SCALE } from "../../core/src/scenes/sandbox/fireShieldCasters";
 import { FireWallLayer } from "../../core/src/scenes/sandbox/FireWallLayer";
 import {
     ABLAZE_EMBERS_PER_SECOND,
@@ -11,16 +18,20 @@ import {
     FIRE_GLOW_STOPS,
     FIRE_WALL_AFTERBURN_SEC,
     fireAfterburnParticle,
+    fireBurnParticles,
     fireWallCrossingParticles,
     type FireBurnParticle,
 } from "../../core/src/scenes/sandbox/FireWallCrossingEffect";
 import { fireWallCrossingSchedule } from "../../core/src/scenes/sandbox/fireWallCrossing";
+import { drawHelpingHandLink, helpingHandLinkPhase } from "../../core/src/scenes/sandbox/HelpingHandLinks";
 import { createIceFragments, drawIceFragments, iceShatterSeed } from "../../core/src/scenes/sandbox/IceShatter";
+import { PiercingSpearImpacts } from "../../core/src/scenes/sandbox/PiercingSpearImpact";
 import type { SpellAtmosphereSample } from "../../core/src/scenes/sandbox/SpellAtmosphere";
 import { createFireParticleMaterials, SpellFireParticles } from "../../core/src/scenes/sandbox/SpellFireParticles";
 import { SpellFireSprites } from "../../core/src/scenes/sandbox/SpellFireSprites";
 import { ThunderbirdLightningProcedural } from "../../core/src/scenes/sandbox/ThunderbirdLightningProcedural";
 import type { WhirlpoolFootprint as Footprint } from "../../core/src/scenes/sandbox/WhirlpoolSprites";
+import { BrutalityMotion, ZENA_BRUTALITY_LIFE } from "../../core/src/scenes/sandbox/ZenaBrutalityVfx";
 import { StunStars, stunBodySway } from "../../core/src/scenes/StunStars";
 import { refreshedIdlePhaseRatio } from "../../core/src/settings/idleTiming";
 import { STUN_ORBIT_DEFAULTS } from "../../core/src/settings/stunOrbitSettings";
@@ -44,13 +55,15 @@ type Cast = {
     size: number;
     from?: Point;
     to?: Point;
+    targets?: Point[];
+    scale?: Point;
     targetUnitId?: string;
     hand?: Point[];
     handDuration?: number;
     ground?: Footprint;
     area?: Footprint;
     cells?: Footprint[];
-    crossings?: { cell: Point; center: Point }[];
+    crossings?: { cell: Point; center: Point; delaySec?: number }[];
     path?: Point[];
     speed?: number;
     moveDuration?: number;
@@ -131,7 +144,8 @@ for (let i = 0; i < 64 * 64; i++) {
         crossingGlow[i * 4 + channel - 1] = value * (channel === 4 ? 255 : 1);
     }
 }
-const crossingTexture = Texture.from({ pixels: crossingGlow, width: 64, height: 64 });
+const fireGlowTexture = Texture.from({ pixels: crossingGlow, width: 64, height: 64 });
+const pixiFireGlow = fireGlowTexture as unknown as Parameters<typeof fireBurnParticles>[0];
 const world = new Container();
 world.scale.y = -1;
 const attach = (node: PixiContainer, depth: number) => {
@@ -154,6 +168,10 @@ const emit = (sample: SpellAtmosphereSample) => ambient.push(sample);
 const particles = new SpellFireParticles(attach, now, () => materials, emit);
 const sprites = new SpellFireSprites(attach, now, emit);
 const lightning = new ThunderbirdLightningProcedural(attach, now, emit);
+const piercingSpearImpacts = new PiercingSpearImpacts(
+    () => new Graphics(),
+    (graphics, depth) => attach(graphics as unknown as PixiContainer, depth),
+);
 let wall = new FireWallLayer(attachWall, () => materials, attach);
 type Afterburn = {
     actor: number;
@@ -164,7 +182,14 @@ type Afterburn = {
     debt: number;
     emitted: number;
 };
-let crossingEffects: { layer: Container; start: number; particles: FireBurnParticle[]; afterburn?: Afterburn }[] = [];
+let fireBurns: { layer: Container; start: number; particles: FireBurnParticle[]; afterburn?: Afterburn }[] = [];
+let chakramWounds: {
+    layer: Container;
+    start: number;
+    steps: number;
+    spray: ReturnType<typeof createBloodSpray>;
+    slash: ReturnType<typeof createSlash>;
+}[] = [];
 
 function begin(cast: Cast): Promise<void> | void {
     const previous = time;
@@ -174,7 +199,31 @@ function begin(cast: Cast): Promise<void> | void {
         if (kind === "Fireforged Sword Impact" && from && to) {
             particles.swordImpact(to, size, { x: to.x - from.x, y: to.y - from.y }, cast.targetUnitId);
         }
+        if (kind === "Fire Shield" && to) {
+            const layer = new Container();
+            const sparks = fireBurnParticles(pixiFireGlow, to, size, FIRE_SHIELD_BURN_SCALE);
+            layer.addChild(...sparks.map(({ sprite }) => sprite as unknown as Container));
+            attach(layer as unknown as PixiContainer, 5525);
+            fireBurns.push({ layer, start: cast.start, particles: sparks });
+        }
+        if (kind === "Piercing Spear Impact" && from && to) {
+            piercingSpearImpacts.spawn(to, { x: to.x - from.x, y: to.y - from.y }, size, cast.start);
+        }
         if (kind === "Lightning Strike" && to) lightning.spawn([to], size, "natural");
+        if (kind === "Chain Lightning" && cast.targets) lightning.spawn(cast.targets, size);
+        if (kind === "Chakram Wound" && from && to && cast.scale) {
+            const layer = new Container();
+            layer.position.set(to.x, to.y);
+            layer.scale.set(cast.scale.x, cast.scale.y);
+            attach(layer as unknown as PixiContainer, 5020);
+            const container = layer as unknown as PixiContainer;
+            const center = { x: 0, y: 0 };
+            const direction = { x: (to.x - from.x) / cast.scale.x, y: (to.y - from.y) / cast.scale.y };
+            const spray = createBloodSpray(container, center, size, direction);
+            const slash = createSlash(container, center, size);
+            advanceBloodSpray(spray, 0);
+            chakramWounds.push({ layer, start: cast.start, steps: 0, spray, slash });
+        }
         if (kind === "Ring of Fire" && ground && area) return sprites.ring(ground, area, true, cast.start);
         if (kind === "Meteor Shower" && cast.cells) return sprites.meteors(cast.cells, cast.start);
         if (kind === "Meteorite" && cast.cells) particles.meteors(cast.cells);
@@ -182,17 +231,20 @@ function begin(cast: Cast): Promise<void> | void {
             const layer = new Container();
             layer.zIndex = 5525;
             world.addChild(layer);
-            const positions = new Map(cast.crossings.map(({ cell, center }) => [`${cell.x},${cell.y}`, center]));
+            const contacts = new Map(cast.crossings.map((hit) => [`${hit.cell.x},${hit.cell.y}`, hit]));
             const steps = fireWallCrossingSchedule(
                 cast.path ?? [],
                 cast.crossings.map(({ cell }) => cell),
                 ({ x, y }) => ({ x: x + 0.5, y: y + 0.5 }),
                 cast.speed ?? 0,
-            );
+            ).map((step) => ({
+                ...step,
+                delaySec: contacts.get(`${step.cell.x},${step.cell.y}`)?.delaySec ?? step.delaySec,
+            }));
             const sparks = steps.flatMap(({ cell, delaySec, direction }) =>
                 fireWallCrossingParticles(
-                    crossingTexture as unknown as Parameters<typeof fireWallCrossingParticles>[0],
-                    positions.get(`${cell.x},${cell.y}`)!,
+                    pixiFireGlow,
+                    contacts.get(`${cell.x},${cell.y}`)!.center,
                     size,
                     cast.flying ? (cast.moveDuration ?? delaySec) : delaySec,
                     cast.flying ?? false,
@@ -204,7 +256,7 @@ function begin(cast: Cast): Promise<void> | void {
             if (cast.actor !== undefined && steps.length) {
                 const first = cast.flying ? (cast.moveDuration ?? 0) : steps[0].delaySec;
                 const last = cast.flying ? first : steps[steps.length - 1].delaySec;
-                const glow = new Sprite(crossingTexture);
+                const glow = new Sprite(fireGlowTexture);
                 glow.anchor.set(0.5);
                 glow.blendMode = "add";
                 glow.tint = 0xff7a1a;
@@ -221,7 +273,7 @@ function begin(cast: Cast): Promise<void> | void {
                     emitted: 0,
                 };
             }
-            crossingEffects.push({ layer, start: cast.start, particles: sparks, afterburn });
+            fireBurns.push({ layer, start: cast.start, particles: sparks, afterburn });
         }
         if (!from || !to || !ground) return;
         const target = { center: to, width: size, height: size };
@@ -253,11 +305,26 @@ function render(frameTime: number, actors: Record<number, Point> = {}) {
     particles.update();
     sprites.update();
     lightning.update();
+    piercingSpearImpacts.update(frameTime);
+    chakramWounds = chakramWounds.filter((hit) => {
+        // The browser advances these drops by 1/240 s on each 60 Hz simulation tick.
+        const steps = Math.floor(((frameTime - hit.start) * 60) / 1000);
+        if (steps / 240 >= Math.max(hit.spray.life, hit.slash.life)) {
+            hit.layer.destroy({ children: true });
+            return false;
+        }
+        while (hit.steps < steps) {
+            hit.spray.gfx.visible = advanceBloodSpray(hit.spray, 1 / 240);
+            hit.slash.gfx.visible = advanceSlash(hit.slash, 1 / 240);
+            hit.steps++;
+        }
+        return true;
+    });
     // The display list goes idle between spells. That gap must never count as ignition time.
     const wallDelta = wallStarted === undefined ? dt : Math.min(dt, Math.max(0, (frameTime - wallStarted) / 1000));
     wall.update(wallDelta, walls, wallSize, (cell) => (cell as Wall).world);
     wallStarted = undefined;
-    crossingEffects = crossingEffects.filter(({ layer, start, particles: sparks, afterburn }) => {
+    fireBurns = fireBurns.filter(({ layer, start, particles: sparks, afterburn }) => {
         const elapsed = (frameTime - start) / 1000;
         let active = false;
         if (afterburn) {
@@ -272,12 +339,7 @@ function render(frameTime: number, actors: Record<number, Point> = {}) {
                 afterburn.debt += Math.min(dt, 0.1) * ABLAZE_EMBERS_PER_SECOND * (1 - progress * 0.7);
                 while (afterburn.debt >= 1) {
                     afterburn.debt -= 1;
-                    const ember = fireAfterburnParticle(
-                        crossingTexture as unknown as Parameters<typeof fireAfterburnParticle>[0],
-                        center,
-                        afterburn.size,
-                        ++afterburn.emitted,
-                    );
+                    const ember = fireAfterburnParticle(pixiFireGlow, center, afterburn.size, ++afterburn.emitted);
                     ember.age = -elapsed;
                     layer.addChild(ember.sprite as unknown as Container);
                     sparks.push(ember);
@@ -384,6 +446,67 @@ function sampleIceShatter(id: number, age: number, width: number, height: number
     return recordLayer(iceShards);
 }
 
+const brutalityPaint = { ground: new Graphics(), ink: new Graphics(), slash: new Graphics() };
+const brutalityMotions = new Map<string, BrutalityMotion>();
+function sampleZenaBrutality(
+    name: string,
+    age: number,
+    width: number,
+    height: number,
+    foot: number,
+    cell: number,
+    dx: number,
+    dy: number,
+    seed: number,
+) {
+    if (age < 0 || age >= ZENA_BRUTALITY_LIFE) return null;
+    const key = [name, width, height, foot, cell, dx, dy, seed].join(":");
+    let motion = brutalityMotions.get(key);
+    if (!motion) {
+        motion = BrutalityMotion.create(
+            name,
+            { width, height, anchorX: 0.5, anchorY: foot },
+            cell,
+            { x: dx, y: dy },
+            seed,
+        );
+        if (!motion) return null;
+        if (brutalityMotions.size >= 24) brutalityMotions.clear();
+        brutalityMotions.set(key, motion);
+    }
+    const frame = motion.draw(age, brutalityPaint as unknown as Parameters<BrutalityMotion["draw"]>[1]);
+    const identity = [1, 0, 0, 1, 0, 0] as const;
+    return {
+        ...frame,
+        outline: motion.outline,
+        headStart: motion.headStart,
+        ground: recordLayer(brutalityPaint.ground, [...identity]),
+        ink: recordLayer(brutalityPaint.ink, [...identity]),
+        slash: recordLayer(brutalityPaint.slash, [...identity]),
+    };
+}
+
+const helpingHandLink = new Graphics();
+helpingHandLink.blendMode = "add";
+function sampleHelpingHandLink(
+    from: Point,
+    to: Point,
+    cell: number,
+    stretch: number,
+    elapsedSeconds: number,
+    key: string,
+) {
+    drawHelpingHandLink(
+        helpingHandLink as unknown as Parameters<typeof drawHelpingHandLink>[0],
+        to.x - from.x,
+        (from.y - to.y) / stretch,
+        cell,
+        helpingHandLinkPhase(key),
+        (elapsedSeconds / 4) % 120,
+    );
+    return recordLayer(helpingHandLink, [1, 0, 0, -stretch, from.x, from.y]);
+}
+
 Object.assign(globalThis, {
     hocSpellEffects: {
         materialPixels,
@@ -393,6 +516,8 @@ Object.assign(globalThis, {
         sampleStunFeedback,
         endStunFrame,
         sampleIceShatter,
+        sampleZenaBrutality,
+        sampleHelpingHandLink,
         setWalls(cells: Wall[], size: number, changedAt?: number) {
             if (!walls.length && cells.length) wallStarted = changedAt;
             walls = cells;
@@ -402,10 +527,13 @@ Object.assign(globalThis, {
             particles.clear();
             sprites.clear();
             lightning.clear();
+            piercingSpearImpacts.clear();
             wall.destroy();
             wall = new FireWallLayer(attachWall, () => materials, attach);
-            for (const crossing of crossingEffects) crossing.layer.destroy({ children: true });
-            crossingEffects = [];
+            for (const burn of fireBurns) burn.layer.destroy({ children: true });
+            fireBurns = [];
+            for (const hit of chakramWounds) hit.layer.destroy({ children: true });
+            chakramWounds = [];
             walls = [];
             wallStarted = undefined;
             lastFrame = undefined;

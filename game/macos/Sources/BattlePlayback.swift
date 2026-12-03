@@ -23,7 +23,7 @@ struct BattleFlagStatus {
 }
 
 struct BattleCombatCue {
-    enum DamageTone { case fireWall, reflection, petrifyingGaze }
+    enum DamageTone { case fireWall, fireShield, reflection, petrifyingGaze, chainLightning }
 
     enum Kind {
         case health(delta: Double, casualties: Int)
@@ -45,6 +45,7 @@ struct BattleCombatCue {
     var resultFacing: CGFloat? = nil
     var resultResponded = false
     var resultLane: Int? = nil
+    var attackGain: Int? = nil
 
     var duration: TimeInterval {
         switch kind {
@@ -77,6 +78,9 @@ struct BattleCombatCue {
 /// A presentation timeline for one accepted engine update. All times are relative to one clock.
 @MainActor
 struct BattlePlayback {
+    // The web moves 16 cells per simulation second at one quarter real-time speed.
+    private static let walkCellsPerSecond = 4.0
+
     struct Action {
         let moment: Moment
         let counterattack: Counterattack?
@@ -92,6 +96,8 @@ struct BattlePlayback {
         let direction: String?
         let route: [Cell]
         let routeDistance: Double
+        let rapidCharge: BattleRapidCharge?
+        let regenerationGift: BattleRegenerationGift?
         let movementStart: MovementState?
         let startPosition: CGPoint?
         let attackPosition: CGPoint?
@@ -99,13 +105,29 @@ struct BattlePlayback {
         let skewerContact: CGPoint?
         let damageCast: BattleDamageCast?
         let fireTraversal: BattleFireTraversal?
+        let castling: BattleCastling?
         let chakram: BattleChakram?
+        let stone: BattleProjectile.StoneThrow?
+        let spear: BattleProjectile.SpearStrike?
+        let axe: BattleProjectile.AxeThrow?
 
         var completesAt: TimeInterval { max(actionEnd, impact) }
         var shotFlight: Range<TimeInterval>? {
             // Spells share the release clock, but their effects draw the entire flight.
             guard moment.kind == .shot || moment.kind == .obstacle, let release, release < impact else { return nil }
             return release..<impact
+        }
+
+        var piercingImpactContacts: [Moment.RayContact] {
+            guard projectile?.impact != nil, shotFlight != nil else { return [] }
+            return (moment.rayContacts ?? []).filter { contact in
+                !(moment.misses ?? []).contains { $0.actor == moment.actor && $0.target == contact.target }
+            }
+        }
+
+        func rayContactTime(_ contact: Moment.RayContact) -> TimeInterval {
+            guard let release else { return impact }
+            return release + (impact - release) * contact.progress
         }
     }
 
@@ -159,6 +181,17 @@ struct BattlePlayback {
         let release: Date
     }
 
+    struct HelpingHandLink {
+        let caster: Stack
+        let recipient: Stack
+        let penalty: Int
+    }
+
+    private struct TimedHelpingHandLink {
+        let link: HelpingHandLink
+        let visible: Range<TimeInterval>
+    }
+
     struct Landing {
         let started: Date
         let endsAt: Date
@@ -173,6 +206,10 @@ struct BattlePlayback {
     let started: Date
     let actions: [Action]
     let swordImpacts: [BattleSwordImpact]
+    let fireShieldImpacts: [BattleFireShieldImpact]
+    let chainLightning: [BattleChainLightning]
+    let chakramWounds: [BattleChakram.Wound]
+    let piercingSpearImpacts: [BattleProjectile.SpearImpact]
     let reactions: [Int: [Reaction]]
     let fallen: [Stack]
     let idleResumes: [Int: Date]
@@ -184,12 +221,14 @@ struct BattlePlayback {
     let lastFuseTimes: [TimeInterval]
     let gravechains: [BattleGravechain.Wave]
     let cyclopsDeaths: [CyclopsDeath]
+    let zenaDeaths: [BattleZenaDeath]
     let iceDeaths: [IceDeath]
     let covenantBreaks: [Int: Date]
     let covenantAbsorbs: [Int: Date]
     let fireTransitions: [Cell: FireTransition]
     let smokeDepartures: [SmokeDeparture]
     let vineCasts: [VineCast]
+    private let helpingHandTimeline: [TimedHelpingHandLink]?
     let landings: [Int: Landing]
     let movementStates: [Int: MovementState]
     let responseFeedback: [Int: Date]
@@ -197,7 +236,7 @@ struct BattlePlayback {
     let duration: TimeInterval
     var fightResultsDelay: TimeInterval {
         let iceEnd = iceDeaths.map(\.endsAt).max()?.timeIntervalSince(started) ?? 0
-        return BattleResultsTiming.bundled.revealDelay(afterAnimation: max(duration, iceEnd))
+        return BattleResultsTiming.bundled.revealDelay(afterAnimation: max(duration, iceEnd, chainLightning.map(\.ends).max() ?? 0))
     }
     let narrowingFrom: Int?
     let narrowingStarts: TimeInterval
@@ -209,6 +248,7 @@ struct BattlePlayback {
     private let statusContacts: [Int: TimeInterval]
     private let shieldApplications: [Int: TimeInterval]
     private let freezeContacts: [Int: TimeInterval]
+    private let paralysisContacts: [Int: TimeInterval]
     private let casualtyContacts: [Int: [(time: TimeInterval, casualties: Int)]]
     private let spawns: Set<Int>
 
@@ -217,6 +257,7 @@ struct BattlePlayback {
          priorFireTransitions: [Cell: FireTransition] = [:], priorCombatCues: [BattleCombatCue] = [],
          priorCovenantBreaks: [Int: Date] = [:], priorCovenantAbsorbs: [Int: Date] = [:],
          priorCyclopsDeaths: [CyclopsDeath] = [],
+         priorZenaDeaths: [BattleZenaDeath] = [],
          priorIceDeaths: [IceDeath] = [],
          priorWaterShieldBreaks: [BattleWaterShieldBreak] = [],
          priorGravechains: [BattleGravechain.Wave] = [],
@@ -243,6 +284,10 @@ struct BattlePlayback {
         var cursor: TimeInterval = 0
         var phases = [Action]()
         var swordContacts = [BattleSwordImpact]()
+        var shieldBurns = [BattleFireShieldImpact]()
+        var lightningCasts = [BattleChainLightning]()
+        var bladeWounds = [BattleChakram.Wound]()
+        var spearImpacts = [BattleProjectile.SpearImpact]()
         var changes = [Int: [Reaction]]()
         var hitTimes = [Int: TimeInterval]()
         var fuseContacts = [Int: TimeInterval]()
@@ -255,10 +300,13 @@ struct BattlePlayback {
         }
         var statusTimes = [Int: TimeInterval]()
         var freezeTimes = [Int: TimeInterval]()
+        var paralysisTimes = [Int: TimeInterval]()
         var shieldApplicationTimes = [Int: TimeInterval]()
         var lethalContacts = [Int: TimeInterval]()
         var dissolves = [BattleWaterShieldBreak]()
         var fragments = previous == nil ? [] : priorCyclopsDeaths.filter { $0.endsAt > started }
+        let brutalityCuts = BattleZenaDeath.rules?.cuts ?? [:]
+        var decapitations = previous == nil ? [] : priorZenaDeaths.filter { $0.endsAt > started && after[$0.stack.id] == nil }
         var shatteredIce = previous == nil ? [] : priorIceDeaths.filter { $0.endsAt > started && before[$0.stack.id] == nil }
         var shatteredCovenants = priorCovenantBreaks.filter { started.timeIntervalSince($0.value) < 0.85 }
         var absorbedByCovenant = priorCovenantAbsorbs.filter { started.timeIntervalSince($0.value) < 0.65 }
@@ -290,7 +338,7 @@ struct BattlePlayback {
 
         func statusCue(_ name: String, kind: StackStatus.Kind, for stack: Stack, at time: TimeInterval,
                        source: Stack? = nil, art: String? = nil, borrowedIcon: Bool = false, flashes: Bool = true,
-                       restart: Bool = false) {
+                       restart: Bool = false, attackGain: Int? = nil) {
             let date = started.addingTimeInterval(time)
             let position = positions[stack.id] ?? BattlefieldProjection.logicalCenter(stack.cells)
             let clip = BattleStatusEffects.bundled?.clips[art ?? name]
@@ -304,7 +352,7 @@ struct BattlePlayback {
             }
             cues.append(BattleCombatCue(stack: stack, position: position, kind: .status(name: name, kind: kind),
                                         started: date, statusArt: art, statusSource: name == "Stun" ? source?.faction : nil,
-                                        borrowedIcon: borrowedIcon, flashes: flashes))
+                                        borrowedIcon: borrowedIcon, flashes: flashes, attackGain: attackGain))
         }
         func statusCues(_ applications: [Moment.StatusApplication], at time: TimeInterval, source: Stack? = nil) {
             for (index, status) in applications.enumerated() where !applications.prefix(index).contains(status) {
@@ -318,6 +366,9 @@ struct BattlePlayback {
                 if status.kind != .buff, status.name == "Freeze" {
                     freezeTimes[status.target] = min(freezeTimes[status.target] ?? time, time)
                 }
+                if status.kind != .buff, status.name == "Paralysis" {
+                    paralysisTimes[status.target] = min(paralysisTimes[status.target] ?? time, time)
+                }
                 if let victim = status.borrowedFrom.flatMap({ before[$0] }) {
                     statusCue("Borrowed Grace", kind: .buff, for: victim, at: time, flashes: false, restart: true)
                     let icon = BattleStatusEffects.bundled?.borrowedClips.contains(status.name) != true
@@ -327,12 +378,14 @@ struct BattlePlayback {
                     let level = [3, 2, 1].first { source?.abilities.contains("Deep Wounds Level \($0)") == true } ?? 1
                     statusCue(status.name, kind: status.kind, for: stack, at: time, source: source, art: "Deep Wounds \(level)")
                 } else {
-                    statusCue(status.name, kind: status.kind, for: stack, at: time, source: source)
+                    statusCue(status.name, kind: status.kind, for: stack, at: time, source: source,
+                              attackGain: status.attackGain.flatMap { Int(exactly: $0) })
                 }
             }
         }
         func react(_ id: Int, at impact: TimeInterval, exchanging group: [Action] = [],
-                   lethal: Bool? = nil, cyclopsOrigin: CGPoint? = nil, reflector: Stack? = nil) -> TimeInterval {
+                   lethal: Bool? = nil, cyclopsOrigin: CGPoint? = nil, zenaDirection: CGPoint? = nil,
+                   reflector: Stack? = nil) -> TimeInterval {
             guard let stack = before[id] else { return impact }
             if let ice = shatteredIce.first(where: { $0.stack.id == id }) {
                 return ice.started.timeIntervalSince(started) + BattleIceMaterial.fractureDuration
@@ -366,23 +419,44 @@ struct BattlePlayback {
                 fragments.append(CyclopsDeath(stack: stack, position: position, origin: origin, facing: facing,
                                               started: started.addingTimeInterval(start)))
             }
+            if dead, let direction = zenaDirection, let position = positions[id], brutalityCuts[stack.name] != nil {
+                let lastAction = phases.last { $0.moment.actor == id && $0.start <= impact }
+                let facing = lastAction.map { Self.facing(for: stack, action: $0, elapsed: impact) }
+                    ?? movementStates[id]?.facing ?? Self.homeFacing(for: stack)
+                decapitations.append(BattleZenaDeath(stack: stack, position: position, direction: direction, facing: facing,
+                    impact: started.addingTimeInterval(impact), started: started.addingTimeInterval(start)))
+            }
             return start + duration
         }
 
         func plan(_ moment: Moment, at start: TimeInterval, counterattack: Counterattack? = nil,
-                  flight: Moment.ChakramFlight? = nil, shortenMeleeRecovery: Bool = false) -> Action {
+                  flight: Moment.ChakramFlight? = nil, zenaKills: Set<Int> = [],
+                  shortenMeleeRecovery: Bool = false) -> Action {
             let stack = after[moment.actor] ?? before[moment.actor]
             let route = moment.route.reduce(into: [Cell]()) { route, cell in
                 if route.last != cell { route.append(cell) }
             }
             let routeDistance = Self.travelDistance(route)
-            let arrival = start + Self.travelTime(distance: routeDistance, flying: stack?.flies == true)
             let movementStart = stack.map { stack in
                 let prior = movementStates[stack.id]
                 let carriesWheel = CreatureAnimation.keepsWalkPhaseAtRest(for: stack.name)
                 return MovementState(facing: prior?.facing ?? Self.homeFacing(for: stack),
                                      wheelDistance: carriesWheel ? prior?.wheelDistance ?? 0 : nil)
             }
+            let requestedPose: CreatureAction? = switch moment.kind {
+            case .melee: .meleeAttack
+            case .shot: .attack
+            case .obstacle: (moment.obstacleRanged ?? (stack?.selectedAttack == .ranged)) ? .attack : .meleeAttack
+            case .spell: stack?.name == "Harpy" && moment.spell == "Castling" ? nil : .cast
+            default: nil
+            }
+            let rapidCharge: BattleRapidCharge? = if requestedPose == .meleeAttack, route.count > 1,
+                let mover = before[moment.actor] ?? stack {
+                BattleRapidCharge(stack: mover, path: route.map { Self.center(at: $0, for: mover) },
+                                  facing: movementStart?.facing ?? Self.homeFacing(for: mover),
+                                  baseSpeed: Self.walkCellsPerSecond)
+            } else { nil }
+            let arrival = start + (rapidCharge?.duration ?? Self.travelTime(distance: routeDistance, flying: stack?.flies == true))
             let landing = route.count > 1 ? stack.map { CreatureAnimation.landingDuration(for: $0.name) } ?? 0 : 0
             let landingEnd = arrival + landing
             // Plain moves hand off at arrival. A flying melee approach plays the complete landing before contact.
@@ -392,39 +466,105 @@ struct BattlePlayback {
             let targetPosition = capturedTarget ?? moment.projectileEnd?.point ?? moment.splash.map { BattlefieldProjection.logicalCenter([$0.center]) }
                 ?? moment.target.flatMap { positions[$0] }
                 ?? moment.aim.map { BattlefieldProjection.logicalCenter([$0]) }
-            let direction: String? = {
-                let actor = stack?.footprint ?? .single
-                let target = moment.target.flatMap { before[$0]?.footprint } ?? .single
-                guard let attackPosition, let targetPosition else { return nil }
-                let distance = targetPosition.y - attackPosition.y
-                let halfHeights = flight != nil && stack?.name == "Zena" ? 0.35 : CGFloat(actor.height + target.height) / 2
-                if distance >= halfHeights { return "up" }
-                if distance <= -halfHeights { return "down" }
-                return nil
-            }()
-            let requestedPose: CreatureAction? = switch moment.kind {
-            case .melee: .meleeAttack
-            case .shot: .attack
-            case .obstacle: (moment.obstacleRanged ?? (stack?.selectedAttack == .ranged)) ? .attack : .meleeAttack
-            case .spell: .cast
-            default: nil
-            }
             let launchesProjectile = moment.kind == .shot || (moment.kind == .obstacle && requestedPose == .attack)
-            let throwsDisc = launchesProjectile && (flight != nil || (stack?.name == "Zena" &&
+            let spear: BattleProjectile.SpearStrike? = {
+                guard moment.kind == .shot || moment.kind == .melee,
+                      let shooter = before[moment.actor], shooter.abilities.contains("Piercing Spear"),
+                      !shooter.statuses.contains(where: { $0.name == "Break" && $0.laps > 0 }),
+                      let origin = attackPosition, let id = moment.target, let victim = before[id],
+                      let landing = positions[id] else { return nil }
+                let dx = landing.x - origin.x
+                let priorFacing = movementStart?.facing ?? Self.homeFacing(for: shooter)
+                let facing: CGFloat = abs(dx) > 0.03 ? (dx > 0 ? 1 : -1) : priorFacing
+                let victimFacing = abs(dx) > 0.03 && (counterattack != nil || moment.counterattack?.actor == id)
+                    ? -facing : movementStates[id]?.facing ?? Self.homeFacing(for: victim)
+                return .init(shooter: shooter, victim: victim, origin: origin, landing: landing, facing: facing,
+                             victimFacing: victimFacing, ranged: moment.kind == .shot)
+            }()
+            let stone: BattleProjectile.StoneThrow? = {
+                guard launchesProjectile, let stack, stack.name == "Gargantuan", let attackPosition, let targetPosition else { return nil }
+                let victim = moment.kind == .shot && moment.splash == nil ? moment.target.flatMap { before[$0] } : nil
+                let landing = victim.flatMap { positions[$0.id] } ?? targetPosition
+                let dx = landing.x - attackPosition.x
+                let facing = abs(dx) > 0.03 ? (dx > 0 ? CGFloat(1) : -1) : movementStart?.facing ?? Self.homeFacing(for: stack)
+                return .init(shooter: stack, origin: attackPosition, landing: landing, victim: victim, facing: facing)
+            }()
+            let axe: BattleProjectile.AxeThrow? = {
+                guard launchesProjectile, let stack, stack.name == "Orc", let attackPosition, let targetPosition else {
+                    return nil
+                }
+                let victim = moment.kind == .shot && moment.splash == nil && moment.piercing != true
+                    ? moment.target.flatMap { before[$0] } : nil
+                let landing = victim.flatMap { positions[$0.id] } ?? targetPosition
+                let facing = BattleProjectile.facing(from: attackPosition, to: landing,
+                    previous: movementStart?.facing ?? Self.homeFacing(for: stack))
+                let victimFacing = victim.flatMap { target in
+                    moment.counterattack?.actor == target.id ? -facing : movementStates[target.id]?.facing
+                }
+                return .init(shooter: stack, origin: attackPosition, landing: landing, victim: victim,
+                             facing: facing, victimFacing: victimFacing)
+            }()
+            let throwsDisc = moment.kind == .shot && (flight != nil || (stack?.name == "Zena" &&
                 stack?.abilities.contains("Chakram") == true && stack?.statuses.contains { $0.name == "Break" } != true))
+            func discRecipient(_ id: Int, at point: CGPoint) -> BattleChakram.Point? {
+                guard let target = before[id] else { return nil }
+                var facing = movementStates[id]?.facing ?? Self.homeFacing(for: target)
+                if let reply = moment.counterattack, reply.actor == id, let aim = positions[reply.target], abs(aim.x - point.x) > 0.03 {
+                    facing = aim.x > point.x ? 1 : -1
+                }
+                return BattleChakram.torso(target, at: point, towardNeck: zenaKills.contains(id), facing: facing)
+            }
+            let primaryDiscPoint = targetPosition.flatMap { point -> BattleChakram.Point? in
+                guard throwsDisc else { return nil }
+                if let contact = flight?.contacts.first, contact.kind == .shield, let cell = contact.route.last {
+                    return BattleChakram.Point(logical: BattlefieldProjection.logicalCenter([cell]))
+                }
+                let target = flight?.contacts.first?.target ?? moment.target
+                return target.flatMap { discRecipient($0, at: point) } ?? BattleChakram.Point(logical: point)
+            }
+            let direction: String? = {
+                guard let attackPosition, let targetPosition else { return nil }
+                if let stone, let field = BattlefieldProjection.worldUnits { return stone.direction(in: field) }
+                if let spear, spear.ranged, let field = BattlefieldProjection.worldUnits { return spear.direction(in: field) }
+                if let axe, let field = BattlefieldProjection.worldUnits { return axe.direction(in: field) }
+                if let stack, stack.name == "Zena", let primaryDiscPoint {
+                    let field = BattlefieldProjection.worldUnits
+                    let origin = BattleChakram.torso(stack, at: attackPosition).position(in: field, spriteCellSize: 1)
+                    let contact = primaryDiscPoint.position(in: field, spriteCellSize: 1)
+                    // The browser chooses the throw cel from the visible contact height.
+                    let distance = origin.y - contact.y
+                    return abs(distance) < 0.35 ? nil : distance > 0 ? "up" : "down"
+                }
+                return BattleProjectile.direction(from: attackPosition, to: targetPosition,
+                    shooter: stack?.footprint ?? .single, victim: moment.target.flatMap { before[$0]?.footprint } ?? .single)
+            }()
             let shooter = throwsDisc ? "Zena" : stack?.name == "Zena" ? nil : stack?.name
             let projectile = launchesProjectile ? BattleProjectile.forShooter(shooter) : nil
             let timing = requestedPose.flatMap { action in
                 stack.flatMap { CreatureAnimation.timing(for: $0.name, action: action, direction: direction,
                                                          releaseFrame: projectile?.releaseFrame) }
             }
-            let pose = requestedPose == .cast && timing == nil ? nil : requestedPose
+            let ordinaryZenaShot = stack?.name == "Zena" && launchesProjectile && !throwsDisc
+            let pose = ordinaryZenaShot || (requestedPose == .cast && timing == nil) ? nil : requestedPose
             let fullDuration = pose == nil ? 0 : timing?.duration ?? 0.62
             let actionTime = shortenMeleeRecovery && moment.kind == .melee
                 ? min(fullDuration, timing?.lethalMeleeDuration ?? 0.15) : fullDuration
+            let castling: BattleCastling? = {
+                guard moment.kind == .spell, moment.spell == "Castling", let caster = stack,
+                      let passenger = moment.target, let origin = attackPosition, let pickup = positions[passenger],
+                      let arrivedCaster = after[caster.id], let arrivedPassenger = after[passenger],
+                      BattlefieldProjection.logicalCenter(arrivedCaster.cells) == pickup,
+                      BattlefieldProjection.logicalCenter(arrivedPassenger.cells) == origin else { return nil }
+                let start = moveEnd + (replay && caster.name != "Harpy" ? actionTime : 0)
+                return BattleCastling(caster: caster, passenger: passenger, origin: origin, pickup: pickup, start: start,
+                                      facing: movementStart?.facing ?? Self.homeFacing(for: caster))
+            }()
             var actionEnd = moveEnd + actionTime
             var destination = flight != nil || moment.projectileEnd != nil || moment.splash != nil ? targetPosition :
                 moment.aimSide.flatMap { side in moment.aim.map { side.point(on: $0) } } ?? targetPosition
+            if let stone { destination = stone.landing }
+            if let spear, spear.ranged { destination = spear.landing }
+            if let axe { destination = axe.landing }
             var release: TimeInterval?
             var chakram: BattleChakram?
             // The web commits melee contact in the same tick that both opening animations start.
@@ -434,7 +574,17 @@ struct BattlePlayback {
                     stack?.statuses.contains { $0.name == "Break" } != true)
                 let speed = (projectile?.cellsPerSecond ?? 16) * (pierces ? projectile?.piercingSpeedMultiplier ?? 1 : 1)
                 var distance = hypot(endpoint.x - attackPosition.x, endpoint.y - attackPosition.y)
-                if shooter == "Beholder", moment.kind == .shot, moment.splash == nil, !pierces, flight == nil,
+                if let field = BattlefieldProjection.worldUnits,
+                   let path = stone?.path(in: field, direction: direction, spriteCellSize: 1) {
+                    distance = hypot(path.to.x - path.from.x, path.to.y - path.from.y)
+                } else if let spear, let field = BattlefieldProjection.worldUnits {
+                    let path = spear.path(in: field, direction: direction, spriteCellSize: 1)
+                    distance = hypot(path.to.x - path.from.x, path.to.y - path.from.y)
+                } else if let axe, let field = BattlefieldProjection.worldUnits {
+                    // Web travel is measured from the painted release to visible contact, in projected cells.
+                    let path = axe.path(in: field, direction: direction, spriteCellSize: 1)
+                    distance = hypot(path.target.x - path.launch.point.x, path.target.y - path.launch.point.y)
+                } else if shooter == "Beholder", moment.kind == .shot, moment.splash == nil, !pierces, flight == nil,
                    let body = moment.target.flatMap({ positions[$0] }), let field = BattlefieldProjection.worldUnits {
                     // The web eye flies to the figure over the painted board. The aim edge is for hit resolution.
                     let origin = field.point(x: attackPosition.x, y: attackPosition.y)
@@ -446,22 +596,43 @@ struct BattlePlayback {
                 release = moveEnd + windup
                 impact = moveEnd + windup + max(1.0 / 60, distance / speed)
             }
-            if throwsDisc, let attackPosition, let destination, let release {
-                let disc = BattleChakram(origin: attackPosition, destination: destination, release: release,
-                                         contacts: flight?.contacts ?? [], positions: positions,
-                                         cellsPerSecond: projectile?.cellsPerSecond ?? 10.5)
+            if let stack, let attackPosition, let destination, let primaryDiscPoint, let release {
+                let contacts = flight?.contacts ?? []
+                var recipients = [Int: BattleChakram.Point]()
+                for contact in contacts.dropFirst() where contact.kind != .shield {
+                    if let position = positions[contact.target] {
+                        recipients[contact.target] = discRecipient(contact.target, at: position)
+                    }
+                }
+                let dx = destination.x - attackPosition.x
+                let facing = abs(dx) > 0.03 ? (dx > 0 ? CGFloat(1) : -1) : movementStart?.facing ?? Self.homeFacing(for: stack)
+                let hand = BattleChakram.paintedHand(stack, at: attackPosition, toward: primaryDiscPoint,
+                                                     direction: direction, facing: facing)
+                let disc = BattleChakram(origin: hand.release, destination: primaryDiscPoint, returningTo: hand.catchPoint,
+                                         release: release, contacts: contacts, recipients: recipients, stacks: before,
+                                         releaseDiameter: hand.diameter, cellsPerSecond: projectile?.cellsPerSecond ?? 10.5)
                 chakram = disc
                 impact = disc.firstImpact
-                actionEnd = stack?.name == "Zena" ? disc.catchTime + release - moveEnd : max(actionEnd, disc.catchTime)
+                actionEnd = stack.name == "Zena" ? disc.catchTime + release - moveEnd : max(actionEnd, disc.catchTime)
             }
             let damageCast = moment.kind == .spell ? BattleDamageCast(
                 moment: moment, actor: stack, target: moment.target.flatMap { before[$0] },
                 mirrors: (moment.mirrorSources ?? []).compactMap { before[$0] }, origin: attackPosition,
                 destination: destination, direction: direction, start: moveEnd, castDuration: actionTime, replay: replay
             ) : nil
-            if let damageCast {
+            let regenerationGift: BattleRegenerationGift? = if moment.kind == .spell, moment.spell == "Wild Regeneration",
+                let caster = before[moment.actor], let id = moment.target, id != caster.id, let recipient = before[id],
+                let from = attackPosition, let to = positions[id] {
+                BattleRegenerationGift(caster: caster, recipient: recipient, from: from, to: to, start: moveEnd,
+                                       copied: after[caster.id]?.abilities.contains("Wild Regeneration") == true)
+            } else { nil }
+            if let castling {
+                impact = castling.end
+            } else if let damageCast {
                 release = damageCast.release
                 impact = damageCast.impact
+            } else if let regenerationGift {
+                impact = regenerationGift.arrival
             } else if moment.spell == "Vine Throw", let from = stack?.anchor,
                       let to = moment.target.flatMap({ before[$0]?.anchor }) {
                 let launch = moveEnd + BattleVineRules.windupSeconds
@@ -474,18 +645,20 @@ struct BattlePlayback {
             let fireTraversal: BattleFireTraversal? = moment.crossedFire.flatMap { cells in
                 guard !cells.isEmpty, route.count > 1 else { return nil }
                 return BattleFireTraversal(actor: moment.actor, cells: cells, path: route.map { Self.center(at: $0, for: stack) },
-                                           flying: stack?.flies == true, start: start, arrival: arrival)
+                                           flying: stack?.flies == true, start: start, arrival: arrival, rapidCharge: rapidCharge)
             }
             let skewerContact = Self.skewerContact(for: moment, actor: before[moment.actor],
                                                    attackPosition: attackPosition, before: before, after: after)
             let action = Action(moment: moment, counterattack: counterattack, start: start, arrival: arrival,
                           landingEnd: landingEnd, moveEnd: moveEnd,
                           actionEnd: actionEnd, projectile: projectile, release: release, impact: impact,
-                          pose: pose, direction: direction, route: route, routeDistance: routeDistance,
+                          pose: pose, direction: direction, route: route, routeDistance: routeDistance, rapidCharge: rapidCharge,
+                          regenerationGift: regenerationGift,
                           movementStart: movementStart, startPosition: positions[moment.actor],
                           attackPosition: attackPosition, target: destination, skewerContact: skewerContact,
-                          damageCast: damageCast, fireTraversal: fireTraversal, chakram: chakram)
-            if let stack, routeDistance > 0 || (pose != nil && movementStates[stack.id] != nil) {
+                          damageCast: damageCast, fireTraversal: fireTraversal, castling: castling, chakram: chakram,
+                          stone: stone, spear: spear, axe: axe)
+            if let stack, castling != nil || routeDistance > 0 || (pose != nil && movementStates[stack.id] != nil) {
                 // The board keeps the last heading through idle and starts the next move from that pose.
                 movementStates[stack.id] = MovementState(facing: Self.facing(for: stack, action: action, elapsed: action.completesAt),
                     wheelDistance: movementStart?.wheelDistance.map { $0 + routeDistance })
@@ -499,24 +672,51 @@ struct BattlePlayback {
             let explosions = moment.lastFuseExplosions ?? []
             let blastHits = Dictionary(grouping: explosions.flatMap(\.hits), by: \.target)
             let mirrorHits = moment.mirrorHits ?? []
-            let returnsByTarget = Dictionary(grouping: mirrorHits, by: \.target)
-            let cyclopsKills = (moment.rangedKills ?? []).filter { before[$0.actor]?.name == "Cyclops" && after[$0.target] == nil }
+            let fireShieldHits = moment.fireShieldHits ?? []
+            let reflectedTotals = Dictionary(grouping: mirrorHits + fireShieldHits, by: \.target).mapValues { hits in
+                (damage: hits.reduce(0) { $0 + $1.damage }, casualties: hits.reduce(0) { $0 + $1.casualties })
+            }
+            let lightningHits = moment.lightningHits ?? []
+            let lightningTotals = Dictionary(grouping: lightningHits, by: \.target).mapValues { hits in
+                (damage: hits.reduce(0) { $0 + $1.damage }, casualties: hits.reduce(0) { $0 + $1.casualties })
+            }
+            let specialRangedKills = (moment.rangedKills ?? []).filter {
+                guard after[$0.target] == nil else { return false }
+                let name = before[$0.actor]?.name
+                return name == "Cyclops" || name == "Zena"
+            }
             func diesInExchange(_ id: Int) -> Bool {
                 if gazes.contains(where: { $0.target == id && $0.lethal }) { return false }
                 guard let stack = before[id], after[id] == nil, moment.hurt?.contains(id) == true else { return false }
                 guard let recorded = moment.healthChanges else { return true }
                 let blastLosses = (blastHits[id] ?? []).reduce(0) { $0 + $1.casualties }
-                let mirrorLosses = (returnsByTarget[id] ?? []).reduce(0) { $0 + $1.casualties }
+                let reflectedLosses = reflectedTotals[id]?.casualties ?? 0
+                let lightningLosses = lightningTotals[id]?.casualties ?? 0
                 return recorded.contains {
-                    $0.target == id && $0.casualties - blastLosses - mirrorLosses + displayedCasualties[id, default: 0] >= stack.amount
+                    $0.target == id && $0.casualties - blastLosses - reflectedLosses - lightningLosses +
+                        displayedCasualties[id, default: 0] >= stack.amount
                 }
             }
             let deathsAtContact = Set((moment.hurt ?? []).filter(diesInExchange))
+            func neckContacts(for actor: Int) -> Set<Int> {
+                guard let source = before[actor], source.name == "Zena" else { return [] }
+                return Set(specialRangedKills.compactMap { kill in
+                    guard kill.actor == actor, deathsAtContact.contains(kill.target), let target = before[kill.target],
+                          target.team != source.team, !Self.hasFreeze(target) else { return nil }
+                    return kill.target
+                })
+            }
             let opening = plan(moment, at: cursor, flight: flights.first { $0.actor == moment.actor },
+                               zenaKills: neckContacts(for: moment.actor),
                                shortenMeleeRecovery: moment.counterattack != nil && diesInExchange(moment.actor))
             let spellReflector = moment.mirrorSources?.first.flatMap { before[$0] }
             var group = [opening]
-            if let position = opening.attackPosition { positions[moment.actor] = position }
+            if let swap = opening.castling {
+                positions[swap.caster] = swap.pickup
+                positions[swap.passenger] = swap.origin
+            } else if let position = opening.attackPosition {
+                positions[moment.actor] = position
+            }
             var reply: Action?
             if let counterattack = moment.counterattack {
                 let counter = Moment(kind: moment.kind, actor: counterattack.actor, target: counterattack.target,
@@ -524,17 +724,20 @@ struct BattlePlayback {
                                      healthChanges: nil, statusApplications: nil)
                 let response = plan(counter, at: opening.moveEnd, counterattack: counterattack,
                                     flight: flights.first { $0.actor == counterattack.actor },
+                                    zenaKills: neckContacts(for: counterattack.actor),
                                     shortenMeleeRecovery: diesInExchange(counterattack.actor))
                 reply = response
                 group.append(response)
                 if counterattack.spent { feedback[counterattack.actor] = started.addingTimeInterval(response.start + 1.6) }
             }
+            let firstVolleyEnd = group.map(\.completesAt).max() ?? opening.actionEnd
             for action in [opening] + [reply].compactMap({ $0 }) {
-                var start = action.actionEnd
+                var start = firstVolleyEnd
                 for flight in flights.filter({ $0.actor == action.moment.actor }).dropFirst() {
                     let extra = Moment(kind: .shot, actor: flight.actor, target: flight.contacts.first?.target,
                                        aim: nil, aimSide: nil, spell: nil, route: [], hurt: nil, healthChanges: nil, statusApplications: nil)
-                    let followup = plan(extra, at: start, counterattack: action.counterattack, flight: flight)
+                    let followup = plan(extra, at: start, counterattack: action.counterattack, flight: flight,
+                                        zenaKills: neckContacts(for: flight.actor))
                     group.append(followup)
                     start = followup.actionEnd
                 }
@@ -548,9 +751,11 @@ struct BattlePlayback {
             }
             let impacts = group.flatMap { $0.chakram?.impacts ?? [] }.sorted { $0.time < $1.time }
             func strikingAction(for id: Int) -> Action {
-                if let kill = cyclopsKills.first(where: { $0.target == id }),
+                if let kill = specialRangedKills.first(where: { $0.target == id }),
                    let action = group.first(where: {
-                       $0.moment.actor == kill.actor && ($0.chakram?.impacts.contains { $0.contact.target == id } ?? false)
+                       $0.moment.actor == kill.actor && ($0.chakram?.impacts.contains {
+                           $0.contact.target == id && $0.contact.kind == .hit && $0.contact.delta < 0
+                       } ?? false)
                    }) ?? group.first(where: { $0.moment.actor == kill.actor }) { return action }
                 guard let reply else { return opening }
                 if reply.moment.target == id { return reply }
@@ -567,12 +772,38 @@ struct BattlePlayback {
                     return cast.impact + BattleDamageCast.mirrorDuration
                 }
                 let action = strike ?? strikingAction(for: id)
-                let contacts = strike != nil || cyclopsKills.contains { $0.target == id } ? action.chakram?.impacts ?? [] : impacts
+                let contacts = strike != nil || specialRangedKills.contains { $0.target == id } ? action.chakram?.impacts ?? [] : impacts
                 if let arrival = contacts.last(where: { $0.contact.target == id && $0.contact.kind == .hit }) { return arrival.time }
-                if let release = action.release, let crossing = action.moment.rayContacts?.first(where: { $0.target == id }) {
-                    return release + (action.impact - release) * crossing.progress
+                if let crossing = action.moment.rayContacts?.first(where: { $0.target == id }) {
+                    return action.rayContactTime(crossing)
                 }
                 return action.impact
+            }
+            for strike in group {
+                guard let spear = strike.spear, !(moment.misses ?? []).contains(where: {
+                    $0.actor == strike.moment.actor && $0.target == spear.victim.id
+                }) else { continue }
+                let damage = moment.healthChanges?.first(where: { $0.target == spear.victim.id })
+                let landed = damage.map { $0.delta < -0.001 || $0.casualties > 0 }
+                    ?? (moment.hurt?.contains(spear.victim.id) == true)
+                guard landed else { continue }
+                spearImpacts.append(.init(strike: spear, direction: strike.direction, start: contact(for: spear.victim.id, strike: strike)))
+            }
+            func brutalityDirection(for id: Int, strike: Action) -> CGPoint? {
+                let actor = strike.moment.actor
+                guard let source = before[actor], source.name == "Zena", let victim = before[id], source.team != victim.team,
+                      let from = strike.attackPosition, let to = strike.target else { return nil }
+                let shot = specialRangedKills.contains { $0.actor == actor && $0.target == id }
+                let melee = strike.moment.kind == .melee && strike.moment.target == id &&
+                    !(moment.misses ?? []).contains { $0.actor == actor && $0.target == id }
+                guard shot || melee else { return nil }
+                if let ricochet = strike.chakram?.impacts.dropFirst().first(where: { $0.contact.target == id }) {
+                    let world = BattlefieldProjection.worldUnits
+                    let incoming = ricochet.incoming.position(in: world, spriteCellSize: 1)
+                    let contact = ricochet.point.position(in: world, spriteCellSize: 1)
+                    return CGPoint(x: contact.x - incoming.x, y: incoming.y - contact.y)
+                }
+                return CGPoint(x: to.x - from.x, y: to.y - from.y)
             }
             for burn in moment.swordBurns ?? [] {
                 guard let strike = group.first(where: { $0.moment.actor == burn.source }),
@@ -587,24 +818,26 @@ struct BattlePlayback {
                 let responds = reply != nil && group.contains { $0.moment.actor == id }
                 let gazeDamage = gazes.filter { $0.target == id }.reduce(0) { $0 + $1.damage }
                 let blastDamage = (blastHits[id] ?? []).reduce(0) { $0 + $1.damage }
-                let otherDamage = gazeDamage + blastDamage + (returnsByTarget[id] ?? []).reduce(0) { $0 + $1.damage }
+                let otherDamage = gazeDamage + blastDamage + (reflectedTotals[id]?.damage ?? 0) +
+                    (lightningTotals[id]?.damage ?? 0)
                 let remainingDamage = (moment.healthChanges?.first { $0.target == id }?.delta ?? -1) + otherDamage
                 if otherDamage > 0 && remainingDamage >= -0.001 { continue }
                 let impact = contact(for: id)
                 let lethal = deathsAtContact.contains(id)
                 if lethal && fuseSources.contains(id) { fuseContacts[id] = impact }
                 let action = strikingAction(for: id)
-                let origin = lethal && cyclopsKills.contains { $0.target == id }
+                let origin = lethal && before[action.moment.actor]?.name == "Cyclops" &&
+                    specialRangedKills.contains { $0.target == id && $0.actor == action.moment.actor }
                     ? action.chakram?.legs.first(where: { $0.end == impact })?.from.logical ?? action.attackPosition
                     : nil
                 cursor = max(cursor, react(id, at: impact, exchanging: responds ? group : [],
                                            lethal: lethal, cyclopsOrigin: origin,
+                                           zenaDirection: lethal ? brutalityDirection(for: id, strike: action) : nil,
                                            reflector: id == moment.actor ? spellReflector : nil))
             }
             for miss in moment.misses ?? [] {
-                guard let stack = before[miss.target] else { continue }
-                let arrival = reply?.moment.actor == miss.actor ? reply?.impact ?? opening.impact : contact(for: miss.target)
-                statusCue("Miss", kind: .effect, for: stack, at: arrival, flashes: false)
+                guard let stack = before[miss.target], let strike = group.first(where: { $0.moment.actor == miss.actor }) else { continue }
+                statusCue("Miss", kind: .effect, for: stack, at: contact(for: miss.target, strike: strike), flashes: false)
             }
             for cleanse in moment.cleanses ?? [] {
                 guard let stack = after[cleanse.target],
@@ -620,6 +853,13 @@ struct BattlePlayback {
                 if hit.kind == .miss, let stack = before[hit.target] {
                     statusCue("Miss", kind: .effect, for: stack, at: arrival.time, flashes: false)
                 } else if hit.kind == .hit {
+                    if hit.delta < 0, let stack = before[hit.target] {
+                        let outgoing = phases.last { $0.moment.actor == hit.target && $0.start <= arrival.time }
+                        let facing = outgoing.map { Self.facing(for: stack, action: $0, elapsed: arrival.time) }
+                            ?? movementStates[hit.target]?.facing ?? Self.homeFacing(for: stack)
+                        bladeWounds.append(.init(stack: stack, position: arrival.point.logical, facing: facing,
+                                                origin: arrival.incoming.logical, start: arrival.time))
+                    }
                     let response = reply != nil && before[hit.target]?.team == before[moment.actor]?.team
                     arcLosses[hit.target, default: 0] += hit.casualties
                     let lastFuse = fuseSources.contains(hit.target) && hit.casualties > 0 &&
@@ -628,6 +868,7 @@ struct BattlePlayback {
                               silentHurt: response || lastFuse)
                 }
             }
+            var recoveryAfterLightning = [Int: Double]()
             for change in moment.healthChanges ?? [] {
                 displayedHealth[change.target, default: 0] += change.delta
                 displayedCasualties[change.target, default: 0] += change.casualties
@@ -638,13 +879,18 @@ struct BattlePlayback {
                 let covered = impacts.filter { $0.contact.target == change.target && $0.contact.kind == .hit }
                 let petrified = gazes.filter { $0.target == change.target }
                 let blasts = blastHits[change.target] ?? []
-                let returns = returnsByTarget[change.target] ?? []
+                let reflected = reflectedTotals[change.target]
                 let delta = change.delta - covered.reduce(0) { $0 + $1.contact.delta } +
                     petrified.reduce(0) { $0 + $1.damage } + blasts.reduce(0) { $0 + $1.damage } +
-                    returns.reduce(0) { $0 + $1.damage }
+                    (reflected?.damage ?? 0) + (lightningTotals[change.target]?.damage ?? 0)
                 let casualties = change.casualties - covered.reduce(0) { $0 + $1.contact.casualties } -
                     petrified.reduce(0) { $0 + $1.casualties } - blasts.reduce(0) { $0 + $1.casualties } -
-                    returns.reduce(0) { $0 + $1.casualties }
+                    (reflected?.casualties ?? 0) - (lightningTotals[change.target]?.casualties ?? 0)
+                // Devour Essence can restore some of the lightning damage after the exchange.
+                if delta > 0.001, casualties == 0, (lightningTotals[change.target]?.damage ?? 0) > 0 {
+                    recoveryAfterLightning[change.target] = delta
+                    continue
+                }
                 let lastFuse = casualties > 0 && fuseContacts[change.target] == contact(for: change.target)
                 healthCue(change.target, delta: delta, casualties: casualties, at: contact(for: change.target), tone: tone,
                           silentHurt: strikingAction(for: change.target).counterattack != nil || lastFuse)
@@ -655,6 +901,44 @@ struct BattlePlayback {
                 if lastFuse { fuseContacts[hit.target] = impact }
                 healthCue(hit.target, delta: -hit.damage, casualties: hit.casualties, at: impact, silentHurt: lastFuse)
                 cursor = max(cursor, react(hit.target, at: impact, lethal: hit.lethal, reflector: before[hit.source]))
+            }
+            let lightningStart = cursor
+            var lastLightningContact = lightningStart
+            var lightningWaterBreaks = [Int: TimeInterval]()
+            var lightningCovenantBreaks = [Team: (target: Int, time: TimeInterval, absorbed: Bool)]()
+            for strike in group {
+                let hits = lightningHits.filter { $0.source == strike.moment.actor }
+                guard !hits.isEmpty else { continue }
+                var seen = Set<Int>()
+                // The overhead bolt starts on the physical target, even if only the bounces dealt damage.
+                let targets = ([strike.moment.target].compactMap { $0 } + hits.map(\.target)).compactMap { id -> BattleChainLightning.Target? in
+                    guard seen.insert(id).inserted, let stack = before[id] ?? after[id] else { return nil }
+                    let position = positions[id] ?? BattlefieldProjection.logicalCenter(stack.cells)
+                    let outgoing = phases.last { $0.moment.actor == id && $0.start <= lightningStart }
+                    return .init(stack: stack, position: position, facing: Self.facing(for: stack, action: outgoing, elapsed: lightningStart))
+                }
+                guard !targets.isEmpty else { continue }
+                let chain = BattleChainLightning(targets: targets, start: lightningStart)
+                lightningCasts.append(chain)
+                lastLightningContact = max(lastLightningContact, chain.impact(at: targets.count - 1))
+                for (index, target) in targets.enumerated() {
+                    guard let hit = hits.first(where: { $0.target == target.stack.id }) else { continue }
+                    let impact = chain.impact(at: index)
+                    if hit.shield == .water { lightningWaterBreaks[hit.target] = impact }
+                    if hit.shield == .covenant {
+                        lightningCovenantBreaks[target.stack.team] = (hit.target, impact, hit.damage <= 0.001)
+                    }
+                    cursor = max(cursor, impact)
+                    if hit.lethal && fuseSources.contains(hit.target) { fuseContacts[hit.target] = impact }
+                    healthCue(hit.target, delta: -hit.damage, casualties: hit.casualties, at: impact, tone: .chainLightning,
+                              silentHurt: strike.counterattack != nil || fuseContacts[hit.target] == impact)
+                    if hit.damage > 0 || hit.casualties > 0 {
+                        cursor = max(cursor, react(hit.target, at: impact, lethal: hit.lethal))
+                    }
+                }
+            }
+            for (id, recovery) in recoveryAfterLightning {
+                healthCue(id, delta: recovery, casualties: 0, at: lastLightningContact)
             }
             let applications = moment.statusApplications ?? []
             var chainedTargets = Set<Int>()
@@ -669,9 +953,8 @@ struct BattlePlayback {
                     let impact: TimeInterval
                     if let discHit {
                         impact = discHit
-                    } else if let release = strike.release,
-                              let crossing = strike.moment.rayContacts?.first(where: { $0.target == root.target }) {
-                        impact = release + (strike.impact - release) * crossing.progress
+                    } else if let crossing = strike.moment.rayContacts?.first(where: { $0.target == root.target }) {
+                        impact = strike.rayContactTime(crossing)
                     } else {
                         impact = strike.impact
                     }
@@ -703,19 +986,31 @@ struct BattlePlayback {
                 statusCue("No effect!", kind: .effect, for: target, at: opening.impact, flashes: false)
             }
             displayedStatuses += applications
-            for id in moment.waterShieldBreaks ?? [] {
+            let lightningShieldTargets = lightningHits.compactMap {
+                $0.shield == .water || ($0.waterSpentBefore && before[$0.target]?.hasWaterShield == true) ? $0.target : nil
+            }
+            for id in (moment.waterShieldBreaks ?? []) + lightningShieldTargets {
                 let absorption = impacts.first { $0.contact.target == id && $0.contact.kind == .shield }
-                dissolveShield(id, at: absorption?.time ?? contact(for: id))
+                dissolveShield(id, at: lightningWaterBreaks[id] ?? absorption?.time ?? contact(for: id))
             }
             for id in moment.covenantAbsorbs ?? [] { absorbedByCovenant[id] = started.addingTimeInterval(contact(for: id)) }
-            if let broken = moment.covenantBreaks, !broken.isEmpty {
+            let broken = (moment.covenantBreaks ?? []) + lightningHits.compactMap {
+                guard shatteredCovenants[$0.target] == nil, before[$0.target]?.hasEmberCovenant == true,
+                      !$0.covenantBefore || $0.shield == .covenant else { return nil }
+                return $0.target
+            }
+            if !broken.isEmpty {
                 for team in Set(broken.compactMap { before[$0]?.team }) {
+                    let bolt = lightningCovenantBreaks[team]
                     let hits = [moment.target, reply?.moment.target].compactMap { $0 }
-                    let recipient = hits.first { before[$0]?.team == team && before[$0]?.hasEmberCovenant == true }
-                    let impact = recipient.map { contact(for: $0) } ?? opening.impact
+                    let recipient = bolt?.target ?? hits.first { before[$0]?.team == team && before[$0]?.hasEmberCovenant == true }
+                    let impact = bolt?.time ?? recipient.map { contact(for: $0) } ?? opening.impact
                     for id in broken where before[id]?.team == team { shatteredCovenants[id] = started.addingTimeInterval(impact) }
-                    if let recipient, !(moment.healthChanges ?? []).contains(where: { $0.target == recipient && $0.delta < 0 }) {
-                        absorbedByCovenant[recipient] = started.addingTimeInterval(impact)
+                    if let recipient {
+                        let delta = moment.healthChanges?.first { $0.target == recipient }?.delta ?? 0
+                        if bolt?.absorbed ?? (delta + (lightningTotals[recipient]?.damage ?? 0) >= -0.001) {
+                            absorbedByCovenant[recipient] = started.addingTimeInterval(impact)
+                        }
                     }
                 }
             }
@@ -738,6 +1033,37 @@ struct BattlePlayback {
                 let end = max(start + overhead, reactionEnd)
                 gazeEnds[gaze.target] = end
                 cursor = max(cursor, end)
+            }
+            if !fireShieldHits.isEmpty {
+                // Let the swing and its reply finish before resolving the burn and the passive cast.
+                let impact = cursor + BattleFireShieldImpact.delay
+                for (id, hits) in Dictionary(grouping: fireShieldHits, by: \.target) {
+                    guard let target = before[id], let position = positions[id] else { continue }
+                    let outgoing = phases.last { $0.moment.actor == id }
+                    let facing = outgoing.map { Self.facing(for: target, action: $0, elapsed: impact) }
+                        ?? movementStates[id]?.facing ?? Self.homeFacing(for: target)
+                    var losses = (casualtyTimes[id] ?? []).reduce(0) { total, contact in
+                        total + (contact.time <= impact ? contact.casualties : 0)
+                    }
+                    var lethal = false
+                    for hit in hits {
+                        // A counter can have landed after the reflection in engine order but is shown first.
+                        losses += hit.casualties
+                        lethal = lethal || hit.lethal || losses >= target.amount
+                        let lastFuse = lethal && fuseSources.contains(id)
+                        if lastFuse { fuseContacts[id] = impact }
+                        shieldBurns.append(.init(target: target, position: position, facing: facing, start: impact))
+                        healthCue(id, delta: -hit.damage, casualties: hit.casualties, at: impact, tone: .fireShield, silentHurt: lastFuse)
+                    }
+                    cursor = max(cursor, react(id, at: impact, lethal: lethal,
+                                               reflector: hits.first.flatMap { before[$0.source] }))
+                }
+                for id in Set(fireShieldHits.map(\.source)) {
+                    guard before[id]?.name == "Efreet", (lethalContacts[id] ?? .infinity) > impact,
+                          let cast = CreatureAnimation.timing(for: "Efreet", action: .cast, direction: nil) else { continue }
+                    changes[id, default: []].append(Reaction(start: impact, duration: cast.duration, action: .cast))
+                    cursor = max(cursor, impact + cast.duration)
+                }
             }
             var chainContacts = [Int: TimeInterval]()
             for explosion in explosions {
@@ -802,14 +1128,23 @@ struct BattlePlayback {
             if !spawns.isEmpty {
                 cursor = max(cursor, (phases.map(\.impact).max() ?? 0) + 0.18)
             }
+            if let next, next.started, let active = next.activeStack, active.skipping != true, active.isParalyzed,
+               !previous.started || previous.active != active.id || previous.lap != next.lap {
+                statusCue("Paralysis", kind: .effect, for: active, at: cursor, flashes: false)
+            }
         }
         actions = phases
         swordImpacts = swordContacts.sorted { $0.start < $1.start }
+        fireShieldImpacts = shieldBurns
+        chainLightning = lightningCasts
+        chakramWounds = bladeWounds
+        piercingSpearImpacts = spearImpacts
         reactions = changes.mapValues { $0.sorted { $0.start < $1.start } }
         contacts = hitTimes
         statusContacts = statusTimes
         shieldApplications = shieldApplicationTimes
         freezeContacts = freezeTimes
+        paralysisContacts = paralysisTimes
         casualtyContacts = casualtyTimes
         responseFeedback = feedback
         // Hold each result in the column available at contact, even after an earlier hit expires.
@@ -837,10 +1172,17 @@ struct BattlePlayback {
         lastFuseTimes = detonations
         gravechains = chains
         cyclopsDeaths = Array(fragments.suffix(12))
+        zenaDeaths = Array(decapitations.suffix(24))
         iceDeaths = shatteredIce
         covenantBreaks = shatteredCovenants
         covenantAbsorbs = absorbedByCovenant
-        duration = cursor
+        duration = phases.reduce(cursor) { end, action in
+            let settled = action.rapidCharge.map { max(end, action.arrival + $0.fadeDuration) } ?? end
+            let visible = max(settled, action.regenerationGift?.end ?? 0)
+            guard let burst = action.projectile?.impact,
+                  let lastContact = action.piercingImpactContacts.map(action.rayContactTime).max() else { return visible }
+            return max(visible, lastContact + burst.duration)
+        }
         var fire = priorFireTransitions.filter { $0.value.endsAt > started }
         if let previous, let next {
             let before = Set(previous.fireCells ?? [])
@@ -878,11 +1220,20 @@ struct BattlePlayback {
                   let target = action.moment.target.flatMap({ before[$0]?.anchor }) else { return nil }
             return VineCast(origin: origin, target: target, release: started.addingTimeInterval(release))
         }
+        helpingHandTimeline = next.map { _ in
+            Self.makeHelpingHandTimeline(before: before, after: after, actions: phases, deathContacts: lethalContacts)
+        }
         var resumes = idleResumes.filter { after[$0.key] != nil }
         var carriedLandings = previous == nil ? [:] : priorLandings.filter { after[$0.key] != nil && $0.value.endsAt > started }
-        for action in phases where action.pose != nil || action.arrival > action.start {
+        for action in phases where action.castling != nil || action.pose != nil || action.arrival > action.start {
             let actor = action.moment.actor
             guard let stack = after[actor] else { continue }
+            if let swap = action.castling {
+                resumes[actor] = started.addingTimeInterval(action.completesAt)
+                carriedLandings[actor] = nil
+                carriedLandings[swap.passenger] = nil
+                continue
+            }
             let playsLanding = action.landingEnd > action.arrival && (action.pose == nil || action.moveEnd > action.arrival)
             resumes[actor] = started.addingTimeInterval(playsLanding ? max(action.actionEnd, action.landingEnd) : action.actionEnd)
             carriedLandings[actor] = nil
@@ -902,21 +1253,33 @@ struct BattlePlayback {
         self.idleResumes = resumes
     }
 
-    func prepareExchangeAssets() -> [Task<Void, Never>] {
+    struct ExchangeAssets {
+        let opening: [BattlefieldAtlas.Asset]
+        let loads: [Task<Void, Never>]
+
+        @MainActor var openingReady: Bool { opening.allSatisfy(BattlefieldAtlas.isPrepared) }
+    }
+
+    func prepareExchangeAssets() -> ExchangeAssets {
         let strikes = actions.filter { [.melee, .shot, .obstacle].contains($0.moment.kind) }
-        guard !strikes.isEmpty else { return [] }
-        var sheets = strikes.flatMap { strike -> [BattlefieldAtlas.Asset] in
+        let flight = actions.contains { $0.castling?.isHarpy == true }
+        let castlingSheets = flight ? CreatureAnimation.combatSheets(for: "Harpy", action: .walk) +
+            CreatureAnimation.combatSheets(for: "Harpy", action: .cast) : []
+        guard !strikes.isEmpty || flight else { return ExchangeAssets(opening: [], loads: []) }
+        let clips = strikes.map { strike -> [BattlefieldAtlas.Asset] in
             guard let stack = previousStacks[strike.moment.actor], let pose = strike.pose else { return [] }
             return CreatureAnimation.combatSheets(for: stack.name, action: pose, direction: strike.direction)
         }
-        sheets += strikes.compactMap { $0.projectile?.flightSheet }
+        let opening = clips.compactMap(\.first) + castlingSheets
+        var remaining = strikes.compactMap { $0.projectile?.flightSheet }
         for (id, incoming) in reactions {
             guard let stack = previousStacks[id] else { continue }
             for reaction in incoming {
-                sheets += CreatureAnimation.combatSheets(for: stack.name, action: reaction.action)
+                remaining += CreatureAnimation.combatSheets(for: stack.name, action: reaction.action)
             }
         }
-        return BattlefieldAtlas.prepareCombat(sheets)
+        remaining += clips.flatMap { $0.dropFirst() }
+        return ExchangeAssets(opening: opening, loads: BattlefieldAtlas.prepareCombat(opening + remaining))
     }
 
     var impactTime: TimeInterval { actions.map(\.impact).max() ?? 0 }
@@ -946,6 +1309,49 @@ struct BattlePlayback {
     }
 
     func impactTime(for stack: Stack) -> TimeInterval { contacts[stack.id] ?? impactTime }
+
+    func helpingHandLinks(in battle: BattleView, elapsed: TimeInterval, reducedMotion: Bool) -> [HelpingHandLink] {
+        guard battle.started else { return [] }
+        if let helpingHandTimeline, !reducedMotion {
+            return helpingHandTimeline.compactMap { $0.visible.contains(elapsed) ? $0.link : nil }
+        }
+        let stacks = Dictionary(uniqueKeysWithValues: battle.stacks.map { ($0.id, $0) })
+        return Array(Self.liveHelpingHandLinks(in: stacks).values)
+    }
+
+    private static func liveHelpingHandLinks(in stacks: [Int: Stack]) -> [Int: HelpingHandLink] {
+        var links: [Int: HelpingHandLink] = [:]
+        for recipient in stacks.values {
+            guard let transfer = recipient.helpingHand, let caster = stacks[transfer.caster], stacks[transfer.penalty] != nil,
+                  recipient.statuses.contains(where: { $0.kind == .buff && $0.name == "Helping Hand" && $0.laps > 0 })
+            else { continue }
+            links[recipient.id] = HelpingHandLink(caster: caster, recipient: recipient, penalty: transfer.penalty)
+        }
+        return links
+    }
+
+    private static func makeHelpingHandTimeline(before: [Int: Stack], after: [Int: Stack], actions: [Action],
+                                                deathContacts: [Int: TimeInterval]) -> [TimedHelpingHandLink] {
+        let prior = liveHelpingHandLinks(in: before)
+        let current = liveHelpingHandLinks(in: after)
+        var timeline: [TimedHelpingHandLink] = []
+        var begins: [Int: TimeInterval] = [:]
+        for (id, link) in current {
+            let cast = prior[id]?.recipient.helpingHand == link.recipient.helpingHand ? nil : actions.last {
+                $0.moment.spell == "Helping Hand" && $0.moment.actor == link.caster.id && $0.moment.target == id
+            }
+            let start = cast?.impact ?? 0
+            begins[id] = start
+            timeline.append(TimedHelpingHandLink(link: link, visible: start..<TimeInterval.infinity))
+        }
+        for (id, link) in prior where link.recipient.helpingHand != current[id]?.recipient.helpingHand {
+            // A lethal snapshot can arrive before its blow is shown. Expiry and dispel remove the link immediately.
+            let death = [id, link.caster.id, link.penalty].compactMap { deathContacts[$0] }.min() ?? 0
+            let end = min(death, begins[id] ?? .infinity)
+            if end > 0 { timeline.append(TimedHelpingHandLink(link: link, visible: 0..<end)) }
+        }
+        return timeline
+    }
 
     func amount(for stack: Stack, elapsed: TimeInterval, reducedMotion: Bool) -> Int {
         guard !reducedMotion, let before = previousAmounts[stack.id], let changes = casualtyContacts[stack.id] else {
@@ -992,6 +1398,13 @@ struct BattlePlayback {
         return frozen
     }
 
+    func showsParalysisWash(_ stack: Stack, elapsed: TimeInterval, reducedMotion: Bool, fallen: Bool) -> Bool {
+        guard !fallen, amount(for: stack, elapsed: elapsed, reducedMotion: reducedMotion) > 0 else { return false }
+        let contact = paralysisContacts[stack.id] ?? statusContacts[stack.id] ?? impactTime(for: stack)
+        if !reducedMotion, elapsed < contact, let previous = previousStacks[stack.id] { return previous.isParalyzed }
+        return stack.isParalyzed
+    }
+
     func statusTints(at now: Date) -> [Int: UInt32] {
         var latest: [Int: (time: Date, kind: StackStatus.Kind)] = [:]
         for cue in combatCues where cue.flashes {
@@ -1005,7 +1418,7 @@ struct BattlePlayback {
         return latest.compactMapValues { BattleStatusEffects.washTint(kind: $0.kind, age: now.timeIntervalSince($0.time)) }
     }
 
-    func missOpacities(at now: Date) -> [Int: Double] {
+    func missStealthFrames(at now: Date) -> [Int: BattleStatusEffects.MissStealth.Frame] {
         let style = BattleStatusEffects.missStealthStyle
         var ages = [Int: TimeInterval]()
         for cue in combatCues where cue.statusName == "Miss" {
@@ -1014,7 +1427,7 @@ struct BattlePlayback {
                 ages[cue.stack.id] = min(age, ages[cue.stack.id] ?? age)
             }
         }
-        return ages.mapValues { style.opacity(at: $0) }
+        return ages.compactMapValues { style.frame(at: $0) }
     }
 
     func flagStatus(for stack: Stack, elapsed: TimeInterval, now: Date, reducedMotion: Bool) -> BattleFlagStatus {
@@ -1048,8 +1461,7 @@ struct BattlePlayback {
     }
 
     private static func travelTime(distance: Double, flying: Bool) -> TimeInterval {
-        // The browser applies its 16 cells/s speed in 1/240 s steps, 60 times per real second.
-        let speed = 4.0 * (flying ? 1.2 : 1)
+        let speed = walkCellsPerSecond * (flying ? 1.2 : 1)
         return distance / speed
     }
 
@@ -1068,9 +1480,12 @@ struct BattlePlayback {
         }
         let active = activeAction(for: stack, at: elapsed)
         if let action = active {
+            if let swap = action.castling, elapsed < swap.end, elapsed >= swap.start,
+               let flight = swap.sample(at: elapsed).flight { return flight.pose }
             if elapsed < action.arrival {
                 let time = elapsed - action.start
-                let traversed = action.routeDistance * time / (action.arrival - action.start)
+                let traversed = action.rapidCharge.map { $0.sample(at: time).distance * $0.gaitMultiplier } ??
+                    action.routeDistance * time / (action.arrival - action.start)
                 return CreaturePose(action: .walk, time: time, walkDistance: (action.movementStart?.wheelDistance ?? 0) + traversed,
                                     walkLength: action.routeDistance)
             }
@@ -1129,6 +1544,9 @@ struct BattlePlayback {
 
     private static func facing(for stack: Stack, action: Action?, elapsed: TimeInterval) -> CGFloat {
         guard let action else { return homeFacing(for: stack) }
+        if let swap = action.castling, elapsed >= swap.start {
+            return swap.sample(at: elapsed).flight?.facing ?? swap.approachFacing
+        }
         if action.pose != nil, elapsed >= action.moveEnd, let start = action.attackPosition, let target = action.target,
            abs(start.x - target.x) > 0.03 { return start.x < target.x ? 1 : -1 }
         if let sample = Self.routeSample(action, elapsed: elapsed) {
@@ -1184,13 +1602,21 @@ struct BattlePlayback {
     }
 
     func isMoving(_ stack: Stack, at elapsed: TimeInterval) -> Bool {
+        if activeCastling(at: elapsed)?.involves(stack.id) == true { return true }
         guard let action = activeAction(for: stack, at: elapsed) else { return false }
         return action.route.count > 1 && elapsed < action.arrival
     }
 
     func logicalPosition(_ stack: Stack, at elapsed: TimeInterval) -> CGPoint {
         let final = BattlefieldProjection.logicalCenter(stack.cells)
-        if let action = activeAction(for: stack, at: elapsed) {
+        let current = activeAction(for: stack, at: elapsed)
+        if let swap = actions.last(where: {
+            $0.castling.map { $0.involves(stack.id) && $0.start <= elapsed } == true
+        })?.castling, swap.start >= (current?.start ?? -.infinity) {
+            let sample = swap.sample(at: elapsed)
+            return swap.caster == stack.id ? sample.caster : sample.passenger
+        }
+        if let action = current {
             if elapsed < action.arrival, let sample = Self.routeSample(action, elapsed: elapsed) {
                 let a = Self.center(at: action.route[sample.index], for: stack)
                 let b = Self.center(at: action.route[sample.index + 1], for: stack)
@@ -1198,7 +1624,8 @@ struct BattlePlayback {
             }
             if let last = action.route.last { return Self.center(at: last, for: stack) }
         }
-        if elapsed < impactTime, let initial = initialPositions[stack.id] { return initial }
+        // Another strike in the same update can have an empty route after this stack has moved.
+        if elapsed < impactTime, let position = current?.startPosition ?? initialPositions[stack.id] { return position }
         return final
     }
 
@@ -1206,7 +1633,15 @@ struct BattlePlayback {
         actions.last { $0.moment.actor == stack.id && $0.start <= elapsed }
     }
 
+    func activeCastling(at elapsed: TimeInterval) -> BattleCastling? {
+        actions.lazy.compactMap(\.castling).first { $0.start <= elapsed && elapsed < $0.end }
+    }
+
     private static func routeSample(_ action: Action, elapsed: TimeInterval) -> (index: Int, progress: Double)? {
+        if let charge = action.rapidCharge {
+            let sample = charge.sample(at: elapsed - action.start)
+            return (sample.index, sample.progress)
+        }
         let count = action.route.count - 1
         guard count > 0, action.arrival > action.start else { return nil }
         let lengths = zip(action.route, action.route.dropFirst()).map { a, b in

@@ -27,7 +27,10 @@ import {
 } from "../../core/src/animations/levelOneAtlases";
 import { resolveAnimationsOutputLocation } from "../../core/src/assetLocations";
 import { animationAtlases as generatedAtlases } from "../../core/src/generated/animation_atlases";
-import { approvedAnimationAssetKeysForUnit } from "../../core/src/pixi/creatureAnimationSettings";
+import {
+    approvedAnimationAssetKeysForUnit,
+    usesAuthoredRangedRelease,
+} from "../../core/src/pixi/creatureAnimationSettings";
 import halfBodyAtlases from "../../core/src/pixi/halfBodyAtlases.json";
 import q93Atlases from "../../core/src/pixi/q93Atlases.json";
 import {
@@ -37,11 +40,23 @@ import {
 } from "../../core/src/pixi/runtimeAtlasScale";
 import { ANGEL_LAB_FLIGHT_ANCHOR_X, ANGEL_LAB_FLIGHT_CANVAS_SCALE } from "../../core/src/scenes/AngelLabFlight";
 import { BEHEMOTH_LAB_WALK_SCALE_X, BEHEMOTH_LAB_WALK_SCALE_Y } from "../../core/src/scenes/BehemothLabWalkCalibration";
+import { BLACK_DRAGON_FIRE_MOUTHS } from "../../core/src/scenes/BlackDragonFireAnchors";
+import {
+    BLACK_DRAGON_FIRE_LENGTH_CELLS,
+    BLACK_DRAGON_FIRE_WIDTH_CELLS,
+} from "../../core/src/scenes/BlackDragonFireBreath";
+import { BLACK_DRAGON_FIRE_MATERIAL } from "../../core/src/scenes/BlackDragonFireFlowFilter";
+import {
+    BLACK_DRAGON_ATTACK_DURATION_MS,
+    BLACK_DRAGON_FIRE_END_MS,
+    BLACK_DRAGON_FIRE_START_MS,
+} from "../../core/src/scenes/BlackDragonFireTiming";
 import {
     BLACK_DRAGON_LAB_FLIGHT_ANCHOR_X,
     BLACK_DRAGON_LAB_FLIGHT_CANVAS_SCALE,
 } from "../../core/src/scenes/BlackDragonLabFlight";
 import { BOAR_LAB_WALK_SCALE_X, BOAR_LAB_WALK_SCALE_Y } from "../../core/src/scenes/BoarLabWalkVisuals";
+import { dryadRangedRegistration, isDryadRangedState } from "../../core/src/scenes/DryadRangedRegistration";
 import { FAIRY_LAB_IDLE_CYCLE_MS } from "../../core/src/scenes/FairyLabIdle";
 import { FAIRY_IDLE_GESTURE_HAIR_GAINS, fairyIdleMotion } from "../../core/src/scenes/FairyLabIdleVisuals";
 import {
@@ -66,6 +81,9 @@ import {
     MAGIC_DRAGON_LAB_FLIGHT_ANCHOR_X,
     MAGIC_DRAGON_LAB_FLIGHT_CANVAS_SCALE,
 } from "../../core/src/scenes/MagicDragonLabFlight";
+import { MANTIS_LAB_WALK_SCALE } from "../../core/src/scenes/MantisLabFlight";
+import { MONK_ORB_RELEASE_FRAME, MONK_RANGED_FRAMES } from "../../core/src/scenes/MonkRangedAnimationFrames";
+import { pegasusCombatCanvasScale } from "../../core/src/scenes/PegasusCombat";
 import { PEGASUS_FLIGHT_ANCHOR_X, PEGASUS_FLIGHT_SCALE } from "../../core/src/scenes/PegasusFlight";
 import {
     BATTLEFIELD_TOP_ROW_CREATURE_SCALE,
@@ -107,6 +125,17 @@ import {
     ZENA_IDLE_WIND_FRAMES,
     ZENA_IDLE_WIND_SUBFRAMES,
 } from "../../core/src/scenes/ZenaLabIdle";
+import {
+    CANNON_BALL_SIZE_MULTIPLIER,
+    CANNON_FLIGHT_CANVAS_SCALE,
+    CANNON_MUZZLE_DIAMETER_PX,
+} from "../../core/src/scenes/TsarCannonImpact";
+import { CANNON_SHOT_RELEASE_FRAME, cannonShotOrigin } from "../../core/src/scenes/TsarCannonReactions";
+import {
+    GARGANTUAN_ROCK,
+    ORC_AXE_RELEASE_ORIGINS,
+    zenaSideThrowWidth,
+} from "../../core/src/scenes/sandbox/rangedProjectileAssets";
 import { duplicateIdleOffsetMs } from "../../core/src/settings/idleTiming";
 import {
     BATTLEFIELD_CREATURE_FRAMING,
@@ -181,16 +210,41 @@ function hasRegistration({ x, y, foot, anchorX }: ClipRegistration): boolean {
 
 const leprechaunIdleInset = { x: 0.125, y: 0.125, width: 0.75, height: 0.75 };
 
-export function projectileRelease(creature: string, action: string, meta?: IAtlasAnimationMeta) {
-    if (!["Dryad", "Elf", "Medusa"].includes(creature) || !action.startsWith("attack") || !meta) return undefined;
-    const origin = meta.projectileOrigin as { x: number; y: number } | undefined;
-    if (!origin || typeof meta.projectileLength !== "number") return undefined;
+function projectileRelease(creature: string, action: string, meta?: IAtlasAnimationMeta) {
+    if (action !== "attack" && action !== "attack_up" && action !== "attack_down") return {};
+    if (creature !== "Tsar Cannon" && !usesAuthoredRangedRelease(creature)) return {};
+
+    let origin = meta?.projectileOrigin as { x: number; y: number } | undefined;
+    let releaseFrame = meta?.releaseFrameIndex;
+    let width = meta?.frameWidth;
+    let height = meta?.frameHeight;
+    let length = meta?.projectileLength;
+    if (creature === "Tsar Cannon") {
+        // The web paints the cannon on a 1024px mechanical canvas outside the atlas registry.
+        origin = cannonShotOrigin(action);
+        releaseFrame = CANNON_SHOT_RELEASE_FRAME;
+        width = height = 1024;
+        // The flight frame includes the wake and transparent margins around the muzzle-sized ball.
+        length = CANNON_MUZZLE_DIAMETER_PX * CANNON_BALL_SIZE_MULTIPLIER * CANNON_FLIGHT_CANVAS_SCALE;
+    } else if (creature === "Monk") {
+        const [x, y] = MONK_RANGED_FRAMES[action][MONK_ORB_RELEASE_FRAME - 1].orb;
+        origin = { x, y };
+    } else if (creature === "Orc") {
+        origin = ORC_AXE_RELEASE_ORIGINS[action];
+    } else if (creature === "Gargantuan") {
+        const diameter = meta?.projectileDiameter;
+        length = typeof diameter === "number" ? diameter : GARGANTUAN_ROCK.fallbackAuthoredDiameter;
+    }
+    if (!origin || !width || !height || typeof releaseFrame !== "number") return {};
     // These coordinates are authored against the whole cel, before atlas packing or downsampling.
     return {
-        x: origin.x / meta.frameWidth,
-        y: origin.y / meta.frameHeight,
-        aspect: meta.frameWidth / meta.frameHeight,
-        length: meta.projectileLength / meta.frameWidth,
+        releaseFrame,
+        projectileRelease: {
+            x: origin.x / width,
+            y: origin.y / height,
+            aspect: width / height,
+            length: typeof length === "number" ? length / width : undefined,
+        },
     };
 }
 
@@ -217,6 +271,7 @@ const walkRegistration: Record<string, ClipRegistration> = {
         y: MAGIC_DRAGON_LAB_FLIGHT_CANVAS_SCALE,
         anchorX: MAGIC_DRAGON_LAB_FLIGHT_ANCHOR_X,
     },
+    Mantis: { x: MANTIS_LAB_WALK_SCALE, y: MANTIS_LAB_WALK_SCALE },
     Pegasus: { x: PEGASUS_FLIGHT_SCALE, y: PEGASUS_FLIGHT_SCALE, anchorX: PEGASUS_FLIGHT_ANCHOR_X },
     Squire: { x: SQUIRE_WALK_VISIBLE_SCALE_MULTIPLIER, y: SQUIRE_WALK_VISIBLE_SCALE_MULTIPLIER },
     Thunderbird: {
@@ -242,6 +297,15 @@ function actionRegistration(
         };
     }
     if (action === "walk") return walkRegistration[name] ?? { x: 1, y: 1 };
+    if (name === "Dryad" && isDryadRangedState(action)) {
+        const pose = dryadRangedRegistration(action, frame);
+        if (pose) return { x: 1, y: 1, anchorX: pose.anchorX, foot: pose.anchorY };
+    }
+    if (name === "Zena" && action === "attack") return { x: zenaSideThrowWidth(frame), y: 1 };
+    if (name === "Pegasus" && action === "hit") {
+        const y = pegasusCombatCanvasScale(name, action);
+        return { x: y, y };
+    }
     if (name === "Peasant") {
         const y = peasantActionScaleMultiplier(action, frame);
         if (action === "death") return { x: y, y, foot: peasantDeathAnchorY(foot, frame) };
@@ -335,6 +399,51 @@ async function bakeShaderAtlas(
         rmSync(scratch, { recursive: true });
     }
     return { columns, rows, frameCount };
+}
+
+async function bundleBlackDragonFire(output: string, source: string, renderer: string) {
+    const resource = "black_dragon_native_fire_atlas.webp";
+    const start = BLACK_DRAGON_FIRE_START_MS / 1000;
+    const end = BLACK_DRAGON_FIRE_END_MS / 1000;
+    const sampleCount = Math.ceil((end - start) * 60);
+    const canvasSize = 1.3;
+    const canvasTop = -0.15;
+    const fragment = `in vec2 vBodyCoord;
+uniform float uTime, uFrame;
+uniform sampler2D uFlame;
+${BLACK_DRAGON_FIRE_MATERIAL}
+void main() {
+    vec2 uv = vBodyCoord * ${canvasSize} + vec2(0., ${canvasTop});
+    vec4 fire = combustion(uv);
+    vec4 smoke = coolingSmoke(uv);
+    finalColor = fire + smoke * (1. - fire.a);
+}`;
+    const uniforms = Array.from({ length: sampleCount }, (_, index) => ({ uTime: 0.3 + index / sampleCount }));
+    const atlas = await bakeShaderAtlas(
+        source,
+        join(output, "Atlases", resource),
+        renderer,
+        fragment,
+        uniforms,
+        320,
+        undefined,
+        6,
+    );
+    writeFileSync(
+        join(output, "black-dragon-fire-breath.json"),
+        JSON.stringify({
+            resource,
+            ...atlas,
+            attackDuration: BLACK_DRAGON_ATTACK_DURATION_MS / 1000,
+            start,
+            end,
+            mouths: BLACK_DRAGON_FIRE_MOUTHS,
+            lengthCells: BLACK_DRAGON_FIRE_LENGTH_CELLS,
+            widthCells: BLACK_DRAGON_FIRE_WIDTH_CELLS,
+            canvasSize,
+            canvasTop,
+        }),
+    );
 }
 
 function atlasFrameMatrix(frame: BoardAtlasFrame) {
@@ -602,7 +711,11 @@ export async function bundleAnimations(
                                 walk: reference?.walk?.walkReference,
                                 death: reference?.death && {
                                     holdsMs: reference.death.holdsMs,
-                                    framing: reference.death.deathFraming,
+                                    framing: reference.death.reactionFraming,
+                                },
+                                hit: reference?.hit?.reactionFraming && {
+                                    holdsMs: reference.hit.holdsMs,
+                                    framing: reference.hit.reactionFraming,
                                 },
                                 canvasInset: name === "Leprechaun" ? leprechaunIdleInset : undefined,
                             },
@@ -757,9 +870,10 @@ export async function bundleAnimations(
             const usableBoardFrames = board?.frames.every(
                 ({ resource, columns, rows, index }) => files.has(resource) && index >= 0 && index < columns * rows,
             );
-            const death = board?.deathFraming;
-            if (action === "death" && board && !usableBoardFrames) {
-                throw new Error(`Missing the approved web death atlas for ${creature}.`);
+            const reaction = board?.reactionFraming;
+            const death = action === "death" ? reaction : undefined;
+            if ((action === "death" || reaction) && board && !usableBoardFrames) {
+                throw new Error(`Missing the approved web ${action} atlas for ${creature}.`);
             }
             const usesSeparateIdle = action === "idle" && separateIdleCels.has(creature);
             // The browser paints several idles with shaders over a single body cel. Keep their native
@@ -815,8 +929,8 @@ export async function bundleAnimations(
                 );
                 // Existing sole and per-frame registrations take precedence over a clip-wide scale.
                 const walk = board.walkReference;
-                const registration = death
-                    ? death.map((pose) => ({ ...registerCanvas(pose), anchorX: pose.anchorX, foot: pose.foot }))
+                const registration = reaction
+                    ? reaction.map((pose) => ({ ...registerCanvas(pose), anchorX: pose.anchorX, foot: pose.foot }))
                     : walk
                       ? walk.framing.map((pose, index) =>
                             pose
@@ -895,9 +1009,10 @@ export async function bundleAnimations(
                     },
                     impactFrame: sourceMeta?.impactFrameIndex,
                     releaseFrame: sourceMeta?.releaseFrameIndex,
-                    projectileRelease: projectileRelease(creature, action, sourceMeta),
+                    ...projectileRelease(creature, action, sourceMeta),
                     browserIdleFraming: idleRegistration ? true : undefined,
                     browserDeathFraming: death ? true : undefined,
+                    browserHitFraming: action === "hit" && reaction ? true : undefined,
                     registration,
                 };
                 continue;
@@ -979,7 +1094,7 @@ export async function bundleAnimations(
                 browserIdleFraming: idleRegistration ? true : undefined,
                 impactFrame: typeof meta.impactFrameIndex === "number" ? meta.impactFrameIndex : undefined,
                 releaseFrame: typeof meta.releaseFrameIndex === "number" ? meta.releaseFrameIndex : undefined,
-                projectileRelease: projectileRelease(creature, action, meta),
+                ...projectileRelease(creature, action, meta),
                 registration: registration.some(hasRegistration) ? registration : undefined,
                 pages: pages?.map(({ imageKey, firstFrame, frameCount, cols, rows }) => ({
                     resource: `${imageKey}.webp`,
@@ -994,6 +1109,11 @@ export async function bundleAnimations(
             throw new Error(`The idle, walk, and attack atlases for ${creature} are incomplete under ${location}.`);
         }
         clips[creature] = animations;
+    }
+    if (shaderRenderer && creatures.includes("Black Dragon")) {
+        const source = locateAtlas(location, "black_dragon_fire_breath_v1.webp");
+        if (!source) throw new Error("Missing the Black Dragon Fire Breath atlas.");
+        await bundleBlackDragonFire(output, source.path, shaderRenderer);
     }
     writeFileSync(join(output, "animations.json"), JSON.stringify(clips));
 }

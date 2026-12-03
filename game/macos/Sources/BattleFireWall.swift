@@ -1,6 +1,8 @@
 import SwiftUI
 
 enum BattleTerrainAim {
+    static let fireWallRotateHint = "⇧ Shift to rotate"
+
     static func drawSmoke(_ anchor: Cell, projection: BattlefieldProjection, pulse: Double, in context: GraphicsContext) {
         for dx in -1...1 {
             for dy in -1...1 {
@@ -29,6 +31,25 @@ enum BattleTerrainAim {
             stroke(axis, color: BattlePalette.color(0xffd04a).opacity(0.5 + 0.3 * pulse),
                    width: 3, projection: projection, rounded: true, in: context)
         }
+    }
+
+    @MainActor
+    static func drawFireWallRotateHint(at anchor: Cell, projection: BattlefieldProjection, viewport: CGSize,
+                                       in context: GraphicsContext) {
+        let text = Text(LocalizedStringKey(fireWallRotateHint))
+            .font(BattleResources.display(max(12, 20 * projection.worldPointScale)))
+        let fill = context.resolve(text.foregroundStyle(BattlePalette.color(0xffe08a)))
+        let size = fill.measure(in: viewport)
+        let tile = projection.center([anchor])
+        let xMargin = min(viewport.width / 2, size.width / 2 + 4)
+        let yMargin = min(viewport.height / 2, size.height / 2 + 4)
+        let center = CGPoint(x: min(max(xMargin, tile.x), viewport.width - xMargin),
+                             y: min(max(yMargin, tile.y - 1.35 * projection.screenCellHeight), viewport.height - yMargin))
+        let outline = context.resolve(text.foregroundStyle(.black))
+        for offset in [CGPoint(x: -1, y: 0), CGPoint(x: 1, y: 0), CGPoint(x: 0, y: -1), CGPoint(x: 0, y: 1)] {
+            context.draw(outline, at: CGPoint(x: center.x + offset.x, y: center.y + offset.y))
+        }
+        context.draw(fill, at: center)
     }
 
     private static func stroke(_ path: Path, color: Color, width: CGFloat, projection: BattlefieldProjection,

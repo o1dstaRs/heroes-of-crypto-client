@@ -59,7 +59,7 @@ struct Spellbook: View {
             .frame(width: width, height: height)
             .overlay(alignment: .topTrailing) {
                 // The book's binding starts inside the artwork's transparent margins.
-                BattleCloseButton(label: "Close Spellbook", side: closeSide, shortcut: .cancelAction, action: close)
+                BattleCornerButton(label: "Close Spellbook", side: closeSide, shortcut: .cancelAction, action: close)
                     .padding(.top, 61 * scale + 4)
                     .padding(.trailing, 210 * scale + 4)
             }

@@ -57,16 +57,17 @@ enum BattlefieldOptics {
 
     @ViewBuilder
     static func compose<Scene: View>(_ scene: Scene, size: CGSize, scale: CGFloat, fields: [Field],
+                                     capture: Capture,
                                      waterFields: (() -> [Field])? = nil) -> some View {
         if size.width > 0, size.height > 0, !fields.isEmpty || waterFields != nil {
-            let renderer = ImageRenderer(content: scene.frame(width: size.width, height: size.height))
-            let scale = min(max(scale, 1), 2)
-            let _ = renderer.scale = scale
-            if let image = renderer.cgImage {
+            if let snapshot = capture.frame(scene, size: size, scale: scale, fields: fields, waterFields: waterFields) {
                 ZStack(alignment: .topLeading) {
-                    Image(decorative: image, scale: scale)
-                    if let patch = refract(image, viewport: size, scale: scale, fields: (waterFields?() ?? []) + fields) {
-                        Image(decorative: patch.image, scale: scale)
+                    Image(decorative: snapshot.image, scale: snapshot.scale)
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: size.width, height: size.height)
+                    if let patch = snapshot.patch {
+                        Image(decorative: patch.image, scale: snapshot.scale)
                             .position(x: patch.bounds.midX, y: patch.bounds.midY)
                     }
                 }
@@ -74,7 +75,46 @@ enum BattlefieldOptics {
                 scene
             }
         } else {
+            let _ = capture.clear()
             scene
+        }
+    }
+
+    @MainActor
+    final class Capture {
+        struct Frame {
+            let image: CGImage
+            let scale: CGFloat
+            let patch: (image: CGImage, bounds: CGRect)?
+        }
+
+        private static let pixelBudget: CGFloat = 2_000_000
+        private var renderer: ImageRenderer<AnyView>?
+
+        func clear() { renderer = nil }
+
+        static func rasterScale(size: CGSize, displayScale: CGFloat) -> CGFloat {
+            let nativeScale = min(max(displayScale, 1), 2)
+            return min(nativeScale, sqrt(pixelBudget / (size.width * size.height)))
+        }
+
+        func frame<Scene: View>(_ scene: Scene, size: CGSize, scale: CGFloat, fields: [Field],
+                               waterFields: (() -> [Field])? = nil) -> Frame? {
+            let content = AnyView(scene.frame(width: size.width, height: size.height))
+            let renderer: ImageRenderer<AnyView>
+            if let cached = self.renderer {
+                renderer = cached
+                renderer.content = content
+            } else {
+                renderer = ImageRenderer(content: content)
+                self.renderer = renderer
+            }
+            // Preserve Retina detail in ordinary windows and limit the work in full-screen refraction.
+            let rasterScale = Self.rasterScale(size: size, displayScale: scale)
+            renderer.scale = rasterScale
+            guard let image = renderer.cgImage else { return nil }
+            let patch = refract(image, viewport: size, scale: rasterScale, fields: (waterFields?() ?? []) + fields)
+            return Frame(image: image, scale: rasterScale, patch: patch)
         }
     }
 

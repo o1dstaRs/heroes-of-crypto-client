@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 struct BattleFloatingResult: Decodable {
     struct Damage: Decodable {
@@ -95,14 +96,36 @@ struct BattleStatusEffects: Decodable {
     }
 
     struct MissStealth: Decodable {
+        struct Layer: Decodable {
+            let color: UInt32
+            let opacity: Double
+            let shift: CGFloat
+        }
+
+        struct Band: Decodable {
+            let x, y, width, height: CGFloat
+        }
+
+        struct Frame {
+            let opacity, strength: Double
+            let echoTravel, scanLine: CGFloat
+        }
+
         let durationMs, peakMs, minimumOpacity: Double
+        var echo: Layer? = nil
+        var scan: Layer? = nil
+        var bands: [Band]? = nil
 
         var duration: TimeInterval { durationMs / 1000 }
 
-        func opacity(at age: TimeInterval) -> Double {
+        func frame(at age: TimeInterval) -> Frame? {
             let elapsed = age * 1000
-            let strength = max(0, min(elapsed / peakMs, (durationMs - elapsed) / (durationMs - peakMs)))
-            return 1 - (1 - minimumOpacity) * strength * strength * (3 - 2 * strength)
+            guard (0..<durationMs).contains(elapsed) else { return nil }
+            let progress = elapsed / durationMs
+            let envelope = min(elapsed / peakMs, (durationMs - elapsed) / (durationMs - peakMs))
+            let strength = envelope * envelope * (3 - 2 * envelope)
+            return Frame(opacity: 1 - (1 - minimumOpacity) * strength, strength: strength,
+                         echoTravel: 0.6 + 0.75 * progress, scanLine: -0.12 + 1.25 * progress)
         }
     }
 
@@ -235,6 +258,7 @@ struct BattleStatusEffects: Decodable {
     let appearanceSpeed: Double
     let floatingResult: BattleFloatingResult?
     let missStealth: MissStealth?
+    let paralysisWashStrength: Float?
 
     static let bundled: Self? = {
         guard let url = Bundle.main.url(forResource: "status-effects", withExtension: "json") else { return nil }
@@ -243,7 +267,18 @@ struct BattleStatusEffects: Decodable {
 
     static let overheadDuration = bundled?.duration ?? 1.30
     static let washDuration = 0.65
-    static let missStealthStyle = bundled?.missStealth ?? MissStealth(durationMs: 300, peakMs: 65, minimumOpacity: 0.72)
+    static let missStealthStyle = bundled?.missStealth ?? MissStealth(durationMs: 440, peakMs: 72, minimumOpacity: 0.52)
+    static let paralysisWashMatrix: ColorMatrix = {
+        let white = bundled?.paralysisWashStrength ?? 0.3
+        var matrix = ColorMatrix()
+        matrix.r1 = 1 - white
+        matrix.g2 = 1 - white
+        matrix.b3 = 1 - white
+        matrix.r5 = white
+        matrix.g5 = white
+        matrix.b5 = white
+        return matrix
+    }()
 
     static func load(_ url: URL) throws -> Self {
         try JSONDecoder().decode(Self.self, from: Data(contentsOf: url))

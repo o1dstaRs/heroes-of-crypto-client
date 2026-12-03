@@ -12,6 +12,10 @@ extension SkirmishSmoke {
                     motions["Triumphant Roar"]?.kind == "triumphant_roar" && motions["Triumphant Roar"]?.restarts == true &&
                     art.clips["Stun"] == nil && art.clips["Triumphant Roar"] == nil,
                     "Stun and Triumphant Roar must route to the shared flag animations")
+        let wash = BattleStatusEffects.paralysisWashMatrix
+        try require(art.paralysisWashStrength == 0.3 && wash.r5 == 0.3 && wash.g5 == 0.3 && wash.b5 == 0.3 &&
+                    wash.r1 == 0.7 && wash.g2 == 0.7 && wash.b3 == 0.7 && wash.a4 == 1 && wash.a5 == 0,
+                    "the Paralysis wash must use the browser's white lift and preserve alpha")
         let brain = try art.aiTurnBrain.unwrap("missing the web AI turn animation")
         try require(brain.durationMs == 650 && brain.cols == 4 && brain.rows == 2 && brain.durations.count == 8 &&
                     brain.frame(at: 0, reducedMotion: false) == 0 && brain.frame(at: 0.33, reducedMotion: false) == 4 &&
@@ -152,21 +156,25 @@ extension SkirmishSmoke {
         try require(noLift.combatCues.isEmpty && art.clips["Absolving Arrow"] == nil,
                     "the old Absolving Arrow badge appeared without a recorded cleanse")
         let stealth = try art.missStealth.unwrap("missing the shared miss opacity timing")
+        try checkFairyDodge(setup, resources: resources, stealth: stealth)
         var missedArrow = arrow
         missedArrow.misses = [.init(actor: monk.id, target: archerTarget.id)]
         let dodged = BattlePlayback(moments: [missedArrow], previous: archery, next: archery, replay: true)
         let miss = try dodged.combatCues.first.unwrap("the missed arrow has no caption")
         let missedImpact = try dodged.actions.first.unwrap("the missed arrow has no impact").impact
         let peak = miss.started.addingTimeInterval(stealth.peakMs / 1000)
-        let opacities = dodged.missOpacities(at: peak)
+        let frames = dodged.missStealthFrames(at: peak)
+        let halfway = stealth.frame(at: (stealth.peakMs / 1000 + stealth.duration) / 2)
         try require(dodged.combatCues.count == 1 && miss.statusName == "Miss" && miss.statusClip == nil &&
                     art.clips["Miss"] == nil && miss.stack.id == archerTarget.id &&
                     miss.started == dodged.started.addingTimeInterval(missedImpact) &&
-                    dodged.missOpacities(at: miss.started - 0.001).isEmpty &&
-                    opacities.count == 1 && abs((opacities[archerTarget.id] ?? 1) - 0.72) < 0.0001 &&
-                    abs(stealth.opacity(at: 0.1825) - 0.86) < 0.0001 &&
-                    dodged.missOpacities(at: miss.started + 0.301).isEmpty && miss.endsAt > peak,
-                    "a miss must keep its caption and briefly fade only the target from contact")
+                    dodged.missStealthFrames(at: miss.started - 0.001).isEmpty &&
+                    frames.count == 1 && abs((frames[archerTarget.id]?.opacity ?? 1) - stealth.minimumOpacity) < 0.0001 &&
+                    abs((halfway?.strength ?? 0) - 0.5) < 0.0001 &&
+                    (halfway?.scanLine ?? 0) > (frames[archerTarget.id]?.scanLine ?? 1) &&
+                    stealth.echo?.color == 0x20f696 && (stealth.scan?.shift ?? 0) > 0 && stealth.bands?.count == 4 &&
+                    dodged.missStealthFrames(at: miss.started + stealth.duration + 0.001).isEmpty && miss.endsAt > peak,
+                    "a miss must keep its caption and run the browser's moving stealth effect only on the target")
         arrow.cleanses = [.init(actor: monk.id, target: cleanserTarget.id, progress: 0.4)]
         let cleanse = BattlePlayback(moments: [arrow], previous: archery, next: archery, replay: true)
         let flight = try cleanse.actions.first.unwrap("missing the cleansing arrow flight")
@@ -349,6 +357,57 @@ extension SkirmishSmoke {
             """)?.toBool()
         try require(starResult == true, "Stun did not share the web's sway, reveal, flag geometry and cleanup")
         try checkStunContact(setup, resources: resources)
+        try checkParalysisContact(setup, resources: resources)
+    }
+
+    @MainActor
+    private static func checkParalysisContact(_ setup: SandboxSetup, resources: URL) throws {
+        let mantis = try setup.creatures.first { $0.name == "Mantis" }.unwrap("missing Mantis")
+        let squire = try setup.creatures.first { $0.name == "Squire" }.unwrap("missing Squire")
+        let target = Cell(x: 12, y: 8)
+        let army = [SandboxStack(creature: mantis.id, team: .player, amount: mantis.amount, x: 3, y: 8),
+                    SandboxStack(creature: squire.id, team: .opponent, amount: 150, x: target.x, y: target.y)]
+        let loadouts = try SandboxLoadoutEngine(resources: resources)
+        for seed in UInt32(142)...156 {
+            let (battle, _) = try loadouts.prepare(map: .normal, stacks: army, catalogue: setup.creatures,
+                                                   loadouts: [:], automated: [], boardSeed: seed)
+            try require(battle.ready(), "could not start the Mantis fixture")
+            func mantisTurn() throws -> BattleView {
+                var view = try battle.view()
+                for _ in 0..<3 where view.activeStack?.name != mantis.name {
+                    try require(battle.perform(.endTurn), "could not pass to Mantis")
+                    view = try battle.view()
+                }
+                return view
+            }
+            _ = try mantisTurn()
+            try require(battle.choose(Cell(x: 8, y: 8)), "Mantis could not move into attack range")
+            let before = try mantisTurn()
+            try require(before.activeStack?.name == mantis.name && battle.choose(target), "Mantis could not attack the target")
+            let after = try battle.view()
+            guard let victim = after.stacks.first(where: { $0.anchor == target && $0.isParalyzed }) else { continue }
+            let playback = BattlePlayback(moments: after.moments, previous: before, next: after)
+            let impact = playback.impactTime(for: victim)
+            func washed(_ elapsed: TimeInterval, fallen: Bool = false) -> Bool {
+                playback.showsParalysisWash(victim, elapsed: elapsed, reducedMotion: false, fallen: fallen)
+            }
+            let cue = try playback.combatCues.first { $0.statusName == "Paralysis" }.unwrap("missing the Paralysis caption")
+            try require(impact > 0 && !washed(impact.nextDown) && washed(impact) && washed(impact + 2) &&
+                        !washed(impact, fallen: true) && cue.stack.id == victim.id && cue.statusClip != nil &&
+                        cue.started == playback.started.addingTimeInterval(impact),
+                        "Paralysis missed the hit, wore off early, or kept drawing on a fallen creature")
+            var cleared = after
+            for _ in 0..<5 where cleared.stacks.first(where: { $0.id == victim.id })?.isParalyzed == true {
+                try require(battle.perform(.endTurn), "could not advance to Paralysis expiry")
+                cleared = try battle.view()
+            }
+            let recovered = try cleared.stacks.first { $0.id == victim.id }.unwrap("the Paralysis target disappeared")
+            let handoff = BattlePlayback(previous: after, next: cleared)
+            try require(!handoff.showsParalysisWash(recovered, elapsed: 0, reducedMotion: false, fallen: false),
+                        "the wash outlasted Paralysis")
+            return
+        }
+        throw EngineError(message: "the Mantis fixture never applied Paralysis")
     }
 
     @MainActor
@@ -528,5 +587,51 @@ extension SkirmishSmoke {
         let fragmented = try (burst.image.dataProvider?.data).unwrap("missing the fragmented pixels") as Data
         try require(stride(from: 3, to: pixels.count, by: 4).contains { pixels[$0] > 200 } && pixels != fragmented,
                     "the Metal effect did not preserve and fragment the cutout")
+    }
+
+    @MainActor
+    private static func checkFairyDodge(_ setup: SandboxSetup, resources: URL, stealth: BattleStatusEffects.MissStealth) throws {
+        let hydra = try setup.creatures.first { $0.name == "Hydra" }.unwrap("missing Hydra")
+        let fairy = try setup.creatures.first { $0.name == "Fairy" }.unwrap("missing Fairy")
+        let stacks = [SandboxStack(creature: hydra.id, team: .player, amount: hydra.amount, x: 3, y: 8),
+                      SandboxStack(creature: fairy.id, team: .opponent, amount: fairy.amount, x: 12, y: 8)]
+        let configurator = try SandboxLoadoutEngine(resources: resources)
+        var outcomes = Set<Bool>()
+        for seed: UInt32 in 142..<158 where outcomes.count < 2 {
+            let (battle, _) = try configurator.prepare(map: .normal, stacks: stacks, catalogue: setup.creatures,
+                                                       loadouts: [:], automated: [], boardSeed: seed)
+            try require(battle.ready(), "could not start Hydra's duel against Fairy")
+            var before = try battle.view()
+            let target = try before.stacks.first { $0.name == fairy.name }.unwrap("missing the Fairy stack")
+            var angle: BattleAttackAngle?
+            for _ in 0..<8 {
+                if before.activeStack?.name == hydra.name {
+                    angle = before.attackOptions.first { $0.target == target.id }?.angles.first
+                    if angle != nil { break }
+                    let approach = try before.moves.min {
+                        distance(from: hydra.footprint.cells(at: $0), to: target.cells) <
+                            distance(from: hydra.footprint.cells(at: $1), to: target.cells)
+                    }.unwrap("Hydra could not approach Fairy")
+                    try require(battle.choose(approach), "Hydra's approach failed")
+                } else {
+                    try require(battle.perform(.endTurn), "could not advance to Hydra's turn")
+                }
+                before = try battle.view()
+            }
+            let attack = try angle.unwrap("Hydra could not aim Lightning Spin at Fairy")
+            try require(battle.attack(target.id, from: attack), "Hydra's Lightning Spin failed")
+            let after = try battle.view()
+            let swing = try after.moments.first { $0.kind == .melee }.unwrap("missing Hydra's strike")
+            let missed = swing.hurt?.contains(target.id) != true
+            let playback = BattlePlayback(moments: after.moments, previous: before, next: after)
+            let impact = playback.started + playback.impactTime(for: target)
+            let captions = playback.combatCues.filter { $0.statusName == "Miss" }
+            let faded = playback.missStealthFrames(at: impact + stealth.peakMs / 1000)[target.id]?.opacity
+            try require(missed ? captions.count == 1 && captions.first?.stack.id == target.id &&
+                captions.first?.started == impact && faded.map { abs($0 - stealth.minimumOpacity) < 0.001 } == true :
+                captions.isEmpty && faded == nil, "Fairy's miss feedback disagreed with Lightning Spin's damage for seed \(seed)")
+            outcomes.insert(missed)
+        }
+        try require(outcomes.count == 2, "the Lightning Spin fixture must exercise both hits and Small Specie dodges")
     }
 }

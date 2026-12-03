@@ -36,10 +36,14 @@ extension SkirmishSmoke {
                     "native Vine Throw planted a different set of cells")
         let playback = BattlePlayback(moments: after.moments, previous: armed, next: after)
         let cast = try playback.vineCasts.first.unwrap("missing Vine Throw presentation cue")
+        let windup = 0.376
+        let flight = (0.22 + Double(path.cells.count) * 0.065) / (1.4 * 1.5 * 0.25)
+        let contact = windup + flight
         try require(cast.origin == origin && cast.target == target &&
-                    abs(cast.release.timeIntervalSince(playback.started) - 0.376) < 0.001,
+                    abs(cast.release.timeIntervalSince(playback.started) - windup) < 0.001,
                     "the native cast did not use the shortened web wind-up")
-        try require(playback.impactTime > 0.376, "the snare landed before the vine grew")
+        try require(abs(playback.impactTime - contact) < 0.001 && playback.duration >= playback.impactTime,
+                    "the snare and turn handoff did not wait for the web's travel time")
 
         if MTLCreateSystemDefaultDevice() != nil, Bundle.main.url(forResource: "trent-vine", withExtension: "webp") != nil {
             let vines = BattleVineEffects()
@@ -51,13 +55,20 @@ extension SkirmishSmoke {
             for tick in 0...22 {
                 try require(frame(tick, tiles: tiles)?.layers.isEmpty == true, "the vine appeared before its release")
             }
-            for tick in 23...40 { _ = frame(tick, tiles: tiles) }
-            let grown = try frame(41, tiles: tiles).unwrap("the released vine disappeared")
+            let halfway = Int(((windup + flight * 0.5) * 60).rounded())
+            let settled = Int((contact * 60).rounded(.up)) + 1
+            for tick in 23..<halfway { _ = frame(tick, tiles: tiles) }
+            let partialFrame = try frame(halfway, tiles: tiles).unwrap("the vine disappeared during growth")
+            let partial = try partialFrame.layers.first.unwrap("missing the growing vine")
+            for tick in (halfway + 1)..<settled { _ = frame(tick, tiles: tiles) }
+            let grown = try frame(settled, tiles: tiles).unwrap("the released vine disappeared")
             let art = try grown.layers.first.unwrap("Metal did not draw the vine ribbon")
+            let progress = partial.bounds.width / art.bounds.width
+            try require((0.42...0.58).contains(progress), "the vine did not reach the middle at half the web's travel time")
             let bytes = try (art.image.dataProvider?.data).unwrap("missing vine pixels") as Data
             try require(stride(from: 3, to: bytes.count, by: 4).contains { bytes[$0] > 0 },
                         "the web bark material produced a transparent vine on Mac")
-            for tick in 42...105 { _ = frame(tick, tiles: []) }
+            for tick in stride(from: settled + 1, through: settled + 260, by: 3) { _ = frame(tick, tiles: []) }
             try require(!vines.isVisible, "the expired vine still occupies a rendering layer")
         }
 

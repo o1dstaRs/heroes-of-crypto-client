@@ -1,6 +1,7 @@
 import type { Texture as PixiTexture } from "pixi.js";
 
 import { VineLayer, type IVineCell } from "../../core/src/scenes/sandbox/VineLayer";
+import { VINE_LAYER_TIME_SCALE } from "../../core/src/settings/vineThrowTiming";
 import { vinePathCells } from "../../heroes-of-crypto-common/src/spells/vines";
 import { type Container, Graphics, recordLayer } from "./spell-drawing";
 import { Mesh, Texture } from "./vine-drawing";
@@ -74,7 +75,7 @@ function particleVertices(mesh: Mesh, aspect: number): number[] {
 function frame(now: number, cells: IVineCell[], casts: Cast[], cellSize: number, reduceMotion = false, aspect = 1) {
     const vines = layer ?? resetVines(0, 0);
     clock = now;
-    const dt = previous !== undefined ? Math.min(0.05, Math.max(0, now - previous)) : 0;
+    const dt = previous !== undefined ? Math.min(0.05, Math.max(0, now - previous)) * VINE_LAYER_TIME_SCALE : 0;
     previous = now;
     for (const cast of casts) {
         vines.delayGrowth(cast.cells, reduceMotion ? 0 : Math.max(0, cast.releases - now) * 1000, cast.origin);

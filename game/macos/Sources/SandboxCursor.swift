@@ -16,12 +16,13 @@ extension EnvironmentValues {
 final class SandboxCursorController {
     fileprivate weak var surface: SandboxCursorHost.Surface?
     private var board: SandboxCursorMode = .standard
-    private var controls: Set<UUID> = []
+    private var controls: [UUID: SandboxCursorMode] = [:]
 
     fileprivate var mode: SandboxCursorMode {
+        if controls.values.contains(.help) { return .help }
         switch board {
-        case .melee, .ranged, .magic: board
-        case .standard, .interactive: controls.isEmpty ? board : .interactive
+        case .standard where !controls.isEmpty: return .interactive
+        default: return board
         }
     }
 
@@ -31,16 +32,16 @@ final class SandboxCursorController {
         if mode != previous { surface?.cursorModeChanged() }
     }
 
-    func setControl(_ id: UUID, hovering: Bool) {
+    func setControl(_ id: UUID, mode next: SandboxCursorMode?) {
         let previous = mode
-        if hovering { controls.insert(id) }
-        else { controls.remove(id) }
+        controls[id] = next
         if mode != previous { surface?.cursorModeChanged() }
     }
 }
 
 struct SandboxCursorTarget: ViewModifier {
     var hovering: Bool? = nil
+    var hoverMode: SandboxCursorMode = .interactive
     @Environment(\.sandboxCursor) private var cursor
     @Environment(\.isEnabled) private var enabled
     @State private var id = UUID()
@@ -48,7 +49,7 @@ struct SandboxCursorTarget: ViewModifier {
 
     func body(content: Content) -> some View {
         if let cursor {
-            let active = enabled && (hovering ?? pointerInside)
+            let mode = enabled && (hovering ?? pointerInside) ? hoverMode : nil
             Group {
                 if hovering == nil {
                     content.onHover { pointerInside = $0 }
@@ -56,8 +57,8 @@ struct SandboxCursorTarget: ViewModifier {
                     content
                 }
             }
-            .onChange(of: active, initial: true) { cursor.setControl(id, hovering: active) }
-            .onDisappear { cursor.setControl(id, hovering: false) }
+            .onChange(of: mode, initial: true) { cursor.setControl(id, mode: mode) }
+            .onDisappear { cursor.setControl(id, mode: nil) }
         } else {
             content
         }
@@ -258,13 +259,15 @@ private struct SandboxCursorArtwork {
     static func art(for mode: SandboxCursorMode) -> Self? {
         if let artwork = cache[mode] { return artwork }
         let (asset, fallback): (String, NSCursor) = switch mode {
-        case .standard: ("cursor_default", .arrow)
+        case .standard, .help: ("cursor_default", .arrow)
         case .interactive: ("cursor_interactive_point_x", .pointingHand)
         case .melee: ("cursor_melee", .crosshair)
         case .ranged: ("cursor_ranged", .crosshair)
         case .magic: ("cursor_magic", .crosshair)
         }
-        let authored: Self? = if let bitmap = BattleResources.cgImage(asset) {
+        let authored: Self? = if mode == .help, let arrow = art(for: .standard) {
+            help(arrow)
+        } else if let bitmap = BattleResources.cgImage(asset) {
             if case let .melee(direction) = mode { sword(bitmap, direction: direction) }
             else { Self(image: bitmap, size: CGSize(width: bitmap.width, height: bitmap.height), hotSpot: .zero) }
         } else {
@@ -279,6 +282,30 @@ private struct SandboxCursorArtwork {
         let artwork = Self(image: image, size: rect.size, hotSpot: fallback.hotSpot)
         cache[mode] = artwork
         return artwork
+    }
+
+    private static func help(_ arrow: Self) -> Self {
+        let badgeSide: CGFloat = 19
+        let badgeX = max(0, arrow.size.width - 3)
+        let size = CGSize(width: badgeX + badgeSide, height: max(arrow.size.height, badgeSide))
+        let badge = BattleResources.cgImage("icon_question_mark_128")
+        let cursor = NSImage(size: size, flipped: false) { bounds in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            context.interpolationQuality = .high
+            context.draw(arrow.image, in: CGRect(x: 0, y: bounds.height - arrow.size.height,
+                                                 width: arrow.size.width, height: arrow.size.height))
+            if let badge {
+                context.draw(badge, in: CGRect(x: badgeX, y: 0, width: badgeSide, height: badgeSide))
+            } else {
+                NSAttributedString(string: "?", attributes: [
+                    .font: NSFont.systemFont(ofSize: 15, weight: .bold), .foregroundColor: NSColor.systemYellow,
+                    .strokeColor: NSColor.black, .strokeWidth: -8,
+                ]).draw(at: CGPoint(x: badgeX + 3, y: 0))
+            }
+            return true
+        }
+        guard let image = cursor.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return arrow }
+        return Self(image: image, size: size, hotSpot: arrow.hotSpot)
     }
 
     private static func sword(_ bitmap: CGImage, direction: SandboxCursorMode.MeleeDirection) -> Self? {
