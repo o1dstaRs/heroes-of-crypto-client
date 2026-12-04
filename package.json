@@ -120,7 +120,7 @@
         "postcss-scss": "^4.0.9",
         "process": "^0.11.10",
         "rimraf": "^6.1.4",
-        "sharp": "0.35.5",
+        "sharp": "0.35.6",
         "sort-package-json": "4.1.0",
         "stylelint": "^18.1.0",
         "stylelint-scss": "7.5.0",
