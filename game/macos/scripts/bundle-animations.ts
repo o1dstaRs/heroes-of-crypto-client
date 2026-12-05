@@ -572,11 +572,14 @@ export async function bundleAnimations(
             ? ((isPrebuiltHalfAtlasKey(key) ? halfReleases[key] : undefined) ?? q93Releases[key])
             : undefined;
         const installed = isDeathAtlas(key) && fileURLToPath(new URL(`../../core/images/${name}`, import.meta.url));
+        // Prefer the animation master to a same-named sheet in the images folder, as the web's
+        // build:images does: it copies the images folder first and the animation atlases over it.
+        // The images folder still holds older redraws, such as Satyr's hit and idle, at the same size.
         const candidates = [
             join(atlases, name),
             release && join(location, release.releasePath.replace(/^animations\/output\//, "")),
-            images && join(images, name),
             join(directory, name),
+            images && join(images, name),
             installed,
         ];
         for (const path of candidates) {
