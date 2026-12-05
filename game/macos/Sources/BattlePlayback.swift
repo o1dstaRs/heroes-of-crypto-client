@@ -136,6 +136,8 @@ struct BattlePlayback {
         let duration: TimeInterval
         let action: CreatureAction
         var reflectedFrom: CGPoint? = nil
+        /// The clip's own length when the reaction holds its last cel beyond it.
+        var playback: TimeInterval? = nil
         var end: TimeInterval { start + duration }
     }
 
@@ -251,6 +253,10 @@ struct BattlePlayback {
     private let paralysisContacts: [Int: TimeInterval]
     private let casualtyContacts: [Int: [(time: TimeInterval, casualties: Int)]]
     private let spawns: Set<Int>
+    /// When each self-resurrecting stack lies as a ghost between its death clip and the rise.
+    private let resurrectionGhosts: [Int: Range<TimeInterval>]
+    /// The web's RESURRECTION_RISE_DELAY_MS, with the fallen body drawn at its ghost opacity.
+    static let resurrectionGhostSeconds: TimeInterval = 0.15
 
     init(moments: [Moment] = [], previous: BattleView? = nil, next: BattleView? = nil,
          idleResumes: [Int: Date] = [:], priorResponseFeedback: [Int: Date] = [:],
@@ -279,6 +285,10 @@ struct BattlePlayback {
         previousAutomatedActive = previous?.opponentTurn == true ? previous?.active : nil
         preparedSpell = !replay && previous?.playerTurn == true ? previous?.spell?.name : nil
         fallen = (previous?.stacks ?? []).filter { after[$0.id] == nil && next != nil }
+        // The engine revives a dead Resurrection holder in place and takes the ability away.
+        let revived = before.values.filter {
+            $0.abilities.contains("Resurrection") && after[$0.id]?.abilities.contains("Resurrection") == false
+        }
         spawns = previous == nil ? [] : Set(after.keys).subtracting(before.keys)
 
         var cursor: TimeInterval = 0
@@ -824,6 +834,12 @@ struct BattlePlayback {
                 if otherDamage > 0 && remainingDamage >= -0.001 { continue }
                 let impact = contact(for: id)
                 let lethal = deathsAtContact.contains(id)
+                // The mover's own Fire Wall burn ignites it along the route (BattleSpellRenderer). The web plays no
+                // hit for it, and a hit here would replace the swing of an attack the target cannot answer.
+                if id == moment.actor, opening.fireTraversal != nil, reply == nil, spellReflector == nil, !lethal {
+                    hitTimes[id] = impact
+                    continue
+                }
                 if lethal && fuseSources.contains(id) { fuseContacts[id] = impact }
                 let action = strikingAction(for: id)
                 let origin = lethal && before[action.moment.actor]?.name == "Cyclops" &&
@@ -1133,6 +1149,23 @@ struct BattlePlayback {
                 statusCue("Paralysis", kind: .effect, for: active, at: cursor, flashes: false)
             }
         }
+        // A revived stack survives the snapshots, which show at most a hit. Play the web's sequence instead: the death
+        // clip at the killing contact, its last cel as a ghost, then the risen stack.
+        var ghosts = [Int: Range<TimeInterval>]()
+        for stack in revived {
+            guard let death = CreatureAnimation.timing(for: stack.name, action: .death, direction: nil)?.duration else { continue }
+            var reactions = changes[stack.id] ?? []
+            let swing = phases.last { $0.moment.actor == stack.id && $0.pose != nil }
+            let contact = reactions.last?.start ?? hitTimes[stack.id].map { max($0, swing?.completesAt ?? $0) }
+                ?? phases.map(\.impact).max() ?? 0
+            reactions.removeAll { $0.start >= contact }
+            let rise = contact + death + Self.resurrectionGhostSeconds
+            reactions.append(Reaction(start: contact, duration: rise - contact, action: .death, playback: death))
+            changes[stack.id] = reactions
+            ghosts[stack.id] = (contact + death)..<rise
+            cursor = max(cursor, rise)
+        }
+        resurrectionGhosts = ghosts
         actions = phases
         swordImpacts = swordContacts.sorted { $0.start < $1.start }
         fireShieldImpacts = shieldBurns
@@ -1448,6 +1481,7 @@ struct BattlePlayback {
     }
 
     func spawnOpacity(for stack: Stack, elapsed: TimeInterval) -> Double {
+        if resurrectionGhosts[stack.id]?.contains(elapsed) == true { return 0.25 }
         guard spawns.contains(stack.id) else { return 1 }
         return min(1, max(0, (elapsed - impactTime) / 0.18))
     }
@@ -1476,7 +1510,7 @@ struct BattlePlayback {
             elapsed >= $0.start && (elapsed < $0.end || $0.action == .death && fallen)
         }) {
             return CreaturePose(action: reaction.action, time: elapsed - reaction.start,
-                                playbackDuration: reaction.duration)
+                                playbackDuration: reaction.playback ?? reaction.duration)
         }
         let active = activeAction(for: stack, at: elapsed)
         if let action = active {

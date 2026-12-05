@@ -149,6 +149,8 @@ struct SkirmishSmoke {
         try checkSpell(data)
         try checkBattleRoar(setup, resources: resources)
         try checkFireWall(setup, resources: resources)
+        try checkFireWallCrossing(setup, resources: resources)
+        try checkSelfResurrection(setup, resources: resources)
         try checkVineThrow(setup, artwork: artwork, resources: resources)
         try checkDamageSpells(setup, resources: resources)
         try checkThunderbirdLightning(setup, resources: resources)
@@ -2395,6 +2397,83 @@ struct SkirmishSmoke {
                     "Battle Roar should consume a single turn immediately")
         let buffed = Set(cast.stacks.filter { $0.statuses.contains { $0.name == "Battle Roar" && $0.kind == .buff } }.map(\.id))
         try require(buffed == Set(cast.stacks.filter { $0.team == .player }.map(\.id)), "Battle Roar buffed the wrong army")
+    }
+
+    /// A stack crossing Fire Wall burns along its route. The web shows the burn without a hit reaction, so a mover
+    /// must not flinch at arrival, nor lose the swing of an attack its target cannot answer.
+    @MainActor
+    private static func checkFireWallCrossing(_ setup: SandboxSetup, resources: URL) throws {
+        let caster = try setup.creatures.first { $0.name == "Nightmare" }.unwrap("missing Nightmare")
+        let walker = try setup.creatures.first { $0.name == "Squire" }.unwrap("missing Squire")
+        let army = [SandboxStack(creature: caster.id, team: .player, amount: caster.amount, x: 3, y: 8),
+                    SandboxStack(creature: walker.id, team: .opponent, amount: walker.amount, x: 13, y: 9)]
+        let battle = try setup.makeBattle(map: .normal, stacks: army, automated: [], resources: resources)
+        try require(battle.ready(), "could not start the Fire Wall crossing")
+        var view = try battle.view()
+        if view.activeStack?.name != caster.name {
+            try require(battle.perform(.endTurn), "could not advance to Nightmare's turn")
+            view = try battle.view()
+        }
+        let spell = try view.spells.first { $0.name == "Fire Wall" }.unwrap("Nightmare lost Fire Wall")
+        try require(battle.chooseSpell(spell.id) && battle.rotateFireWall() && battle.rotateFireWall() &&
+                    battle.choose(Cell(x: 12, y: 9)), "could not raise the upright wall beside the Squire")
+        view = try battle.view()
+        for _ in 0..<4 where view.activeStack?.name != walker.name {
+            try require(battle.perform(.endTurn), "could not advance to the Squire")
+            view = try battle.view()
+        }
+        let mover = try view.activeStack.unwrap("the Squire never moved")
+        try require(mover.name == walker.name && battle.choose(Cell(x: 11, y: 9)), "the Squire could not walk through the wall")
+        let next = try battle.view()
+        let crossing = try next.moments.first { $0.actor == mover.id }.unwrap("missing the crossing")
+        try require(crossing.crossedFire?.isEmpty == false && crossing.hurt?.contains(mover.id) == true,
+                    "the Squire crossed without burning")
+        let playback = BattlePlayback(moments: next.moments, previous: view, next: next)
+        try require(playback.reactions[mover.id]?.isEmpty != false, "the Fire Wall burn played a hit reaction")
+        try require(playback.combatCues.contains { $0.stack.id == mover.id }, "the Fire Wall burn lost its damage number")
+    }
+
+    /// The engine revives an Angel in place, so the snapshots show at most a hit. Like the web, the board plays the
+    /// death clip, holds the fallen body as a ghost for RESURRECTION_RISE_DELAY_MS, then shows the risen stack.
+    @MainActor
+    private static func checkSelfResurrection(_ setup: SandboxSetup, resources: URL) throws {
+        guard Bundle.main.url(forResource: "animations", withExtension: "json") != nil else { return }
+        let configurator = try SandboxLoadoutEngine(resources: resources)
+        let placement = SandboxAugment.placement.rawValue
+        let loadout = SandboxLoadout(augments: [placement: configurator.options.augmentLevels[placement, default: 0]])
+        let shooter = try setup.creatures.first { $0.name == "Arbalester" }.unwrap("missing Arbalester")
+        let angel = try setup.creatures.first { $0.name == "Angel" }.unwrap("missing Angel")
+        let column: Int32 = angel.width > 1 || angel.height > 1 ? 11 : 10
+        let stacks = [SandboxStack(creature: shooter.id, team: .player, amount: 1500, x: 5, y: 8),
+                      SandboxStack(creature: angel.id, team: .opponent, amount: 2, x: column, y: 8)]
+        let (duel, _) = try configurator.prepare(map: .normal, stacks: stacks, catalogue: setup.creatures,
+                                                 loadouts: [.player: loadout, .opponent: loadout], automated: [])
+        try require(duel.ready(), "could not start the resurrection duel")
+        var previous = try duel.view()
+        for _ in 0..<4 where previous.activeStack?.name != shooter.name {
+            try require(duel.perform(.endTurn), "could not advance to the Arbalesters")
+            previous = try duel.view()
+        }
+        let target = try previous.stacks.first { $0.name == angel.name }.unwrap("missing the Angel")
+        try require(previous.activeStack?.name == shooter.name && previous.attacks.contains(target.id) &&
+                    duel.choose(try target.anchor.unwrap("missing the Angel's cell")), "the volley was rejected")
+        let next = try duel.view()
+        let risen = try next.stacks.first { $0.id == target.id }.unwrap("the Angel did not resurrect")
+        try require(target.abilities.contains("Resurrection") && !risen.abilities.contains("Resurrection"),
+                    "the volley did not spend the Angel's Resurrection")
+        let playback = BattlePlayback(moments: next.moments, previous: previous, next: next)
+        let death = try CreatureAnimation.timing(for: angel.name, action: .death, direction: nil).unwrap("missing the Angel's death").duration
+        let fall = try (playback.reactions[target.id]?.last).unwrap("the resurrection played no reaction")
+        let rise = fall.start + death + BattlePlayback.resurrectionGhostSeconds
+        try require(fall.action == .death && abs(fall.end - rise) < 0.000_001 && fall.playback == death &&
+                    playback.duration >= rise, "the Angel did not die before it rose")
+        let ghost = fall.start + death + BattlePlayback.resurrectionGhostSeconds / 2
+        let lying = playback.pose(for: risen, elapsed: ghost, idleTime: ghost, fallen: false)
+        let last = CreatureAnimation.frame(angel.name, pose: CreaturePose(action: .death, time: death - 0.000_001))
+        try require(lying.action == .death && CreatureAnimation.frame(angel.name, pose: lying)?.index == last?.index &&
+                    playback.spawnOpacity(for: risen, elapsed: ghost) == 0.25, "the fallen Angel was not held as a ghost")
+        try require(playback.pose(for: risen, elapsed: rise + 0.01, idleTime: rise, fallen: false).action == .idle &&
+                    playback.spawnOpacity(for: risen, elapsed: rise + 0.01) == 1, "the Angel did not rise after the ghost")
     }
 
     @MainActor
