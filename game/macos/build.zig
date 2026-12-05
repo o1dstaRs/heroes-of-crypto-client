@@ -165,7 +165,7 @@ fn nativeCombat(b: *std.Build) []const u8 {
         after("            const back = engine.applyDamageElement(s, from_i, landed, 0, false, st.Element.FIRE);",
             \\            mac_strikes.recordMirrorHit(s, to.uid, from.uid, back, amount_before_mirror - from.amount_alive, from.isDead());
         ),
-        after("    const dealt = engine.applyDamageElement(s, to_i, burn, 0, false, st.Element.FIRE);",
+        after("    const dealt = engine.applyDamageFrom(s, to_i, burn, 0, false, st.Element.FIRE, from_i);",
             \\    if (dealt > 0) mac_strikes.recordSwordBurn(s, s.units[from_i].uid, to.uid);
         ),
         .{
