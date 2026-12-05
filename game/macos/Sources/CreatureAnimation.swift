@@ -217,6 +217,7 @@ private struct CreatureClip: Decodable {
     let browserIdleFraming: Bool?
     let browserDeathFraming: Bool?
     let browserHitFraming: Bool?
+    let browserWalkFraming: Bool?
     let idleWind: IdleWind?
 
     var cycle: TimeInterval {
@@ -636,7 +637,8 @@ enum CreatureAnimation {
     private static func registration(for creature: String, key: String, clip: CreatureClip, index: Int)
         -> (action: CreatureAction, foot: CGFloat, height: CGFloat, widthRatio: CGFloat, anchorX: CGFloat) {
         let action = CreatureAction(rawValue: key) ?? (key.hasPrefix("melee_attack") ? .meleeAttack : .attack)
-        let browserFraming = clip.browserIdleFraming == true || clip.browserDeathFraming == true || clip.browserHitFraming == true
+        let browserFraming = clip.browserIdleFraming == true || clip.browserDeathFraming == true ||
+            clip.browserHitFraming == true || clip.browserWalkFraming == true
         let geometry = browserFraming ? (height: CGFloat(1), foot: clip.footAnchor) :
             SpriteRegistration.geometry(creature, action: action, index: index, foot: clip.footAnchor)
         let registration = clip.registration.flatMap { $0.indices.contains(index) ? $0[index] : nil }
@@ -649,7 +651,6 @@ enum CreatureAnimation {
 // The web renderer registers the source canvases around the same standing sole row.
 // Wide attack art includes room for the lunge without shrinking the creature.
 private enum SpriteRegistration {
-    static let wolfWalkHeights: [CGFloat] = [376, 375, 369, 365, 365, 370, 372, 370, 369, 363]
     static let wolfHitScales: [CGFloat] = [1, 1, 1.115, 1.115, 1.115, 1.115, 1.115, 1, 1]
     static let wolfDeathScales: [CGFloat] = [1, 1, 1.115, 1.115, 1.115, 1.115, 1.115, 1.1]
 
@@ -657,9 +658,6 @@ private enum SpriteRegistration {
         if creature == "Wolf" {
             switch action {
             case .attack, .meleeAttack: return (1024.0 / 768, foot)
-            case .walk:
-                let height = (562.0 / 768) / (wolfWalkHeights[min(index, wolfWalkHeights.count - 1)] / 512)
-                return (height, (490 + (33 / (768 * height)) * 512) / 512)
             case .hit, .death:
                 let scales = action == .hit ? wolfHitScales : wolfDeathScales
                 let height = scales[min(index, scales.count - 1)]

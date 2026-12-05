@@ -1016,6 +1016,7 @@ export async function bundleAnimations(
                     browserIdleFraming: idleRegistration ? true : undefined,
                     browserDeathFraming: death ? true : undefined,
                     browserHitFraming: action === "hit" && reaction ? true : undefined,
+                    browserWalkFraming: action === "walk" && walk ? true : undefined,
                     registration,
                 };
                 continue;

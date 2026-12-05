@@ -597,13 +597,13 @@ export function boardAnimationReferences(
                     }
                 }
 
-                const verifyWalk = faction === "Chaos" || faction === "Life" || name === "Harpy" || name === "Mantis";
-                unit.startBoardWalkAnimation(1, verifyWalk ? 8 : undefined);
+                // Every live move passes its travel distance, which enables take-off and landing cels.
+                unit.startBoardWalkAnimation(1, 8);
                 const walk = unit.getAnimationAtlasPlayback("walk");
                 if (walk) {
                     clips.walk = capture(walk);
                     const standing = clips.idle?.standingPlacement;
-                    if (standing && verifyWalk) {
+                    if (standing) {
                         clips.walk.walkReference = captureWalkReference(unit, root, walk, standing);
                     }
                 }
