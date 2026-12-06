@@ -28,7 +28,7 @@ void main() {
  vec2 uv = aPosition * uOutputFrame.zw * uInputSize.zw;
  vBodyCoord = (uBodyMatrix * vec3(uv, 1.0)).xy;
 }`;
-const fragment = `
+export const UNICORN_WALK_HORN_FRAGMENT = `
 in vec2 vBodyCoord;
 out vec4 finalColor;
 uniform sampler2D uTexture;
@@ -50,10 +50,19 @@ void main() {
  vec2 uv = (uInputMatrix * vec3(p / 768.0, 1.0)).xy;
  finalColor = texture(uTexture, clamp(uv, uInputClamp.xy, uInputClamp.zw));
 }`;
+/** The horn filter's uniforms for a walk frame drawn at `bodyScale`, or undefined for a frame it leaves alone. */
+export function unicornWalkHornUniforms(frame: number, bodyScale: number) {
+    const points = UNICORN_WALK_HORNS[frame];
+    if (!points) return undefined;
+    return {
+        uHorn: [...points],
+        uStretch: UNICORN_IDLE_HORN_LENGTH / bodyScale / Math.hypot(points[2] - points[0], points[3] - points[1]),
+    };
+}
 class HornFilter extends Filter {
     public constructor(private readonly sprite: Sprite) {
         super({
-            glProgram: GlProgram.from({ vertex, fragment }),
+            glProgram: GlProgram.from({ vertex, fragment: UNICORN_WALK_HORN_FRAGMENT }),
             resolution: "inherit",
             antialias: "inherit",
             padding: 64,
@@ -68,10 +77,10 @@ class HornFilter extends Filter {
         });
     }
     public update(frame: number, bodyScale: number): void {
-        const points = UNICORN_WALK_HORNS[frame];
-        this.resources.horn.uniforms.uHorn.set(points);
-        this.resources.horn.uniforms.uStretch =
-            UNICORN_IDLE_HORN_LENGTH / bodyScale / Math.hypot(points[2] - points[0], points[3] - points[1]);
+        const uniforms = unicornWalkHornUniforms(frame, bodyScale);
+        if (!uniforms) return;
+        this.resources.horn.uniforms.uHorn.set(uniforms.uHorn);
+        this.resources.horn.uniforms.uStretch = uniforms.uStretch;
     }
     public override apply(...args: Parameters<Filter["apply"]>): void {
         const u = this.resources.horn.uniforms;

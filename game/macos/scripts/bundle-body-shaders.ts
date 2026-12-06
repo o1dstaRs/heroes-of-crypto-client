@@ -3,9 +3,11 @@ import { join } from "node:path";
 import sharp from "sharp";
 import { resolveAnimationsOutputLocation, resolveImagesLocation } from "../../core/src/assetLocations";
 import { animationAtlases } from "../../core/src/generated/animation_atlases";
+import { battlefieldStackFlag } from "../../core/src/scenes/battlefieldStackFlag";
 import {
     ANGEL_CALIBRATED_SHEETS,
     ARBALESTER_CEL_WIDTHS,
+    UNICORN_WIND_SPEED,
     VALKYRIE_HIT_ANCHOR_Y,
     VALKYRIE_MELEE_SHEET,
     VALKYRIE_MELEE_SHEETS,
@@ -102,6 +104,10 @@ for (const [key, file] of Object.entries(VALKYRIE_MELEE_SHEETS)) {
 }
 if (bundledClips.hit?.footAnchor !== VALKYRIE_HIT_ANCHOR_Y) {
     throw new Error("The Valkyrie's hit support must plant the soles about the hit framing's anchor");
+}
+
+if (UNICORN_WIND_SPEED !== battlefieldStackFlag.wave.speed) {
+    throw new Error("The Unicorn's wind must follow the battlefield flag's wave speed");
 }
 
 const ashMoth = animationAtlases["Ash Moth"].idle;

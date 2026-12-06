@@ -48,9 +48,15 @@ export const UNICORN_WALK_RGB_TRANSFERS = [
 const colours: ColorMatrixFilter[] = [];
 const applied = new WeakMap<Sprite, { x: number; y: number }>();
 
+/** Each walk pose's scale to the static figure's height, or 1 for a frame without one. */
+export function unicornWalkBodyScale(frame: number): number {
+    const height = UNICORN_WALK_HEIGHTS[frame];
+    return height ? UNICORN_CANONICAL_HEIGHT / height : 1;
+}
+
 export function syncUnicornLabWalk(sprite: Sprite, frameIndex: number, baseScaleWasReset = false): void {
     const height = UNICORN_WALK_HEIGHTS[frameIndex];
-    syncUnicornWalkHorn(sprite, frameIndex, height ? UNICORN_CANONICAL_HEIGHT / height : 1);
+    syncUnicornWalkHorn(sprite, frameIndex, unicornWalkBodyScale(frameIndex));
     const previous = applied.get(sprite);
     const next = height ? { x: UNICORN_CANONICAL_HEIGHT / height, y: UNICORN_CANONICAL_HEIGHT / height } : undefined;
     if (next || previous) {

@@ -16,7 +16,7 @@ void main() {
     vec2 uv = aPosition * uOutputFrame.zw * uInputSize.zw;
     vBodyCoord = (uBodyMatrix * vec3(uv, 1.0)).xy;
 }`;
-const fragment = /* glsl */ `
+export const UNICORN_IDLE_WIND_FRAGMENT = /* glsl */ `
 in vec2 vBodyCoord;
 out vec4 finalColor;
 uniform sampler2D uTexture;
@@ -35,7 +35,7 @@ void main() {
 class UnicornIdleFilter extends Filter {
     public constructor(private readonly sprite: Sprite) {
         super({
-            glProgram: GlProgram.from({ vertex, fragment }),
+            glProgram: GlProgram.from({ vertex, fragment: UNICORN_IDLE_WIND_FRAGMENT }),
             resolution: "inherit",
             antialias: "inherit",
             resources: {
@@ -56,6 +56,14 @@ class UnicornIdleFilter extends Filter {
         uniforms.uInputMatrix.copyFrom(uniforms.uBodyMatrix).invert();
         super.apply(...args);
     }
+}
+
+/** The hoof dust: one sprite of the 2 × 2 dust atlas, `width` × `height` on the 768 px canvas, anchored at a hoof. */
+export const UNICORN_DUST_PUFF = { width: 230, height: 110, anchorX: 0.8, anchorY: 0.85, groundY: 732, alpha: 0.9 };
+/** The dust frame `age` (0 to 1) of the way through a paw shows, and the hoof it rises from on the 768 px canvas. */
+export function unicornDustPuff(age: number): { frame: number; hoofX: number } {
+    // Match the actual authored hoof locations, including the instant backward pose change.
+    return { frame: Math.min(3, Math.floor(Math.max(0, age) * 4)), hoofX: age < 0.375 ? 600 : 330 };
 }
 
 const filters = new WeakMap<Sprite, UnicornIdleFilter>();
@@ -100,9 +108,9 @@ export function syncUnicornLabIdle(
         dust.eventMode = "none";
         for (const texture of frames) {
             const puff = new Sprite(texture);
-            puff.anchor.set(0.8, 0.85);
-            puff.width = 230;
-            puff.height = 110;
+            puff.anchor.set(UNICORN_DUST_PUFF.anchorX, UNICORN_DUST_PUFF.anchorY);
+            puff.width = UNICORN_DUST_PUFF.width;
+            puff.height = UNICORN_DUST_PUFF.height;
             puff.visible = false;
             dust.addChild(puff);
         }
@@ -119,14 +127,12 @@ export function syncUnicornLabIdle(
         dust.zIndex = sprite.zIndex + 0.001;
         const age = enabled ? unicornDustAge(elapsedMs) : -1;
         dust.visible = age >= 0;
-        const frame = Math.min(3, Math.floor(Math.max(0, age) * 4));
-        // Match the actual authored hoof locations, including the instant backward pose change.
-        const hoofX = age < 0.375 ? 600 : 330;
+        const { frame, hoofX } = unicornDustPuff(age);
         for (let i = 0; i < dust.children.length; i++) {
             const puff = dust.children[i];
             puff.visible = age >= 0 && i === frame;
-            puff.position.set(hoofX - sprite.anchor.x * 768, 732 - sprite.anchor.y * 768);
-            puff.alpha = 0.9;
+            puff.position.set(hoofX - sprite.anchor.x * 768, UNICORN_DUST_PUFF.groundY - sprite.anchor.y * 768);
+            puff.alpha = UNICORN_DUST_PUFF.alpha;
         }
     }
     if (!filter) return;

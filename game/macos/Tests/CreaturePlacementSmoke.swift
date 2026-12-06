@@ -531,12 +531,12 @@ private func checkBodyShaders() throws {
         ("Nightmare", .hit, nil, 2), ("Nightmare", .meleeAttack, nil, 2), ("Nightmare", .cast, nil, 3),
         ("Champion", .idle, nil, 4), ("Champion", .walk, nil, 3), ("Squire", .idle, nil, 5),
         ("White Tiger", .idle, nil, 4), ("Centaur", .idle, nil, 3), ("Cyclops", .idle, nil, 1), ("Nomad", .idle, nil, 3),
-        ("Wandering Mage", .idle, nil, 30),
+        ("Wandering Mage", .idle, nil, 30), ("Unicorn", .idle, nil, 0),
     ]
     // These change only where a small flame, plume, tail or cloth moves over the painted figure.
     let local: Set<String> = ["Hydra-walk", "Champion-idle", "Champion-walk", "Squire-idle", "White Tiger-idle",
                               "Centaur-idle", "Cyclops-idle", "Nomad-idle",
-                              "Wandering Mage-idle"]
+                              "Wandering Mage-idle", "Unicorn-idle"]
     for (creature, action, direction, frame) in cases {
         let source = try cel(creature, action, direction: direction, frame: frame)
         let early = try shaded(creature, source, at: 1), later = try shaded(creature, source, at: 3)
@@ -669,6 +669,21 @@ private func checkBodyShaders() throws {
     guard abs(CreatureAnimation.clipTime("Troll", pose: hurried) - 0.7) < 0.001,
           let midway = CreatureAnimation.frameProgress("Troll", pose: hurried, index: 4), abs(midway - 0.5) < 0.001 else {
         throw EngineError(message: "A hurried action's effects must keep to its clip's clock")
+    }
+    // The Unicorn raises dust at its pawing hoof 2.25 s into each 3 s idle, and none while it stands.
+    let pawing = try cel("Unicorn", .idle, frame: 0)
+    guard let dusty = BattleBodyShaders.image(pawing.image, creature: "Unicorn", key: "idle", frame: 0, time: 1,
+                                              idleTime: 2.3),
+          let still = BattleBodyShaders.image(pawing.image, creature: "Unicorn", key: "idle", frame: 0, time: 1,
+                                              idleTime: 2.0) else {
+        throw EngineError(message: "The Unicorn's idle must take the browser's wind")
+    }
+    let hoof = CGRect(x: 416, y: 638, width: 230, height: 110)
+    let raised = count(dusty, canvas: 768, region: hoof) { _, _, _, alpha in alpha > 40 }
+    let bare = count(still, canvas: 768, region: hoof) { _, _, _, alpha in alpha > 40 }
+    save(dusty, "Unicorn-idle-dust-shaded")
+    guard raised > bare + 400 else {
+        throw EngineError(message: "The Unicorn must raise dust at its pawing hoof (\(bare) → \(raised) pixels)")
     }
     // The Black Dragon exhales smoke for part of each breath and is painted between exhales.
     let dragon = try cel("Black Dragon", .idle, frame: 20)

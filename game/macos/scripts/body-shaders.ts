@@ -43,7 +43,14 @@ import { SCAVENGER_HIT_COLOR_GAINS, SCAVENGER_IDLE_COLOR_GAINS } from "../../cor
 import { SQUIRE_PLUME_FRAGMENT, squirePlumePhase } from "../../core/src/scenes/SquireIdlePlume";
 import { TROLL_ATTACK_PALETTE_FRAGMENT, trollAttackPaletteUniforms } from "../../core/src/scenes/TrollLabAttackVisuals";
 import { TROLL_CAST_MATCH_FRAGMENT, trollCastMatchUniforms } from "../../core/src/scenes/TrollLabCastMatch";
-import { UNICORN_WALK_RGB_TRANSFERS } from "../../core/src/scenes/UnicornLabWalkVisuals";
+import {
+    UNICORN_DUST_PUFF,
+    UNICORN_IDLE_WIND_FRAGMENT,
+    unicornDustPuff,
+} from "../../core/src/scenes/UnicornLabIdleVisuals";
+import { unicornDustAge } from "../../core/src/scenes/UnicornLabIdleMotion";
+import { UNICORN_WALK_RGB_TRANSFERS, unicornWalkBodyScale } from "../../core/src/scenes/UnicornLabWalkVisuals";
+import { UNICORN_WALK_HORN_FRAGMENT, unicornWalkHornUniforms } from "../../core/src/scenes/UnicornWalkHornVisuals";
 import {
     ARBALESTER_APPEARANCE_FRAGMENT,
     arbalesterAppearanceEnabled,
@@ -148,33 +155,36 @@ void main() {
 }`;
 
 /**
- * The Nightmare's cast breath. The browser draws two crossfading frames of a 2 × 2 smoke atlas as sprites over the
- * body, in its 768 px canvas (syncCastSmokeSprites); here they are composited over the burning body.
+ * Sprites the browser draws just over a body from a 2 × 2 atlas, composited over the cel: frame `uOverlayStage`
+ * crossfading into the next by its fraction, stretched over `uOverlayRect` (x, y, width, height) on the 768 px canvas.
+ * The Nightmare's cast breath (syncCastSmokeSprites) and the Unicorn's hoof dust (syncUnicornLabIdle) draw this way.
  */
-const NIGHTMARE_SMOKE_FRAGMENT = /* glsl */ `
+const OVERLAY_FRAGMENT = /* glsl */ `
 in vec2 vBodyCoord;
 out vec4 finalColor;
 uniform sampler2D uTexture;
-uniform sampler2D uSmoke;
+uniform sampler2D uOverlay;
 uniform mat3 uInputMatrix;
-uniform vec4 uSmokeRect;
-uniform float uSmokeStage;
-uniform float uSmokeAlpha;
-vec4 smokeFrame(float index, vec2 local) {
+uniform vec4 uOverlayRect;
+uniform float uOverlayStage;
+uniform float uOverlayAlpha;
+vec4 overlayFrame(float index, vec2 local) {
     vec2 cell = vec2(mod(index, 2.0), floor(index / 2.0));
-    vec2 inset = clamp(local, vec2(0.5 / 768.0), vec2(1.0 - 0.5 / 768.0));
+    vec2 inset = clamp(local, vec2(0.001), vec2(0.999));
     float inside = step(0.0, local.x) * step(0.0, local.y) * step(local.x, 1.0) * step(local.y, 1.0);
-    return texture(uSmoke, (cell + inset) * 0.5) * inside;
+    return texture(uOverlay, (cell + inset) * 0.5) * inside;
 }
 void main() {
     vec4 body = texture(uTexture, (uInputMatrix * vec3(vBodyCoord, 1.0)).xy);
-    vec2 local = (vBodyCoord * 768.0 - uSmokeRect.xy) / uSmokeRect.zw;
-    float first = floor(uSmokeStage), blend = uSmokeStage - first;
-    vec4 under = smokeFrame(min(3.0, first), local) * (1.0 - blend) * uSmokeAlpha;
-    vec4 over = smokeFrame(min(3.0, first + 1.0), local) * blend * uSmokeAlpha;
+    vec2 local = (vBodyCoord * 768.0 - uOverlayRect.xy) / uOverlayRect.zw;
+    float first = floor(uOverlayStage), blend = uOverlayStage - first;
+    vec4 under = overlayFrame(min(3.0, first), local) * (1.0 - blend) * uOverlayAlpha;
+    vec4 over = overlayFrame(min(3.0, first + 1.0), local) * blend * uOverlayAlpha;
     vec4 lower = under + body * (1.0 - under.a);
     finalColor = over + lower * (1.0 - over.a);
 }`;
+/** The browser's battlefield flag wave speed (battlefieldStackFlag.wave.speed), which the Unicorn's wind follows. */
+export const UNICORN_WIND_SPEED = 2.6;
 /** The Valkyrie's melee lab sheets as the Mac bundles them. Tile zero of each lends the idle blade. */
 export const VALKYRIE_MELEE_SHEETS = {
     melee_attack: "valkyrie_lab_current_melee_attack_atlas.webp",
@@ -245,11 +255,17 @@ export const bodyPrograms = {
     trollAttack: { fragment: TROLL_ATTACK_PALETTE_FRAGMENT },
     trollCast: { fragment: TROLL_CAST_MATCH_FRAGMENT },
     nightmareSmoke: {
-        fragment: NIGHTMARE_SMOKE_FRAGMENT,
+        fragment: OVERLAY_FRAGMENT,
         samplers: {
-            uSmoke: { file: "nightmare_lab_smoke_cast_atlas.webp", from: { animation: "nightmare_lab_smoke_cast" } },
+            uOverlay: { file: "nightmare_lab_smoke_cast_atlas.webp", from: { animation: "nightmare_lab_smoke_cast" } },
         },
     },
+    unicornWind: { fragment: UNICORN_IDLE_WIND_FRAGMENT },
+    unicornDust: {
+        fragment: OVERLAY_FRAGMENT,
+        samplers: { uOverlay: { file: "unicorn_lab_dust_atlas.webp", from: "images" } },
+    },
+    unicornHorn: { fragment: UNICORN_WALK_HORN_FRAGMENT },
     valkyrieHitPalette: { fragment: valkyrieReactionPaletteFragment("hit") },
     valkyrieDeathPalette: { fragment: valkyrieReactionPaletteFragment("death") },
     valkyrieHitSupport: { fragment: VALKYRIE_HIT_SUPPORT_FRAGMENT },
@@ -614,7 +630,35 @@ export const bodyCreatures: Record<string, Creature> = {
     Blacksmith: walkGrade(
         (frame) => BLACKSMITH_WALK_COLOR_TRANSFERS[frame] && transfer(BLACKSMITH_WALK_COLOR_TRANSFERS[frame]),
     ),
-    Unicorn: walkGrade((frame) => UNICORN_WALK_RGB_TRANSFERS[frame] && transfer(UNICORN_WALK_RGB_TRANSFERS[frame])),
+    // UnicornLabIdleVisuals: wind through the mane and tail at rest, and hoof dust while it paws. Each walk pose takes
+    // its UnicornLabWalkVisuals grade, and UnicornWalkHornVisuals restores the horn to the idle's length.
+    Unicorn: (key, frame, idle, now) => {
+        if (key === "idle") {
+            const wind: Pass = { program: "unicornWind", uniforms: { uPhase: -seconds(now) * UNICORN_WIND_SPEED } };
+            const age = unicornDustAge(idle);
+            if (age < 0) return wind;
+            const { frame: puff, hoofX } = unicornDustPuff(age);
+            const { width, height, anchorX, anchorY, groundY, alpha } = UNICORN_DUST_PUFF;
+            return {
+                program: "unicornDust",
+                uniforms: {
+                    uOverlayRect: [hoofX - anchorX * width, groundY - anchorY * height, width, height],
+                    uOverlayStage: puff,
+                    uOverlayAlpha: alpha,
+                },
+                before: [wind],
+            };
+        }
+        if (key !== "walk") return undefined;
+        const rgb = UNICORN_WALK_RGB_TRANSFERS[frame];
+        const grade: Pass | undefined = rgb && {
+            program: "colorMatrix",
+            uniforms: { uColorMatrix: [...transfer(rgb)] },
+        };
+        const horn = unicornWalkHornUniforms(frame, unicornWalkBodyScale(frame));
+        if (!horn) return grade;
+        return { program: "unicornHorn", uniforms: horn, before: grade ? [grade] : [], padding: 64 / 768 };
+    },
     Fairy: walkGrade(() => fairyLabWalkColorMatrix()),
     // BlackDragonBreathSmoke: the idle exhales a smoke plume from the mouth for part of each breath.
     "Black Dragon": (key, _frame, idle) => {
@@ -642,7 +686,11 @@ export const bodyCreatures: Record<string, Creature> = {
         const overflow = Math.max(0, -x, -y, x + width - 768, y + height - 768) / 768;
         return {
             program: "nightmareSmoke",
-            uniforms: { uSmokeRect: fire.uSmokeRect, uSmokeStage: fire.uSmokeStage, uSmokeAlpha: fire.uSmokeAlpha },
+            uniforms: {
+                uOverlayRect: fire.uSmokeRect,
+                uOverlayStage: fire.uSmokeStage,
+                uOverlayAlpha: fire.uSmokeAlpha,
+            },
             before: [body],
             padding: Math.min(1, overflow + 0.01),
         };
