@@ -50,6 +50,10 @@ import {
     arbalesterAppearanceUniforms,
 } from "../../core/src/scenes/ArbalesterAppearance";
 import {
+    NIGHTMARE_CAST_DURATIONS,
+    NIGHTMARE_CAST_PLAYBACK_SPEED,
+} from "../../core/src/scenes/NightmareLabCastCalibration";
+import {
     VALKYRIE_ATTACK_GEOMETRY_FRAGMENT,
     valkyrieAttackGeometryUniforms,
     valkyrieAttackPose,
@@ -137,6 +141,34 @@ void main() {
     finalColor = vec4(rgb, max(body.a, max(rgb.r, max(rgb.g, rgb.b))));
 }`;
 
+/**
+ * The Nightmare's cast breath. The browser draws two crossfading frames of a 2 × 2 smoke atlas as sprites over the
+ * body, in its 768 px canvas (syncCastSmokeSprites); here they are composited over the burning body.
+ */
+const NIGHTMARE_SMOKE_FRAGMENT = /* glsl */ `
+in vec2 vBodyCoord;
+out vec4 finalColor;
+uniform sampler2D uTexture;
+uniform sampler2D uSmoke;
+uniform mat3 uInputMatrix;
+uniform vec4 uSmokeRect;
+uniform float uSmokeStage;
+uniform float uSmokeAlpha;
+vec4 smokeFrame(float index, vec2 local) {
+    vec2 cell = vec2(mod(index, 2.0), floor(index / 2.0));
+    vec2 inset = clamp(local, vec2(0.5 / 768.0), vec2(1.0 - 0.5 / 768.0));
+    float inside = step(0.0, local.x) * step(0.0, local.y) * step(local.x, 1.0) * step(local.y, 1.0);
+    return texture(uSmoke, (cell + inset) * 0.5) * inside;
+}
+void main() {
+    vec4 body = texture(uTexture, (uInputMatrix * vec3(vBodyCoord, 1.0)).xy);
+    vec2 local = (vBodyCoord * 768.0 - uSmokeRect.xy) / uSmokeRect.zw;
+    float first = floor(uSmokeStage), blend = uSmokeStage - first;
+    vec4 under = smokeFrame(min(3.0, first), local) * (1.0 - blend) * uSmokeAlpha;
+    vec4 over = smokeFrame(min(3.0, first + 1.0), local) * blend * uSmokeAlpha;
+    vec4 lower = under + body * (1.0 - under.a);
+    finalColor = over + lower * (1.0 - over.a);
+}`;
 /** The Valkyrie's melee lab sheets as the Mac bundles them. Tile zero of each lends the idle blade. */
 export const VALKYRIE_MELEE_SHEETS = {
     melee_attack: "valkyrie_lab_current_melee_attack_atlas.webp",
@@ -206,6 +238,12 @@ export const bodyPrograms = {
     centaurMelee: { fragment: CENTAUR_MELEE_PALETTE_FRAGMENT },
     trollAttack: { fragment: TROLL_ATTACK_PALETTE_FRAGMENT },
     trollCast: { fragment: TROLL_CAST_MATCH_FRAGMENT },
+    nightmareSmoke: {
+        fragment: NIGHTMARE_SMOKE_FRAGMENT,
+        samplers: {
+            uSmoke: { file: "nightmare_lab_smoke_cast_atlas.webp", from: { animation: "nightmare_lab_smoke_cast" } },
+        },
+    },
     valkyrieHitPalette: { fragment: valkyrieReactionPaletteFragment("hit") },
     valkyrieDeathPalette: { fragment: valkyrieReactionPaletteFragment("death") },
     valkyrieHitSupport: { fragment: VALKYRIE_HIT_SUPPORT_FRAGMENT },
@@ -582,19 +620,27 @@ export const bodyCreatures: Record<string, Creature> = {
               }
             : undefined;
     },
-    // NightmareLabIdleWindVisuals: the fire and hide grade through hits, melee, casting and death. The Mac's own
-    // NightmareIdleAppearance already burns the rest pose and walk.
-    Nightmare: (key, frame, _idle, now) =>
-        isNightmareLabAction(key)
-            ? {
-                  program: "nightmareFire",
-                  uniforms: {
-                      ...nightmareFireUniforms(now % 3_600_000, 0, true, true, key, frame, false, 0),
-                      uAlpha: 1,
-                      uPoseFrame: [0, 0, 1, 1],
-                  },
-              }
-            : undefined,
+    // NightmareLabIdleWindVisuals: the fire and hide grade through hits, melee, casting and death, and the cast
+    // breathes its smoke. The Mac's own NightmareIdleAppearance already burns the rest pose and walk.
+    Nightmare: (key, frame, _idle, now, actionMs) => {
+        if (!isNightmareLabAction(key)) return undefined;
+        // The breath clock counts authored frame times; the Mac plays them at the browser's cast speed.
+        const cast = key === "cast";
+        const earlier = NIGHTMARE_CAST_DURATIONS.slice(0, frame).reduce<number>((sum, ms) => sum + ms, 0);
+        const frameAge = cast ? Math.max(0, actionMs - earlier / NIGHTMARE_CAST_PLAYBACK_SPEED) : 0;
+        const fire = nightmareFireUniforms(now % 3_600_000, 0, true, true, key, frame, cast, frameAge);
+        const body: Pass = { program: "nightmareFire", uniforms: { ...fire, uAlpha: 1, uPoseFrame: [0, 0, 1, 1] } };
+        if (fire.uSmokeAlpha <= 0) return body;
+        // The cloud drifts past the canvas, so the result widens to hold it.
+        const [x, y, width, height] = fire.uSmokeRect;
+        const overflow = Math.max(0, -x, -y, x + width - 768, y + height - 768) / 768;
+        return {
+            program: "nightmareSmoke",
+            uniforms: { uSmokeRect: fire.uSmokeRect, uSmokeStage: fire.uSmokeStage, uSmokeAlpha: fire.uSmokeAlpha },
+            before: [body],
+            padding: Math.min(1, overflow + 0.01),
+        };
+    },
     // HydraCrestFireVisuals and HydraIdleTailVisuals: the crest burns at rest and walking; the tail waves at rest.
     Hydra: (key, frame, _idle, now) => {
         if (key !== "idle" && key !== "walk") return undefined;

@@ -637,6 +637,25 @@ private func checkBodyShaders() throws {
     }
     save(dying.image, "Manticore-death-0-painted")
     save(opening, "Manticore-death-0-shaded")
+    // The Nightmare's cast breath drifts past its canvas mid-exhale, as the browser's smoke sprites do, and is gone
+    // before the exhale starts. Frame 5 begins 1,020 authored ms in, at the browser's 1.8× cast speed.
+    let breathing = try cel("Nightmare", .cast, frame: 5)
+    guard let breath = BattleBodyShaders.art(breathing.image, creature: "Nightmare", key: "cast", frame: 5, time: 1,
+                                             actionTime: 1.02 / 1.8 + 0.05), breath.padding > 0.2,
+          let inhale = BattleBodyShaders.art(try cel("Nightmare", .cast, frame: 1).image, creature: "Nightmare",
+                                             key: "cast", frame: 1, time: 1, actionTime: 0.06), inhale.padding == 0 else {
+        throw EngineError(message: "The Nightmare's cast must breathe its smoke past the canvas only mid-exhale")
+    }
+    let side = breath.image.width, margin = Int(CGFloat(side) * breath.padding / (1 + 2 * breath.padding)) - 2
+    let breathAlpha = pixels(breath.image, width: side, height: side)
+    let cloud = (0..<side).reduce(0) { total, y in
+        total + ((side - margin)..<side).filter { breathAlpha[(y * side + $0) * 4 + 3] > 16 }.count
+    }
+    save(breathing.image, "Nightmare-cast-5-painted")
+    save(breath.image, "Nightmare-cast-5-shaded")
+    guard cloud > side else {
+        throw EngineError(message: "The Nightmare's breath must reach past the canvas's edge (\(cloud) pixels)")
+    }
     // The Black Dragon exhales smoke for part of each breath and is painted between exhales.
     let dragon = try cel("Black Dragon", .idle, frame: 20)
     let exhale = try shaded("Black Dragon", dragon, at: 1.5), drift = try shaded("Black Dragon", dragon, at: 2.2)
