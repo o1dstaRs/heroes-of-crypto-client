@@ -6,6 +6,7 @@ import {
     ANGEL_CALIBRATED_SHEETS,
     ANGEL_CAST_FRAME_MS,
     type BodySampler,
+    WANDERING_MAGE_IDLE_SHEET,
     bodyCreatures,
     bodyPrograms,
     bodyShade,
@@ -65,6 +66,15 @@ if (
     castFrames.some((ms, i) => Math.abs(ms - ANGEL_CAST_FRAME_MS[i]) > 1e-6)
 ) {
     throw new Error("The Angel's blessing aura must follow the Lab cast's frame lengths");
+}
+
+const ashMoth = animationAtlases["Ash Moth"].idle;
+if (
+    ashMoth.frameCount !== WANDERING_MAGE_IDLE_SHEET.frames ||
+    ashMoth.layout?.cols !== WANDERING_MAGE_IDLE_SHEET.columns ||
+    ashMoth.layout?.rows !== WANDERING_MAGE_IDLE_SHEET.rows
+) {
+    throw new Error("The Wandering Mage's fire must address the idle sheet's grid");
 }
 
 // A NaN would reach GL as an undefined colour.

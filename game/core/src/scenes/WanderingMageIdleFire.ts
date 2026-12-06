@@ -22,7 +22,7 @@ void main() {
     vec2 uv = aPosition * uOutputFrame.zw * uInputSize.zw;
     vBodyCoord = (uBodyMatrix * vec3(uv, 1.0)).xy;
 }`;
-const fragment = /* glsl */ `
+export const WANDERING_MAGE_IDLE_FIRE_FRAGMENT = /* glsl */ `
 in vec2 vBodyCoord;
 out vec4 finalColor;
 uniform sampler2D uAtlas;
@@ -46,13 +46,31 @@ void main() {
     finalColor = mix(body,fire,flame)*uTintAlpha;
 }`;
 
+/**
+ * The body frame's and the faster flame frame's places in the idle atlas, as normalized x, y, width and height from
+ * `frameRect`, with each frame's palm on its 768 px canvas.
+ */
+export function wanderingMageIdleFireUniforms(
+    body: number,
+    elapsedMs: number,
+    frameRect: (index: number) => readonly number[],
+): { uBodyRect: number[]; uFireRect: number[]; uBodyPalm: number[]; uFirePalm: number[] } {
+    const fire = wanderingMageFireFrame(elapsedMs);
+    return {
+        uBodyRect: [...frameRect(body)],
+        uFireRect: [...frameRect(fire)],
+        uBodyPalm: [...WANDERING_MAGE_IDLE_PALMS[body]],
+        uFirePalm: [...WANDERING_MAGE_IDLE_PALMS[fire]],
+    };
+}
+
 class MageIdleFireFilter extends Filter {
     public constructor(
         private readonly sprite: Sprite,
         frames: readonly Texture[],
     ) {
         super({
-            glProgram: GlProgram.from({ vertex, fragment }),
+            glProgram: GlProgram.from({ vertex, fragment: WANDERING_MAGE_IDLE_FIRE_FRAGMENT }),
             resolution: "inherit",
             antialias: "inherit",
             resources: {
@@ -70,20 +88,17 @@ class MageIdleFireFilter extends Filter {
     }
     public update(body: number, elapsedMs: number, frames: readonly Texture[]): void {
         const u = this.resources.mage.uniforms;
-        for (const [part, index] of [
-            ["Body", body],
-            ["Fire", wanderingMageFireFrame(elapsedMs)],
-        ] as const) {
+        const uniforms = wanderingMageIdleFireUniforms(body, elapsedMs, (index) => {
             const texture = frames[index];
             const { x, y, width, height } = texture.frame;
-            u[`u${part}Rect`].set([
+            return [
                 x / texture.source.width,
                 y / texture.source.height,
                 width / texture.source.width,
                 height / texture.source.height,
-            ]);
-            u[`u${part}Palm`].set(WANDERING_MAGE_IDLE_PALMS[index]);
-        }
+            ];
+        });
+        for (const [name, value] of Object.entries(uniforms)) u[name as keyof typeof uniforms].set(value);
         this.resources.uAtlas = frames[0].source;
     }
     public override apply(...args: Parameters<Filter["apply"]>): void {

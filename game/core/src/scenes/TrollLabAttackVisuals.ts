@@ -66,7 +66,7 @@ function curveGlsl(material: Material): string {
     const source = (i: number) => (i === 0 ? "vec3(0.0)" : i === 8 ? "vec3(255.0)" : `u${material}${i - 1}`);
     return `${indices.map((i) => `uniform vec3 u${material}${i};`).join("\n")}\nvec3 grade_${material}(vec3 rgb) {\n return ${Array.from({ length: 8 }, (_, i) => `vec3(${ys[i + 1].map((v, c) => (v - ys[i][c]).toFixed(3)).join(",")}) * clamp((rgb - ${source(i)}) / max(vec3(0.001), ${source(i + 1)} - ${source(i)}), 0.0, 1.0)`).join(" +\n ")};\n}`;
 }
-const fragment = /* glsl */ `
+export const TROLL_ATTACK_PALETTE_FRAGMENT = /* glsl */ `
 in vec2 vTextureCoord;
 out vec4 finalColor;
 uniform sampler2D uTexture;
@@ -78,11 +78,23 @@ void main() {
     vec3 corrected = mix(grade_skin(rgb), grade_leather(rgb), warm);
     finalColor = vec4(clamp(corrected / 255.0, 0.0, 1.0) * pixel.a, pixel.a);
 }`;
+/** Each material's source curve points for a middle attack frame, or undefined where the frame keeps its palette. */
+export function trollAttackPaletteUniforms(
+    state: string | undefined,
+    frame: number,
+): Record<string, number[]> | undefined {
+    const source = paletteFor(state, frame);
+    if (!source) return undefined;
+    return Object.fromEntries(
+        materials.flatMap((material) => indices.map((i) => [`u${material}${i}`, source[material].map((c) => c[i])])),
+    );
+}
+
 class TrollAttackPaletteFilter extends Filter {
     private poseKey = "";
     public constructor() {
         super({
-            glProgram: GlProgram.from({ vertex, fragment }),
+            glProgram: GlProgram.from({ vertex, fragment: TROLL_ATTACK_PALETTE_FRAGMENT }),
             resolution: "inherit",
             antialias: "inherit",
             padding: 0,
@@ -99,10 +111,8 @@ class TrollAttackPaletteFilter extends Filter {
         const key = `${state}:${frame}`;
         if (this.poseKey === key) return;
         this.poseKey = key;
-        const source = paletteFor(state, frame)!;
-        for (const material of materials)
-            for (const i of indices)
-                this.resources.palette.uniforms[`u${material}${i}`].set(source[material].map((c) => c[i]));
+        for (const [name, value] of Object.entries(trollAttackPaletteUniforms(state, frame) ?? {}))
+            this.resources.palette.uniforms[name].set(value);
     }
 }
 const filters = new WeakMap<Sprite, TrollAttackPaletteFilter>();

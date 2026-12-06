@@ -116,6 +116,7 @@ import {
     THUNDERBIRD_LAB_FLIGHT_ANCHOR_X,
     THUNDERBIRD_LAB_FLIGHT_CANVAS_SCALE,
 } from "../../core/src/scenes/ThunderbirdLabFlight";
+import { trollAttackBodyScale } from "../../core/src/scenes/TrollLabAttackVisuals";
 import { TROLL_LAB_WALK_SCALE_X, TROLL_LAB_WALK_SCALE_Y } from "../../core/src/scenes/TrollLabWalkVisuals";
 import { WOLF_REACTION_METAL_HIGHLIGHT_SLOPES, WOLF_REACTION_PALETTE } from "../../core/src/scenes/WolfReactionPalette";
 import { WOLF_REACTION_FRAGMENT, wolfReactionPoseIndex } from "../../core/src/scenes/WolfReactionVisuals";
@@ -987,6 +988,14 @@ export async function bundleAnimations(
                           !authoredRegistration.some(hasRegistration)
                         ? board.frames.map(() => canvasRegistration)
                         : authoredRegistration;
+                // TrollLabAttackVisuals grows each redrawn middle melee pose about the ground anchor, so the whole
+                // body keeps the idle's size.
+                if (creature === "Troll") {
+                    registration.forEach((pose, frame) => {
+                        const scale = trollAttackBodyScale(action, frame);
+                        if (scale !== 1) registration[frame] = { ...pose, x: pose.x * scale, y: pose.y * scale };
+                    });
+                }
                 const walkShader =
                     (action === "walk" ? walkShaders[creature] : undefined) ?? actionShader(creature, action);
                 let frameSources = board.frames;

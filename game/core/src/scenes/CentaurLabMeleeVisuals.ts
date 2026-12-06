@@ -44,7 +44,7 @@ function curveGlsl(material: Material): string {
     const source = (i: number) => (i === 0 ? "vec3(0.0)" : i === 8 ? "vec3(255.0)" : `u${material}${i - 1}`);
     return `${indices.map((i) => `uniform vec3 u${material}${i};`).join("\n")}\nvec3 grade_${material}(vec3 rgb) {\n return ${Array.from({ length: 8 }, (_, i) => `vec3(${ys[i + 1].map((v, c) => (v - ys[i][c]).toFixed(1)).join(",")}) * clamp((rgb - ${source(i)}) / (${source(i + 1)} - ${source(i)}), 0.0, 1.0)`).join(" +\n ")};\n}`;
 }
-const fragment = /* glsl */ `
+export const CENTAUR_MELEE_PALETTE_FRAGMENT = /* glsl */ `
 in vec2 vTextureCoord;
 in vec2 vBodyCoord;
 out vec4 finalColor;
@@ -62,11 +62,23 @@ void main() {
     finalColor = vec4(clamp(corrected / 255.0, 0.0, 1.0) * pixel.a, pixel.a);
 }`;
 
+/** Each material's source curve points for an attack frame, or undefined where the frame keeps its own palette. */
+export function centaurMeleePaletteUniforms(
+    state: string | undefined,
+    frame: number,
+): Record<string, number[]> | undefined {
+    const source = paletteFor(state, frame);
+    if (!source) return undefined;
+    return Object.fromEntries(
+        materials.flatMap((material) => indices.map((i) => [`u${material}${i}`, source[material].map((c) => c[i])])),
+    );
+}
+
 class CentaurMeleePaletteFilter extends Filter {
     private poseKey = "";
     public constructor(private readonly sprite: Sprite) {
         super({
-            glProgram: GlProgram.from({ vertex, fragment }),
+            glProgram: GlProgram.from({ vertex, fragment: CENTAUR_MELEE_PALETTE_FRAGMENT }),
             resolution: "inherit",
             antialias: "inherit",
             padding: 0,
@@ -86,10 +98,8 @@ class CentaurMeleePaletteFilter extends Filter {
         const key = `${state}:${frame}`;
         if (this.poseKey === key) return;
         this.poseKey = key;
-        const source = paletteFor(state, frame)!;
-        for (const material of materials)
-            for (const i of indices)
-                this.resources.palette.uniforms[`u${material}${i}`].set(source[material].map((c) => c[i]));
+        for (const [name, value] of Object.entries(centaurMeleePaletteUniforms(state, frame) ?? {}))
+            this.resources.palette.uniforms[name].set(value);
     }
     public override apply(...args: Parameters<Filter["apply"]>): void {
         args[0].calculateSpriteMatrix(this.resources.palette.uniforms.uBodyMatrix, this.sprite);

@@ -199,8 +199,9 @@ enum BattleBodyShaders {
             let (x, y, w, h) = (bodyRect[0], bodyRect[1], bodyRect[2], bodyRect[3])
             let canvasToCel: [GLfloat] = [1 / w, 0, 0, 0, 1 / h, 0, -x / w, -y / h, 1]
             let defaults: [String: [GLfloat]] = [
-                "uBodyRect": bodyRect,
-                "uPadding": [GLfloat(padding)],
+                "hocCelRect": bodyRect,
+                "hocPadding": [GLfloat(padding)],
+                "uBodyMatrix": [w, 0, 0, 0, h, 0, x, y, 1],
                 "uInputMatrix": canvasToCel,
                 "uTextureMatrix": canvasToCel,
                 "uInputClamp": [0, 0, 1, 1],
@@ -246,15 +247,16 @@ enum BattleBodyShaders {
             guard let source = sources[name] else { return nil }
             let vertex = """
                 #version 150
-                uniform vec4 uBodyRect;
-                uniform float uPadding;
+                // Named apart from the browser filters' own uniforms, which share the program.
+                uniform vec4 hocCelRect;
+                uniform float hocPadding;
                 out vec2 vBodyCoord; out vec2 vTextureCoord; out vec2 vUV; out vec4 vColor;
                 void main() {
                     vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
                     // The framebuffer's first row becomes the image's top row, where texture coordinates start.
-                    vec2 cel = (0.5 + 0.5 * p) * (1.0 + 2.0 * uPadding) - uPadding;
+                    vec2 cel = (0.5 + 0.5 * p) * (1.0 + 2.0 * hocPadding) - hocPadding;
                     vTextureCoord = cel; vUV = cel; vColor = vec4(1.0);
-                    vBodyCoord = uBodyRect.xy + cel * uBodyRect.zw;
+                    vBodyCoord = hocCelRect.xy + cel * hocCelRect.zw;
                     gl_Position = vec4(p, 0.0, 1.0);
                 }
                 """

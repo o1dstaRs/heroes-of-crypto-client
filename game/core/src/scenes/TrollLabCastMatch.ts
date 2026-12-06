@@ -33,7 +33,7 @@ void main() {
     gl_Position = vec4(p,0.0,1.0);
     vTextureCoord = aPosition * uOutputFrame.zw * uInputSize.zw;
 }`;
-const fragment = /* glsl */ `
+export const TROLL_CAST_MATCH_FRAGMENT = /* glsl */ `
 in vec2 vTextureCoord;
 out vec4 finalColor;
 uniform sampler2D uTexture;
@@ -65,10 +65,26 @@ void main() {
     color = mix(color,rgb*uClothGain+uClothOffset,cloth);
     finalColor = vec4(clamp(color/255.0,0.0,1.0)*pixel.a,pixel.a);
 }`;
+/** A cast frame's registration fit and material grades, or undefined for the idle endpoints. */
+export function trollCastMatchUniforms(frame: number): Record<string, number[]> | undefined {
+    const data = trollCastCalibration("cast", frame);
+    if (!data) return undefined;
+    return {
+        uFitX: [...data.matrix[0]],
+        uFitY: [...data.matrix[1]],
+        uSkinGain: [...data.skin.gain],
+        uSkinOffset: [...data.skin.offset],
+        uLeatherGain: [...data.leather.gain],
+        uLeatherOffset: [...data.leather.offset],
+        uClothGain: [...data.cloth.gain],
+        uClothOffset: [...data.cloth.offset],
+    };
+}
+
 class TrollCastMatchFilter extends Filter {
     public constructor(private readonly sprite: Sprite) {
         super({
-            glProgram: GlProgram.from({ vertex, fragment }),
+            glProgram: GlProgram.from({ vertex, fragment: TROLL_CAST_MATCH_FRAGMENT }),
             resolution: "inherit",
             antialias: "inherit",
             padding: 8,
@@ -93,18 +109,8 @@ class TrollCastMatchFilter extends Filter {
         });
     }
     public update(frame: number): void {
-        const data = trollCastCalibration("cast", frame)!;
         const u = this.resources.calibration.uniforms;
-        u.uFitX.set(data.matrix[0]);
-        u.uFitY.set(data.matrix[1]);
-        for (const [material, label] of [
-            ["skin", "Skin"],
-            ["leather", "Leather"],
-            ["cloth", "Cloth"],
-        ] as const) {
-            u[`u${label}Gain`].set(data[material].gain);
-            u[`u${label}Offset`].set(data[material].offset);
-        }
+        for (const [name, value] of Object.entries(trollCastMatchUniforms(frame) ?? {})) u[name].set(value);
     }
     public override apply(...args: Parameters<Filter["apply"]>): void {
         const u = this.resources.calibration.uniforms;

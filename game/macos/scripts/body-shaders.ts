@@ -14,6 +14,10 @@ import { BLACK_DRAGON_SMOKE_FRAGMENT, blackDragonSmokeTiming } from "../../core/
 import { BLACKSMITH_WALK_COLOR_TRANSFERS } from "../../core/src/scenes/BlacksmithWalkColorFilter";
 import { centaurIdleWindMotion } from "../../core/src/scenes/CentaurLabIdleWind";
 import { CENTAUR_IDLE_WIND_FRAGMENT } from "../../core/src/scenes/CentaurLabIdleWindVisuals";
+import {
+    CENTAUR_MELEE_PALETTE_FRAGMENT,
+    centaurMeleePaletteUniforms,
+} from "../../core/src/scenes/CentaurLabMeleeVisuals";
 import { CENTAUR_LAB_WALK_COLOR_MATRIX } from "../../core/src/scenes/CentaurLabWalkVisuals";
 import { CHAMPION_PLUME_FRAGMENT, championPlumeUniforms } from "../../core/src/scenes/ChampionLabPlume";
 import { cyclopsClothMotion } from "../../core/src/scenes/CyclopsIdleCloth";
@@ -37,7 +41,13 @@ import {
 } from "../../core/src/scenes/NightmareLabIdleWindVisuals";
 import { SCAVENGER_HIT_COLOR_GAINS, SCAVENGER_IDLE_COLOR_GAINS } from "../../core/src/scenes/ScavengerIdleColorFilter";
 import { SQUIRE_PLUME_FRAGMENT, squirePlumePhase } from "../../core/src/scenes/SquireIdlePlume";
+import { TROLL_ATTACK_PALETTE_FRAGMENT, trollAttackPaletteUniforms } from "../../core/src/scenes/TrollLabAttackVisuals";
+import { TROLL_CAST_MATCH_FRAGMENT, trollCastMatchUniforms } from "../../core/src/scenes/TrollLabCastMatch";
 import { UNICORN_WALK_RGB_TRANSFERS } from "../../core/src/scenes/UnicornLabWalkVisuals";
+import {
+    WANDERING_MAGE_IDLE_FIRE_FRAGMENT,
+    wanderingMageIdleFireUniforms,
+} from "../../core/src/scenes/WanderingMageIdleFire";
 import { WHITE_TIGER_TAIL_FRAGMENT, whiteTigerTailPhase } from "../../core/src/scenes/WhiteTigerIdleTailVisuals";
 import { WHITE_TIGER_WALK_RGB_TRANSFER } from "../../core/src/scenes/WhiteTigerLabWalkVisuals";
 
@@ -102,6 +112,14 @@ void main() {
     finalColor = vec4(rgb, max(body.a, max(rgb.r, max(rgb.g, rgb.b))));
 }`;
 
+/** The Wandering Mage's idle sheet as the Mac bundles it: 120 frames of the browser's Ash Moth idle in a 12 × 10 grid. */
+export const WANDERING_MAGE_IDLE_SHEET = {
+    file: "ash_moth_idle_atlas_quarter.webp",
+    columns: 12,
+    rows: 10,
+    frames: 120,
+};
+
 export const bodyPrograms = {
     angelPalette: { fragment: ANGEL_ACTION_PALETTE_FRAGMENT },
     angelSwordGlow: { fragment: ANGEL_SWORD_GLOW_FRAGMENT },
@@ -131,6 +149,14 @@ export const bodyPrograms = {
     cyclopsCloth: { fragment: CYCLOPS_IDLE_CLOTH_FRAGMENT },
     nomadWind: { fragment: NOMAD_IDLE_FRAGMENT },
     gargantuanWalk: { fragment: GARGANTUAN_WALK_PALETTE_FRAGMENT },
+    centaurMelee: { fragment: CENTAUR_MELEE_PALETTE_FRAGMENT },
+    trollAttack: { fragment: TROLL_ATTACK_PALETTE_FRAGMENT },
+    trollCast: { fragment: TROLL_CAST_MATCH_FRAGMENT },
+    // The flame comes from a faster-running frame of the idle's own sheet.
+    wanderingMageFire: {
+        fragment: WANDERING_MAGE_IDLE_FIRE_FRAGMENT,
+        samplers: { uAtlas: { file: WANDERING_MAGE_IDLE_SHEET.file, from: "atlases" } },
+    },
     squirePlume: { fragment: SQUIRE_PLUME_FRAGMENT },
     championPlume: {
         fragment: CHAMPION_PLUME_FRAGMENT,
@@ -362,11 +388,22 @@ export const bodyCreatures: Record<string, Creature> = {
         key === "idle"
             ? { program: "whiteTigerTail", uniforms: { uPhase: whiteTigerTailPhase(now) } }
             : walkGrade(() => transfer(WHITE_TIGER_WALK_RGB_TRANSFER))(key, frame, 0, now, 0),
-    // CentaurLabIdleWindVisuals: wind through the hair and tail at rest; the walk takes its red correction.
-    Centaur: (key, frame, idle, now) =>
-        key === "idle"
-            ? { program: "centaurWind", uniforms: { uMotion: centaurIdleWindMotion(idle) } }
-            : walkGrade(() => CENTAUR_LAB_WALK_COLOR_MATRIX)(key, frame, idle, now, 0),
+    // CentaurLabIdleWindVisuals: wind through the hair and tail at rest; the walk takes its red correction, and
+    // CentaurLabMeleeVisuals matches each redrawn melee and ranged pose's horse, skin and cloth to the idle.
+    Centaur: (key, frame, idle, now) => {
+        if (key === "idle") return { program: "centaurWind", uniforms: { uMotion: centaurIdleWindMotion(idle) } };
+        const palette = centaurMeleePaletteUniforms(key, frame);
+        if (palette) return { program: "centaurMelee", uniforms: palette };
+        return walkGrade(() => CENTAUR_LAB_WALK_COLOR_MATRIX)(key, frame, idle, now, 0);
+    },
+    // TrollLabAttackVisuals and TrollLabCastMatch: the redrawn melee poses take the idle's skin and leather, and the
+    // cast poses are registered onto the idle and graded.
+    Troll: (key, frame) => {
+        const attack = trollAttackPaletteUniforms(key, frame);
+        if (attack) return { program: "trollAttack", uniforms: attack };
+        const cast = key === "cast" ? trollCastMatchUniforms(frame) : undefined;
+        return cast && { program: "trollCast", uniforms: cast };
+    },
     // CyclopsIdleClothVisuals: the loincloth sways from each pose's belt to its hem.
     Cyclops: (key, frame, _idle, now) =>
         key === "idle" ? { program: "cyclopsCloth", uniforms: { uMotion: cyclopsClothMotion(now, frame) } } : undefined,
@@ -388,6 +425,21 @@ export const bodyCreatures: Record<string, Creature> = {
         }
         const eye = manticoreLabAttackEye(key, frame);
         return eye && { program: "manticore", uniforms: manticoreIdleUniforms(now % 3_600_000, 1, false, eye) };
+    },
+    // WanderingMageIdleFire: the palm's flame runs on its own faster clock over the breathing body.
+    "Wandering Mage": (key, frame, _idle, now) => {
+        const { columns, rows, frames } = WANDERING_MAGE_IDLE_SHEET;
+        if (key !== "idle" || frame < 0 || frame >= frames) return undefined;
+        const rect = (index: number) => [
+            (index % columns) / columns,
+            Math.floor(index / columns) / rows,
+            1 / columns,
+            1 / rows,
+        ];
+        return {
+            program: "wanderingMageFire",
+            uniforms: { ...wanderingMageIdleFireUniforms(frame, now % 3_600_000, rect), uTintAlpha: [1, 1, 1, 1] },
+        };
     },
     // Walk grades that match each redrawn walking sheet to the battlefield figure.
     Blacksmith: walkGrade(
