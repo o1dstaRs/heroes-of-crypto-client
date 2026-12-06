@@ -83,13 +83,8 @@ writeFileSync(
         swordBurn: FIREFORGED_SWORD_BURN_MS,
         fireShieldDelay: FIRE_SHIELD_REFLECTION_DELAY_MS / 1000,
         fireShieldBurn: FIRE_BURN_MAX_SECONDS,
-        // CombatVisuals and the screen shake age by 1/240 s on each 60 Hz simulation tick, so one of their seconds
-        // lasts four real ones. The Mac schedules the blast, its chain and the shake in real seconds.
-        lastFuse: {
-            blast: LAST_FUSE_LIFE_S.blast * 4,
-            hit: LAST_FUSE_LIFE_S.hit * 4,
-            chain: LAST_FUSE_CHAIN_DELAY_S * 4,
-        },
+        // Seconds of the browser's effect clock, as fireShieldBurn and fireWallAfterburn: BrowserEffectClock converts.
+        lastFuse: { ...LAST_FUSE_LIFE_S, chain: LAST_FUSE_CHAIN_DELAY_S },
         piercingSpearImpact: PIERCING_SPEAR_IMPACT_MS,
         ringLife: FIRE_RING_LIFE_MS,
         meteorLife: METEOR_FALL_MS + METEOR_IMPACT_MS,

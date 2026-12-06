@@ -64,6 +64,9 @@ import { NATIVE_MESH_PROGRAMS } from "./native-mesh-programs";
 registerMeshPrograms(NATIVE_MESH_PROGRAMS);
 
 type Point = { x: number; y: number };
+// CombatVisuals ages its effects by 1/240 s on each 60 Hz simulation tick, so they run at a quarter of real time.
+// Casts arrive in real milliseconds; their delays and ages convert with this rate.
+const EFFECT_SECONDS_PER_SECOND = 1 / 4;
 type Cast = {
     kind: string;
     start: number;
@@ -386,7 +389,7 @@ function begin(cast: Cast): Promise<void> | void {
                     pixiFireGlow,
                     contacts.get(`${cell.x},${cell.y}`)!.center,
                     size,
-                    cast.flying ? (cast.moveDuration ?? delaySec) : delaySec,
+                    (cast.flying ? (cast.moveDuration ?? delaySec) : delaySec) * EFFECT_SECONDS_PER_SECOND,
                     cast.flying ?? false,
                     direction,
                 ),
@@ -406,8 +409,8 @@ function begin(cast: Cast): Promise<void> | void {
                 afterburn = {
                     actor: cast.actor,
                     glow,
-                    delay: first,
-                    duration: last - first + FIRE_WALL_AFTERBURN_SEC,
+                    delay: first * EFFECT_SECONDS_PER_SECOND,
+                    duration: (last - first) * EFFECT_SECONDS_PER_SECOND + FIRE_WALL_AFTERBURN_SEC,
                     size,
                     debt: 0,
                     emitted: 0,
@@ -465,9 +468,9 @@ function render(frameTime: number, actors: Record<number, Point> = {}) {
     const stoneDelta = stoneClock === undefined ? 0 : Math.max(0, frameTime - stoneClock) / 1000;
     stoneFracture.update(stoneDelta / 4);
     stoneClock = stoneFracture.activeCount ? frameTime : undefined;
-    // CombatVisuals ages the blast by 1/240 s on each 60 Hz simulation tick: a quarter of real time. Idle gaps
-    // between effects must not age a new one.
-    lastFuse.update(fuseClock === undefined ? 0 : Math.max(0, frameTime - fuseClock) / 4000);
+    // Idle gaps between effects must not age a new blast.
+    const fuseDelta = fuseClock === undefined ? 0 : Math.max(0, frameTime - fuseClock) / 1000;
+    lastFuse.update(fuseDelta * EFFECT_SECONDS_PER_SECOND);
     fuseClock = lastFuse.active ? frameTime : undefined;
     chakramWounds = chakramWounds.filter((hit) => {
         // The browser advances these drops by 1/240 s on each 60 Hz simulation tick.
@@ -488,7 +491,7 @@ function render(frameTime: number, actors: Record<number, Point> = {}) {
     wall.update(wallDelta, walls, wallSize, (cell) => (cell as Wall).world);
     wallStarted = undefined;
     fireBurns = fireBurns.filter(({ layer, start, particles: sparks, afterburn }) => {
-        const elapsed = (frameTime - start) / 1000;
+        const elapsed = ((frameTime - start) / 1000) * EFFECT_SECONDS_PER_SECOND;
         let active = false;
         if (afterburn) {
             const age = elapsed - afterburn.delay;
@@ -499,7 +502,8 @@ function render(frameTime: number, actors: Record<number, Point> = {}) {
                 const progress = age / afterburn.duration;
                 afterburn.glow.position.set(center.x, center.y + afterburn.size * 0.15);
                 afterburn.glow.alpha = ABLAZE_GLOW_ALPHA * (1 - progress) * (0.8 + 0.2 * Math.sin(age * 23));
-                afterburn.debt += Math.min(dt, 0.1) * ABLAZE_EMBERS_PER_SECOND * (1 - progress * 0.7);
+                const effectDelta = Math.min(dt, 0.1) * EFFECT_SECONDS_PER_SECOND;
+                afterburn.debt += effectDelta * ABLAZE_EMBERS_PER_SECOND * (1 - progress * 0.7);
                 while (afterburn.debt >= 1) {
                     afterburn.debt -= 1;
                     const ember = fireAfterburnParticle(pixiFireGlow, center, afterburn.size, ++afterburn.emitted);

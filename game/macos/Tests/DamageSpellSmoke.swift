@@ -488,9 +488,10 @@ extension SkirmishSmoke {
                 fx.clear();
                 await fx.begin({kind: 'Fire Shield', start: 100, size: 44, to});
                 const shield = when => fx.render(when).layers.find(layer => layer.depth >= 5000)?.commands;
+                // The burn ages on the browser's quarter-speed effect clock: its 1.42 s last 5.7 real ones.
                 if (shield(99)?.length || !shield(125)?.includes(0xfff0c0) ||
-                    !shield(650)?.includes(0x4a423c) || shield(1600)?.length)
-                    return 'Fire Shield lost its flash, smoke, foreground or expiry';
+                    !shield(1500)?.includes(0x4a423c) || !shield(2500)?.length || shield(5900)?.length)
+                    return 'Fire Shield lost its flash, smoke, foreground, effect clock or expiry';
                 fx.clear();
                 const fuseCast = (kind, start, at) => fx.begin({kind, start, size: 44, from: to, to: at, cellWidth: 44, cellHeight: 31});
                 await fuseCast('Last Fuse', 100, to);

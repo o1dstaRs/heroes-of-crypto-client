@@ -19,6 +19,14 @@ enum BattleDamageSpell: String, CaseIterable {
     var throwsProjectile: Bool { self == .fireStrike || self == .fireball }
 }
 
+/// The browser's CombatVisuals ages its burns, clouds and blasts by 1/240 s on each 60 Hz simulation tick, so one of
+/// their seconds lasts four real ones. The Mac schedules playback in real seconds.
+enum BrowserEffectClock {
+    static let effectSecondsPerSecond = 0.25
+
+    static func real(_ effectSeconds: TimeInterval) -> TimeInterval { effectSeconds / effectSecondsPerSecond }
+}
+
 struct BattleDamageSpellRules: Decodable {
     struct Flight: Decodable {
         let min: Double
@@ -46,7 +54,7 @@ struct BattleDamageSpellRules: Decodable {
         let cuts: [String: Cut]
     }
 
-    /// Real seconds: the browser's own values run on its quarter-speed effect clock.
+    /// Seconds of the browser's effect clock.
     struct LastFuse: Decodable {
         let blast: TimeInterval
         let hit: TimeInterval
@@ -154,9 +162,10 @@ struct BattleDamageCast {
 /// The browser's poison tick: a rising green cloud at the creature's feet, with its green count, after the command.
 struct BattlePoisonCloud {
     static let particles = 14
+    /// Seconds of the browser's effect clock.
     static let life: TimeInterval = 0.95
     /// The last puff can start 0.18 s late and live 1.25 lives.
-    static let duration: TimeInterval = 0.18 + life * 1.25
+    static let duration = BrowserEffectClock.real(0.18 + life * 1.25)
 
     let stack: Stack
     let position: CGPoint
@@ -197,7 +206,7 @@ struct BattleFireTraversal {
     let arrival: TimeInterval
     var rapidCharge: BattleRapidCharge? = nil
 
-    var ends: TimeInterval { arrival + (BattleDamageSpellRules.bundled?.fireWallAfterburn ?? 1.15) + 0.95 }
+    var ends: TimeInterval { arrival + BrowserEffectClock.real((BattleDamageSpellRules.bundled?.fireWallAfterburn ?? 1.15) + 0.95) }
     var speed: Double {
         guard arrival > start else { return 0 }
         let length = zip(path, path.dropFirst()).reduce(0.0) { sum, segment in
@@ -224,16 +233,16 @@ struct BattleFireShieldImpact {
     let facing: CGFloat
     let start: TimeInterval
 
-    var ends: TimeInterval { start + (BattleDamageSpellRules.bundled?.fireShieldBurn ?? 1.424) }
+    var ends: TimeInterval { start + BrowserEffectClock.real(BattleDamageSpellRules.bundled?.fireShieldBurn ?? 1.424) }
 }
 
 /// The browser's Last Fuse blast. The fused stack's body bursts into fire, smoke and flesh at its killing contact, and
 /// a smaller burst, thrown away from the blast, lands on each creature it damages.
 struct BattleFuseBlast {
     /// A stack the blast kills explodes this much later.
-    static var chainDelay: TimeInterval { BattleDamageSpellRules.bundled?.lastFuse?.chain ?? 0.72 }
-    /// Sandbox.renderPyreExplosion shakes the board 11 px for 0.4 s of the browser's quarter-speed effect clock.
-    static let shake = (magnitude: CGFloat(11), duration: TimeInterval(1.6))
+    static var chainDelay: TimeInterval { BrowserEffectClock.real(BattleDamageSpellRules.bundled?.lastFuse?.chain ?? 0.18) }
+    /// Sandbox.renderPyreExplosion shakes the board 11 px for 0.4 s; the shake counts down on the effect clock too.
+    static let shake = (magnitude: CGFloat(11), duration: BrowserEffectClock.real(0.4))
 
     /// Positions are logical board points: the exploding stack's, and the struck creature's for a hit.
     let origin: CGPoint
@@ -243,7 +252,7 @@ struct BattleFuseBlast {
 
     var ends: TimeInterval {
         let life = BattleDamageSpellRules.bundled?.lastFuse
-        return start + (victim == nil ? life?.blast ?? 5.8 : life?.hit ?? 3.8)
+        return start + BrowserEffectClock.real(victim == nil ? life?.blast ?? 1.45 : life?.hit ?? 0.95)
     }
 }
 
@@ -277,7 +286,7 @@ struct BattleFireBreathBurn {
     let facing: CGFloat
     let start: TimeInterval
 
-    var ends: TimeInterval { start + (BattleDamageSpellRules.bundled?.fireShieldBurn ?? 1.424) }
+    var ends: TimeInterval { start + BrowserEffectClock.real(BattleDamageSpellRules.bundled?.fireShieldBurn ?? 1.424) }
 }
 
 struct BattleChainLightning {

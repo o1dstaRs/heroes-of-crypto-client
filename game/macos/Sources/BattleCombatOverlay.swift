@@ -223,9 +223,10 @@ struct BattleCombatOverlay {
     ]
 
     /// The browser's spawnPoisonCloud: fourteen additive, tinted puffs billow up from the creature's feet, swelling
-    /// as they rise 44 world pixels and fading over about a second.
-    private func drawPoisonCloud(_ cloud: BattlePoisonCloud, age: TimeInterval, in canvas: GraphicsContext) {
-        guard age >= 0, age < BattlePoisonCloud.duration else { return }
+    /// as they rise 44 world pixels and fading over about a second of its effect clock.
+    private func drawPoisonCloud(_ cloud: BattlePoisonCloud, age realAge: TimeInterval, in canvas: GraphicsContext) {
+        guard realAge >= 0, realAge < BattlePoisonCloud.duration else { return }
+        let age = realAge * BrowserEffectClock.effectSecondsPerSecond
         let ground = projection.point(x: cloud.position.x, y: cloud.position.y)
         let world = resultScale
         let cell = projection.screenCellWidth / max(0.001, projection.worldPointScale)
