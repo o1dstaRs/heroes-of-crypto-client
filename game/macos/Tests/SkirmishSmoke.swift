@@ -84,6 +84,7 @@ struct SkirmishSmoke {
         try checkGargantuanSplash(setup, resources: resources)
         try checkHydraForecast(setup, resources: resources)
         try checkBattlefieldOptics()
+        try checkEffectMeshes()
         try checkBreathForecast(setup, resources: resources)
         try checkFleshShieldForecast(setup, resources: resources)
         try checkFireforgedForecast(setup, resources: resources)
@@ -2789,6 +2790,25 @@ struct SkirmishSmoke {
                     let y = body.ground.y + height * (pin.y / canvas.height - frame.foot)
                     try require(hypot(flight.point.x - x, flight.point.y - y) < 0.25,
                                 "\(name)'s projectile failed to line up with its \(direction ?? "straight") release cel")
+                    if name == "Tsar Cannon" {
+                        let pin = try CreatureAnimation.engineGasTransform(for: stack, action: .attack, direction: direction,
+                            at: position, facing: facing, projection: projection).unwrap("missing the cannon's muzzle gas pin")
+                        let bore = CGPoint(x: pin.gas.pivotX, y: pin.gas.pivotY).applying(pin.transform)
+                        let front = CGPoint(x: 1, y: pin.gas.pivotY).applying(pin.transform)
+                        try require(pin.gas.kind == 0 && hypot(bore.x - flight.point.x, bore.y - flight.point.y) < 0.25 &&
+                                    (front.x - bore.x) * facing > 0,
+                                    "the cannon's muzzle gas must start at its \(direction ?? "straight") bore and billow ahead")
+                        let hitPose = CreaturePose(action: .hit, time: 0.000_001)
+                        let hitFrame = try CreatureAnimation.frame(name, pose: hitPose).unwrap("missing the cannon's hit cel")
+                        let hitSize = body.canvasSize(for: hitFrame)
+                        let hull = CGPoint(x: body.ground.x + facing * hitSize.width * (543.0 / 1024 - hitFrame.anchorX),
+                                           y: body.ground.y + hitSize.height * (547.0 / 1024 - hitFrame.foot))
+                        let sparks = try CreatureAnimation.engineGasTransform(for: stack, action: .hit, direction: nil,
+                            at: position, facing: facing, projection: projection).unwrap("missing the cannon's hit sparks pin")
+                        let center = CGPoint(x: sparks.gas.pivotX, y: sparks.gas.pivotY).applying(sparks.transform)
+                        try require(sparks.gas.kind == 1 && hypot(center.x - hull.x, center.y - hull.y) < 0.25,
+                                    "the cannon's hit sparks must burst from the web's hull point")
+                    }
                     if let length {
                         let drawn = try flight.length.unwrap("missing \(name)'s authored projectile size")
                         try require(abs(drawn - length * width / canvas.width) < 0.25,
@@ -3371,6 +3391,11 @@ struct SkirmishSmoke {
         let pierce = try piercing.actions.first(where: { $0.moment.kind == .shot }).unwrap("missing the piercing flight")
         let flight = try pierce.shotFlight.unwrap("missing the cannon release")
         let burst = try (pierce.projectile?.impact).unwrap("missing the cannon contact artwork")
+        let muzzle = try piercing.cannonGases.first.unwrap("the cannon's shot raised no muzzle gas")
+        try require(piercing.cannonGases.count == 1 && muzzle.stack == cannonID && muzzle.action == .attack &&
+                    muzzle.direction == pierce.direction && muzzle.start == flight.lowerBound &&
+                    abs(muzzle.end - muzzle.start - 0.99) < 0.000_001,
+                    "the cannon's muzzle gas must rise once as the ball leaves the bore and live the web's 0.99 s")
         let contacts = pierce.piercingImpactContacts
         try require(contacts.map(\.target) == enemyIDs && contacts[0].progress < contacts[1].progress,
                     "the cannon must play one contact effect per struck unit in flight order")
@@ -3380,6 +3405,28 @@ struct SkirmishSmoke {
                         "the cannon contact effect and hit reaction must start when the ball reaches that unit")
             try require(piercing.duration >= time + burst.duration, "the cannon contact effect was cut off")
         }
+
+        // An Elf's volley lands on a cannon that survives it: each hit reaction raises the web's sparks on the hull.
+        let duel = try setup.makeBattle(map: .normal, stacks: [
+            SandboxStack(creature: cannon.id, team: .player, amount: cannon.amount * 4, x: 3, y: 8),
+            SandboxStack(creature: elf.id, team: .opponent, amount: elf.amount, x: 14, y: 8),
+        ], automated: [], resources: resources)
+        try require(duel.ready(), "could not start the cannon hit fixture")
+        var aiming = try duel.view()
+        for _ in 0..<6 where aiming.activeStack?.name != elf.name {
+            try require(duel.perform(.endTurn), "could not reach the Elf")
+            aiming = try duel.view()
+        }
+        let hull = try aiming.stacks.first { $0.name == cannon.name }.unwrap("missing the struck cannon")
+        let volley = try aiming.attackOptions.first { $0.target == hull.id }?.angles.first.unwrap("the Elf could not aim")
+        try require(volley.map { duel.attack(hull.id, from: $0) } == true, "the Elf's volley at the cannon was refused")
+        let struck = try duel.view()
+        let sparks = BattlePlayback(moments: struck.moments, previous: aiming, next: struck)
+        let hits = (sparks.reactions[hull.id] ?? []).filter { $0.action == .hit }
+        try require(struck.stacks.contains { $0.id == hull.id } && !hits.isEmpty &&
+                    sparks.cannonGases.map(\.start) == hits.map(\.start) && sparks.cannonGases.allSatisfy {
+                        $0.stack == hull.id && $0.action == .hit && abs($0.end - $0.start - 0.62) < 0.000_001
+                    }, "each hit on a standing cannon must raise the web's sparks for 0.62 s as its hit reaction begins")
 
         let (doubleShot, screened) = try start(elf)
         let elfID = try screened.active.unwrap("missing the inspecting Elf")

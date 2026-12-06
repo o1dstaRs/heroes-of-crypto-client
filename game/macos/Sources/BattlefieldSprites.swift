@@ -155,7 +155,8 @@ struct BattlefieldSprites<Ground: View>: View {
         let woundExpiry = playback.chakramWounds.map(\.ends).max().map { playback.started.addingTimeInterval($0) }
         let spearExpiry = playback.piercingSpearImpacts.map(\.ends).max().map { playback.started.addingTimeInterval($0) }
         let floorExpiry = (playback.actions.compactMap { $0.stoneFracture?.ends } + playback.whirlpools.map(\.ends) +
-                           playback.resurrections.map(\.ends) + playback.poisonClouds.map(\.ends)).max()
+                           playback.resurrections.map(\.ends) + playback.poisonClouds.map(\.ends) +
+                           playback.cannonGases.map(\.end)).max()
             .map { playback.started.addingTimeInterval($0) }
         let effectExpiry = max(detachedExpiry, lightningExpiry ?? .distantPast, brutalityExpiry,
                                woundExpiry ?? .distantPast, spearExpiry ?? .distantPast, floorExpiry ?? .distantPast)
@@ -722,6 +723,9 @@ struct BattlefieldSprites<Ground: View>: View {
                 BattleDragonFireBreath.frame(pose: pose, body: sprite, board: presentation, facing: facing,
                                              cell: projection.spriteCellSize)?.draw(in: body)
             }
+            if stack.name == "Tsar Cannon", !frozen, !reduceMotion {
+                drawCannonGases(for: stack, at: position, facing: facing, elapsed: elapsed, in: body)
+            }
         } else if let portrait = art {
             let width = size * CGFloat(portrait.width) / CGFloat(portrait.height) * presentation.widthScale
             highlight = drawImage(portrait, at: ground, width: width, height: size, anchorX: 0.5, foot: 0.93,
@@ -765,6 +769,21 @@ struct BattlefieldSprites<Ground: View>: View {
             if let stun { spellRenderer.draw(stun.stars, in: context) }
         }
         return aimTint == nil && context.opacity > 0 ? flag : nil
+    }
+
+    /// The browser lays each burst just above the cannon's body: the shot's smoke over it, the hit's sparks added.
+    private func drawCannonGases(for stack: Stack, at position: CGPoint, facing: CGFloat, elapsed: TimeInterval,
+                                 in context: GraphicsContext) {
+        for gas in playback.cannonGases where gas.stack == stack.id && gas.start <= elapsed && elapsed < gas.end {
+            guard let pin = CreatureAnimation.engineGasTransform(for: stack, action: gas.action, direction: gas.direction,
+                                                                 at: position, facing: facing, projection: projection)
+            else { continue }
+            var layer = context
+            if pin.gas.kind > 0.5 { layer.blendMode = .plusLighter }
+            BattleEffectMeshes.draw(program: BattleCannonGas.program, tint: 0xFFFFFF,
+                                    uniforms: ArraySlice(gas.uniforms(at: elapsed, kind: pin.gas.kind)), stride: 4,
+                                    vertices: ArraySlice(BattleCannonGas.quad), transform: pin.transform, in: layer)
+        }
     }
 
     private func shieldPose(position: CGPoint, board: CreatureBoardPresentation, facing: CGFloat,

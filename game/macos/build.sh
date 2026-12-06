@@ -116,8 +116,8 @@ if [[ "${1:-}" == "--test" ]]; then
         Sources/BattlefieldValkyrieAura.swift Tests/ValkyrieAuraSmoke.swift \
         Sources/BattleSmokeClouds.swift Tests/SmokeVolumeSmoke.swift Sources/BattleVineEffects.swift Tests/VineThrowSmoke.swift \
         Sources/BattleGravechain.swift Tests/GravechainSmoke.swift \
-        Sources/BattlefieldOptics.swift Tests/OpticsSmoke.swift \
-        Sources/BattleDamageSpell.swift Sources/BattleStatusEffects.swift Sources/BattleChakram.swift Sources/SandboxKeyboardShortcuts.swift \
+        Sources/BattlefieldOptics.swift Tests/OpticsSmoke.swift Tests/EffectMeshSmoke.swift \
+        Sources/BattleDamageSpell.swift Sources/BattleCannonGas.swift Sources/BattleStatusEffects.swift Sources/BattleChakram.swift Sources/SandboxKeyboardShortcuts.swift \
         Sources/CreatureAnimation.swift Sources/BattleDragonFireBreath.swift Sources/BattleProjectile.swift Sources/FairyIdleAppearance.swift Sources/BattleMageIdleAppearance.swift \
         Sources/ElfIdleAppearance.swift Sources/NightmareIdleAppearance.swift Sources/GoblinKnightIdleAppearance.swift \
         Sources/LeprechaunAppearance.swift \

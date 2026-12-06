@@ -84,6 +84,21 @@ struct CreatureBoardPresentation {
     }
 }
 
+/// The Tsar Cannon's engine burst on one of its 1024 px mechanical cels: muzzle gas at the shot cel (kind 0) or
+/// sparks at a hit (kind 1). Position and size are fractions of the cel's canvas, the pivot a fraction of the burst.
+struct CreatureEngineGas: Decodable {
+    let kind: Float
+    let frame: Int
+    let x: CGFloat
+    let y: CGFloat
+    let angle: CGFloat
+    let width: CGFloat
+    let height: CGFloat
+    let pivotX: CGFloat
+    let pivotY: CGFloat
+    let life: TimeInterval
+}
+
 private struct CreatureClip: Decodable {
     struct Walk: Decodable {
         struct LandingFrame: Decodable { let index: Int; let holdMs: Double }
@@ -211,6 +226,7 @@ private struct CreatureClip: Decodable {
     let impactFrame: Int?
     let releaseFrame: Int?
     let projectileRelease: ProjectileRelease?
+    let engineGas: CreatureEngineGas?
     let pages: [Page]?
     let frameSources: [Source]?
     let registration: [Registration]?
@@ -474,6 +490,30 @@ enum CreatureAnimation {
         let weaponWidth = stack.name == "Zena" && key == "attack" ? size.width / frame.widthRatio : size.width
         let height = stack.name == "Gargantuan" ? pin.length.map { size.height * pin.aspect * $0 } : nil
         return (point, pin.length.map { weaponWidth * $0 }, height)
+    }
+
+    static func engineGas(for creature: String, action: CreatureAction, direction: String?) -> CreatureEngineGas? {
+        clipKey(for: creature, action: action, direction: direction).flatMap { clips[creature]?[$0]?.engineGas }
+    }
+
+    /// Where the browser draws a Tsar Cannon engine burst: the transform takes the burst's unit square (x right, y down)
+    /// through its pivot, rotation and size on the cel it pins to, then through that cel's drawing transform.
+    static func engineGasTransform(for stack: Stack, action: CreatureAction, direction: String?, at position: CGPoint,
+                                   facing: CGFloat, projection: BattlefieldProjection)
+        -> (gas: CreatureEngineGas, transform: CGAffineTransform)? {
+        guard let key = clipKey(for: stack.name, action: action, direction: direction), let clip = clips[stack.name]?[key],
+              let gas = clip.engineGas, (0..<clip.frameCount).contains(gas.frame) else { return nil }
+        let frame = registration(for: stack.name, key: key, clip: clip, index: gas.frame)
+        let body = boardPresentation(stack, position: position, projection: projection, facing: facing)
+        let size = body.canvasSize(aspect: 1, heightScale: frame.height, widthRatio: frame.widthRatio)
+        let cel = CGAffineTransform(a: facing * size.width, b: 0, c: 0, d: size.height,
+                                    tx: body.ground.x - facing * size.width * frame.anchorX,
+                                    ty: body.ground.y - size.height * frame.foot)
+        let burst = CGAffineTransform(translationX: -gas.pivotX, y: -gas.pivotY)
+            .concatenating(CGAffineTransform(scaleX: gas.width, y: gas.height))
+            .concatenating(CGAffineTransform(rotationAngle: gas.angle))
+            .concatenating(CGAffineTransform(translationX: gas.x, y: gas.y))
+        return (gas, burst.concatenating(cel))
     }
 
     static func projectileImpactHeight(for creature: String) -> CGFloat {

@@ -130,7 +130,19 @@ import {
     CANNON_FLIGHT_CANVAS_SCALE,
     CANNON_MUZZLE_DIAMETER_PX,
 } from "../../core/src/scenes/TsarCannonImpact";
-import { CANNON_SHOT_RELEASE_FRAME, cannonShotOrigin } from "../../core/src/scenes/TsarCannonReactions";
+import {
+    CANNON_GAS_LIFE_S,
+    CANNON_GAS_PIVOT,
+    CANNON_GAS_SIZE,
+    cannonGasPlacement,
+    type CannonGasKind,
+} from "../../core/src/scenes/TsarCannonGas";
+import {
+    CANNON_SHOT_RELEASE_FRAME,
+    cannonAttackPose,
+    cannonShotOrigin,
+    isCannonAttack,
+} from "../../core/src/scenes/TsarCannonReactions";
 import {
     GARGANTUAN_ROCK,
     ORC_AXE_RELEASE_ORIGINS,
@@ -244,6 +256,32 @@ function projectileRelease(creature: string, action: string, meta?: IAtlasAnimat
             y: origin.y / height,
             aspect: width / height,
             length: typeof length === "number" ? length / width : undefined,
+        },
+    };
+}
+
+// The browser pins a muzzle-gas burst to the bore at the shot cel and a spark burst to the hull at a hit. Both cels
+// are the 1024 px mechanical canvas: the 768 px cannon with a 128 px margin, which the browser adds as its pad.
+// Positions and sizes are fractions of that canvas; the pivot is a fraction of the burst.
+function cannonEngineGas(creature: string, action: string) {
+    if (creature !== "Tsar Cannon") return {};
+    const kind: CannonGasKind | undefined = action === "hit" ? "hit" : isCannonAttack(action) ? "shot" : undefined;
+    if (!kind) return {};
+    const frame = kind === "shot" ? CANNON_SHOT_RELEASE_FRAME : 0;
+    const [canvas, margin] = cannonAttackPose("attack", frame);
+    const { origin, angle } = cannonGasPlacement(kind, action, frame);
+    return {
+        engineGas: {
+            kind: kind === "hit" ? 1 : 0,
+            frame,
+            x: (origin.x + margin) / canvas,
+            y: (origin.y + margin) / canvas,
+            angle,
+            width: CANNON_GAS_SIZE.width / canvas,
+            height: CANNON_GAS_SIZE.height / canvas,
+            pivotX: CANNON_GAS_PIVOT[kind].x / CANNON_GAS_SIZE.width,
+            pivotY: CANNON_GAS_PIVOT[kind].y / CANNON_GAS_SIZE.height,
+            life: CANNON_GAS_LIFE_S[kind],
         },
     };
 }
@@ -1013,6 +1051,7 @@ export async function bundleAnimations(
                     impactFrame: sourceMeta?.impactFrameIndex,
                     releaseFrame: sourceMeta?.releaseFrameIndex,
                     ...projectileRelease(creature, action, sourceMeta),
+                    ...cannonEngineGas(creature, action),
                     browserIdleFraming: idleRegistration ? true : undefined,
                     browserDeathFraming: death ? true : undefined,
                     browserHitFraming: action === "hit" && reaction ? true : undefined,
@@ -1099,6 +1138,7 @@ export async function bundleAnimations(
                 impactFrame: typeof meta.impactFrameIndex === "number" ? meta.impactFrameIndex : undefined,
                 releaseFrame: typeof meta.releaseFrameIndex === "number" ? meta.releaseFrameIndex : undefined,
                 ...projectileRelease(creature, action, meta),
+                ...cannonEngineGas(creature, action),
                 registration: registration.some(hasRegistration) ? registration : undefined,
                 pages: pages?.map(({ imageKey, firstFrame, frameCount, cols, rows }) => ({
                     resource: `${imageKey}.webp`,

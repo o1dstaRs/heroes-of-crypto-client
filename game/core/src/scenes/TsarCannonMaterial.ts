@@ -1,6 +1,6 @@
 import { Filter, GlProgram, Matrix, Sprite } from "pixi.js";
 import { CANNON_WAKE_SCALE } from "./TsarCannonImpact";
-import { CANNON_GAS_GLSL } from "./TsarCannonEngineVfx";
+import { CANNON_GAS_GLSL } from "./TsarCannonGas";
 
 const vertex = `
 in vec2 aPosition;out vec2 vInputUv;out vec2 vBodyUv;

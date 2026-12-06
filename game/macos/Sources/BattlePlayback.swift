@@ -216,6 +216,7 @@ struct BattlePlayback {
     let whirlpools: [BattleWhirlpoolCast]
     let resurrections: [BattleResurrection]
     let poisonClouds: [BattlePoisonCloud]
+    let cannonGases: [BattleCannonGas]
     let reactions: [Int: [Reaction]]
     let fallen: [Stack]
     let idleResumes: [Int: Date]
@@ -1221,6 +1222,25 @@ struct BattlePlayback {
         piercingSpearImpacts = spearImpacts
         whirlpools = whirlpoolCasts
         reactions = changes.mapValues { $0.sorted { $0.start < $1.start } }
+        // As the browser's syncCannonEngineVfx: muzzle gas when the shot cel fires, sparks when a hit reaction begins.
+        var gases = [BattleCannonGas]()
+        for (id, stack) in before where stack.name == "Tsar Cannon" {
+            var bursts = phases.compactMap { phase -> (action: CreatureAction, direction: String?, start: TimeInterval)? in
+                guard phase.moment.actor == id, phase.pose == .attack, phase.shotFlight != nil, let release = phase.release
+                else { return nil }
+                return (.attack, phase.direction, release)
+            }
+            let cannonReactions = reactions[id] ?? []
+            bursts += cannonReactions.filter { $0.action == .hit }.map { (.hit, nil, $0.start) }
+            let death = cannonReactions.first { $0.action == .death }?.start ?? .infinity
+            for (serial, burst) in bursts.sorted(by: { $0.start < $1.start }).enumerated() where burst.start < death {
+                guard let life = CreatureAnimation.engineGas(for: stack.name, action: burst.action,
+                                                             direction: burst.direction)?.life else { continue }
+                gases.append(.init(stack: id, action: burst.action, direction: burst.direction, start: burst.start,
+                                   end: min(burst.start + life, death), seed: Float(serial + 1) * 1.618))
+            }
+        }
+        cannonGases = gases
         contacts = hitTimes
         statusContacts = statusTimes
         shieldApplications = shieldApplicationTimes
