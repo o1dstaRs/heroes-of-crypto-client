@@ -1,4 +1,4 @@
-import type { Container as PixiContainer } from "pixi.js";
+import type { Container as PixiContainer, Texture as PixiTexture } from "pixi.js";
 
 import { animationAtlases } from "../../core/src/generated/animation_atlases";
 import { images } from "../../core/src/generated/image_imports";
@@ -26,6 +26,7 @@ import { fireWallCrossingSchedule } from "../../core/src/scenes/sandbox/fireWall
 import { drawHelpingHandLink, helpingHandLinkPhase } from "../../core/src/scenes/sandbox/HelpingHandLinks";
 import { CyclopsStoneFracture } from "../../core/src/scenes/sandbox/CyclopsStoneFracture";
 import { createIceFragments, drawIceFragments, iceShatterSeed } from "../../core/src/scenes/sandbox/IceShatter";
+import { LastFuseVfx } from "../../core/src/scenes/sandbox/LastFuseVfx";
 import { PiercingSpearImpacts } from "../../core/src/scenes/sandbox/PiercingSpearImpact";
 import {
     RESURRECTION_LIGHT_FRAGMENT,
@@ -172,6 +173,19 @@ const attach = (node: PixiContainer, depth: number) => {
     node.zIndex = depth;
     world.addChild(node as unknown as Container);
 };
+// The Last Fuse blast lies on the browser's squashed board (cell height over width), and its flying flesh and plumes
+// stay upright with the inverse stretch, as CombatVisuals.attachEffect reports it.
+const fuseBoard = new Container();
+let fuseSquash = 1;
+let fuseClock: number | undefined;
+const lastFuse = new LastFuseVfx(
+    (container) => {
+        fuseBoard.addChild(container as unknown as Container);
+        return Math.max(0.75, Math.min(2.5, 1 / fuseSquash));
+    },
+    () => fireGlowTexture as unknown as PixiTexture,
+);
+attach(fuseBoard as unknown as PixiContainer, 4555);
 let time = 0;
 let lastFrame: number | undefined;
 let ambient: SpellAtmosphereSample[] = [];
@@ -313,6 +327,14 @@ function begin(cast: Cast): Promise<void> | void {
             attach(layer as unknown as PixiContainer, 5525);
             fireBurns.push({ layer, start: cast.start, particles: sparks });
         }
+        if ((kind === "Last Fuse" || kind === "Last Fuse Hit") && to) {
+            fuseSquash = cast.cellWidth && cast.cellHeight ? cast.cellHeight / cast.cellWidth : 1;
+            fuseBoard.scale.y = fuseSquash;
+            const board = ({ x, y }: Point) => ({ x, y: y / fuseSquash });
+            if (!lastFuse.active) fuseClock = cast.start;
+            if (kind === "Last Fuse") lastFuse.spawn(board(to), size);
+            else if (from) lastFuse.hit(board(to), board(from), size, 0, () => {});
+        }
         if (kind === "Piercing Spear Impact" && from && to) {
             piercingSpearImpacts.spawn(to, { x: to.x - from.x, y: to.y - from.y }, size, cast.start);
         }
@@ -443,6 +465,10 @@ function render(frameTime: number, actors: Record<number, Point> = {}) {
     const stoneDelta = stoneClock === undefined ? 0 : Math.max(0, frameTime - stoneClock) / 1000;
     stoneFracture.update(stoneDelta / 4);
     stoneClock = stoneFracture.activeCount ? frameTime : undefined;
+    // CombatVisuals ages the blast by 1/240 s on each 60 Hz simulation tick: a quarter of real time. Idle gaps
+    // between effects must not age a new one.
+    lastFuse.update(fuseClock === undefined ? 0 : Math.max(0, frameTime - fuseClock) / 4000);
+    fuseClock = lastFuse.active ? frameTime : undefined;
     chakramWounds = chakramWounds.filter((hit) => {
         // The browser advances these drops by 1/240 s on each 60 Hz simulation tick.
         const steps = Math.floor(((frameTime - hit.start) * 60) / 1000);
@@ -667,6 +693,8 @@ Object.assign(globalThis, {
             piercingSpearImpacts.clear();
             stoneFracture.clear();
             stoneClock = undefined;
+            lastFuse.clear();
+            fuseClock = undefined;
             whirlpools.clear();
             whirlpoolStart = undefined;
             for (const burst of resurrections) for (const layer of burst.layers) layer.destroy({ children: true });

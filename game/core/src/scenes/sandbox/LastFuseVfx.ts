@@ -42,6 +42,8 @@ interface Burst {
 }
 
 const TAU = Math.PI * 2;
+/** Seconds each burst lives once its delay has passed: the stack's own blast, and the hit on each neighbour. */
+export const LAST_FUSE_LIFE_S = { blast: 1.45, hit: 0.95 } as const;
 const BLOOD = [0x650a13, 0x981425, 0xc82e38];
 const FLESH = [0x8e1c2a, 0xb13740, 0x751b29];
 const FIRE = [0xff4914, 0xff8d25, 0xffcb70];
@@ -227,7 +229,7 @@ export class LastFuseVfx {
             sparks: makeFragments(impact ? 10 : 25, 51),
             plumes,
             age: -Math.max(0, delaySec),
-            life: impact ? 0.95 : 1.45,
+            life: impact ? LAST_FUSE_LIFE_S.hit : LAST_FUSE_LIFE_S.blast,
             size,
             stretch,
             impact,

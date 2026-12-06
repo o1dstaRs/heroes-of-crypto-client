@@ -8,6 +8,8 @@ import { SLASH_DROP_LIFE } from "../../core/src/scenes/sandbox/BloodImpactVfx";
 import { BRUTALITY_ANATOMY } from "../../core/src/scenes/sandbox/brutality_anatomy";
 import { FIRE_SHIELD_REFLECTION_DELAY_MS } from "../../core/src/scenes/sandbox/fireShieldCasters";
 import { ICE_FRACTURE_SECONDS, ICE_SHATTER_SECONDS } from "../../core/src/scenes/sandbox/IceShatter";
+import { LAST_FUSE_CHAIN_DELAY_S } from "../../core/src/scenes/sandbox/LastFuseDeaths";
+import { LAST_FUSE_LIFE_S } from "../../core/src/scenes/sandbox/LastFuseVfx";
 import { PIERCING_SPEAR_IMPACT_MS } from "../../core/src/scenes/sandbox/PiercingSpearImpact";
 import { FIRE_BURN_MAX_SECONDS, FIRE_WALL_AFTERBURN_SEC } from "../../core/src/scenes/sandbox/FireWallCrossingEffect";
 import { FIRE_RING_LIFE_MS, METEOR_FALL_MS, METEOR_IMPACT_MS } from "../../core/src/scenes/sandbox/SpellFireSprites";
@@ -81,6 +83,13 @@ writeFileSync(
         swordBurn: FIREFORGED_SWORD_BURN_MS,
         fireShieldDelay: FIRE_SHIELD_REFLECTION_DELAY_MS / 1000,
         fireShieldBurn: FIRE_BURN_MAX_SECONDS,
+        // CombatVisuals and the screen shake age by 1/240 s on each 60 Hz simulation tick, so one of their seconds
+        // lasts four real ones. The Mac schedules the blast, its chain and the shake in real seconds.
+        lastFuse: {
+            blast: LAST_FUSE_LIFE_S.blast * 4,
+            hit: LAST_FUSE_LIFE_S.hit * 4,
+            chain: LAST_FUSE_CHAIN_DELAY_S * 4,
+        },
         piercingSpearImpact: PIERCING_SPEAR_IMPACT_MS,
         ringLife: FIRE_RING_LIFE_MS,
         meteorLife: METEOR_FALL_MS + METEOR_IMPACT_MS,

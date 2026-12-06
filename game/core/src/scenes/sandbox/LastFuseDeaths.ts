@@ -1,6 +1,8 @@
 import type { GameEvent } from "@heroesofcrypto/common";
 
 type Explosion = Extract<GameEvent, { type: "pyre_exploded" }>;
+/** A stack the blast kills explodes this long after it, on the effects' simulation clock. */
+export const LAST_FUSE_CHAIN_DELAY_S = 0.18;
 type Death<T> = {
     event: Explosion;
     units: Set<T>;
@@ -61,7 +63,7 @@ export class LastFuseDeaths<T> {
             death.exploded = true;
             for (const body of death.units) this.remove(body);
         });
-        for (const child of death.children) this.play(child, undefined, delay + 0.18);
+        for (const child of death.children) this.play(child, undefined, delay + LAST_FUSE_CHAIN_DELAY_S);
         return true;
     }
     public forget(unitId: string): void {

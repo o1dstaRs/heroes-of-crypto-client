@@ -154,10 +154,10 @@ struct BattlefieldSprites<Ground: View>: View {
         let brutalityExpiry = playback.zenaDeaths.map(\.endsAt).max() ?? .distantPast
         let woundExpiry = playback.chakramWounds.map(\.ends).max().map { playback.started.addingTimeInterval($0) }
         let spearExpiry = playback.piercingSpearImpacts.map(\.ends).max().map { playback.started.addingTimeInterval($0) }
-        let floorExpiry = (playback.actions.compactMap { $0.stoneFracture?.ends } + playback.whirlpools.map(\.ends) +
-                           playback.resurrections.map(\.ends) + playback.poisonClouds.map(\.ends) +
-                           playback.cannonGases.map(\.end)).max()
-            .map { playback.started.addingTimeInterval($0) }
+        let floorEnds: [TimeInterval] = playback.actions.compactMap { $0.stoneFracture?.ends } +
+            playback.whirlpools.map(\.ends) + playback.resurrections.map(\.ends) + playback.poisonClouds.map(\.ends)
+        let bodyEnds: [TimeInterval] = playback.cannonGases.map(\.end) + playback.fuseBlasts.map(\.ends)
+        let floorExpiry = (floorEnds + bodyEnds).max().map { playback.started.addingTimeInterval($0) }
         let effectExpiry = max(detachedExpiry, lightningExpiry ?? .distantPast, brutalityExpiry,
                                woundExpiry ?? .distantPast, spearExpiry ?? .distantPast, floorExpiry ?? .distantPast)
         let hasDetachedEffects = !reduceMotion && effectExpiry > Date()
@@ -216,6 +216,8 @@ struct BattlefieldSprites<Ground: View>: View {
                     }
                 }
             }
+            // The browser shakes its whole world root: board, creatures, effects and numbers together.
+            .offset(reduceMotion ? .zero : BattleScreenShake.offset(playback.shakes, at: elapsed))
         }
         .task(id: cueExpiry) {
             guard cueExpiry > expiredCombatCuesThrough else { return }

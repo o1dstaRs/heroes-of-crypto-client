@@ -305,9 +305,13 @@ struct BattleStatusEffects: Decodable {
     }
 
     static func washTint(kind: StackStatus.Kind, age: TimeInterval) -> UInt32? {
+        washTint(color: kind == .buff ? 0x4dff9e : 0x2a0a3a, age: age)
+    }
+
+    /// RenderableUnit.currentEffectTint: the body washes toward the colour and back, peaking at 70%.
+    static func washTint(color: UInt32, age: TimeInterval) -> UInt32? {
         guard (0..<washDuration).contains(age) else { return nil }
         let progress = sin(.pi * age / washDuration) * 0.7
-        let color: UInt32 = kind == .buff ? 0x4dff9e : 0x2a0a3a
         return [16, 8, 0].reduce(0) { result, channel in
             let target = Double((color >> channel) & 0xff)
             let value = UInt32((255 + (target - 255) * progress).rounded())

@@ -46,6 +46,13 @@ struct BattleDamageSpellRules: Decodable {
         let cuts: [String: Cut]
     }
 
+    /// Real seconds: the browser's own values run on its quarter-speed effect clock.
+    struct LastFuse: Decodable {
+        let blast: TimeInterval
+        let hit: TimeInterval
+        let chain: TimeInterval
+    }
+
     let atlases: [Atlas]
     let speed: Double
     let releaseFraction: Double
@@ -67,6 +74,7 @@ struct BattleDamageSpellRules: Decodable {
     let iceShatter: Double
     let zenaBrutality: ZenaBrutality?
     let chakramWoundLife: Double?
+    let lastFuse: LastFuse?
 
     static let bundled: Self? = {
         guard let url = Bundle.main.url(forResource: "damage-spells", withExtension: "json"),
@@ -217,6 +225,49 @@ struct BattleFireShieldImpact {
     let start: TimeInterval
 
     var ends: TimeInterval { start + (BattleDamageSpellRules.bundled?.fireShieldBurn ?? 1.424) }
+}
+
+/// The browser's Last Fuse blast. The fused stack's body bursts into fire, smoke and flesh at its killing contact, and
+/// a smaller burst, thrown away from the blast, lands on each creature it damages.
+struct BattleFuseBlast {
+    /// A stack the blast kills explodes this much later.
+    static var chainDelay: TimeInterval { BattleDamageSpellRules.bundled?.lastFuse?.chain ?? 0.72 }
+    /// Sandbox.renderPyreExplosion shakes the board 11 px for 0.4 s of the browser's quarter-speed effect clock.
+    static let shake = (magnitude: CGFloat(11), duration: TimeInterval(1.6))
+
+    /// Positions are logical board points: the exploding stack's, and the struck creature's for a hit.
+    let origin: CGPoint
+    let victim: Stack?
+    let position: CGPoint
+    let start: TimeInterval
+
+    var ends: TimeInterval {
+        let life = BattleDamageSpellRules.bundled?.lastFuse
+        return start + (victim == nil ? life?.blast ?? 5.8 : life?.hit ?? 3.8)
+    }
+}
+
+/// The browser's screen shake: random offsets whose amplitude decays linearly to zero over its duration.
+struct BattleScreenShake {
+    let start: TimeInterval
+    let magnitude: CGFloat
+    let duration: TimeInterval
+
+    static func offset(_ shakes: [BattleScreenShake], at elapsed: TimeInterval) -> CGSize {
+        let amplitude = shakes.reduce(CGFloat(0)) { strongest, shake in
+            let age = elapsed - shake.start
+            guard age >= 0, age < shake.duration else { return strongest }
+            return max(strongest, shake.magnitude * CGFloat(1 - age / shake.duration))
+        }
+        guard amplitude > 0 else { return .zero }
+        // A fresh direction each 60 Hz frame, repeatable for a given moment of the playback.
+        let frame = (elapsed * 60).rounded(.down)
+        func noise(_ salt: Double) -> CGFloat {
+            let value = sin(frame * 127.1 + salt * 311.7) * 43_758.5453
+            return CGFloat(value - value.rounded(.down)) * 2 - 1
+        }
+        return CGSize(width: noise(1) * amplitude, height: noise(2) * amplitude)
+    }
 }
 
 /// The browser's burn on each creature a Fire Breath reaches, with its orange count, at the strike's contact.

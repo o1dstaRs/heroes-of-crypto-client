@@ -23,7 +23,7 @@ struct BattleFlagStatus {
 }
 
 struct BattleCombatCue {
-    enum DamageTone { case fireWall, fireShield, fireBreath, reflection, petrifyingGaze, chainLightning, poison }
+    enum DamageTone { case fireWall, fireShield, fireBreath, reflection, petrifyingGaze, chainLightning, poison, lastFuse }
 
     enum Kind {
         case health(delta: Double, casualties: Int)
@@ -211,6 +211,8 @@ struct BattlePlayback {
     let swordImpacts: [BattleSwordImpact]
     let fireShieldImpacts: [BattleFireShieldImpact]
     let fireBreathBurns: [BattleFireBreathBurn]
+    let fuseBlasts: [BattleFuseBlast]
+    let shakes: [BattleScreenShake]
     let chainLightning: [BattleChainLightning]
     let chakramWounds: [BattleChakram.Wound]
     let piercingSpearImpacts: [BattleProjectile.SpearImpact]
@@ -302,6 +304,8 @@ struct BattlePlayback {
         var swordContacts = [BattleSwordImpact]()
         var shieldBurns = [BattleFireShieldImpact]()
         var breathBurns = [BattleFireBreathBurn]()
+        var blasts = [BattleFuseBlast]()
+        var shaking = [BattleScreenShake]()
         var lightningCasts = [BattleChainLightning]()
         var bladeWounds = [BattleChakram.Wound]()
         var spearImpacts = [BattleProjectile.SpearImpact]()
@@ -1137,13 +1141,33 @@ struct BattlePlayback {
             }
             var chainContacts = [Int: TimeInterval]()
             for explosion in explosions {
-                let time = chainContacts[explosion.source] ?? fuseContacts[explosion.source] ?? contact(for: explosion.source)
+                let chained = chainContacts[explosion.source]
+                let time = chained ?? fuseContacts[explosion.source] ?? contact(for: explosion.source)
                 detonations.append(time)
                 cursor = max(cursor, time)
+                // As the browser's renderPyreExplosion: the body vanishes into the blast instead of playing its death,
+                // a chained blast keeps the first instant of it, and only the first blast shakes the board.
+                let origin = positions[explosion.source] ?? before[explosion.source].map { BattlefieldProjection.logicalCenter($0.cells) }
+                if let origin { blasts.append(.init(origin: origin, victim: nil, position: origin, start: time)) }
+                if let index = changes[explosion.source]?.lastIndex(where: { $0.action == .death }),
+                   let death = changes[explosion.source]?[index] {
+                    let start = min(death.start, time)
+                    changes[explosion.source]?[index] = Reaction(start: start, duration: time - start, action: .death,
+                                                                 playback: death.playback ?? death.duration)
+                }
+                if chained == nil {
+                    shaking.append(.init(start: time, magnitude: BattleFuseBlast.shake.magnitude,
+                                         duration: BattleFuseBlast.shake.duration))
+                }
                 for hit in explosion.hits {
-                    healthCue(hit.target, delta: -hit.damage, casualties: hit.casualties, at: time, silentHurt: true)
+                    if hit.damage > 0, let origin, let victim = before[hit.target] {
+                        let position = positions[hit.target] ?? BattlefieldProjection.logicalCenter(victim.cells)
+                        blasts.append(.init(origin: origin, victim: victim, position: position, start: time))
+                    }
+                    healthCue(hit.target, delta: -hit.damage, casualties: hit.casualties, at: time, tone: .lastFuse,
+                              silentHurt: true)
                     let dead = hit.lethal && after[hit.target] == nil
-                    if dead { chainContacts[hit.target] = time + 0.18 }
+                    if dead { chainContacts[hit.target] = time + BattleFuseBlast.chainDelay }
                     cursor = max(cursor, react(hit.target, at: time, lethal: dead))
                 }
             }
@@ -1243,6 +1267,8 @@ struct BattlePlayback {
         swordImpacts = swordContacts.sorted { $0.start < $1.start }
         fireShieldImpacts = shieldBurns
         fireBreathBurns = breathBurns
+        fuseBlasts = blasts
+        shakes = shaking
         chainLightning = lightningCasts
         chakramWounds = bladeWounds
         piercingSpearImpacts = spearImpacts
@@ -1548,7 +1574,17 @@ struct BattlePlayback {
                prior.time > cue.started || (prior.time == cue.started && prior.kind != .buff && kind == .buff) { continue }
             latest[cue.stack.id] = (cue.started, kind)
         }
-        return latest.compactMapValues { BattleStatusEffects.washTint(kind: $0.kind, age: now.timeIntervalSince($0.time)) }
+        var tints = latest.compactMapValues { BattleStatusEffects.washTint(kind: $0.kind, age: now.timeIntervalSince($0.time)) }
+        // A Last Fuse hit scorches the creature's body orange, as the browser's flashScorch.
+        for blast in fuseBlasts {
+            guard let victim = blast.victim else { continue }
+            let started = self.started.addingTimeInterval(blast.start)
+            if let scorch = BattleStatusEffects.washTint(color: 0xff6a1a, age: now.timeIntervalSince(started)),
+               latest[victim.id].map({ $0.time <= started }) ?? true {
+                tints[victim.id] = scorch
+            }
+        }
+        return tints
     }
 
     func missStealthFrames(at now: Date) -> [Int: BattleStatusEffects.MissStealth.Frame] {

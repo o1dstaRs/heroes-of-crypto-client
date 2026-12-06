@@ -492,13 +492,45 @@ extension SkirmishSmoke {
                             "the native trace lost the root blast or its chain")
                 let times = playback.lastFuseTimes
                 try require(times.count == 2 && abs(times[0] - playback.impactTime) < 0.001 &&
-                            abs(times[1] - times[0] - 0.18) < 0.001, "the chain's explosion audio did not follow contact")
+                            abs(times[1] - times[0] - BattleFuseBlast.chainDelay) < 0.001 && abs(BattleFuseBlast.chainDelay - 0.72) < 0.001,
+                            "the chain's explosion audio did not follow contact")
                 let damage = playback.combatCues.filter { cue in
                     if case let .health(delta, _) = cue.kind { return delta < 0 }
                     return false
                 }
                 try require(damage.count == 3 && damage.allSatisfy(\.silentHurt),
                             "a killing hit or blast added an ordinary unit hurt cue")
+                // The browser's blast: each fused body bursts on its position and vanishes into it, each creature a blast
+                // damages takes a smaller burst, an orange count and a scorch, and only the first blast shakes the board.
+                let hits = blasts.flatMap(\.hits).filter { $0.damage > 0 }
+                let roots = playback.fuseBlasts.filter { $0.victim == nil }
+                let struck = playback.fuseBlasts.filter { $0.victim != nil }
+                try require(roots.map(\.start) == times && struck.count == hits.count &&
+                            Set(struck.map { $0.victim?.id }) == Set(hits.map(\.target)) &&
+                            abs(roots[1].start - roots[0].start - BattleFuseBlast.chainDelay) < 0.001 &&
+                            abs((roots.first?.ends ?? 0) - times[0] - 5.8) < 0.001,
+                            "each Last Fuse blast must burst at its detonation and hit every creature it damages")
+                let fused = [victim.id: times[0], child.id: times[1]]
+                for (id, time) in fused {
+                    let death = try playback.reactions[id]?.last.unwrap("missing the fused stack's death")
+                    try require(death?.action == .death && abs((death?.end ?? 0) - time) < 0.001,
+                                "a fused body must vanish into its own blast instead of finishing its death clip")
+                }
+                let blastCues = damage.filter { $0.damageTone == .lastFuse }
+                try require(blastCues.count == hits.count && playback.shakes.count == 1 &&
+                            abs((playback.shakes.first?.start ?? -1) - times[0]) < 0.001 &&
+                            playback.shakes.first?.magnitude == 11 && playback.shakes.first?.duration == 1.6,
+                            "the blasts must show orange counts and shake the board once, at the first blast")
+                let shake = BattleScreenShake.offset(playback.shakes, at: times[0] + 0.1)
+                try require(hypot(shake.width, shake.height) > 0 &&
+                            BattleScreenShake.offset(playback.shakes, at: times[0] + 1.61) == .zero,
+                            "the board shake must decay to rest within the browser's 1.6 s")
+                if let standing = struck.first(where: { blast in after.stacks.contains { $0.id == blast.victim?.id } }),
+                   let id = standing.victim?.id {
+                    let at = playback.started.addingTimeInterval(standing.start + 0.325)
+                    try require(playback.statusTints(at: at)[id] == BattleStatusEffects.washTint(color: 0xff6a1a, age: 0.325),
+                                "a creature the blast hits must flash the browser's scorch")
+                }
             } else {
                 let death = try playback.cyclopsDeaths.first.unwrap("missing Cyclops fragmentation")
                 try require(death.stack.id == victim.id &&

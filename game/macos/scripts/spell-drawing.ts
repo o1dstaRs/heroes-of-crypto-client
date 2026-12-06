@@ -227,6 +227,18 @@ export class Graphics extends Container {
         if (this.shape.kind === "points") this.shape.points.push(x, y);
         return this;
     }
+    /** Pixi flattens curves into segments as well; eight chords keep a creature-sized curve smooth. */
+    quadraticCurveTo(cx: number, cy: number, x: number, y: number): this {
+        if (this.shape.kind !== "points" || this.shape.points.length < 2) return this.poly([x, y]);
+        const points = this.shape.points;
+        const [sx, sy] = points.slice(-2);
+        for (let step = 1; step <= 8; step++) {
+            const t = step / 8,
+                u = 1 - t;
+            points.push(u * u * sx + 2 * u * t * cx + t * t * x, u * u * sy + 2 * u * t * cy + t * t * y);
+        }
+        return this;
+    }
     closePath(): this {
         if (this.shape.kind === "points" && this.shape.points.length >= 2) {
             this.shape.points.push(this.shape.points[0], this.shape.points[1]);

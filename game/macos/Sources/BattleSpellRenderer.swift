@@ -73,6 +73,7 @@ final class BattleSpellRenderer {
             case sword(BattleSwordImpact)
             case fireShield(BattleFireShieldImpact)
             case fireBreath(BattleFireBreathBurn)
+            case fuse(BattleFuseBlast)
             case lightning(BattleChainLightning)
             case wound(BattleChakram.Wound)
             case piercingSpear(BattleProjectile.SpearImpact)
@@ -92,6 +93,7 @@ final class BattleSpellRenderer {
             case let .sword(impact): playbackStart.addingTimeInterval(impact.start)
             case let .fireShield(impact): playbackStart.addingTimeInterval(impact.start)
             case let .fireBreath(burn): playbackStart.addingTimeInterval(burn.start)
+            case let .fuse(blast): playbackStart.addingTimeInterval(blast.start)
             case let .lightning(chain): playbackStart.addingTimeInterval(chain.start)
             case let .wound(hit): playbackStart.addingTimeInterval(hit.start)
             case let .piercingSpear(hit): playbackStart.addingTimeInterval(hit.start)
@@ -108,6 +110,7 @@ final class BattleSpellRenderer {
             case let .sword(impact): playbackStart.addingTimeInterval(impact.ends)
             case let .fireShield(impact): playbackStart.addingTimeInterval(impact.ends)
             case let .fireBreath(burn): playbackStart.addingTimeInterval(burn.ends)
+            case let .fuse(blast): playbackStart.addingTimeInterval(blast.ends)
             case let .lightning(chain): playbackStart.addingTimeInterval(chain.ends)
             case let .wound(hit): playbackStart.addingTimeInterval(hit.ends)
             case let .piercingSpear(hit): playbackStart.addingTimeInterval(hit.ends)
@@ -237,6 +240,7 @@ final class BattleSpellRenderer {
             scheduled += playback.swordImpacts.map { Scheduled(effect: .sword($0), playbackStart: playback.started) }
             scheduled += playback.fireShieldImpacts.map { Scheduled(effect: .fireShield($0), playbackStart: playback.started) }
             scheduled += playback.fireBreathBurns.map { Scheduled(effect: .fireBreath($0), playbackStart: playback.started) }
+            scheduled += playback.fuseBlasts.map { Scheduled(effect: .fuse($0), playbackStart: playback.started) }
             scheduled += playback.chainLightning.map { Scheduled(effect: .lightning($0), playbackStart: playback.started) }
             scheduled += playback.chakramWounds.map { Scheduled(effect: .wound($0), playbackStart: playback.started) }
             scheduled += playback.piercingSpearImpacts.map { Scheduled(effect: .piercingSpear($0), playbackStart: playback.started) }
@@ -451,6 +455,19 @@ final class BattleSpellRenderer {
             let target = spriteAnchor(impact.target, position: impact.position, facing: impact.facing, projection: projection,
                                       pose: CreaturePose(action: .idle, time: 0), x: 0.5, y: 0.5)
             return ["kind": "Fire Shield", "start": start, "size": size, "to": coords(target)]
+        }
+        if case let .fuse(blast) = event.effect {
+            // The stack's own blast is on its position; a hit lands on the struck creature's body, thrown from the blast.
+            let origin = projection.point(x: blast.origin.x, y: blast.origin.y)
+            var cast: [String: Any] = ["kind": blast.victim == nil ? "Last Fuse" : "Last Fuse Hit", "start": start, "size": size,
+                                       "from": coords(origin), "to": coords(origin),
+                                       "cellWidth": projection.screenCellWidth, "cellHeight": projection.screenCellHeight]
+            if let victim = blast.victim {
+                let facing: CGFloat = victim.team == .player ? 1 : -1
+                cast["to"] = coords(spriteAnchor(victim, position: blast.position, facing: facing, projection: projection,
+                                                 pose: CreaturePose(action: .idle, time: 0), x: 0.5, y: 0.5))
+            }
+            return cast
         }
         if case let .fireBreath(burn) = event.effect {
             let target = spriteAnchor(burn.target, position: burn.position, facing: burn.facing, projection: projection,

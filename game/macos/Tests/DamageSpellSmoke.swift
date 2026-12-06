@@ -492,6 +492,17 @@ extension SkirmishSmoke {
                     !shield(650)?.includes(0x4a423c) || shield(1600)?.length)
                     return 'Fire Shield lost its flash, smoke, foreground or expiry';
                 fx.clear();
+                const fuseCast = (kind, start, at) => fx.begin({kind, start, size: 44, from: to, to: at, cellWidth: 44, cellHeight: 31});
+                await fuseCast('Last Fuse', 100, to);
+                await fuseCast('Last Fuse Hit', 100, {x: 540, y: -300});
+                const fuse = when => fx.render(when).layers.find(layer => layer.depth === 4555)?.commands;
+                // The browser ages the blast on its quarter-speed effect clock: 1.45 s of it last 5.8 s.
+                if (!fuse(100)?.includes(0xffefd1) || !fuse(700)?.includes(0x460b19) || !fuse(5850)?.length ||
+                    fuse(5950)?.length)
+                    return 'Last Fuse lost its flash, flesh or expiry';
+                await fuseCast('Last Fuse', 9000, to);
+                if (!fuse(9000)?.includes(0xffefd1)) return 'an idle gap skipped the Last Fuse blast';
+                fx.clear();
                 await fx.begin({kind: 'Chain Lightning', start: 100, size: 44, targets: [from, to]});
                 const bolt = when => fx.render(when).layers.some(layer => layer.commands.length > 0);
                 if (bolt(134) || !bolt(136) || !bolt(450) || bolt(566)) return 'Chain Lightning timing';

@@ -275,6 +275,7 @@ struct BattleCombatOverlay {
             else if tone == .petrifyingGaze { (0xd8d8d8, 0x5a5a5a) }
             else if tone == .chainLightning { (0xb86bff, 0x3b0a5c) }
             else if tone == .poison { (0x7be639, 0x123d0a) }
+            else if tone == .lastFuse { (0xff9a48, 0x4a1208) }
             else { (0xff3333, 0x4a0000) }
         let style = Self.resultStyle
         let shadow = style.damage.shadow
