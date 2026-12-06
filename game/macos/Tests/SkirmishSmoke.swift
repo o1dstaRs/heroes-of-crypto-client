@@ -163,6 +163,7 @@ struct SkirmishSmoke {
         try checkFireBreathBurns(setup, resources: resources)
         try checkPredatoryAssimilation(setup, resources: resources)
         try checkInfestHatch(setup, resources: resources)
+        try checkArmageddon(setup, resources: resources)
         try checkWaterShield(setup, resources: resources)
         try checkRangedMovement(data)
         try checkAttackAngles(data, artwork: artwork, resources: url.deletingLastPathComponent())
@@ -2643,6 +2644,48 @@ struct SkirmishSmoke {
             return
         }
         throw EngineError(message: "the Queen's Infest never raised a spider")
+    }
+
+    /// Sandbox's armageddon_applied: once the twelfth lap begins, every stack the wave reaches shows its own number and
+    /// recoils after the command that ended the lap, and the board shakes once, 12 + 3 per wave for 0.5 effect-seconds.
+    @MainActor
+    private static func checkArmageddon(_ setup: SandboxSetup, resources: URL) throws {
+        let peasant = try setup.creatures.first { $0.name == "Peasant" }.unwrap("missing Peasant")
+        let battle = try setup.makeBattle(map: .normal, stacks: [
+            SandboxStack(creature: peasant.id, team: .player, amount: peasant.amount * 4, x: 3, y: 8),
+            SandboxStack(creature: peasant.id, team: .opponent, amount: peasant.amount * 4, x: 13, y: 8),
+        ], automated: [], resources: resources)
+        try require(battle.ready(), "could not start the Armageddon fixture")
+        var before = try battle.view()
+        for _ in 0..<160 {
+            try require(battle.perform(.endTurn), "could not pass \(before.activeStack?.name ?? "a") turn")
+            let after = try battle.view()
+            defer { before = after }
+            let staged = after.moments.flatMap(\.playbackMoments)
+            let hits = staged.flatMap { $0.armageddonHits ?? [] }
+            guard !hits.isEmpty else { continue }
+            let playback = BattlePlayback(moments: after.moments, previous: before, next: after)
+            let shake = try playback.shakes.first.unwrap("the wave did not shake the board")
+            try require(hits.allSatisfy { $0.wave == 1 && $0.damage > 0 } &&
+                        Set(hits.map(\.target)) == Set(before.stacks.map(\.id)) &&
+                        playback.shakes.count == 1 && shake.magnitude == 15 && abs(shake.duration - 2) < 0.000_001 &&
+                        shake.start >= (playback.actions.map(\.impact).max() ?? 0),
+                        "the first wave must reach every stack and shake the board once after the command: \(hits)")
+            for hit in hits {
+                let cues = playback.combatCues.filter { $0.stack.id == hit.target }
+                let total = cues.reduce(0.0) { sum, cue in
+                    if case let .health(delta, _) = cue.kind { sum + delta } else { sum }
+                }
+                let recorded = staged.flatMap { $0.healthChanges ?? [] }.filter { $0.target == hit.target }
+                    .reduce(0) { $0 + $1.delta }
+                try require(cues.contains { $0.started == playback.started.addingTimeInterval(shake.start) } &&
+                            abs(total - (recorded - hit.damage)) < 0.001 &&
+                            playback.reactions[hit.target]?.contains { $0.start == shake.start } == true,
+                            "each stack must show its own Armageddon number and recoil with the shake, once")
+            }
+            return
+        }
+        throw EngineError(message: "Armageddon never began: lap \(before.lap)")
     }
 
     /// The Wyvern's Venom Cloud poisons the Peasants it strikes. The tick lands as they activate, in the turn advance

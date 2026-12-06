@@ -66,6 +66,7 @@ const Moment = struct {
     lightning_hits: []const strikes.LightningHit = &.{},
     breath_hits: []const strikes.BreathHit = &.{},
     poison_ticks: []const strikes.PoisonTick = &.{},
+    armageddon_hits: []const strikes.ArmageddonHit = &.{},
     splash: ?tactics.Splash = null,
     counterattack: ?Counterattack = null,
     chakram_flights: chakram.Flights = .{},
@@ -379,7 +380,7 @@ const Battle = struct {
         const state = &self.handle.state;
         var capture = strikes.Capture.init(state, alloc);
         defer capture.boundaries.deinit();
-        defer self.attachPoisonTicks(capture.poison_ticks.items);
+        defer self.attachTransition(capture.poison_ticks.items, capture.armageddon_hits.items);
         const previous_strikes = strikes.current;
         strikes.current = &capture;
         defer strikes.current = previous_strikes;
@@ -402,16 +403,27 @@ const Battle = struct {
         self.stalled = true;
     }
 
-    /// A poison tick lands as the next creature activates, in the turn advance that follows a command. The browser
-    /// presents it after that command, so it joins the command's last moment (its last phase when split).
-    fn attachPoisonTicks(self: *Battle, ticks: []const strikes.PoisonTick) void {
-        if (ticks.len == 0 or self.n_moments == 0) return;
+    /// A poison tick lands as the next creature activates, and an Armageddon wave as a lap begins, both in the turn
+    /// advance that follows a command. The browser presents them after that command, so they join the command's last
+    /// moment (its last phase when split).
+    fn attachTransition(self: *Battle, ticks: []const strikes.PoisonTick, waves: []const strikes.ArmageddonHit) void {
+        if (self.n_moments == 0) return;
         const moment = &self.moments[self.n_moments - 1];
-        const merged = self.strike_storage.allocator().alloc(strikes.PoisonTick, moment.poison_ticks.len + ticks.len) catch return;
-        @memcpy(merged[0..moment.poison_ticks.len], moment.poison_ticks);
-        @memcpy(merged[moment.poison_ticks.len..], ticks);
-        moment.poison_ticks = merged;
-        if (moment.strikes.len > 0) @constCast(&moment.strikes[moment.strikes.len - 1]).poison_ticks = merged;
+        const phase: ?*Moment = if (moment.strikes.len > 0) @constCast(&moment.strikes[moment.strikes.len - 1]) else null;
+        if (ticks.len > 0) {
+            const merged = self.strike_storage.allocator().alloc(strikes.PoisonTick, moment.poison_ticks.len + ticks.len) catch return;
+            @memcpy(merged[0..moment.poison_ticks.len], moment.poison_ticks);
+            @memcpy(merged[moment.poison_ticks.len..], ticks);
+            moment.poison_ticks = merged;
+            if (phase) |last| last.poison_ticks = merged;
+        }
+        if (waves.len > 0) {
+            const merged = self.strike_storage.allocator().alloc(strikes.ArmageddonHit, moment.armageddon_hits.len + waves.len) catch return;
+            @memcpy(merged[0..moment.armageddon_hits.len], moment.armageddon_hits);
+            @memcpy(merged[moment.armageddon_hits.len..], waves);
+            moment.armageddon_hits = merged;
+            if (phase) |last| last.armageddon_hits = merged;
+        }
     }
 
     fn player(self: *const Battle) ?u8 {
@@ -791,6 +803,7 @@ const MomentView = struct {
     lightningHits: []const strikes.LightningHit,
     breathHits: []const strikes.BreathHit,
     poisonTicks: []const strikes.PoisonTick,
+    armageddonHits: []const strikes.ArmageddonHit,
     splash: ?tactics.Splash,
     counterattack: ?Counterattack,
     chakramFlights: ?*const chakram.Flights,
@@ -831,6 +844,7 @@ const MomentView = struct {
             .lightningHits = moment.lightning_hits,
             .breathHits = moment.breath_hits,
             .poisonTicks = moment.poison_ticks,
+            .armageddonHits = moment.armageddon_hits,
             .splash = moment.splash,
             .counterattack = moment.counterattack,
             .chakramFlights = if (moment.chakram_flights.count > 0) &moment.chakram_flights else null,
@@ -1464,7 +1478,7 @@ const OpponentTurn = struct {
         const after = HealthSnapshot.capture(state);
         if (accepted and kind != .decide) turn.battle.journal.push(action, seed, state, events);
         if (accepted and kind == .apply) turn.battle.recordAction(action, &turn.last_health, &after, turn.last_board, presentation);
-        if (accepted and kind == .advance) turn.battle.attachPoisonTicks(turn.strike_capture.poison_ticks.items);
+        if (accepted and kind == .advance) turn.battle.attachTransition(turn.strike_capture.poison_ticks.items, turn.strike_capture.armageddon_hits.items);
         turn.strike_capture.clear();
         turn.last_health = after;
         turn.last_board.* = state.*;

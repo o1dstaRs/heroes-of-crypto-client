@@ -92,6 +92,8 @@ pub const FuseHit = struct { target: u8, damage: f64, casualties: f64, lethal: b
 pub const BreathHit = struct { source: u8, target: u8, damage: f64, casualties: f64, lethal: bool };
 /// Poison that lands as the next creature activates, in the turn advance after a command.
 pub const PoisonTick = struct { target: u8, damage: f64, casualties: f64, lethal: bool };
+/// One stack's share of an Armageddon wave, which lands as a lap begins.
+pub const ArmageddonHit = struct { target: u8, wave: u8, damage: f64, casualties: f64, lethal: bool };
 pub const CapturedFuse = struct { source: u8, hits: std.ArrayList(FuseHit) = .empty };
 
 pub const Gravechain = struct {
@@ -174,6 +176,7 @@ pub const Capture = struct {
     lightning_hits: std.ArrayList(LightningHit) = .empty,
     breath_hits: std.ArrayList(BreathHit) = .empty,
     poison_ticks: std.ArrayList(PoisonTick) = .empty,
+    armageddon_hits: std.ArrayList(ArmageddonHit) = .empty,
 
     pub fn init(state: *const st.State, allocator: std.mem.Allocator) Capture {
         return .{ .state = state, .boundaries = std.heap.ArenaAllocator.init(allocator) };
@@ -190,6 +193,7 @@ pub const Capture = struct {
         self.lightning_hits = .empty;
         self.breath_hits = .empty;
         self.poison_ticks = .empty;
+        self.armageddon_hits = .empty;
         _ = self.boundaries.reset(.retain_capacity);
     }
 
@@ -349,6 +353,17 @@ pub fn recordPoisonTick(state: *const st.State, target: u8, damage: f64, casualt
     if (damage <= 0 and casualties <= 0) return;
     capture.poison_ticks.append(capture.boundaries.allocator(), .{
         .target = target,
+        .damage = damage,
+        .casualties = casualties,
+        .lethal = lethal,
+    }) catch return;
+}
+
+pub fn recordArmageddonHit(state: *const st.State, target: u8, wave: i32, damage: f64, casualties: f64, lethal: bool) void {
+    const capture = captureFor(state) orelse return;
+    capture.armageddon_hits.append(capture.boundaries.allocator(), .{
+        .target = target,
+        .wave = @intCast(std.math.clamp(wave, 0, 255)),
         .damage = damage,
         .casualties = casualties,
         .lethal = lethal,

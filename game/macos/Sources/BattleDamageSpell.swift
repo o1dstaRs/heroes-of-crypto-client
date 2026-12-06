@@ -264,6 +264,11 @@ struct BattleFuseBlast {
 
 /// The browser's screen shake: random offsets whose amplitude decays linearly to zero over its duration.
 struct BattleScreenShake {
+    /// Sandbox's armageddon_applied: one shake per wave, stronger for each later wave.
+    static func armageddon(wave: Int, at start: TimeInterval) -> Self {
+        .init(start: start, magnitude: CGFloat(12 + 3 * wave), duration: BrowserEffectClock.real(0.5))
+    }
+
     let start: TimeInterval
     let magnitude: CGFloat
     let duration: TimeInterval

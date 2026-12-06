@@ -157,7 +157,8 @@ struct BattlefieldSprites<Ground: View>: View {
         let spearExpiry = playback.piercingSpearImpacts.map(\.ends).max().map { playback.started.addingTimeInterval($0) }
         let floorEnds: [TimeInterval] = playback.actions.compactMap { $0.stoneFracture?.ends } +
             playback.whirlpools.map(\.ends) + playback.resurrections.map(\.ends) + playback.poisonClouds.map(\.ends)
-        let bodyEnds: [TimeInterval] = playback.cannonGases.map(\.end) + playback.fuseBlasts.map(\.ends)
+        let bodyEnds: [TimeInterval] = playback.cannonGases.map(\.end) + playback.fuseBlasts.map(\.ends) +
+            playback.shakes.map { $0.start + $0.duration }
         let floorExpiry = (floorEnds + bodyEnds).max().map { playback.started.addingTimeInterval($0) }
         let effectExpiry = max(detachedExpiry, lightningExpiry ?? .distantPast, brutalityExpiry,
                                woundExpiry ?? .distantPast, spearExpiry ?? .distantPast, floorExpiry ?? .distantPast)

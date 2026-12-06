@@ -67,6 +67,14 @@ fn nativeEngine(b: *std.Build) []const u8 {
                 "                const poison_dealt = applyDamage(s, ui, poison);\n" ++
                 "                @import(\"strike_trace.zig\").recordPoisonTick(s, u.uid, poison_dealt, poison_amount_before - u.amount_alive, u.isDead());",
         },
+        // Armageddon lands in the same turn advance, as a lap begins: the browser shows each stack's number and
+        // recoil and shakes the board once per wave.
+        .{
+            .seam = "        _ = applyDamage(s, ui, armageddonDamage(u, wave));",
+            .replacement = "        const armageddon_amount_before = u.amount_alive;\n" ++
+                "        const armageddon_dealt = applyDamage(s, ui, armageddonDamage(u, wave));\n" ++
+                "        @import(\"strike_trace.zig\").recordArmageddonHit(s, u.uid, wave, armageddon_dealt, armageddon_amount_before - u.amount_alive, u.isDead());",
+        },
     });
 }
 

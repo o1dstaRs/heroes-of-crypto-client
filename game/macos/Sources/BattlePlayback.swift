@@ -1246,6 +1246,19 @@ struct BattlePlayback {
                     cursor = max(cursor, react(hit.target, at: time, lethal: dead))
                 }
             }
+            // As the browser's armageddon_applied: once the command has played, every stack the wave reaches shows
+            // its number and recoils straight down (fire from the sky has no source), and the board shakes once per
+            // wave. Like the poison tick, it lands in the turn advance, outside the command's health changes.
+            let waveTime = cursor
+            var shakenWaves = Set<Int>()
+            for hit in moment.armageddonHits ?? [] {
+                if shakenWaves.insert(hit.wave).inserted { shaking.append(.armageddon(wave: hit.wave, at: waveTime)) }
+                guard before[hit.target] ?? after[hit.target] != nil, hit.damage > 0 || hit.casualties > 0 else { continue }
+                healthCue(hit.target, delta: -hit.damage, casualties: hit.casualties, at: waveTime)
+                displayedHealth[hit.target, default: 0] -= hit.damage
+                displayedCasualties[hit.target, default: 0] += hit.casualties
+                cursor = max(cursor, react(hit.target, at: waveTime, lethal: hit.lethal && after[hit.target] == nil))
+            }
             // As the browser's poison_ticked: once the command has played, the next creature's poison rises as a
             // green cloud with its green count, and the creature flinches or falls. The tick lands in the turn
             // advance, outside the command's health changes, so it is counted here instead of as transition damage.
