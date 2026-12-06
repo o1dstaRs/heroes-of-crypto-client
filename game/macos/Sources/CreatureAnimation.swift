@@ -820,12 +820,68 @@ enum BattlefieldAtlas {
     private static let combatDecodeQueue = DispatchQueue(label: "io.heroesofcrypto.atlases.combat", qos: .userInitiated)
     // Short impact cues must be drawable while full attack and reaction sheets are decoding.
     private static let statusDecodeQueue = DispatchQueue(label: "io.heroesofcrypto.atlases.status", qos: .userInitiated)
+    /// Decoded sheets, evicted least recently drawn first. NSCache evicted in batches that took sheets drawn on the
+    /// last frame, so ambient fires, shadows and auras blinked out until they decoded again. A sheet drawn or decoded
+    /// within `protectedAge` stays even when the board's working set runs over the budget.
+    @MainActor
+    final class SheetCache {
+        private struct Entry {
+            let sheet: Sheet
+            let cost: Int
+            var used: TimeInterval
+        }
+
+        static let protectedAge: TimeInterval = 2
+        let limit: Int
+        private let clock: () -> TimeInterval
+        private var entries: [String: Entry] = [:]
+        private(set) var totalCost = 0
+        private var pressure: DispatchSourceMemoryPressure?
+
+        init(limit: Int, clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
+            self.limit = limit
+            self.clock = clock
+        }
+
+        /// Gives memory back like NSCache did when the system runs short, keeping only what is on screen.
+        func releaseUnderMemoryPressure() {
+            let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+            source.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.trim(to: 0) } }
+            source.resume()
+            pressure = source
+        }
+
+        func contains(_ key: String) -> Bool { entries[key] != nil }
+
+        /// The sheet for drawing; this marks it as on screen.
+        func sheet(_ key: String) -> Sheet? {
+            entries[key]?.used = clock()
+            return entries[key]?.sheet
+        }
+
+        func insert(_ sheet: Sheet, key: String, cost: Int) {
+            totalCost += cost - (entries[key]?.cost ?? 0)
+            entries[key] = Entry(sheet: sheet, cost: cost, used: clock())
+            trim(to: limit)
+        }
+
+        private func trim(to budget: Int) {
+            guard totalCost > budget else { return }
+            let drawnSince = clock() - Self.protectedAge
+            for (key, entry) in entries.sorted(by: { $0.value.used < $1.value.used }) {
+                guard totalCost > budget, entry.used < drawnSince else { break }
+                entries[key] = nil
+                totalCost -= entry.cost
+            }
+        }
+    }
+
     private static var loading: [String: Task<Void, Never>] = [:]
     private static var missing: Set<String> = []
-    private static let sheets: NSCache<NSString, Sheet> = {
-        let cache = NSCache<NSString, Sheet>()
+    private static let sheets: SheetCache = {
         // Keep a crowded board's idle pages resident alongside the next combat clips.
-        cache.totalCostLimit = 384 * 1024 * 1024
+        let cache = SheetCache(limit: 384 * 1024 * 1024)
+        cache.releaseUnderMemoryPressure()
         return cache
     }()
 
@@ -833,7 +889,7 @@ enum BattlefieldAtlas {
                       inBackground: Bool = false, combat: Bool = false) -> CGImage? {
         guard columns > 0, rows > 0, index >= 0 && index < columns * rows else { return nil }
         let key = cacheKey(resource, maxDimension)
-        guard let sheet = sheets.object(forKey: key as NSString) ?? (inBackground ? nil : load(resource, key, maxDimension)) else {
+        guard let sheet = sheets.sheet(key) ?? (inBackground ? nil : load(resource, key, maxDimension)) else {
             if inBackground { prefetch(resource, maxDimension: maxDimension, combat: combat) }
             return nil
         }
@@ -850,7 +906,7 @@ enum BattlefieldAtlas {
 
     static func isPrepared(_ asset: Asset) -> Bool {
         let key = cacheKey(asset.resource, asset.maxDimension)
-        return sheets.object(forKey: key as NSString) != nil || missing.contains(key)
+        return sheets.contains(key) || missing.contains(key)
     }
 
     static func prepareCombat(_ assets: [Asset]) -> [Task<Void, Never>] {
@@ -863,7 +919,7 @@ enum BattlefieldAtlas {
 
     private static func prefetch(_ resource: String, maxDimension: Int?, on queue: DispatchQueue) -> Task<Void, Never>? {
         let key = cacheKey(resource, maxDimension)
-        guard sheets.object(forKey: key as NSString) == nil, !missing.contains(key) else { return nil }
+        guard !sheets.contains(key), !missing.contains(key) else { return nil }
         if let task = loading[key] { return task }
         guard let url = Bundle.main.url(forResource: resource, withExtension: nil, subdirectory: "Atlases") else {
             missing.insert(key)
@@ -875,7 +931,7 @@ enum BattlefieldAtlas {
             }
             loading.removeValue(forKey: key)
             if let image {
-                if sheets.object(forKey: key as NSString) == nil { _ = retain(image, key: key) }
+                if !sheets.contains(key) { _ = retain(image, key: key) }
                 availability.revision += 1
             } else {
                 missing.insert(key)
@@ -897,7 +953,7 @@ enum BattlefieldAtlas {
 
     private static func retain(_ image: CGImage, key: String) -> Sheet {
         let sheet = Sheet(image)
-        sheets.setObject(sheet, forKey: key as NSString, cost: image.bytesPerRow * image.height)
+        sheets.insert(sheet, key: key, cost: image.bytesPerRow * image.height)
         return sheet
     }
 

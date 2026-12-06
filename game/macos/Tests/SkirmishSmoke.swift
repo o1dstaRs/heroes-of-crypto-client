@@ -91,6 +91,7 @@ struct SkirmishSmoke {
         try checkLocalLanguage()
         try checkPetrifyingGaze(setup, resources: resources)
         try checkTurnClock()
+        try checkAtlasCache()
         try checkSandboxShortcuts()
         try checkChakram(setup, resources: resources)
         try checkCastling(setup, resources: resources)
@@ -1398,6 +1399,35 @@ struct SkirmishSmoke {
             try require(battle.ready() && (try battle.view()).stacks.count == 12,
                         "the sample matchup could not start on \(map.title)")
         }
+    }
+
+    /// The battlefield's sheet cache drops the sheet drawn longest ago and never one drawn in the last two seconds:
+    /// NSCache's batch evictions blanked the ambient fires, shadows and auras mid-battle.
+    @MainActor
+    private static func checkAtlasCache() throws {
+        var now: TimeInterval = 0
+        let cache = BattlefieldAtlas.SheetCache(limit: 100) { now }
+        let image = try (CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                   space: CGColorSpaceCreateDeviceRGB(),
+                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage())
+            .unwrap("could not draw a sheet for the atlas cache")
+        func add(_ key: String, _ cost: Int) { cache.insert(BattlefieldAtlas.Sheet(image), key: key, cost: cost) }
+        add("fire", 40)
+        add("idle", 40)
+        now = 4
+        try require(cache.sheet("fire") != nil, "the atlas cache lost a sheet under its budget")
+        now = 5
+        add("attack", 40)
+        try require(!cache.contains("idle") && cache.contains("fire") && cache.contains("attack"),
+                    "the atlas cache must evict the sheet drawn longest ago")
+        now = 5.5
+        add("hit", 40)
+        try require(["fire", "attack", "hit"].allSatisfy(cache.contains) && cache.totalCost == 120,
+                    "the atlas cache must keep every sheet drawn in the last two seconds, over its budget if need be")
+        now = 8
+        add("walk", 10)
+        try require(!cache.contains("fire") && ["attack", "hit", "walk"].allSatisfy(cache.contains) && cache.totalCost == 90,
+                    "the atlas cache must return to its budget once the sheets it kept are no longer drawn")
     }
 
     private static func checkTurnClock() throws {
