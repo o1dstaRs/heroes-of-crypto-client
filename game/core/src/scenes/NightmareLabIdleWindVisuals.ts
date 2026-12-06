@@ -58,7 +58,8 @@ void main() {
     vBodyCoord = (uBodyMatrix * vec3(uv, 1.0)).xy;
 }`;
 
-const fragment = /* glsl */ `
+/** Mane, tail and leg fire with the reactions' hide grade; the Mac runs it on its Nightmare action cels. */
+export const NIGHTMARE_FIRE_FRAGMENT = /* glsl */ `
 in vec2 vBodyCoord;
 out vec4 finalColor;
 uniform sampler2D uPoseTexture;
@@ -159,10 +160,79 @@ void main() {
 
 }`;
 
+/** The fire filter's uniforms for a moment, a walk or rest pose, and a reaction's frame. */
+export function nightmareFireUniforms(
+    nowMs: number,
+    phase: number,
+    walking: boolean,
+    reacting: boolean,
+    reaction: NightmareLabAction | undefined,
+    frameIndex: number,
+    smoke: boolean,
+    frameElapsedMs: number,
+) {
+    const registration = reaction ? reactionRegistration[reaction][frameIndex] : undefined;
+    const casting = reaction === "cast" && smoke;
+    const elapsed =
+        NIGHTMARE_CAST_DURATIONS.slice(0, frameIndex).reduce<number>((sum, ms) => sum + ms, 0) +
+        frameElapsedMs * NIGHTMARE_CAST_PLAYBACK_SPEED;
+    const breath = Math.max(0, elapsed - 280);
+    const nose = NIGHTMARE_CAST_NOSES[Math.min(frameIndex, NIGHTMARE_CAST_NOSES.length - 1)];
+    // Once the exhale ends, leave the cloud in the air rather than pulling it down with the head.
+    const origin = frameIndex >= 6 ? NIGHTMARE_CAST_NOSES[5] : nose;
+    const scale = NIGHTMARE_CAST_SMOKE_SCALE;
+    const drift = Math.max(0, breath - 1040) * 0.055 * scale;
+    const smokeRect = [
+        origin[0] - 51 * scale + drift,
+        origin[1] - 350 * scale - drift * 0.65,
+        540 * scale,
+        430 * scale,
+    ];
+    // Masks follow the authored face/forelock, never the mane behind the ears.
+    const head =
+        reaction === "cast"
+            ? NIGHTMARE_CAST_HEADS[frameIndex]
+            : reaction === "hit"
+              ? [
+                    [630, 235, 768, 435],
+                    [580, 235, 740, 415],
+                    [520, 200, 745, 390],
+                    [625, 315, 755, 540],
+                    [580, 235, 740, 415],
+                    [630, 235, 768, 435],
+                ][frameIndex]
+              : reaction === "death"
+                ? [
+                      [630, 235, 768, 435],
+                      [642, 415, 768, 645],
+                      [638, 470, 768, 720],
+                      [640, 490, 768, 730],
+                      [645, 600, 768, 768],
+                  ][frameIndex]
+                : reaction && reaction in NIGHTMARE_ATTACK_HEADS
+                  ? NIGHTMARE_ATTACK_HEADS[reaction as keyof typeof NIGHTMARE_ATTACK_HEADS][frameIndex]
+                  : undefined;
+    return {
+        uPoseScale: registration?.[0] ?? 1,
+        uFireEnabled: reaction === "death" ? 0 : 1,
+        uSmokeRect: smokeRect,
+        uSmokeStage: Math.min(3, breath / 350),
+        uSmokeAlpha: casting ? Math.min(1, breath / 120) * Math.max(0, Math.min(1, (1720 - breath) / 580)) : 0,
+        uHead: [...(head ?? [768, 768, 768, 768])],
+        uHideLow: [...(registration?.[1] ?? idleHide[0])],
+        uHideMid: [...(registration?.[2] ?? idleHide[1])],
+        uHideHigh: [...(registration?.[3] ?? idleHide[2])],
+        uReaction: reacting ? 1 : 0,
+        uWalking: walking ? 1 : 0,
+        uTime: nowMs / 1000,
+        uPhase: phase,
+    };
+}
+
 class NightmareIdleWindFilter extends Filter {
     public constructor(private readonly sprite: Sprite) {
         super({
-            glProgram: GlProgram.from({ vertex, fragment }),
+            glProgram: GlProgram.from({ vertex, fragment: NIGHTMARE_FIRE_FRAGMENT }),
             resolution: "inherit",
             antialias: "inherit",
             padding: 32,
@@ -200,63 +270,20 @@ class NightmareIdleWindFilter extends Filter {
         smokeTexture?: Texture,
         frameElapsedMs = 0,
     ): void {
-        const registration = reaction ? reactionRegistration[reaction][frameIndex] : undefined;
-        const uniforms = this.resources.idle.uniforms;
-        uniforms.uPoseScale = registration?.[0] ?? 1;
-        uniforms.uFireEnabled = reaction === "death" ? 0 : 1;
-        const casting = reaction === "cast" && !!smokeTexture;
+        Object.assign(
+            this.resources.idle.uniforms,
+            nightmareFireUniforms(
+                nowMs,
+                phase,
+                walking,
+                reacting,
+                reaction,
+                frameIndex,
+                !!smokeTexture,
+                frameElapsedMs,
+            ),
+        );
         this.padding = 32;
-        const elapsed =
-            NIGHTMARE_CAST_DURATIONS.slice(0, frameIndex).reduce<number>((sum, ms) => sum + ms, 0) +
-            frameElapsedMs * NIGHTMARE_CAST_PLAYBACK_SPEED;
-        const breath = Math.max(0, elapsed - 280);
-        const nose = NIGHTMARE_CAST_NOSES[Math.min(frameIndex, NIGHTMARE_CAST_NOSES.length - 1)];
-        // Once the exhale ends, leave the cloud in the air rather than pulling it down with the head.
-        const origin = frameIndex >= 6 ? NIGHTMARE_CAST_NOSES[5] : nose;
-        const scale = NIGHTMARE_CAST_SMOKE_SCALE;
-        const drift = Math.max(0, breath - 1040) * 0.055 * scale;
-        uniforms.uSmokeRect = [
-            origin[0] - 51 * scale + drift,
-            origin[1] - 350 * scale - drift * 0.65,
-            540 * scale,
-            430 * scale,
-        ];
-        uniforms.uSmokeStage = Math.min(3, breath / 350);
-        uniforms.uSmokeAlpha = casting
-            ? Math.min(1, breath / 120) * Math.max(0, Math.min(1, (1720 - breath) / 580))
-            : 0;
-        // Masks follow the authored face/forelock, never the mane behind the ears.
-        const head =
-            reaction === "cast"
-                ? NIGHTMARE_CAST_HEADS[frameIndex]
-                : reaction === "hit"
-                  ? [
-                        [630, 235, 768, 435],
-                        [580, 235, 740, 415],
-                        [520, 200, 745, 390],
-                        [625, 315, 755, 540],
-                        [580, 235, 740, 415],
-                        [630, 235, 768, 435],
-                    ][frameIndex]
-                  : reaction === "death"
-                    ? [
-                          [630, 235, 768, 435],
-                          [642, 415, 768, 645],
-                          [638, 470, 768, 720],
-                          [640, 490, 768, 730],
-                          [645, 600, 768, 768],
-                      ][frameIndex]
-                    : reaction && reaction in NIGHTMARE_ATTACK_HEADS
-                      ? NIGHTMARE_ATTACK_HEADS[reaction as keyof typeof NIGHTMARE_ATTACK_HEADS][frameIndex]
-                      : undefined;
-        uniforms.uHead = head ?? [768, 768, 768, 768];
-        uniforms.uHideLow = registration?.[1] ?? idleHide[0];
-        uniforms.uHideMid = registration?.[2] ?? idleHide[1];
-        uniforms.uHideHigh = registration?.[3] ?? idleHide[2];
-        this.resources.idle.uniforms.uReaction = reacting ? 1 : 0;
-        this.resources.idle.uniforms.uWalking = walking ? 1 : 0;
-        this.resources.idle.uniforms.uTime = nowMs / 1000;
-        this.resources.idle.uniforms.uPhase = phase;
     }
     public override apply(...args: Parameters<Filter["apply"]>): void {
         const uniforms = this.resources.idle.uniforms;

@@ -654,15 +654,37 @@ enum CreatureAnimation {
                      attackDirection: attackDirection, key: key)
     }
 
+    /// The cel as the battlefield draws it, with the canvas fraction it covers; a browser body filter's light can
+    /// spill past the cel.
+    static func battlefieldArt(_ sprite: Frame, creature: String, pose: CreaturePose,
+                               idle: (time: TimeInterval, age: TimeInterval), battlefieldTime: TimeInterval,
+                               reduceMotion: Bool, battleMageStanding: @autoclosure () -> CGImage? = nil)
+        -> (image: CGImage, trim: CGRect?) {
+        // Frame-locked effects follow the action's own clock; ambient motion rests with Reduce Motion.
+        if let key = sprite.key,
+           let shaded = BattleBodyShaders.art(sprite.image, creature: creature, key: key, frame: sprite.index,
+                                              trimmed: sprite.trim != nil, time: reduceMotion ? 0 : battlefieldTime,
+                                              idleTime: reduceMotion ? 0 : idle.time, actionTime: pose.time) {
+            guard shaded.padding > 0 else { return (shaded.image, sprite.trim) }
+            let cel = sprite.trim ?? CGRect(x: 0, y: 0, width: 1, height: 1)
+            return (shaded.image, cel.insetBy(dx: -cel.width * shaded.padding, dy: -cel.height * shaded.padding))
+        }
+        return (battlefieldImage(sprite, creature: creature, pose: pose, idle: idle, battlefieldTime: battlefieldTime,
+                                 reduceMotion: reduceMotion, painted: battleMageStanding()), sprite.trim)
+    }
+
     static func battlefieldImage(_ sprite: Frame, creature: String, pose: CreaturePose,
                                  idle: (time: TimeInterval, age: TimeInterval), battlefieldTime: TimeInterval,
                                  reduceMotion: Bool, battleMageStanding: @autoclosure () -> CGImage? = nil) -> CGImage {
-        if let key = sprite.key, sprite.trim == nil,
-           let shaded = BattleBodyShaders.image(sprite.image, creature: creature, key: key, frame: sprite.index,
-                                                time: reduceMotion ? 0 : battlefieldTime,
-                                                idleTime: reduceMotion ? 0 : idle.time) {
-            return shaded
-        }
+        let art = battlefieldArt(sprite, creature: creature, pose: pose, idle: idle, battlefieldTime: battlefieldTime,
+                                 reduceMotion: reduceMotion, battleMageStanding: battleMageStanding())
+        return art.image
+    }
+
+    private static func battlefieldImage(_ sprite: Frame, creature: String, pose: CreaturePose,
+                                         idle: (time: TimeInterval, age: TimeInterval), battlefieldTime: TimeInterval,
+                                         reduceMotion: Bool, painted battleMageStanding: @autoclosure () -> CGImage?)
+        -> CGImage {
         guard sprite.action == .idle || (creature == "Nightmare" && sprite.action == .walk) else { return sprite.image }
         switch creature {
         case "Battle Mage" where pose.action == .idle:

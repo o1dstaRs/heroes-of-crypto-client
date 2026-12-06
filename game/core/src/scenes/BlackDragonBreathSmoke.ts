@@ -35,7 +35,8 @@ void main() {
     vBodyCoord = (uBodyMatrix * vec3(uv, 1.0)).xy;
 }`;
 
-const fragment = /* glsl */ `
+/** The idle's exhaled smoke plume; the Mac runs it on its idle cels. */
+export const BLACK_DRAGON_SMOKE_FRAGMENT = /* glsl */ `
 in vec2 vBodyCoord;
 out vec4 finalColor;
 uniform sampler2D uTexture;
@@ -92,7 +93,7 @@ void main() {
 export class BlackDragonBreathSmokeFilter extends Filter {
     public constructor(private readonly sprite: Sprite) {
         super({
-            glProgram: GlProgram.from({ vertex, fragment }),
+            glProgram: GlProgram.from({ vertex, fragment: BLACK_DRAGON_SMOKE_FRAGMENT }),
             resolution: "inherit",
             antialias: "inherit",
             resources: {

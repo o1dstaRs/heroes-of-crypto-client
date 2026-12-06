@@ -2,7 +2,14 @@ import { copyFileSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolveAnimationsOutputLocation, resolveImagesLocation } from "../../core/src/assetLocations";
 import { animationAtlases } from "../../core/src/generated/animation_atlases";
-import { type BodySampler, bodyCreatures, bodyPrograms, bodyShade } from "./body-shaders";
+import {
+    ANGEL_CALIBRATED_SHEETS,
+    ANGEL_CAST_FRAME_MS,
+    type BodySampler,
+    bodyCreatures,
+    bodyPrograms,
+    bodyShade,
+} from "./body-shaders";
 
 // Writes body-shaders.json (each creature body filter's fragment and extra textures) and body-shaders.js (the
 // browser's uniform functions for every cel, run by the app in JavaScriptCore).
@@ -46,6 +53,20 @@ for (const key of ["idle", "walk", "hit", "cast", "melee_attack", "melee_attack_
     }
 }
 
+for (const [state, [width, height]] of Object.entries(ANGEL_CALIBRATED_SHEETS)) {
+    const sheet = animationAtlases["Angel Lab"][state];
+    if (sheet?.frameWidth !== width || sheet.frameHeight !== height) {
+        throw new Error(`The Angel ${state} body shader must use the Lab sheet's canvas`);
+    }
+}
+const castFrames = animationAtlases["Angel Lab"].cast.frameDurationsMs ?? [];
+if (
+    castFrames.length !== ANGEL_CAST_FRAME_MS.length ||
+    castFrames.some((ms, i) => Math.abs(ms - ANGEL_CAST_FRAME_MS[i]) > 1e-6)
+) {
+    throw new Error("The Angel's blessing aura must follow the Lab cast's frame lengths");
+}
+
 // A NaN would reach GL as an undefined colour.
 for (const creature of Object.keys(bodyCreatures)) {
     for (const key of [
@@ -60,9 +81,11 @@ for (const creature of Object.keys(bodyCreatures)) {
         "melee_attack_up",
     ]) {
         for (let frame = 0; frame < 40; frame++) {
-            for (const ms of [0, 1234.5, 7400, 9100]) {
-                const shade = bodyShade(creature, key, frame, ms, ms);
-                for (const value of Object.values(shade?.uniforms ?? {}).flat()) {
+            for (const ms of [0, 333, 1234.5, 7400, 9100]) {
+                const shade = bodyShade(creature, key, frame, ms, ms, ms);
+                const passes = [...(shade?.before ?? []), ...(shade ? [shade] : [])];
+                const values = passes.flatMap((pass) => Object.values(pass.uniforms).flat());
+                for (const value of [...values, ...(shade?.bodyRect ?? []), shade?.padding ?? 0]) {
                     if (!Number.isFinite(value))
                         throw new Error(`${creature} ${key} ${frame} has a non-finite uniform`);
                 }

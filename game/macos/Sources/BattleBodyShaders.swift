@@ -20,7 +20,14 @@ enum BattleBodyShaders {
         let creatures: [String]
     }
 
-    /// The longest side the shaded cel is rendered at; the battlefield draws a creature well below it.
+    /// A shaded cel. `padding` is the margin it adds on every side, as a fraction of the cel, for light that spills
+    /// past the painted canvas.
+    struct Art {
+        let image: CGImage
+        let padding: CGFloat
+    }
+
+    /// The longest side of the cel itself in a shaded result; the battlefield draws a creature well below it.
     static let pixelLimit: CGFloat = 512
     private static let manifest: Manifest? = Bundle.main.url(forResource: "body-shaders", withExtension: "json")
         .flatMap { try? Data(contentsOf: $0) }
@@ -39,30 +46,63 @@ enum BattleBodyShaders {
     static func shades(_ creature: String) -> Bool { shaded.contains(creature) }
 
     /// The cel with the browser's filter for this frame and moment, or nil when the browser draws the cel as painted.
-    /// `time` is the battle clock and `idleTime` the creature's idle age, both in seconds.
-    static func image(_ cel: CGImage, creature: String, key: String, frame: Int, time: TimeInterval,
-                      idleTime: TimeInterval = 0) -> CGImage? {
+    /// `time` is the battle clock, `idleTime` the creature's idle age and `actionTime` the time into its current
+    /// action, all in seconds. A cel cut from a larger canvas (`trimmed`) is shaded only where the browser's filter
+    /// states where the cel lies on its canvas.
+    static func art(_ cel: CGImage, creature: String, key: String, frame: Int, trimmed: Bool = false,
+                    time: TimeInterval, idleTime: TimeInterval = 0, actionTime: TimeInterval = 0) -> Art? {
         guard shaded.contains(creature), let renderer else { return nil }
         // Several stacks of one creature often share a pose; a frame at 60 Hz needs each result once.
-        let identity = "\(creature)|\(key)|\(frame)|\(cel.width)|\((time * 60).rounded())|\((idleTime * 60).rounded())"
+        let clocks = [time, idleTime, actionTime].map { String(Int(($0 * 60).rounded())) }.joined(separator: "|")
+        let identity = "\(creature)|\(key)|\(frame)|\(cel.width)|\(clocks)"
         if let cached = renderer.cached(identity) { return cached }
-        guard let result = shade?.call(withArguments: [creature, key, frame, idleTime * 1000, time * 1000]),
-              result.isObject, let program = result.forProperty("program")?.toString(),
-              let values = result.forProperty("uniforms")?.toDictionary() else { return nil }
+        guard let result = shade?.call(withArguments: [creature, key, frame, idleTime * 1000, time * 1000,
+                                                        actionTime * 1000]),
+              result.isObject, let final = pass(result) else { return nil }
+        let bodyRect = floats(result.forProperty("bodyRect")?.toArray())
+        guard !trimmed || bodyRect?.count == 4 else { return nil }
+        let before = (result.forProperty("before")?.isArray == true ? result.forProperty("before") : nil)
+            .map { list in (0..<Int(list.forProperty("length")?.toInt32() ?? 0)).compactMap { pass(list.atIndex($0)) } } ?? []
+        let padding = CGFloat(max(0, min(1, result.forProperty("padding")?.isNumber == true ?
+            result.forProperty("padding")!.toDouble() : 0)))
+        return renderer.render(cel, passes: before + [final], bodyRect: bodyRect ?? [0, 0, 1, 1], padding: padding,
+                               identity: identity)
+    }
+
+    /// The shaded cel alone, for cels the browser's filter keeps on their own canvas.
+    static func image(_ cel: CGImage, creature: String, key: String, frame: Int, time: TimeInterval,
+                      idleTime: TimeInterval = 0, actionTime: TimeInterval = 0) -> CGImage? {
+        art(cel, creature: creature, key: key, frame: frame, time: time, idleTime: idleTime, actionTime: actionTime)?
+            .image
+    }
+
+    private static func pass(_ value: JSValue?) -> Renderer.Pass? {
+        guard let value, value.isObject, let program = value.forProperty("program")?.toString(),
+              let values = value.forProperty("uniforms")?.toDictionary() else { return nil }
         var uniforms: [String: [GLfloat]] = [:]
         for (name, value) in values {
             guard let name = name as? String else { continue }
             if let number = value as? NSNumber {
                 uniforms[name] = [number.floatValue]
-            } else if let list = value as? [NSNumber] {
-                uniforms[name] = list.map(\.floatValue)
+            } else if let list = floats(value as? [Any]) {
+                uniforms[name] = list
             }
         }
-        return renderer.image(cel, program: program, uniforms: uniforms, identity: identity)
+        return Renderer.Pass(program: program, uniforms: uniforms)
+    }
+
+    private static func floats(_ list: [Any]?) -> [GLfloat]? {
+        guard let numbers = list as? [NSNumber] else { return nil }
+        return numbers.map(\.floatValue)
     }
 
     @MainActor
     private final class Renderer {
+        struct Pass {
+            let program: String
+            let uniforms: [String: [GLfloat]]
+        }
+
         private struct Slot { let location: GLint; let type: GLenum; let count: GLsizei }
 
         private final class Program {
@@ -91,10 +131,11 @@ enum BattleBodyShaders {
         private var programs: [String: Program?] = [:]
         private var vertexArray: GLuint = 0
         private var framebuffer: GLuint = 0
-        private var target: GLuint = 0
-        private var targetSize = CGSize.zero
+        /// The final pass's target, and the target of each pass before it, which the next pass reads.
+        private var targets: [GLuint] = [0, 0, 0]
+        private var allocated: [GLuint: CGSize] = [:]
         private var textures: [(cel: CGImage, size: CGSize, texture: GLuint)] = []
-        private var recent: [(key: String, image: CGImage)] = []
+        private var recent: [(key: String, art: Art)] = []
         private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
 
         init?(programs: [String: Manifest.Program]) {
@@ -113,29 +154,58 @@ enum BattleBodyShaders {
             defer { CGLSetCurrentContext(previous) }
             glGenVertexArrays(1, &vertexArray)
             glGenFramebuffers(1, &framebuffer)
-            glGenTextures(1, &target)
+            glGenTextures(GLsizei(targets.count), &targets)
         }
 
-        func cached(_ identity: String) -> CGImage? { recent.first { $0.key == identity }?.image }
+        func cached(_ identity: String) -> Art? { recent.first { $0.key == identity }?.art }
 
-        func image(_ cel: CGImage, program name: String, uniforms: [String: [GLfloat]], identity: String) -> CGImage? {
+        /// Runs the passes in order over the cel; each reads the one before. `bodyRect` places the cel on the
+        /// filter's canvas, the browser's `vBodyCoord`; the last pass alone draws into the padded margin.
+        func render(_ cel: CGImage, passes: [Pass], bodyRect: [GLfloat], padding: CGFloat, identity: String) -> Art? {
             let scale = min(1, BattleBodyShaders.pixelLimit / CGFloat(max(cel.width, cel.height)))
             let size = CGSize(width: max(1, (CGFloat(cel.width) * scale).rounded()),
                               height: max(1, (CGFloat(cel.height) * scale).rounded()))
+            let padded = CGSize(width: (size.width * (1 + 2 * padding)).rounded(),
+                                height: (size.height * (1 + 2 * padding)).rounded())
+            guard passes.count <= targets.count else { return nil }
             let previous = CGLGetCurrentContext()
             CGLSetCurrentContext(context)
             defer { CGLSetCurrentContext(previous) }
-            guard let program = program(name), let texture = texture(cel, size: size), prepare(size) else { return nil }
+            guard var input = texture(cel, size: size) else { return nil }
+            for (index, pass) in passes.enumerated() {
+                let last = index == passes.count - 1
+                let target = targets[last ? 0 : 1 + index % 2]
+                guard let program = program(pass.program),
+                      draw(program, uniforms: pass.uniforms, input: input, inputSize: size, into: target,
+                           size: last ? padded : size, bodyRect: bodyRect, padding: last ? padding : 0) else {
+                    return nil
+                }
+                input = target
+            }
+            guard let image = read(padded) else { return nil }
+            let art = Art(image: image, padding: padding)
+            recent.append((identity, art))
+            if recent.count > 24 { recent.removeFirst(recent.count - 24) }
+            return art
+        }
+
+        private func draw(_ program: Program, uniforms: [String: [GLfloat]], input: GLuint, inputSize: CGSize,
+                          into target: GLuint, size: CGSize, bodyRect: [GLfloat], padding: CGFloat) -> Bool {
+            guard attach(target, size: size) else { return false }
             glUseProgram(program.id)
             glActiveTexture(GLenum(GL_TEXTURE0))
-            glBindTexture(GLenum(GL_TEXTURE_2D), texture)
-            // The cel is the whole filter input: Pixi's input, texture and body matrices reduce to the identity.
-            let identityMatrix: [GLfloat] = [1, 0, 0, 0, 1, 0, 0, 0, 1]
+            glBindTexture(GLenum(GL_TEXTURE_2D), input)
+            // Pixi's input and texture matrices take the filter's canvas back to the input texture.
+            let (x, y, w, h) = (bodyRect[0], bodyRect[1], bodyRect[2], bodyRect[3])
+            let canvasToCel: [GLfloat] = [1 / w, 0, 0, 0, 1 / h, 0, -x / w, -y / h, 1]
             let defaults: [String: [GLfloat]] = [
-                "uInputMatrix": identityMatrix,
-                "uTextureMatrix": identityMatrix,
+                "uBodyRect": bodyRect,
+                "uPadding": [GLfloat(padding)],
+                "uInputMatrix": canvasToCel,
+                "uTextureMatrix": canvasToCel,
                 "uInputClamp": [0, 0, 1, 1],
-                "uInputSize": [GLfloat(size.width), GLfloat(size.height), GLfloat(1 / size.width), GLfloat(1 / size.height)],
+                "uInputSize": [GLfloat(inputSize.width), GLfloat(inputSize.height),
+                               GLfloat(1 / inputSize.width), GLfloat(1 / inputSize.height)],
             ]
             for (uniform, slot) in program.slots {
                 if slot.type == GLenum(GL_SAMPLER_2D) {
@@ -151,10 +221,7 @@ enum BattleBodyShaders {
             }
             glBindVertexArray(vertexArray)
             glDrawArrays(GLenum(GL_TRIANGLES), 0, 3)
-            guard let result = read(size) else { return nil }
-            recent.append((identity, result))
-            if recent.count > 24 { recent.removeFirst(recent.count - 24) }
-            return result
+            return true
         }
 
         private func set(_ slot: Slot, _ values: [GLfloat]) {
@@ -179,11 +246,15 @@ enum BattleBodyShaders {
             guard let source = sources[name] else { return nil }
             let vertex = """
                 #version 150
+                uniform vec4 uBodyRect;
+                uniform float uPadding;
                 out vec2 vBodyCoord; out vec2 vTextureCoord; out vec2 vUV; out vec4 vColor;
                 void main() {
                     vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
                     // The framebuffer's first row becomes the image's top row, where texture coordinates start.
-                    vBodyCoord = 0.5 + 0.5 * p; vTextureCoord = vBodyCoord; vUV = vBodyCoord; vColor = vec4(1.0);
+                    vec2 cel = (0.5 + 0.5 * p) * (1.0 + 2.0 * uPadding) - uPadding;
+                    vTextureCoord = cel; vUV = cel; vColor = vec4(1.0);
+                    vBodyCoord = uBodyRect.xy + cel * uBodyRect.zw;
                     gl_Position = vec4(p, 0.0, 1.0);
                 }
                 """
@@ -209,7 +280,8 @@ enum BattleBodyShaders {
             for (offset, (uniform, resource)) in (source.samplers ?? [:]).sorted(by: { $0.key < $1.key }).enumerated() {
                 // The shaders address these sheets by normalized coordinates, so a 2048 px decode serves.
                 guard let image = BattlefieldAtlas.frame(resource, columns: 1, rows: 1, index: 0, maxDimension: 2048),
-                      let texture = upload(image, size: CGSize(width: image.width, height: image.height)) else {
+                      let texture = upload(image, size: CGSize(width: image.width, height: image.height), border: false)
+                else {
                     program = nil
                     break
                 }
@@ -231,12 +303,25 @@ enum BattleBodyShaders {
                 var evicted = textures.removeFirst().texture
                 glDeleteTextures(1, &evicted)
             }
-            guard let texture = upload(cel, size: size) else { return nil }
+            guard let texture = upload(cel, size: size, border: true) else { return nil }
             textures.append((cel, size, texture))
             return texture
         }
 
-        private func upload(_ image: CGImage, size: CGSize) -> GLuint? {
+        /// Beyond a cel lies the filter's transparent padding; extra sheets repeat their edge, as Pixi's do.
+        private func wrap(border: Bool) {
+            let mode = border ? GL_CLAMP_TO_BORDER : GL_CLAMP_TO_EDGE
+            glTexParameteri(GLenum(GL_TEXTURE_2D), GLenum(GL_TEXTURE_MIN_FILTER), GL_LINEAR)
+            glTexParameteri(GLenum(GL_TEXTURE_2D), GLenum(GL_TEXTURE_MAG_FILTER), GL_LINEAR)
+            glTexParameteri(GLenum(GL_TEXTURE_2D), GLenum(GL_TEXTURE_WRAP_S), mode)
+            glTexParameteri(GLenum(GL_TEXTURE_2D), GLenum(GL_TEXTURE_WRAP_T), mode)
+            if border {
+                var clear: [GLfloat] = [0, 0, 0, 0]
+                glTexParameterfv(GLenum(GL_TEXTURE_2D), GLenum(GL_TEXTURE_BORDER_COLOR), &clear)
+            }
+        }
+
+        private func upload(_ image: CGImage, size: CGSize, border: Bool) -> GLuint? {
             let width = Int(size.width), height = Int(size.height)
             guard let bitmap = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
                                          space: colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
@@ -246,26 +331,24 @@ enum BattleBodyShaders {
             var texture: GLuint = 0
             glGenTextures(1, &texture)
             glBindTexture(GLenum(GL_TEXTURE_2D), texture)
-            glTexParameteri(GLenum(GL_TEXTURE_2D), GLenum(GL_TEXTURE_MIN_FILTER), GL_LINEAR)
-            glTexParameteri(GLenum(GL_TEXTURE_2D), GLenum(GL_TEXTURE_MAG_FILTER), GL_LINEAR)
-            glTexParameteri(GLenum(GL_TEXTURE_2D), GLenum(GL_TEXTURE_WRAP_S), GL_CLAMP_TO_EDGE)
-            glTexParameteri(GLenum(GL_TEXTURE_2D), GLenum(GL_TEXTURE_WRAP_T), GL_CLAMP_TO_EDGE)
+            wrap(border: border)
             // A bitmap context stores its top row first, which is where browser texture coordinates start.
             glTexImage2D(GLenum(GL_TEXTURE_2D), 0, GL_RGBA8, GLsizei(width), GLsizei(height), 0,
                          GLenum(GL_RGBA), GLenum(GL_UNSIGNED_BYTE), pixels)
             return texture
         }
 
-        private func prepare(_ size: CGSize) -> Bool {
+        private func attach(_ target: GLuint, size: CGSize) -> Bool {
             let width = GLsizei(size.width), height = GLsizei(size.height)
             glBindFramebuffer(GLenum(GL_FRAMEBUFFER), framebuffer)
-            if targetSize != size {
-                glBindTexture(GLenum(GL_TEXTURE_2D), target)
+            glBindTexture(GLenum(GL_TEXTURE_2D), target)
+            if allocated[target] != size {
                 glTexImage2D(GLenum(GL_TEXTURE_2D), 0, GL_RGBA8, width, height, 0, GLenum(GL_RGBA), GLenum(GL_UNSIGNED_BYTE), nil)
-                glFramebufferTexture2D(GLenum(GL_FRAMEBUFFER), GLenum(GL_COLOR_ATTACHMENT0), GLenum(GL_TEXTURE_2D), target, 0)
-                guard glCheckFramebufferStatus(GLenum(GL_FRAMEBUFFER)) == GL_FRAMEBUFFER_COMPLETE else { return false }
-                targetSize = size
+                wrap(border: true)
+                allocated[target] = size
             }
+            glFramebufferTexture2D(GLenum(GL_FRAMEBUFFER), GLenum(GL_COLOR_ATTACHMENT0), GLenum(GL_TEXTURE_2D), target, 0)
+            guard glCheckFramebufferStatus(GLenum(GL_FRAMEBUFFER)) == GL_FRAMEBUFFER_COMPLETE else { return false }
             glViewport(0, 0, width, height)
             glDisable(GLenum(GL_BLEND))
             glClearColor(0, 0, 0, 0)

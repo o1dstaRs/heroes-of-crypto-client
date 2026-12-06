@@ -7,10 +7,19 @@ import {
     goblinKnightIdleUniforms,
 } from "../../core/src/scenes/GoblinKnightIdleVisuals";
 import { GOBLIN_ACTION_FRAGMENT, goblinActionUniforms } from "../../core/src/scenes/GoblinKnightPalette";
+import { ANGEL_ACTION_PALETTE_FRAGMENT, angelActionPaletteUniforms } from "../../core/src/scenes/AngelActionPalette";
+import { angelActionState, calibratedAngelActionCanvas } from "../../core/src/scenes/AngelActionRegistration";
+import { ANGEL_SWORD_GLOW_FRAGMENT, angelSwordGlowUniforms } from "../../core/src/scenes/AngelSwordGlow";
+import { BLACK_DRAGON_SMOKE_FRAGMENT, blackDragonSmokeTiming } from "../../core/src/scenes/BlackDragonBreathSmoke";
 import { DRYAD_IDLE_COLOR_MATRIX } from "../../core/src/scenes/DryadIdlePalette";
 import { hydraCrestAnchor, hydraCrestFirePhase } from "../../core/src/scenes/HydraCrestFire";
 import { HYDRA_TAIL_GLSL, HYDRA_TAIL_WAVE_SPEED } from "../../core/src/scenes/HydraIdleTail";
 import { MONK_IDLE_FRAGMENT, monkIdleUniforms } from "../../core/src/scenes/MonkLabIdleVisuals";
+import {
+    isNightmareLabAction,
+    NIGHTMARE_FIRE_FRAGMENT,
+    nightmareFireUniforms,
+} from "../../core/src/scenes/NightmareLabIdleWindVisuals";
 import { SCAVENGER_HIT_COLOR_GAINS, SCAVENGER_IDLE_COLOR_GAINS } from "../../core/src/scenes/ScavengerIdleColorFilter";
 
 // The browser's per-creature body filters (fire, ice, glows and palettes) as the Mac runs them on each cel. The
@@ -75,6 +84,8 @@ void main() {
 }`;
 
 export const bodyPrograms = {
+    angelPalette: { fragment: ANGEL_ACTION_PALETTE_FRAGMENT },
+    angelSwordGlow: { fragment: ANGEL_SWORD_GLOW_FRAGMENT },
     crusaderFire: { fragment: CRUSADER_FIRE_FRAGMENT },
     goblinAction: {
         fragment: GOBLIN_ACTION_FRAGMENT,
@@ -93,6 +104,12 @@ export const bodyPrograms = {
         samplers: { uCanonical: { file: "monk_battlefield_side_right_distance_readable_v1.webp", from: "images" } },
     },
     colorMatrix: { fragment: COLOR_MATRIX_FRAGMENT },
+    blackDragonSmoke: {
+        fragment: BLACK_DRAGON_SMOKE_FRAGMENT,
+        samplers: { uSmoke: { file: "black_dragon_breath_smoke_v4.webp", from: "images" } },
+    },
+    // The filter reads its pose from the sprite's atlas cell; on the Mac that is the cel itself.
+    nightmareFire: { fragment: NIGHTMARE_FIRE_FRAGMENT },
     hydra: {
         fragment: HYDRA_FRAGMENT,
         samplers: { uFire: { file: "hydra_lab_crest_fire_atlas.webp", from: { animation: "hydra_lab_crest_fire" } } },
@@ -100,12 +117,34 @@ export const bodyPrograms = {
 } satisfies Record<string, BodyProgram>;
 
 type ProgramName = keyof typeof bodyPrograms;
-type Shade = { program: ProgramName; uniforms: BodyUniforms };
-/** A cel's filter: the clip key, its frame, the creature's idle age and the battle clock, in milliseconds. */
-type Creature = (key: string, frame: number, idleMs: number, nowMs: number) => Shade | undefined;
+type Pass = { program: ProgramName; uniforms: BodyUniforms };
+/**
+ * A cel's filter. `before` runs earlier filters of the same sprite, in order. `bodyRect` places the cel on the
+ * filter's canvas (`vBodyCoord`) when the browser draws the cel inside a larger logical canvas, as x, y, width and
+ * height fractions; `padding` widens the result on every side, as a fraction of the cel, for light that spills past it.
+ */
+type Shade = Pass & { before?: Pass[]; bodyRect?: number[]; padding?: number };
+/** A cel's filter from the clip key, its frame, the idle age, the battle clock and the action's age, in milliseconds. */
+type Creature = (key: string, frame: number, idleMs: number, nowMs: number, actionMs: number) => Shade | undefined;
 
 // Browser clocks run from page load. An hour's wrap keeps single-precision noise smooth.
 const seconds = (ms: number) => (ms % 3_600_000) / 1000;
+
+/** Lab canvases of the Angel sheets the browser calibrates per frame (calibratedAngelActionCanvas). */
+export const ANGEL_CALIBRATED_SHEETS: Record<string, readonly [number, number]> = {
+    cast: [768, 1280],
+    hit: [1024, 896],
+    death: [1024, 896],
+    melee_attack: [1280, 1024],
+    melee_attack_up: [1280, 1024],
+    melee_attack_down: [1280, 1024],
+};
+/** The Lab cast's authored frame lengths; frame 9 is the overhead hold that carries the blessing's aura. */
+export const ANGEL_CAST_FRAME_MS = [
+    ...Array<number>(9).fill(3200 / 91),
+    25600 / 91,
+    ...Array<number>(9).fill(3200 / 91),
+];
 
 /** A ColorMatrixFilter matrix that scales each channel. */
 const gains = ([r, g, b]: readonly number[]) => [r, 0, 0, 0, 0, 0, g, 0, 0, 0, 0, 0, b, 0, 0, 0, 0, 0, 1, 0];
@@ -220,6 +259,30 @@ export const bodyCreatures: Record<string, Creature> = {
                   },
               }
             : undefined,
+    // AngelActionPalette and AngelSwordGlow: the material match on casting, hits, death and melee, then the light
+    // behind the blade in every state, boosted overhead while the blessing is cast.
+    Angel: (key, frame, _idle, _now, actionMs) => {
+        const state = angelActionState(key);
+        const castStart = ANGEL_CAST_FRAME_MS.slice(0, frame).reduce((sum, ms) => sum + ms, 0);
+        const castMs = Math.min(Math.max(actionMs, castStart), castStart + (ANGEL_CAST_FRAME_MS[frame] ?? 0));
+        const glow = angelSwordGlowUniforms(state, frame, true, state === "cast" ? castMs : 0);
+        if (!glow) return undefined;
+        const sheet = ANGEL_CALIBRATED_SHEETS[state];
+        const canvas = sheet && calibratedAngelActionCanvas(sheet[0], sheet[1], state, frame);
+        return {
+            program: "angelSwordGlow",
+            uniforms: glow,
+            before: sheet ? [{ program: "angelPalette", uniforms: angelActionPaletteUniforms(state, frame) }] : [],
+            bodyRect: canvas && [
+                canvas.trim.x / canvas.orig.width,
+                canvas.trim.y / canvas.orig.height,
+                canvas.trim.width / canvas.orig.width,
+                canvas.trim.height / canvas.orig.height,
+            ],
+            // The halo fades below a level at 37 canvas pixels in 256 from the blade, and three times as far overhead.
+            padding: glow.uBlessing > 0 ? 0.5 : 0.15,
+        };
+    },
     // DryadIdlePalette: one grade fitted to the walking frames, on the painted idle.
     Dryad: (key) =>
         key === "idle"
@@ -231,6 +294,29 @@ export const bodyCreatures: Record<string, Creature> = {
             key === "idle" ? SCAVENGER_IDLE_COLOR_GAINS : key === "hit" ? SCAVENGER_HIT_COLOR_GAINS[frame] : undefined;
         return grade && { program: "colorMatrix", uniforms: { uColorMatrix: gains(grade) } };
     },
+    // BlackDragonBreathSmoke: the idle exhales a smoke plume from the mouth for part of each breath.
+    "Black Dragon": (key, _frame, idle) => {
+        const timing = key === "idle" ? blackDragonSmokeTiming(idle) : undefined;
+        return timing?.active
+            ? {
+                  program: "blackDragonSmoke",
+                  uniforms: { uFrame: timing.frame, uRise: timing.rise, uActive: 1, uAlpha: 1 },
+              }
+            : undefined;
+    },
+    // NightmareLabIdleWindVisuals: the fire and hide grade through hits, melee, casting and death. The Mac's own
+    // NightmareIdleAppearance already burns the rest pose and walk.
+    Nightmare: (key, frame, _idle, now) =>
+        isNightmareLabAction(key)
+            ? {
+                  program: "nightmareFire",
+                  uniforms: {
+                      ...nightmareFireUniforms(now % 3_600_000, 0, true, true, key, frame, false, 0),
+                      uAlpha: 1,
+                      uPoseFrame: [0, 0, 1, 1],
+                  },
+              }
+            : undefined,
     // HydraCrestFireVisuals and HydraIdleTailVisuals: the crest burns at rest and walking; the tail waves at rest.
     Hydra: (key, frame, _idle, now) => {
         if (key !== "idle" && key !== "walk") return undefined;
@@ -249,6 +335,6 @@ export const bodyCreatures: Record<string, Creature> = {
 };
 
 /** The program and uniforms for a cel, or undefined when the browser draws it as painted. */
-export function bodyShade(creature: string, key: string, frame: number, idleMs: number, nowMs: number) {
-    return bodyCreatures[creature]?.(key, frame, idleMs, nowMs);
+export function bodyShade(creature: string, key: string, frame: number, idleMs: number, nowMs: number, actionMs = 0) {
+    return bodyCreatures[creature]?.(key, frame, idleMs, nowMs, actionMs);
 }

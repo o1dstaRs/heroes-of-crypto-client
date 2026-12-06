@@ -386,6 +386,59 @@ private func checkCreatureShadowCompositing() throws {
     }
 }
 
+/// The Angel's blade lights the air behind it on the browser's canvas, past the cel, and the overhead blessing widens
+/// the light threefold while the sword is held aloft.
+@MainActor
+private func checkAngelSwordLight(cel: (String, CreatureAction, String?, Int) throws -> CreatureAnimation.Frame,
+                                  save: (CGImage, String) -> Void) throws {
+    let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
+    /// Alpha on the cel's canvas, 256 pixels square, with any padded margin cut away.
+    func coverage(_ image: CGImage, padding: CGFloat) -> [UInt8] {
+        var bytes = [UInt8](repeating: 0, count: 256 * 256 * 4)
+        bytes.withUnsafeMutableBytes { buffer in
+            let context = CGContext(data: buffer.baseAddress, width: 256, height: 256, bitsPerComponent: 8, bytesPerRow: 1024,
+                                    space: rgb, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            context?.draw(image, in: CGRect(x: -256 * padding, y: -256 * padding, width: 256 * (1 + 2 * padding),
+                                            height: 256 * (1 + 2 * padding)))
+        }
+        return stride(from: 3, to: bytes.count, by: 4).map { bytes[$0] }
+    }
+    func art(_ frame: CreatureAnimation.Frame, action: TimeInterval = 0) throws -> BattleBodyShaders.Art {
+        guard let art = BattleBodyShaders.art(frame.image, creature: "Angel", key: frame.key!, frame: frame.index,
+                                              trimmed: frame.trim != nil, time: 1, idleTime: 1, actionTime: action) else {
+            throw EngineError(message: "Angel \(frame.key!) frame \(frame.index) must take the browser's sword light")
+        }
+        return art
+    }
+    for (action, direction, frame) in [(CreatureAction.idle, String?.none, 5), (.walk, nil, 4), (.meleeAttack, nil, 3),
+                                       (.meleeAttack, "up", 3), (.hit, nil, 2), (.death, nil, 1)] {
+        let source = try cel("Angel", action, direction, frame)
+        let lit = try art(source)
+        let name = "Angel-\(source.key!)-\(frame)"
+        save(source.image, name + "-painted")
+        save(lit.image, name + "-shaded")
+        let painted = coverage(source.image, padding: 0), shaded = coverage(lit.image, padding: lit.padding)
+        let halo = zip(painted, shaded).filter { $0.0 < 4 && $0.1 > 24 }.count
+        guard lit.padding > 0, halo > 150 else {
+            throw EngineError(message: "\(name) must light the air behind its blade (\(halo) pixels)")
+        }
+    }
+    let rest = try cel("Angel", .idle, nil, 5)
+    let drawn = CreatureAnimation.battlefieldArt(rest, creature: "Angel", pose: CreaturePose(action: .idle, time: 1),
+                                                 idle: (1, 1), battlefieldTime: 1, reduceMotion: false)
+    guard let trim = drawn.trim, trim.minX < 0, trim.minY < 0, trim.maxX > 1, trim.maxY > 1 else {
+        throw EngineError(message: "The battlefield must draw the Angel's spilled sword light around its cel")
+    }
+    let hold = try cel("Angel", .cast, nil, 9)
+    let raised = try art(hold, action: 0.45), lowered = try art(hold, action: 0.2)
+    save(raised.image, "Angel-cast-9-blessing")
+    let wide = coverage(raised.image, padding: raised.padding).filter { $0 > 24 }.count
+    let narrow = coverage(lowered.image, padding: lowered.padding).filter { $0 > 24 }.count
+    guard raised.padding > lowered.padding, wide > narrow + 400 else {
+        throw EngineError(message: "The Angel's blessing must widen the sword light overhead (\(narrow) → \(wide))")
+    }
+}
+
 /// Browser body filters: the Crusader's blade burns while it walks, is hit and attacks; the Goblin Knight's sword
 /// casts its ice glow at rest and in action; the Efreet's fire keeps moving in every state the browser burns it; the
 /// Monk's orb glows and breathes; the Hydra's crest burns and its tail waves; the Dryad and Scavenger take the
@@ -421,7 +474,8 @@ private func checkBodyShaders() throws {
         let lhs = pixels(a, width: 96, height: 96), rhs = pixels(b, width: 96, height: 96)
         return zip(lhs, rhs).reduce(0.0) { $0 + abs(Double($1.0) - Double($1.1)) } / Double(lhs.count)
     }
-    func cel(_ creature: String, _ action: CreatureAction, direction: String? = nil, frame: Int) throws -> CreatureAnimation.Frame {
+    func cel(_ creature: String, _ action: CreatureAction, direction: String? = nil, frame: Int) throws
+        -> CreatureAnimation.Frame {
         guard let cel = CreatureAnimation.frame(creature, pose: CreaturePose(action: action, time: 0, verticalAttack: direction,
                                                                              frameIndex: frame)),
               cel.key != nil else {
@@ -474,6 +528,7 @@ private func checkBodyShaders() throws {
         ("Efreet", .meleeAttack, nil, 3),
         ("Monk", .idle, nil, 3), ("Monk", .walk, nil, 3), ("Monk", .hit, nil, 3), ("Monk", .meleeAttack, nil, 3),
         ("Hydra", .idle, nil, 40), ("Hydra", .walk, nil, 3),
+        ("Nightmare", .hit, nil, 2), ("Nightmare", .meleeAttack, nil, 2), ("Nightmare", .cast, nil, 3),
     ]
     for (creature, action, direction, frame) in cases {
         let source = try cel(creature, action, direction: direction, frame: frame)
@@ -493,7 +548,8 @@ private func checkBodyShaders() throws {
         }
     }
     // Colour grades hold still; they only have to reach the cel.
-    for (creature, action, frame) in [("Dryad", CreatureAction.idle, 5), ("Scavenger", .idle, 2), ("Scavenger", .hit, 3)] {
+    for (creature, action, frame) in [("Dryad", CreatureAction.idle, 5), ("Scavenger", .idle, 2), ("Scavenger", .hit, 3),
+                                      ("Nightmare", .death, 2)] {
         let source = try cel(creature, action, frame: frame)
         let graded = try shaded(creature, source, at: 1)
         save(source.image, "\(creature)-\(source.key!)-\(frame)-painted")
@@ -502,6 +558,17 @@ private func checkBodyShaders() throws {
             throw EngineError(message: "\(creature) \(source.key!) must take the browser's still colour grade")
         }
     }
+    // The Black Dragon exhales smoke for part of each breath and is painted between exhales.
+    let dragon = try cel("Black Dragon", .idle, frame: 20)
+    let exhale = try shaded("Black Dragon", dragon, at: 1.5), drift = try shaded("Black Dragon", dragon, at: 2.2)
+    save(dragon.image, "Black_Dragon-idle-20-painted")
+    save(exhale, "Black_Dragon-idle-20-shaded")
+    guard difference(dragon.image, exhale) > 0.1, difference(exhale, drift) > 0.05,
+          BattleBodyShaders.image(dragon.image, creature: "Black Dragon", key: "idle", frame: 20, time: 0.5,
+                                  idleTime: 0.5) == nil else {
+        throw EngineError(message: "The Black Dragon must exhale its smoke mid-breath and rest painted between breaths")
+    }
+    try checkAngelSwordLight(cel: cel, save: save)
     guard BattleBodyShaders.image(walk.image, creature: "Crusader", key: "death", frame: 0, time: 1) == nil,
           BattleBodyShaders.image(walk.image, creature: "Pikeman", key: "walk", frame: 0, time: 1) == nil else {
         throw EngineError(message: "Cels the browser draws as painted must keep their pixels")

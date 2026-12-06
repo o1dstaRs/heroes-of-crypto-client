@@ -165,6 +165,24 @@ export function angelSwordBlade(state: string, frame: number, lab: boolean): Bla
     ];
 }
 
+// Flight uses a larger canvas around the same-sized body.
+const ANGEL_FLIGHT_GLOW_WIDTH = 0.62;
+
+/** The sword light's uniforms for a cel, or undefined where the browser draws no light. */
+export function angelSwordGlowUniforms(state: string, frame: number, lab: boolean, castElapsedMs = 0) {
+    const blade = angelSwordBlade(state, frame, lab);
+    if (!blade) return undefined;
+    const blessing = lab && state === "cast";
+    return {
+        uBlade: [...blade],
+        uWidthScale: lab && state === "walk" ? ANGEL_FLIGHT_GLOW_WIDTH : 1,
+        uStrength: 1,
+        uClipToFrame: state === "death" && !lab ? 1 : 0,
+        uBlessing: angelCastAura(blessing ? castElapsedMs : 0),
+        uBlessingActive: blessing ? 1 : 0,
+    };
+}
+
 const registeredFrames = new WeakMap<readonly Texture[], string>();
 const textureBlades = new WeakMap<Texture, { blade: Blade; flight: boolean; clipped: boolean; blessing: boolean }>();
 
@@ -185,7 +203,8 @@ void main() {
     vBodyCoord = (uBodyMatrix * vec3(vTextureCoord, 1.0)).xy;
 }`;
 
-const fragment = /* glsl */ `
+/** The light behind the blade, with the blessing's overhead boost; the Mac runs it on its Angel cels. */
+export const ANGEL_SWORD_GLOW_FRAGMENT = /* glsl */ `
 in vec2 vTextureCoord;
 in vec2 vBodyCoord;
 out vec4 finalColor;
@@ -219,7 +238,7 @@ export class AngelSwordGlowFilter extends Filter {
     private readonly paddingTransform = new Matrix();
     public constructor(private readonly sprite: Sprite) {
         super({
-            glProgram: GlProgram.from({ vertex, fragment }),
+            glProgram: GlProgram.from({ vertex, fragment: ANGEL_SWORD_GLOW_FRAGMENT }),
             resolution: "inherit",
             antialias: "inherit",
             padding: 64,
@@ -238,8 +257,7 @@ export class AngelSwordGlowFilter extends Filter {
     }
     public update(blade: Blade, flight: boolean, clipped = false): void {
         this.resources.angelSword.uniforms.uBlade.set(blade);
-        // Flight uses a larger canvas around the same-sized body.
-        this.resources.angelSword.uniforms.uWidthScale = flight ? 0.62 : 1;
+        this.resources.angelSword.uniforms.uWidthScale = flight ? ANGEL_FLIGHT_GLOW_WIDTH : 1;
         this.resources.angelSword.uniforms.uClipToFrame = clipped ? 1 : 0;
     }
     public updateBlessing(elapsedMs: number): void {

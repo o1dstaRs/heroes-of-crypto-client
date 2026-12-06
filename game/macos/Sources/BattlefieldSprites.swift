@@ -39,13 +39,16 @@ struct BattlefieldSprites<Ground: View>: View {
         let frame: CreatureAnimation.Frame?
         let facing: CGFloat
         let source: CGImage
-        lazy var ice = BattleIceMaterial.image(source, trim: frame?.trim, fractured: false, facing: facing) ?? source
-        lazy var fractured = BattleIceMaterial.image(source, trim: frame?.trim, fractured: true, facing: facing) ?? ice
+        /// The canvas fraction `source` covers, which a body filter's spilled light can widen past the cel.
+        let trim: CGRect?
+        lazy var ice = BattleIceMaterial.image(source, trim: trim, fractured: false, facing: facing) ?? source
+        lazy var fractured = BattleIceMaterial.image(source, trim: trim, fractured: true, facing: facing) ?? ice
 
-        init(frame: CreatureAnimation.Frame?, facing: CGFloat, source: CGImage) {
+        init(frame: CreatureAnimation.Frame?, facing: CGFloat, source: CGImage, trim: CGRect?) {
             self.frame = frame
             self.facing = facing
             self.source = source
+            self.trim = trim
         }
     }
 
@@ -699,14 +702,16 @@ struct BattlefieldSprites<Ground: View>: View {
         } else { nil }
         if let stun { body.translateBy(x: stun.bodyX, y: 0) }
         let highlight: TargetHighlight?
-        let source = savedIce?.source ?? sprite.map {
-            CreatureAnimation.battlefieldImage($0, creature: stack.name, pose: pose, idle: idleTiming,
-                                               battlefieldTime: flagTime, reduceMotion: reduceMotion,
-                                               battleMageStanding: BattleResources.cgImage("battle_mage"))
-        } ?? standing
+        let shaded = savedIce == nil ? sprite.map {
+            CreatureAnimation.battlefieldArt($0, creature: stack.name, pose: pose, idle: idleTiming,
+                                             battlefieldTime: flagTime, reduceMotion: reduceMotion,
+                                             battleMageStanding: BattleResources.cgImage("battle_mage"))
+        } : nil
+        let source = savedIce?.source ?? shaded?.image ?? standing
+        let artTrim = savedIce.map(\.trim) ?? shaded?.trim ?? sprite?.trim
         let ice: FrozenBody?
         if frozen, let source {
-            ice = savedIce ?? FrozenBody(frame: sprite, facing: facing, source: source)
+            ice = savedIce ?? FrozenBody(frame: sprite, facing: facing, source: source, trim: artTrim)
             lastFrames.frozenBodies[stack.id] = ice
         } else {
             ice = nil
@@ -731,8 +736,9 @@ struct BattlefieldSprites<Ground: View>: View {
         let paralyzed = !frozen && playback.showsParalysisWash(stack, elapsed: elapsed, reducedMotion: reduceMotion, fallen: fallen)
         let stealth = !frozen && pose.action != .death && displayed > 0 ? miss : nil
         if let sprite {
-            highlight = drawSprite(sprite, art: art ?? sprite.image, presentation: presentation, facing: facing,
-                                   tint: aimTint, statusTint: wash, paralyzed: paralyzed, miss: stealth, in: body)
+            highlight = drawSprite(sprite, art: art ?? sprite.image, trim: art == nil ? sprite.trim : artTrim,
+                                   presentation: presentation, facing: facing, tint: aimTint, statusTint: wash,
+                                   paralyzed: paralyzed, miss: stealth, in: body)
             if stack.name == "Black Dragon", !frozen {
                 BattleDragonFireBreath.frame(pose: pose, body: sprite, board: presentation, facing: facing,
                                              cell: projection.spriteCellSize)?.draw(in: body)
@@ -943,7 +949,7 @@ struct BattlefieldSprites<Ground: View>: View {
             let idle = CreaturePose(action: .idle, time: 0)
             let frame = lastFrames.frames[stack.id]?.frame ?? CreatureAnimation.frame(stack.name, pose: idle, inBackground: true)
             if let source = frame?.image ?? BattleResources.cgImage(BattleResources.creature(stack.name)) {
-                ice = FrozenBody(frame: frame, facing: death.facing, source: source)
+                ice = FrozenBody(frame: frame, facing: death.facing, source: source, trim: frame?.trim)
                 lastFrames.frozenBodies[stack.id] = ice
             }
         }
@@ -957,7 +963,7 @@ struct BattlefieldSprites<Ground: View>: View {
         if age < BattleIceMaterial.fractureDuration, let ice {
             return { context in
                 drawImage(ice.fractured, at: board.ground, width: size.width, height: size.height,
-                          anchorX: anchorX, foot: foot, facing: facing, trim: frame?.trim, in: context)
+                          anchorX: anchorX, foot: foot, facing: facing, trim: ice.trim, in: context)
             }
         }
         let center = CGPoint(x: board.ground.x + (0.5 - anchorX) * size.width * facing,
@@ -971,13 +977,14 @@ struct BattlefieldSprites<Ground: View>: View {
     }
 
     @discardableResult
-    private func drawSprite(_ sprite: CreatureAnimation.Frame, art: CGImage, presentation: CreatureBoardPresentation,
+    private func drawSprite(_ sprite: CreatureAnimation.Frame, art: CGImage, trim: CGRect?? = nil,
+                            presentation: CreatureBoardPresentation,
                             facing: CGFloat, tint: UInt32? = nil, statusTint: UInt32? = nil,
                             paralyzed: Bool = false, miss: BattleStatusEffects.MissStealth.Frame? = nil,
                             in context: GraphicsContext) -> TargetHighlight? {
         let size = presentation.canvasSize(for: sprite)
         return drawImage(art, at: presentation.ground, width: size.width, height: size.height, anchorX: sprite.anchorX,
-                         foot: sprite.foot, facing: facing, trim: sprite.trim, tint: tint, statusTint: statusTint,
+                         foot: sprite.foot, facing: facing, trim: trim ?? sprite.trim, tint: tint, statusTint: statusTint,
                          paralyzed: paralyzed, miss: miss, in: context)
     }
 

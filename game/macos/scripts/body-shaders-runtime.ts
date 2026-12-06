@@ -7,7 +7,5 @@ import { bodyShade } from "./body-shaders";
     frame: number,
     idleMs: number,
     nowMs: number,
-) => {
-    const shade = bodyShade(creature, key, frame, idleMs, nowMs);
-    return shade ? { program: shade.program, uniforms: shade.uniforms } : null;
-};
+    actionMs: number,
+) => bodyShade(creature, key, frame, idleMs, nowMs, actionMs) ?? null;
