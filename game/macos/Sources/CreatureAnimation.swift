@@ -587,18 +587,33 @@ enum CreatureAnimation {
         clips[creature]?[CreatureAction.walk.rawValue]?.walk?.keepsPhaseAtRest == true
     }
 
+    /// The time into the pose's clip. An action drawn over a longer or shorter playback runs its clip at that pace,
+    /// as `frame(_:pose:)` resolves the cel, so effects locked to the clip's frames keep the same clock.
+    static func clipTime(_ creature: String, pose: CreaturePose) -> TimeInterval {
+        let requested: CreatureAction = pose.action == .idle && pose.walkDistance != nil ? .walk : pose.action
+        guard let duration = pose.playbackDuration, duration > 0,
+              let key = clipKey(for: creature, action: requested, direction: pose.verticalAttack),
+              let clip = clips[creature]?[key] else { return pose.time }
+        let cycle = browserHolds(for: creature, key: key, clip: clip).map { $0.reduce(0, +) / 1000 } ?? clip.cycle
+        return min(pose.time / duration, 0.999_999) * cycle
+    }
+
+    /// How far through its hold an action's frame `index` is, from 0 to 1, on the clip's own clock.
+    static func frameProgress(_ creature: String, pose: CreaturePose, index: Int) -> Double? {
+        guard let key = clipKey(for: creature, action: pose.action, direction: pose.verticalAttack),
+              let clip = clips[creature]?[key], clip.sequence == nil,
+              let durations = browserHolds(for: creature, key: key, clip: clip) ?? clip.durations,
+              durations.indices.contains(index), durations[index] > 0 else { return nil }
+        let start = durations.prefix(index).reduce(0, +)
+        return min(1, max(0, (clipTime(creature, pose: pose) * 1000 - start) / durations[index]))
+    }
+
     static func frame(_ creature: String, pose: CreaturePose, inBackground: Bool = false) -> Frame? {
         let requested: CreatureAction = pose.action == .idle && pose.walkDistance != nil ? .walk : pose.action
         guard let key = clipKey(for: creature, action: requested, direction: pose.verticalAttack),
               let clip = clips[creature]?[key] else { return nil }
         let webSamples = browserHolds(for: creature, key: key, clip: clip)
-        let cycle = webSamples.map { $0.reduce(0, +) / 1000 } ?? clip.cycle
-        let time: TimeInterval
-        if let duration = pose.playbackDuration, duration > 0 {
-            time = min(pose.time / duration, 0.999_999) * cycle
-        } else {
-            time = pose.time
-        }
+        let time = clipTime(creature, pose: pose)
         let looping = requested == .idle || requested == .walk
         let gaitIndex = pose.walkDistance.flatMap { distance in
             clip.walk?.frameIndex(distance: distance, length: pose.walkLength ?? distance,
@@ -664,7 +679,8 @@ enum CreatureAnimation {
         if let key = sprite.key,
            let shaded = BattleBodyShaders.art(sprite.image, creature: creature, key: key, frame: sprite.index,
                                               trimmed: sprite.trim != nil, time: reduceMotion ? 0 : battlefieldTime,
-                                              idleTime: reduceMotion ? 0 : idle.time, actionTime: pose.time) {
+                                              idleTime: reduceMotion ? 0 : idle.time,
+                                              actionTime: clipTime(creature, pose: pose)) {
             guard shaded.padding > 0 else { return (shaded.image, sprite.trim) }
             let cel = sprite.trim ?? CGRect(x: 0, y: 0, width: 1, height: 1)
             return (shaded.image, cel.insetBy(dx: -cel.width * shaded.padding, dy: -cel.height * shaded.padding))

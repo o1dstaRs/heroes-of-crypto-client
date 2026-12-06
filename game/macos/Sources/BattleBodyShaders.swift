@@ -33,17 +33,43 @@ enum BattleBodyShaders {
         .flatMap { try? Data(contentsOf: $0) }
         .flatMap { try? JSONDecoder().decode(Manifest.self, from: $0) }
     private static let shaded = Set(manifest?.creatures ?? [])
-    private static let shade: JSValue? = {
+    private static let script: JSContext? = {
         guard let url = Bundle.main.url(forResource: "body-shaders", withExtension: "js"),
               let script = try? String(contentsOf: url, encoding: .utf8), let context = JSContext() else { return nil }
         context.evaluateScript(script)
-        guard context.exception == nil, let shade = context.objectForKeyedSubscript("hocBodyShade"),
-              shade.isObject else { return nil }
-        return shade
+        return context.exception == nil ? context : nil
     }()
+    private static let shade = script?.objectForKeyedSubscript("hocBodyShade").flatMap { $0.isObject ? $0 : nil }
+    private static let lights = script?.objectForKeyedSubscript("hocBodyLight").flatMap { $0.isObject ? $0 : nil }
     private static let renderer = manifest.flatMap { Renderer(programs: $0.programs) }
 
     static func shades(_ creature: String) -> Bool { shaded.contains(creature) }
+
+    /// Light a browser overlay adds over a cel, drawn additively after the body: rings about `center`, with the
+    /// centre and each radius as fractions of the cel's canvas.
+    struct Light {
+        struct Ring {
+            let radius: CGFloat
+            let red: Double, green: Double, blue: Double, alpha: Double
+        }
+
+        let center: CGPoint
+        let rings: [Ring]
+    }
+
+    /// The overlay light for a cel `progress` of the way through its frame, or nil when the browser adds none.
+    static func light(creature: String, key: String, frame: Int, progress: Double) -> Light? {
+        guard shaded.contains(creature), let value = lights?.call(withArguments: [creature, key, frame, progress]),
+              value.isObject, let x = value.forProperty("x")?.toNumber()?.doubleValue,
+              let y = value.forProperty("y")?.toNumber()?.doubleValue,
+              let rings = value.forProperty("rings")?.toArray() as? [[NSNumber]] else { return nil }
+        let parsed = rings.compactMap { ring in
+            ring.count == 5 ? Light.Ring(radius: CGFloat(ring[0].doubleValue), red: ring[1].doubleValue,
+                                         green: ring[2].doubleValue, blue: ring[3].doubleValue,
+                                         alpha: ring[4].doubleValue) : nil
+        }
+        return parsed.isEmpty ? nil : Light(center: CGPoint(x: x, y: y), rings: parsed)
+    }
 
     /// The cel with the browser's filter for this frame and moment, or nil when the browser draws the cel as painted.
     /// `time` is the battle clock, `idleTime` the creature's idle age and `actionTime` the time into its current

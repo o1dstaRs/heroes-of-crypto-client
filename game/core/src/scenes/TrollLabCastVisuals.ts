@@ -16,6 +16,24 @@ export function trollCastGlowStrength(frame: number, progress: number): number {
     return 0;
 }
 
+/** The cast frames' canvas, on which the fist is measured. */
+export const TROLL_CAST_CANVAS = 1152;
+/**
+ * Overlapping translucent rings, outermost first, form a soft halo while preserving the hand silhouette: each is a
+ * radius on the cast canvas, an RGB colour and an alpha, drawn additively.
+ */
+export const TROLL_CAST_GLOW_RINGS: readonly (readonly [number, number, number])[] = Array.from(
+    { length: (96 - 12) / 3 + 1 },
+    (_, index) => {
+        const radius = 96 - index * 3;
+        return [radius, radius > 42 ? 0x32e81d : 0xb3ff68, 0.018] as const;
+    },
+);
+/** The closing fist on the cast canvas, after the cast match's registration. */
+export function trollCastFist(frame: number): { x: number; y: number } {
+    return trollCastRegisteredPoint(frame, frame === 3 ? 407.6 : 415.83, 163.94);
+}
+
 const glows = new WeakMap<Sprite, Graphics>();
 /** Copy the sprite transform so the sibling overlay follows the foreground fist in both facings. */
 export function syncTrollLabCastGlow(
@@ -33,9 +51,7 @@ export function syncTrollLabCastGlow(
         glow.label = "troll-cast-fist-glow";
         glow.eventMode = "none";
         glow.blendMode = "add";
-        // Overlapping translucent rings form a soft halo while preserving the hand silhouette.
-        for (let radius = 96; radius >= 12; radius -= 3)
-            glow.circle(0, 0, radius).fill({ color: radius > 42 ? 0x32e81d : 0xb3ff68, alpha: 0.018 });
+        for (const [radius, color, alpha] of TROLL_CAST_GLOW_RINGS) glow.circle(0, 0, radius).fill({ color, alpha });
         sprite.parent!.addChild(glow);
         glows.set(sprite, glow);
         const owned = glow;
@@ -49,13 +65,13 @@ export function syncTrollLabCastGlow(
     if (!glow.visible) return;
     if (glow.parent !== sprite.parent) sprite.parent!.addChild(glow);
     glow.zIndex = sprite.zIndex + 0.01;
-    // Measured from the normalized cast frames (1152px canvas), independent of atlas packing.
+    // Measured from the normalized cast frames, independent of atlas packing.
     sprite.updateLocalTransform();
     const transform = sprite.localTransform.clone();
-    const fist = trollCastRegisteredPoint(frame, frame === 3 ? 407.6 : 415.83, 163.94);
+    const fist = trollCastFist(frame);
     const point = transform.apply({
-        x: fist.x - 1152 * sprite.anchor.x,
-        y: fist.y - 1152 * sprite.anchor.y,
+        x: fist.x - TROLL_CAST_CANVAS * sprite.anchor.x,
+        y: fist.y - TROLL_CAST_CANVAS * sprite.anchor.y,
     });
     transform.tx = point.x;
     transform.ty = point.y;

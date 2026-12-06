@@ -656,6 +656,20 @@ private func checkBodyShaders() throws {
     guard cloud > side else {
         throw EngineError(message: "The Nightmare's breath must reach past the canvas's edge (\(cloud) pixels)")
     }
+    // The Troll's fist gathers additive light while its hand closes on a cast, and none while it is open.
+    guard let fist = BattleBodyShaders.light(creature: "Troll", key: "cast", frame: 4, progress: 0.3),
+          fist.rings.count == 29, abs(fist.center.x - 416.8 / 1152) < 0.002, abs(fist.center.y - 165.3 / 1152) < 0.002,
+          BattleBodyShaders.light(creature: "Troll", key: "cast", frame: 2, progress: 0.5) == nil,
+          BattleBodyShaders.light(creature: "Troll", key: "cast", frame: 3, progress: 0) == nil else {
+        throw EngineError(message: "The Troll's fist must glow at its closing hand only while the hand closes")
+    }
+    // Frame-locked effects follow the clip's clock when an action plays over a shorter time: frame 4 of the Troll's
+    // 1.24 s cast begins at 0.55 s and holds 0.3 s.
+    let hurried = CreaturePose(action: .cast, time: 0.35, playbackDuration: 0.62)
+    guard abs(CreatureAnimation.clipTime("Troll", pose: hurried) - 0.7) < 0.001,
+          let midway = CreatureAnimation.frameProgress("Troll", pose: hurried, index: 4), abs(midway - 0.5) < 0.001 else {
+        throw EngineError(message: "A hurried action's effects must keep to its clip's clock")
+    }
     // The Black Dragon exhales smoke for part of each breath and is painted between exhales.
     let dragon = try cel("Black Dragon", .idle, frame: 20)
     let exhale = try shaded("Black Dragon", dragon, at: 1.5), drift = try shaded("Black Dragon", dragon, at: 2.2)

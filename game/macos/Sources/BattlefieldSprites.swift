@@ -739,6 +739,12 @@ struct BattlefieldSprites<Ground: View>: View {
             highlight = drawSprite(sprite, art: art ?? sprite.image, trim: art == nil ? sprite.trim : artTrim,
                                    presentation: presentation, facing: facing, tint: aimTint, statusTint: wash,
                                    paralyzed: paralyzed, miss: stealth, in: body)
+            if !frozen, let key = sprite.key, BattleBodyShaders.shades(stack.name),
+               let progress = CreatureAnimation.frameProgress(stack.name, pose: pose, index: sprite.index),
+               let light = BattleBodyShaders.light(creature: stack.name, key: key, frame: sprite.index,
+                                                   progress: progress) {
+                drawLight(light, over: sprite, presentation: presentation, facing: facing, in: body)
+            }
             if stack.name == "Black Dragon", !frozen {
                 BattleDragonFireBreath.frame(pose: pose, body: sprite, board: presentation, facing: facing,
                                              cell: projection.spriteCellSize)?.draw(in: body)
@@ -973,6 +979,22 @@ struct BattlefieldSprites<Ground: View>: View {
             var layer = context
             layer.translateBy(x: center.x, y: center.y)
             spellRenderer.draw(shards, in: layer)
+        }
+    }
+
+    /// Additive rings a browser overlay adds over the body (TrollLabCastVisuals' fist glow), placed on its cel's
+    /// canvas as the body is.
+    private func drawLight(_ light: BattleBodyShaders.Light, over body: CreatureAnimation.Frame,
+                           presentation: CreatureBoardPresentation, facing: CGFloat, in context: GraphicsContext) {
+        let size = presentation.canvasSize(for: body)
+        let center = CGPoint(x: presentation.ground.x + (light.center.x - body.anchorX) * size.width * facing,
+                             y: presentation.ground.y + (light.center.y - body.foot) * size.height)
+        var layer = context
+        layer.blendMode = .plusLighter
+        for ring in light.rings {
+            let width = ring.radius * size.width, height = ring.radius * size.height
+            layer.fill(Path(ellipseIn: CGRect(x: center.x - width, y: center.y - height, width: 2 * width, height: 2 * height)),
+                       with: .color(Color(.sRGB, red: ring.red, green: ring.green, blue: ring.blue, opacity: ring.alpha)))
         }
     }
 

@@ -54,6 +54,12 @@ import {
     NIGHTMARE_CAST_PLAYBACK_SPEED,
 } from "../../core/src/scenes/NightmareLabCastCalibration";
 import {
+    TROLL_CAST_CANVAS,
+    TROLL_CAST_GLOW_RINGS,
+    trollCastFist,
+    trollCastGlowStrength,
+} from "../../core/src/scenes/TrollLabCastVisuals";
+import {
     VALKYRIE_ATTACK_GEOMETRY_FRAGMENT,
     valkyrieAttackGeometryUniforms,
     valkyrieAttackPose,
@@ -661,4 +667,29 @@ export const bodyCreatures: Record<string, Creature> = {
 /** The program and uniforms for a cel, or undefined when the browser draws it as painted. */
 export function bodyShade(creature: string, key: string, frame: number, idleMs: number, nowMs: number, actionMs = 0) {
     return bodyCreatures[creature]?.(key, frame, idleMs, nowMs, actionMs);
+}
+
+/**
+ * Light a browser overlay adds over a cel: rings about a point, each a radius, an RGB colour and an alpha, with the
+ * point and radii as fractions of the cel's canvas. The rings are drawn additively after the body.
+ */
+export type BodyLight = { x: number; y: number; rings: number[][] };
+/** The overlay light for a cel `progress` of the way through its frame, or undefined when the browser adds none. */
+export function bodyLight(creature: string, key: string, frame: number, progress: number): BodyLight | undefined {
+    // TrollLabCastVisuals: the fist gathers green light as the hand closes on a cast, and it fades before release.
+    if (creature !== "Troll" || key !== "cast") return undefined;
+    const strength = trollCastGlowStrength(frame, progress);
+    if (!(strength > 0)) return undefined;
+    const fist = trollCastFist(frame);
+    return {
+        x: fist.x / TROLL_CAST_CANVAS,
+        y: fist.y / TROLL_CAST_CANVAS,
+        rings: TROLL_CAST_GLOW_RINGS.map(([radius, color, alpha]) => [
+            radius / TROLL_CAST_CANVAS,
+            ((color >> 16) & 255) / 255,
+            ((color >> 8) & 255) / 255,
+            (color & 255) / 255,
+            alpha * strength,
+        ]),
+    };
 }
