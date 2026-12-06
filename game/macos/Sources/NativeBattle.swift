@@ -488,6 +488,7 @@ struct Moment: Decodable, Equatable {
     var fireShieldHits: [ReflectedHit]? = nil
     var swordBurns: [SwordBurn]? = nil
     var lightningHits: [LightningHit]? = nil
+    var poisonTicks: [PoisonTick]? = nil
     struct ReflectedHit: Decodable, Equatable {
         let source, target: Int
         let damage: Double
@@ -497,6 +498,14 @@ struct Moment: Decodable, Equatable {
 
     struct SwordBurn: Decodable, Equatable {
         let source, target: Int
+    }
+
+    /// Poison that lands as the next creature activates, after the command's own presentation.
+    struct PoisonTick: Decodable, Equatable {
+        let target: Int
+        let damage: Double
+        let casualties: Int
+        let lethal: Bool
     }
 
     struct LightningHit: Decodable, Equatable {

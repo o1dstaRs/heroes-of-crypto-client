@@ -157,6 +157,7 @@ struct SkirmishSmoke {
         try checkZenaBrutality(setup, resources: resources)
         try checkHelpingHand(setup, resources: resources)
         try checkStatusEffects(setup, resources: resources)
+        try checkPoisonTick(setup, resources: resources)
         try checkWaterShield(setup, resources: resources)
         try checkRangedMovement(data)
         try checkAttackAngles(data, artwork: artwork, resources: url.deletingLastPathComponent())
@@ -2432,6 +2433,60 @@ struct SkirmishSmoke {
         let playback = BattlePlayback(moments: next.moments, previous: view, next: next)
         try require(playback.reactions[mover.id]?.isEmpty != false, "the Fire Wall burn played a hit reaction")
         try require(playback.combatCues.contains { $0.stack.id == mover.id }, "the Fire Wall burn lost its damage number")
+    }
+
+    /// The Wyvern's Venom Cloud poisons the Peasants it strikes. The tick lands as they activate, in the turn advance
+    /// after a command, and plays after that command like the browser's poison_ticked: a green count over one cloud.
+    @MainActor
+    private static func checkPoisonTick(_ setup: SandboxSetup, resources: URL) throws {
+        let wyvern = try setup.creatures.first { $0.name == "Wyvern" }.unwrap("missing Wyvern")
+        let decoy = try setup.creatures.first { $0.name == "Thunderbird" }.unwrap("missing Thunderbird")
+        let peasant = try setup.creatures.first { $0.name == "Peasant" }.unwrap("missing Peasant")
+        // A reply can wipe out the Wyverns, so the faster Thunderbird strikes first in each lap and draws it.
+        let battle = try setup.makeBattle(map: .normal, stacks: [
+            SandboxStack(creature: wyvern.id, team: .player, amount: wyvern.amount, x: 3, y: 8),
+            SandboxStack(creature: decoy.id, team: .player, amount: decoy.amount, x: 3, y: 4),
+            SandboxStack(creature: peasant.id, team: .opponent, amount: peasant.amount * 4, x: 13, y: 8),
+        ], automated: [], resources: resources)
+        try require(battle.ready(), "could not start the poison fixture")
+        var before = try battle.view()
+        let target = try before.stacks.first { $0.name == peasant.name }.unwrap("missing the Peasants").id
+        for _ in 0..<24 {
+            guard let active = before.activeStack, let peasants = before.stacks.first(where: { $0.id == target }) else {
+                throw EngineError(message: "the poison fixture ended: \(before.stacks.map { "\($0.name) \($0.amount)" })")
+            }
+            let angle = before.attackOptions.first { $0.target == target }?.angles.first
+            if active.team == peasants.team || (active.name == wyvern.name && angle != nil && !peasants.responded) {
+                try require(battle.perform(.endTurn), "could not pass \(active.name)'s turn")
+            } else if let angle {
+                try require(battle.attack(target, from: angle), "\(active.name)'s strike was refused")
+            } else {
+                let approach = try before.moves.min {
+                    distance(from: [$0], to: peasants.cells) < distance(from: [$1], to: peasants.cells)
+                }.unwrap("missing a move toward the Peasants")
+                try require(battle.choose(approach), "could not close on the Peasants")
+            }
+            let after = try battle.view()
+            defer { before = after }
+            let staged = after.moments.flatMap(\.playbackMoments)
+            guard let tick = staged.flatMap({ $0.poisonTicks ?? [] }).first else { continue }
+            let playback = BattlePlayback(moments: after.moments, previous: before, next: after)
+            let cloud = try playback.poisonClouds.first.unwrap("the poison tick raised no cloud")
+            let cues = playback.combatCues.filter { $0.stack.id == tick.target }
+            let delta: (BattleCombatCue) -> Double = { cue in
+                if case let .health(delta, _) = cue.kind { delta } else { 0 }
+            }
+            let poisoned = cues.filter { $0.damageTone == .poison }
+            let recorded = staged.flatMap { $0.healthChanges ?? [] }.filter { $0.target == tick.target }.reduce(0) { $0 + $1.delta }
+            try require(tick.target == target && tick.damage > 0 && playback.poisonClouds.count == 1 &&
+                        cloud.stack.id == tick.target && cloud.start >= (playback.actions.map(\.impact).max() ?? 0) &&
+                        poisoned.count == 1 && delta(poisoned[0]) == -tick.damage &&
+                        poisoned[0].started == playback.started.addingTimeInterval(cloud.start) &&
+                        abs(cues.reduce(0) { $0 + delta($1) } - (recorded - tick.damage)) < 0.001,
+                        "the poison tick must play once, green and after the command, apart from the strike")
+            return
+        }
+        throw EngineError(message: "the Wyvern's poison never ticked on the Peasants")
     }
 
     /// The engine revives an Angel in place, so the snapshots show at most a hit. Like the web, the board plays the

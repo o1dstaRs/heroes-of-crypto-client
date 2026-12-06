@@ -143,6 +143,20 @@ struct BattleDamageCast {
     }
 }
 
+/// The browser's poison tick: a rising green cloud at the creature's feet, with its green count, after the command.
+struct BattlePoisonCloud {
+    static let particles = 14
+    static let life: TimeInterval = 0.95
+    /// The last puff can start 0.18 s late and live 1.25 lives.
+    static let duration: TimeInterval = 0.18 + life * 1.25
+
+    let stack: Stack
+    let position: CGPoint
+    let start: TimeInterval
+
+    var ends: TimeInterval { start + Self.duration }
+}
+
 /// The web's resurrection burst: light, sound and the raised count arrive with the rise, after the death pose.
 struct BattleResurrection {
     static let duration: TimeInterval = 1.6

@@ -23,7 +23,7 @@ struct BattleFlagStatus {
 }
 
 struct BattleCombatCue {
-    enum DamageTone { case fireWall, fireShield, reflection, petrifyingGaze, chainLightning }
+    enum DamageTone { case fireWall, fireShield, reflection, petrifyingGaze, chainLightning, poison }
 
     enum Kind {
         case health(delta: Double, casualties: Int)
@@ -215,6 +215,7 @@ struct BattlePlayback {
     let piercingSpearImpacts: [BattleProjectile.SpearImpact]
     let whirlpools: [BattleWhirlpoolCast]
     let resurrections: [BattleResurrection]
+    let poisonClouds: [BattlePoisonCloud]
     let reactions: [Int: [Reaction]]
     let fallen: [Stack]
     let idleResumes: [Int: Date]
@@ -302,6 +303,7 @@ struct BattlePlayback {
         var bladeWounds = [BattleChakram.Wound]()
         var spearImpacts = [BattleProjectile.SpearImpact]()
         var whirlpoolCasts = [BattleWhirlpoolCast]()
+        var clouds = [BattlePoisonCloud]()
         var changes = [Int: [Reaction]]()
         var hitTimes = [Int: TimeInterval]()
         var fuseContacts = [Int: TimeInterval]()
@@ -1119,6 +1121,19 @@ struct BattlePlayback {
                     cursor = max(cursor, react(hit.target, at: time, lethal: dead))
                 }
             }
+            // As the browser's poison_ticked: once the command has played, the next creature's poison rises as a
+            // green cloud with its green count, and the creature flinches or falls. The tick lands in the turn
+            // advance, outside the command's health changes, so it is counted here instead of as transition damage.
+            let tickTime = cursor
+            for tick in moment.poisonTicks ?? [] {
+                guard let stack = before[tick.target] ?? after[tick.target] else { continue }
+                let position = positions[tick.target] ?? BattlefieldProjection.logicalCenter(stack.cells)
+                clouds.append(.init(stack: stack, position: position, start: tickTime))
+                healthCue(tick.target, delta: -tick.damage, casualties: tick.casualties, at: tickTime, tone: .poison)
+                displayedHealth[tick.target, default: 0] -= tick.damage
+                displayedCasualties[tick.target, default: 0] += tick.casualties
+                cursor = max(cursor, react(tick.target, at: tickTime, lethal: tick.lethal && after[tick.target] == nil))
+            }
         }
 
         if let previous, let next, previous.narrowing < next.narrowing {
@@ -1197,6 +1212,7 @@ struct BattlePlayback {
         }
         resurrectionGhosts = ghosts
         resurrections = rises
+        poisonClouds = clouds
         actions = phases
         swordImpacts = swordContacts.sorted { $0.start < $1.start }
         fireShieldImpacts = shieldBurns

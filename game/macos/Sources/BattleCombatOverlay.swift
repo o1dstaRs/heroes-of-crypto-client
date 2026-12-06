@@ -80,6 +80,12 @@ struct BattleCombatOverlay {
                 drawStatusRow(tiles, flag: edge, viewport: size, in: context)
             }
         }
+        if !reduceMotion {
+            // Over the figures and under the numbers, like the browser's FIRE_Z puffs.
+            for cloud in playback.poisonClouds {
+                drawPoisonCloud(cloud, age: now.timeIntervalSince(playback.started.addingTimeInterval(cloud.start)), in: canvas)
+            }
+        }
         for cue in visible {
             guard case let .health(delta, casualties) = cue.kind else { continue }
             var context = canvas
@@ -210,6 +216,56 @@ struct BattleCombatOverlay {
                              outline: BattlePalette.color(0x5c4600), in: count)
     }
 
+    private static let poisonTints: [UInt32] = [0x9be15a, 0x6fd23a, 0x4caf2e, 0xbdf06a]
+    /// The browser's 64 px poison puff: a radial gradient from pale lime to transparent green.
+    private static let poisonStops: [(location: CGFloat, red: Double, green: Double, blue: Double, alpha: Double)] = [
+        (0, 226, 255, 188, 0.95), (0.35, 126, 226, 86, 0.7), (0.7, 60, 170, 54, 0.3), (1, 28, 120, 42, 0),
+    ]
+
+    /// The browser's spawnPoisonCloud: fourteen additive, tinted puffs billow up from the creature's feet, swelling
+    /// as they rise 44 world pixels and fading over about a second.
+    private func drawPoisonCloud(_ cloud: BattlePoisonCloud, age: TimeInterval, in canvas: GraphicsContext) {
+        guard age >= 0, age < BattlePoisonCloud.duration else { return }
+        let ground = projection.point(x: cloud.position.x, y: cloud.position.y)
+        let world = resultScale
+        let cell = projection.screenCellWidth / max(0.001, projection.worldPointScale)
+        var state = UInt64(truncatingIfNeeded: cloud.stack.id &* 7_919) &+ UInt64(max(0, cloud.start * 1_000).rounded())
+        func random() -> Double {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            return Double((z ^ (z >> 31)) >> 11) / Double(1 << 53)
+        }
+        var context = canvas
+        context.blendMode = .plusLighter
+        for _ in 0..<BattlePoisonCloud.particles {
+            let spread = random()
+            let delay = random() * 0.18
+            let tint = Self.poisonTints[min(Self.poisonTints.count - 1, Int(random() * Double(Self.poisonTints.count)))]
+            let x = (random() - 0.5) * cell * 0.34
+            let y = (random() - 0.5) * cell * 0.34 * 0.5
+            let drift = (random() - 0.5) * cell * 0.3
+            let life = BattlePoisonCloud.life * (0.75 + 0.5 * spread)
+            let t = (age - delay) / life
+            guard t >= 0, t < 1 else { continue }
+            let ease = 1 - pow(1 - t, 3)
+            let rise = 44 * (0.7 + 0.7 * spread)
+            let center = CGPoint(x: ground.x + (x + drift * ease) * world.width, y: ground.y - (y + rise * ease) * world.height)
+            // The browser compensates the board's vertical stretch, so each puff stays round on screen.
+            let radius = cell * (0.34 + 0.4 * spread) * (0.5 + 1.15 * ease) / 2 * world.width
+            let tr = Double((tint >> 16) & 0xff) / 255, tg = Double((tint >> 8) & 0xff) / 255, tb = Double(tint & 0xff) / 255
+            let gradient = Gradient(stops: Self.poisonStops.map { stop in
+                .init(color: Color(.sRGB, red: stop.red / 255 * tr, green: stop.green / 255 * tg, blue: stop.blue / 255 * tb,
+                                   opacity: stop.alpha), location: stop.location)
+            })
+            var puff = context
+            puff.opacity = max(0, min(1, t < 0.12 ? t / 0.12 : 1 - (t - 0.12) / 0.88)) * 0.85
+            puff.fill(Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)),
+                      with: .radialGradient(gradient, center: center, startRadius: 0, endRadius: radius))
+        }
+    }
+
     private func drawHealth(_ delta: Double, casualties: Int, tone: BattleCombatCue.DamageTone?, in context: GraphicsContext) {
         let healing = delta > 0
         let colors: (UInt32, UInt32) = if healing { (0x66ff99, 0x0b3d1e) }
@@ -218,6 +274,7 @@ struct BattleCombatOverlay {
             else if tone == .reflection { (0xbfefff, 0x12384d) }
             else if tone == .petrifyingGaze { (0xd8d8d8, 0x5a5a5a) }
             else if tone == .chainLightning { (0xb86bff, 0x3b0a5c) }
+            else if tone == .poison { (0x7be639, 0x123d0a) }
             else { (0xff3333, 0x4a0000) }
         let style = Self.resultStyle
         let shadow = style.damage.shadow

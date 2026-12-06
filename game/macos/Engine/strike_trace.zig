@@ -86,6 +86,8 @@ pub const LightningHit = struct {
     covenantBefore: bool,
 };
 pub const FuseHit = struct { target: u8, damage: f64, casualties: f64, lethal: bool };
+/// Poison that lands as the next creature activates, in the turn advance after a command.
+pub const PoisonTick = struct { target: u8, damage: f64, casualties: f64, lethal: bool };
 pub const CapturedFuse = struct { source: u8, hits: std.ArrayList(FuseHit) = .empty };
 
 pub const Gravechain = struct {
@@ -163,6 +165,7 @@ pub const Capture = struct {
     fire_shield_hits: std.ArrayList(ReflectedHit) = .empty,
     sword_burns: std.ArrayList(SwordBurn) = .empty,
     lightning_hits: std.ArrayList(LightningHit) = .empty,
+    poison_ticks: std.ArrayList(PoisonTick) = .empty,
 
     pub fn init(state: *const st.State, allocator: std.mem.Allocator) Capture {
         return .{ .state = state, .boundaries = std.heap.ArenaAllocator.init(allocator) };
@@ -177,6 +180,7 @@ pub const Capture = struct {
         self.fire_shield_hits = .empty;
         self.sword_burns = .empty;
         self.lightning_hits = .empty;
+        self.poison_ticks = .empty;
         _ = self.boundaries.reset(.retain_capacity);
     }
 
@@ -314,6 +318,17 @@ pub fn recordMirrorHit(state: *const st.State, source: u8, target: u8, damage: f
     if (damage <= 0) return;
     capture.mirror_hits.append(capture.boundaries.allocator(), .{
         .source = source,
+        .target = target,
+        .damage = damage,
+        .casualties = casualties,
+        .lethal = lethal,
+    }) catch return;
+}
+
+pub fn recordPoisonTick(state: *const st.State, target: u8, damage: f64, casualties: f64, lethal: bool) void {
+    const capture = captureFor(state) orelse return;
+    if (damage <= 0 and casualties <= 0) return;
+    capture.poison_ticks.append(capture.boundaries.allocator(), .{
         .target = target,
         .damage = damage,
         .casualties = casualties,

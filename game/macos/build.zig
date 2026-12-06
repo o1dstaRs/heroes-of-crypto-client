@@ -10,11 +10,12 @@ pub fn build(b: *std.Build) void {
     const sources = b.addWriteFiles();
     _ = sources.addCopyDirectory(b.path("../heroes-of-crypto-common/zig/src"), "common", .{
         .include_extensions = &.{ ".zig", ".json" },
-        .exclude_extensions = &.{ "combat.zig", "abilities.zig", "artifacts.zig" },
+        .exclude_extensions = &.{ "combat.zig", "abilities.zig", "artifacts.zig", "engine.zig" },
     });
     _ = sources.add("common/combat.zig", nativeCombat(b));
     _ = sources.add("common/abilities.zig", nativeAbilities(b));
     _ = sources.add("common/artifacts.zig", nativeArtifacts(b));
+    _ = sources.add("common/engine.zig", nativeEngine(b));
     _ = sources.addCopyFile(b.path("Engine/chakram_trace.zig"), "common/chakram_trace.zig");
     _ = sources.addCopyFile(b.path("Engine/petrification_trace.zig"), "common/petrification_trace.zig");
     _ = sources.addCopyFile(b.path("Engine/strike_trace.zig"), "common/strike_trace.zig");
@@ -54,6 +55,19 @@ fn instrumentedSource(b: *std.Build, file: []const u8, hooks: []const Hook) []co
         code = std.mem.replaceOwned(u8, b.allocator, code, hook.seam, hook.replacement) catch @panic("out of memory");
     }
     return code;
+}
+
+// A poison tick lands as the next creature activates, in the turn advance after a command. Record it, so the Mac
+// plays the browser's poison cloud and green count after that command instead of anonymous transition damage.
+fn nativeEngine(b: *std.Build) []const u8 {
+    return instrumentedSource(b, "engine.zig", &.{
+        .{
+            .seam = "                _ = applyDamage(s, ui, poison);",
+            .replacement = "                const poison_amount_before = u.amount_alive;\n" ++
+                "                const poison_dealt = applyDamage(s, ui, poison);\n" ++
+                "                @import(\"strike_trace.zig\").recordPoisonTick(s, u.uid, poison_dealt, poison_amount_before - u.amount_alive, u.isDead());",
+        },
+    });
 }
 
 fn nativeAbilities(b: *std.Build) []const u8 {

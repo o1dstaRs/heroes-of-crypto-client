@@ -155,7 +155,7 @@ struct BattlefieldSprites<Ground: View>: View {
         let woundExpiry = playback.chakramWounds.map(\.ends).max().map { playback.started.addingTimeInterval($0) }
         let spearExpiry = playback.piercingSpearImpacts.map(\.ends).max().map { playback.started.addingTimeInterval($0) }
         let floorExpiry = (playback.actions.compactMap { $0.stoneFracture?.ends } + playback.whirlpools.map(\.ends) +
-                           playback.resurrections.map(\.ends)).max()
+                           playback.resurrections.map(\.ends) + playback.poisonClouds.map(\.ends)).max()
             .map { playback.started.addingTimeInterval($0) }
         let effectExpiry = max(detachedExpiry, lightningExpiry ?? .distantPast, brutalityExpiry,
                                woundExpiry ?? .distantPast, spearExpiry ?? .distantPast, floorExpiry ?? .distantPast)
@@ -206,7 +206,7 @@ struct BattlefieldSprites<Ground: View>: View {
                         }
                     }
                 }
-                if !playback.combatCues.isEmpty || !playback.resurrections.isEmpty {
+                if !playback.combatCues.isEmpty || !playback.resurrections.isEmpty || !playback.poisonClouds.isEmpty {
                     Canvas { context, size in
                         BattleCombatOverlay(playback: playback, projection: projection, battle: battle,
                                             reduceMotion: reduceMotion, locale: locale, layout: combatOverlayLayout,
