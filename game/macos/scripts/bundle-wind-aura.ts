@@ -5,6 +5,7 @@ import { GRIFFIN_TORNADO_ART } from "../../core/src/scenes/GriffinTornadoAura";
 import { griffinTornadoDustMaterial } from "../../core/src/scenes/GriffinTornadoDustShader";
 import { griffinTornadoMaterial } from "../../core/src/scenes/GriffinTornadoShader";
 import { WYVERN_POISON_ART } from "../../core/src/scenes/WyvernPoisonAura";
+import { whiteTigerFieldMaterial, whiteTigerPawMaterial } from "../../core/src/scenes/WhiteTigerPawShader";
 import {
     wyvernAirMaterial,
     wyvernFloorMaterial,
@@ -80,6 +81,22 @@ fragment float4 wyvernTrail(WindSample sample [[stage_in]], constant float4* uni
                             constant float& index [[buffer(1)]]) {
     const float4 wake = uniforms[uint(index)];
     return wyvernTrailColor(sample.uv, wake.x, wake.y) * wake.w;
+}
+
+${whiteTigerPawMaterial}
+// Metal's fast sine loses the hash's large-argument digits; precise sine keeps the mist from banding.
+${whiteTigerFieldMaterial.replace("fract(sin(", "fract(precise::sin(")}
+
+// uniforms[0]: time, reveal blend, seconds since the reveal changed, opacity; [1]: field and body size in cells;
+// [2].x: the clipped border's length in cells.
+fragment float4 whiteTigerField(WindSample sample [[stage_in]], constant float4* uniforms [[buffer(0)]]) {
+    const float4 clock = uniforms[0];
+    return whiteTigerFieldColor(sample.uv, clock.x, clock.y, clock.z, uniforms[1].xy, uniforms[1].zw) * clock.w;
+}
+
+fragment float4 whiteTigerPaw(WindSample sample [[stage_in]], constant float4* uniforms [[buffer(0)]]) {
+    const float4 clock = uniforms[0];
+    return whiteTigerPawColor(sample.uv, clock.x, clock.y, uniforms[2].x) * clock.w;
 }
 `,
 );

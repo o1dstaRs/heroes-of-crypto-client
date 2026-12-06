@@ -69,6 +69,7 @@ struct BattlefieldSprites<Ground: View>: View {
         var covenantStarts: [Int: Date] = [:]
         let abominationAura = BattlefieldAbominationAura()
         let valkyrieAura = BattlefieldValkyrieAura()
+        let whiteTigerAura = BattlefieldWhiteTigerAura()
         private var auraStarts: [AuraKey: (started: Date, seen: Date)] = [:]
         private var wyvernAuras: [AuraKey: BattlefieldWyvernAura.Motion] = [:]
         private var arachnaAuras: [Int: (started: Date, seen: Date, frame: Int)] = [:]
@@ -553,8 +554,21 @@ struct BattlefieldSprites<Ground: View>: View {
             let pegasus = stack.name == "Pegasus" && aura.effect.name == "Pegasus Might Aura"
             let wyvern = stack.name == "Wyvern" && aura.effect.name == "Venom Cloud Aura"
             let arachna = stack.name == "Arachna Queen" && aura.effect.name == "Web Aura"
-            if (griffin || pegasus || wyvern || arachna) && !reduceMotion &&
+            let tiger = stack.name == "White Tiger" && aura.effect.name == "Disguise Aura"
+            if (griffin || pegasus || wyvern || arachna || tiger) && !reduceMotion &&
                 playback.pose(for: stack, elapsed: elapsed, idleTime: 0, fallen: false).action != .idle { continue }
+            if tiger {
+                let request = lastFrames.whiteTigerAura.frame(
+                    owner: stack.id, range: aura.effect.range, footprint: stack.footprint, area: aura.bounds(center: center),
+                    board: board, revealed: aura.revealed, projection: projection, time: time,
+                    now: now.timeIntervalSinceReferenceDate, opacity: aura.opacity, scale: displayScale,
+                    reduceMotion: reduceMotion)
+                if let field = request.latest {
+                    context.draw(Image(decorative: field.image, scale: displayScale), in: field.bounds)
+                    continue
+                }
+                if request.pending != nil { continue }
+            }
             if pegasus {
                 let age = reduceMotion ? 1 : lastFrames.auraAge(aura, at: now, retention: BattlefieldPegasusAura.retention)
                 let request = BattlefieldPegasusAura.frame(owner: stack.id, center: center, footprint: stack.footprint,

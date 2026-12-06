@@ -48,6 +48,7 @@ struct SkirmishSmoke {
         try checkArachnaAura(artwork)
         try checkAbominationAura(artwork)
         try checkValkyrieAura(artwork)
+        try await checkWhiteTigerAura(artwork)
         try checkSmokeVolume(artwork)
         for (width, height, scale) in [(932.0, 900.0, 900.0), (465.0, 700.0, 700.0)] {
             let projection = BattlefieldProjection(data: artwork, width: width, height: height, legacySize: scale)
