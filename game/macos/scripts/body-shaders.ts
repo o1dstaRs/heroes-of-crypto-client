@@ -45,6 +45,19 @@ import { TROLL_ATTACK_PALETTE_FRAGMENT, trollAttackPaletteUniforms } from "../..
 import { TROLL_CAST_MATCH_FRAGMENT, trollCastMatchUniforms } from "../../core/src/scenes/TrollLabCastMatch";
 import { UNICORN_WALK_RGB_TRANSFERS } from "../../core/src/scenes/UnicornLabWalkVisuals";
 import {
+    ARBALESTER_APPEARANCE_FRAGMENT,
+    arbalesterAppearanceEnabled,
+    arbalesterAppearanceUniforms,
+} from "../../core/src/scenes/ArbalesterAppearance";
+import {
+    WYVERN_LAB_FOOT_X,
+    WYVERN_LAB_POSES,
+    type WyvernLabPose,
+    wyvernLabAttackPose,
+    wyvernLabPaletteFragment,
+    wyvernLabPoseForFrame,
+} from "../../core/src/scenes/WyvernLabWalkPalette";
+import {
     WANDERING_MAGE_IDLE_FIRE_FRAGMENT,
     wanderingMageIdleFireUniforms,
 } from "../../core/src/scenes/WanderingMageIdleFire";
@@ -112,6 +125,19 @@ void main() {
     finalColor = vec4(rgb, max(body.a, max(rgb.r, max(rgb.g, rgb.b))));
 }`;
 
+/** The Arbalester's walk head mask: eight 126 × 159 cells in a 4 × 2 grid. */
+export const ARBALESTER_HEAD_MASK = { file: "arbalester_walk_head_opacity_mask_v2.webp", width: 504, height: 318 };
+/** Frame widths of the Arbalester clips its appearance filter changes, as the browser's atlases declare them. */
+export const ARBALESTER_CEL_WIDTHS: Record<string, number> = {
+    walk: 768,
+    death: 384,
+    attack: 512,
+    attack_up: 512,
+    attack_down: 512,
+    melee_attack: 512,
+    melee_attack_up: 512,
+    melee_attack_down: 512,
+};
 /** The Wandering Mage's idle sheet as the Mac bundles it: 120 frames of the browser's Ash Moth idle in a 12 × 10 grid. */
 export const WANDERING_MAGE_IDLE_SHEET = {
     file: "ash_moth_idle_atlas_quarter.webp",
@@ -120,7 +146,13 @@ export const WANDERING_MAGE_IDLE_SHEET = {
     frames: 120,
 };
 
+// WyvernLabWalkPalette builds one fragment per pose.
+const wyvernPrograms = Object.fromEntries(
+    WYVERN_LAB_POSES.map((pose) => [`wyvern_${pose}`, { fragment: wyvernLabPaletteFragment(pose) }]),
+) as Record<`wyvern_${WyvernLabPose}`, BodyProgram>;
+
 export const bodyPrograms = {
+    ...wyvernPrograms,
     angelPalette: { fragment: ANGEL_ACTION_PALETTE_FRAGMENT },
     angelSwordGlow: { fragment: ANGEL_SWORD_GLOW_FRAGMENT },
     crusaderFire: { fragment: CRUSADER_FIRE_FRAGMENT },
@@ -152,6 +184,10 @@ export const bodyPrograms = {
     centaurMelee: { fragment: CENTAUR_MELEE_PALETTE_FRAGMENT },
     trollAttack: { fragment: TROLL_ATTACK_PALETTE_FRAGMENT },
     trollCast: { fragment: TROLL_CAST_MATCH_FRAGMENT },
+    arbalester: {
+        fragment: ARBALESTER_APPEARANCE_FRAGMENT,
+        samplers: { uHeadMask: { file: ARBALESTER_HEAD_MASK.file, from: "images" } },
+    },
     // The flame comes from a faster-running frame of the idle's own sheet.
     wanderingMageFire: {
         fragment: WANDERING_MAGE_IDLE_FIRE_FRAGMENT,
@@ -425,6 +461,23 @@ export const bodyCreatures: Record<string, Creature> = {
         }
         const eye = manticoreLabAttackEye(key, frame);
         return eye && { program: "manticore", uniforms: manticoreIdleUniforms(now % 3_600_000, 1, false, eye) };
+    },
+    // ArbalesterAppearance grades the redrawn walk, death and melee to the idle's palette, and re-registers the
+    // native attack sheets' lower body, anatomy and materials.
+    Arbalester: (key, frame) => {
+        const width = ARBALESTER_CEL_WIDTHS[key] ?? 0;
+        if (!arbalesterAppearanceEnabled(key, frame, width)) return undefined;
+        const uniforms: Record<string, number[]> = { uGlobalAlpha: [1] };
+        for (const [name, value] of Object.entries(arbalesterAppearanceUniforms(key, frame, width, true))) {
+            uniforms[name] = typeof value === "number" ? [value] : Array.from(value);
+        }
+        return { program: "arbalester", uniforms };
+    },
+    // WyvernLabWalkPalette: each walk pose's materials match the idle; strike poses also grow about the foot.
+    // The cel is never mirrored here, so the pivot keeps its unmirrored x.
+    Wyvern: (key, frame) => {
+        const pose = key === "walk" ? wyvernLabPoseForFrame(frame) : wyvernLabAttackPose(key, frame);
+        return pose && { program: `wyvern_${pose}`, uniforms: { uFootX: WYVERN_LAB_FOOT_X } };
     },
     // WanderingMageIdleFire: the palm's flame runs on its own faster clock over the breathing body.
     "Wandering Mage": (key, frame, _idle, now) => {

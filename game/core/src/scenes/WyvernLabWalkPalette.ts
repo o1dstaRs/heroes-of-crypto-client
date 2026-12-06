@@ -4,6 +4,7 @@ import { WYVERN_ATTACK_BODY_SCALE, wyvernAttackCurves } from "./WyvernLabAttackC
 
 type RGB = readonly [number, number, number];
 type Sample = readonly [RGB, RGB];
+export type WyvernLabPose = Pose;
 type Pose =
     | "landing"
     | "takeoff"
@@ -313,7 +314,12 @@ const curveShader = (pose: Pose): string => {
     );
 };
 
-const fragment = (pose: Pose) => /* glsl */ `
+/** Every graded pose; each has its own fragment. */
+export const WYVERN_LAB_POSES = Object.keys(poseSources) as Pose[];
+/** The foot pivot's x on the unmirrored 1024 px canvas, about which the strike poses grow. */
+export const WYVERN_LAB_FOOT_X = 538 / 1024;
+
+export const wyvernLabPaletteFragment = (pose: Pose) => /* glsl */ `
 precision highp float;
 in vec2 vTextureCoord;
 out vec4 finalColor;
@@ -368,15 +374,16 @@ export function syncWyvernLabWalkPalette(sprite: Sprite, frameIndex: number, att
         desired = filters.get(pose);
         if (!desired) {
             desired = new Filter({
-                glProgram: GlProgram.from({ vertex, fragment: fragment(pose) }),
-                resources: { geometry: { uFootX: { value: 538 / 1024, type: "f32" } } },
+                glProgram: GlProgram.from({ vertex, fragment: wyvernLabPaletteFragment(pose) }),
+                resources: { geometry: { uFootX: { value: WYVERN_LAB_FOOT_X, type: "f32" } } },
                 resolution: "inherit",
                 antialias: "inherit",
             });
             filters.set(pose, desired);
         }
     }
-    if (desired) desired.resources.geometry.uniforms.uFootX = sprite.scale.x < 0 ? 1 - 538 / 1024 : 538 / 1024;
+    if (desired)
+        desired.resources.geometry.uniforms.uFootX = sprite.scale.x < 0 ? 1 - WYVERN_LAB_FOOT_X : WYVERN_LAB_FOOT_X;
     const installed = sprite.filters ?? [];
     const grades = [...filters.values()];
     if (installed.find((filter) => grades.includes(filter)) === desired) return;

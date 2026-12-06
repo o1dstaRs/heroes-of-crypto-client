@@ -1,10 +1,14 @@
 import { copyFileSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import sharp from "sharp";
 import { resolveAnimationsOutputLocation, resolveImagesLocation } from "../../core/src/assetLocations";
 import { animationAtlases } from "../../core/src/generated/animation_atlases";
 import {
     ANGEL_CALIBRATED_SHEETS,
+    ARBALESTER_CEL_WIDTHS,
+    ARBALESTER_HEAD_MASK,
     ANGEL_CAST_FRAME_MS,
+    type BodyProgram,
     type BodySampler,
     WANDERING_MAGE_IDLE_SHEET,
     bodyCreatures,
@@ -68,6 +72,15 @@ if (
     throw new Error("The Angel's blessing aura must follow the Lab cast's frame lengths");
 }
 
+for (const [key, width] of Object.entries(ARBALESTER_CEL_WIDTHS)) {
+    const clip = animationAtlases.Arbalester[key as keyof typeof animationAtlases.Arbalester];
+    if (clip?.frameWidth !== width) throw new Error(`The Arbalester's ${key} frames must be ${width} px wide`);
+}
+const headMask = await sharp(join(resolveImagesLocation(process.env), ARBALESTER_HEAD_MASK.file)).metadata();
+if (headMask.width !== ARBALESTER_HEAD_MASK.width || headMask.height !== ARBALESTER_HEAD_MASK.height) {
+    throw new Error("The Arbalester's head repair needs the 504 × 318 walk mask");
+}
+
 const ashMoth = animationAtlases["Ash Moth"].idle;
 if (
     ashMoth.frameCount !== WANDERING_MAGE_IDLE_SHEET.frames ||
@@ -105,14 +118,13 @@ for (const creature of Object.keys(bodyCreatures)) {
 }
 
 const programs = Object.fromEntries(
-    Object.entries(bodyPrograms).map(([name, program]) => [
+    Object.entries(bodyPrograms).map(([name, program]: [string, BodyProgram]) => [
         name,
         {
             fragment: desktop(program.fragment),
             samplers:
-                "samplers" in program
-                    ? Object.fromEntries(Object.entries(program.samplers).map(([key, spec]) => [key, sampler(spec)]))
-                    : undefined,
+                program.samplers &&
+                Object.fromEntries(Object.entries(program.samplers).map(([key, spec]) => [key, sampler(spec)])),
         },
     ]),
 );

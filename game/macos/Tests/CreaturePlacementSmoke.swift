@@ -560,7 +560,9 @@ private func checkBodyShaders() throws {
                                       ("Nightmare", .death, 2), ("Blacksmith", .walk, 3), ("White Tiger", .walk, 3),
                                       ("Unicorn", .walk, 3), ("Fairy", .walk, 5), ("Centaur", .walk, 3),
                                       ("Gargantuan", .walk, 3), ("Centaur", .meleeAttack, 2), ("Centaur", .attack, 3),
-                                      ("Troll", .meleeAttack, 2), ("Troll", .cast, 3)] {
+                                      ("Troll", .meleeAttack, 2), ("Troll", .cast, 3), ("Arbalester", .walk, 3),
+                                      ("Arbalester", .death, 7), ("Arbalester", .meleeAttack, 5), ("Arbalester", .attack, 4),
+                                      ("Wyvern", .walk, 7), ("Wyvern", .meleeAttack, 3)] {
         let source = try cel(creature, action, frame: frame)
         let graded = try shaded(creature, source, at: 1)
         let name = "\(creature)-\(source.key!)-\(frame)".replacingOccurrences(of: " ", with: "_")

@@ -203,8 +203,11 @@ enum BattleBodyShaders {
                 "hocPadding": [GLfloat(padding)],
                 "uBodyMatrix": [w, 0, 0, 0, h, 0, x, y, 1],
                 "uInputMatrix": canvasToCel,
+                "uBodyInverse": canvasToCel,
                 "uTextureMatrix": canvasToCel,
                 "uInputClamp": [0, 0, 1, 1],
+                // The input is the cel alone, so Pixi's output frame spans the whole input texture.
+                "uOutputFrame": [0, 0, GLfloat(inputSize.width), GLfloat(inputSize.height)],
                 "uInputSize": [GLfloat(inputSize.width), GLfloat(inputSize.height),
                                GLfloat(1 / inputSize.width), GLfloat(1 / inputSize.height)],
             ]
