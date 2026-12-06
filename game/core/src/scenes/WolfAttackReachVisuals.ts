@@ -63,7 +63,7 @@ void main(void) {
 }
 `;
 
-const fragment = /* glsl */ `
+export const WOLF_ATTACK_REACH_FRAGMENT = /* glsl */ `
 in vec2 vBodyCoord;
 out vec4 finalColor;
 uniform sampler2D uAtlas;
@@ -103,7 +103,7 @@ class WolfAttackReachFilter extends Filter {
         fullFrame: Texture,
     ) {
         super({
-            glProgram: GlProgram.from({ vertex, fragment }),
+            glProgram: GlProgram.from({ vertex, fragment: WOLF_ATTACK_REACH_FRAGMENT }),
             resolution: "inherit",
             antialias: "inherit",
             padding: 0,

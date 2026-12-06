@@ -685,6 +685,52 @@ private func checkBodyShaders() throws {
     guard raised > bare + 400 else {
         throw EngineError(message: "The Unicorn must raise dust at its pawing hoof (\(bare) → \(raised) pixels)")
     }
+    // The Wolf's bite gathers back and then lunges its head and body forward between the exact idle bookends, and
+    // its paws, below 655 px of the authored 768 px pose (783 px of the 1024 px canvas), stay where they were painted.
+    // Both reaches are shaded, so the paws compare texel for texel.
+    let biting = try cel("Wolf", .attack, frame: 4)
+    guard biting.key == "attack",
+          let lunge = BattleBodyShaders.image(biting.image, creature: "Wolf", key: "attack", frame: 4, time: 1,
+                                              actionTime: 0.21),
+          let gather = BattleBodyShaders.image(biting.image, creature: "Wolf", key: "attack", frame: 4, time: 1,
+                                               actionTime: 0.07),
+          difference(biting.image, lunge) > 0.2, difference(gather, lunge) > 0.2,
+          BattleBodyShaders.image(biting.image, creature: "Wolf", key: "attack", frame: 4, time: 1,
+                                  actionTime: 0.01) == nil else {
+        throw EngineError(message: "The Wolf's bite must reach forward mid-attack and keep its idle bookends")
+    }
+    let wolfSide = 256
+    let paintedWolf = pixels(gather, width: wolfSide, height: wolfSide)
+    let lungedWolf = pixels(lunge, width: wolfSide, height: wolfSide)
+    let pawRows = (wolfSide * 790 / 1024)..<wolfSide
+    let shifted = pawRows.reduce(0) { total, y in
+        total + (0..<wolfSide).filter { abs(Int(paintedWolf[(y * wolfSide + $0) * 4 + 3]) -
+                                            Int(lungedWolf[(y * wolfSide + $0) * 4 + 3])) > 8 }.count
+    }
+    save(biting.image, "Wolf-attack-4-painted")
+    save(lunge, "Wolf-attack-4-shaded")
+    guard shifted == 0 else {
+        throw EngineError(message: "The Wolf's paws must stay planted through its bite (\(shifted) pixels moved)")
+    }
+    // The Tsar Cannon's muzzle breathes smoke past its canvas while it rests, after fading in as the rest begins.
+    let resting = try cel("Tsar Cannon", .idle, frame: 0)
+    guard let breathing = BattleBodyShaders.art(resting.image, creature: "Tsar Cannon", key: "idle", frame: 0, time: 1,
+                                                idleTime: 3), breathing.padding > 0.25,
+          BattleBodyShaders.art(resting.image, creature: "Tsar Cannon", key: "idle", frame: 0, time: 1,
+                                idleTime: 0) == nil else {
+        throw EngineError(message: "The Tsar Cannon's muzzle must smoke past its canvas only once it has rested")
+    }
+    let cannonSide = breathing.image.width
+    let cannonMargin = Int(CGFloat(cannonSide) * breathing.padding / (1 + 2 * breathing.padding)) - 2
+    let cannonAlpha = pixels(breathing.image, width: cannonSide, height: cannonSide)
+    let muzzleSmoke = (0..<cannonSide).reduce(0) { total, y in
+        total + ((cannonSide - cannonMargin)..<cannonSide).filter { cannonAlpha[(y * cannonSide + $0) * 4 + 3] > 16 }.count
+    }
+    save(resting.image, "Tsar Cannon-idle-0-painted")
+    save(breathing.image, "Tsar Cannon-idle-smoke-shaded")
+    guard muzzleSmoke > cannonSide / 4 else {
+        throw EngineError(message: "The Tsar Cannon's smoke must drift past its canvas (\(muzzleSmoke) pixels)")
+    }
     // The Black Dragon exhales smoke for part of each breath and is painted between exhales.
     let dragon = try cel("Black Dragon", .idle, frame: 20)
     let exhale = try shaded("Black Dragon", dragon, at: 1.5), drift = try shaded("Black Dragon", dragon, at: 2.2)

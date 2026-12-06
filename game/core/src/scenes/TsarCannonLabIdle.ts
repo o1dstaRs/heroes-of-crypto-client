@@ -28,7 +28,17 @@ void main() {
     gl_Position=vec4(position,0.0,1.0);
     vUv=(uSmokeMatrix*vec3(aPosition*uOutputFrame.zw*uInputSize.zw,1.0)).xy;
 }`;
-const smokeFragment = `
+/** The idle muzzle smoke's sprite on the 768 px canvas: x, y, width and height, its origin placed at the muzzle. */
+export const CANNON_SMOKE_RECT = [
+    CANNON_MUZZLE[0] + CANNON_SMOKE_OFFSET[0] - CANNON_SMOKE_ORIGIN[0],
+    CANNON_MUZZLE[1] + CANNON_SMOKE_OFFSET[1] - CANNON_SMOKE_ORIGIN[1],
+    CANNON_SMOKE_SIZE[0],
+    CANNON_SMOKE_SIZE[1],
+] as const;
+/** The idle smoke's opacity `elapsedMs` after the rest pose began: it fades in over 650 ms. */
+export const cannonIdleSmokeFade = (elapsedMs: number): number => smooth(0, 650, elapsedMs) * 0.93;
+/** The idle muzzle smoke, shaded over its sprite from `uTime` in seconds since the rest pose began. */
+export const CANNON_IDLE_SMOKE_FRAGMENT = `
 precision highp float;
 in vec2 vUv;
 out vec4 finalColor;
@@ -165,7 +175,7 @@ export function syncCannonLabIdle(
         smoke.height = CANNON_SMOKE_SIZE[1];
         smoke.eventMode = "none";
         const smokeFilter = new Filter({
-            glProgram: GlProgram.from({ vertex: smokeVertex, fragment: smokeFragment }),
+            glProgram: GlProgram.from({ vertex: smokeVertex, fragment: CANNON_IDLE_SMOKE_FRAGMENT }),
             resolution: "inherit",
             antialias: "inherit",
             resources: {
@@ -271,10 +281,7 @@ export function syncCannonLabIdle(
     state.layer.pivot.copyFrom(body.pivot);
     state.layer.zIndex = body.zIndex + 0.01;
     state.layer.alpha = body.alpha;
-    state.smoke.position.set(
-        CANNON_MUZZLE[0] + CANNON_SMOKE_OFFSET[0] - CANNON_SMOKE_ORIGIN[0] - body.anchor.x * 768,
-        CANNON_MUZZLE[1] + CANNON_SMOKE_OFFSET[1] - CANNON_SMOKE_ORIGIN[1] - body.anchor.y * 768,
-    );
+    state.smoke.position.set(CANNON_SMOKE_RECT[0] - body.anchor.x * 768, CANNON_SMOKE_RECT[1] - body.anchor.y * 768);
     state.smokeFilter.resources.smoke.uniforms.uTime = elapsed * 0.001;
-    state.smokeFilter.resources.smoke.uniforms.uFade = smooth(0, 650, elapsed) * 0.93;
+    state.smokeFilter.resources.smoke.uniforms.uFade = cannonIdleSmokeFade(elapsed);
 }

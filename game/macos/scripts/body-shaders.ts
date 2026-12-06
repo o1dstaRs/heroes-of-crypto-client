@@ -41,6 +41,11 @@ import {
 } from "../../core/src/scenes/NightmareLabIdleWindVisuals";
 import { SCAVENGER_HIT_COLOR_GAINS, SCAVENGER_IDLE_COLOR_GAINS } from "../../core/src/scenes/ScavengerIdleColorFilter";
 import { SQUIRE_PLUME_FRAGMENT, squirePlumePhase } from "../../core/src/scenes/SquireIdlePlume";
+import {
+    CANNON_IDLE_SMOKE_FRAGMENT,
+    CANNON_SMOKE_RECT,
+    cannonIdleSmokeFade,
+} from "../../core/src/scenes/TsarCannonLabIdle";
 import { TROLL_ATTACK_PALETTE_FRAGMENT, trollAttackPaletteUniforms } from "../../core/src/scenes/TrollLabAttackVisuals";
 import { TROLL_CAST_MATCH_FRAGMENT, trollCastMatchUniforms } from "../../core/src/scenes/TrollLabCastMatch";
 import {
@@ -66,6 +71,7 @@ import {
     trollCastFist,
     trollCastGlowStrength,
 } from "../../core/src/scenes/TrollLabCastVisuals";
+import { WOLF_ATTACK_REACH_FRAGMENT, wolfAttackReachPixels } from "../../core/src/scenes/WolfAttackReachVisuals";
 import {
     VALKYRIE_ATTACK_GEOMETRY_FRAGMENT,
     valkyrieAttackGeometryUniforms,
@@ -183,6 +189,29 @@ void main() {
     vec4 lower = under + body * (1.0 - under.a);
     finalColor = over + lower * (1.0 - over.a);
 }`;
+/** `source` with its single `from` replaced, failing when the browser's shader no longer holds exactly one. */
+function spliceOnce(source: string, from: string, to: string): string {
+    const parts = source.split(from);
+    if (parts.length !== 2) throw new Error(`Expected one ${JSON.stringify(from)} in a browser shader`);
+    return parts.join(to);
+}
+/**
+ * The Tsar Cannon's idle muzzle smoke. The browser shades its volumes over a sprite at the muzzle, just above the body
+ * (syncCannonLabIdle); here the same shader runs over that sprite's rectangle and is composited over the resting cel.
+ */
+const CANNON_SMOKE_OVER_BODY = [
+    [
+        "in vec2 vUv;",
+        "in vec2 vBodyCoord;\nuniform sampler2D uTexture;\nuniform mat3 uInputMatrix;\nuniform vec4 uSmokeRect;",
+    ],
+    ["void main() {", "void main() {\n    vec2 vUv = (vBodyCoord * 768.0 - uSmokeRect.xy) / uSmokeRect.zw;"],
+    [
+        "finalColor=vec4(color*alpha,alpha);",
+        `float inside = step(0.0, vUv.x) * step(0.0, vUv.y) * step(vUv.x, 1.0) * step(vUv.y, 1.0);
+    vec4 smoke = vec4(color * alpha, alpha) * inside;
+    finalColor = smoke + texture(uTexture, (uInputMatrix * vec3(vBodyCoord, 1.0)).xy) * (1.0 - smoke.a);`,
+    ],
+].reduce((source, [from, to]) => spliceOnce(source, from, to), CANNON_IDLE_SMOKE_FRAGMENT);
 /** The browser's battlefield flag wave speed (battlefieldStackFlag.wave.speed), which the Unicorn's wind follows. */
 export const UNICORN_WIND_SPEED = 2.6;
 /** The Valkyrie's melee lab sheets as the Mac bundles them. Tile zero of each lends the idle blade. */
@@ -261,11 +290,15 @@ export const bodyPrograms = {
         },
     },
     unicornWind: { fragment: UNICORN_IDLE_WIND_FRAGMENT },
+    cannonSmoke: { fragment: CANNON_SMOKE_OVER_BODY },
     unicornDust: {
         fragment: OVERLAY_FRAGMENT,
         samplers: { uOverlay: { file: "unicorn_lab_dust_atlas.webp", from: "images" } },
     },
     unicornHorn: { fragment: UNICORN_WALK_HORN_FRAGMENT },
+    // The browser samples the bite's whole authored frame from its atlas. Left unbound here, uAtlas reads the cel on
+    // texture unit 0, which is that whole frame.
+    wolfReach: { fragment: WOLF_ATTACK_REACH_FRAGMENT },
     valkyrieHitPalette: { fragment: valkyrieReactionPaletteFragment("hit") },
     valkyrieDeathPalette: { fragment: valkyrieReactionPaletteFragment("death") },
     valkyrieHitSupport: { fragment: VALKYRIE_HIT_SUPPORT_FRAGMENT },
@@ -529,6 +562,20 @@ export const bodyCreatures: Record<string, Creature> = {
         if (palette) return { program: "centaurMelee", uniforms: palette };
         return walkGrade(() => CENTAUR_LAB_WALK_COLOR_MATRIX)(key, frame, idle, now, 0);
     },
+    // TsarCannonLabIdle: smoke breathes from the muzzle while the cannon rests, fading in as the rest begins. The lab
+    // idle atlas already turns the barrel.
+    "Tsar Cannon": (key, _frame, idle) => {
+        const fade = key === "idle" ? cannonIdleSmokeFade(idle) : 0;
+        if (!(fade > 0)) return undefined;
+        const [x, y, width, height] = CANNON_SMOKE_RECT;
+        // The smoke drifts past the canvas, so the result widens to hold it.
+        const overflow = Math.max(0, -x, -y, x + width - 768, y + height - 768) / 768;
+        return {
+            program: "cannonSmoke",
+            uniforms: { uSmokeRect: [...CANNON_SMOKE_RECT], uTime: idle / 1000, uFade: fade },
+            padding: Math.min(1, overflow + 0.01),
+        };
+    },
     // TrollLabAttackVisuals and TrollLabCastMatch: the redrawn melee poses take the idle's skin and leather, and the
     // cast poses are registered onto the idle and graded.
     Troll: (key, frame) => {
@@ -604,6 +651,16 @@ export const bodyCreatures: Record<string, Creature> = {
         }
         const final = passes.pop();
         return final && { ...final, before: passes, padding };
+    },
+    // WolfAttackReachVisuals: the bite lunges the head and body forward while every paw stays planted.
+    Wolf: (key, _frame, _idle, _now, actionMs) => {
+        const reach = wolfAttackReachPixels(key, actionMs);
+        if (reach === 0) return undefined;
+        const whole = [0, 0, 1, 1];
+        return {
+            program: "wolfReach",
+            uniforms: { uReach: reach, uFrameRect: whole, uSliceRect: whole, uTintAlpha: [1, 1, 1, 1] },
+        };
     },
     // WyvernLabWalkPalette: each walk pose's materials match the idle; strike poses also grow about the foot.
     // The cel is never mirrored here, so the pivot keeps its unmirrored x.
