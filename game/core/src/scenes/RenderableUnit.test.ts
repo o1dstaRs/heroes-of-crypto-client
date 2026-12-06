@@ -125,7 +125,11 @@ import {
     previewPlacementFacing,
 } from "./RenderableUnit";
 import { projectBattlefieldPoint, projectedCellPoints, projectedRectPoints } from "./sandbox/BattlefieldVisualGrid";
-import { getBattlefieldAlphaHoleFillFilter, shouldFillBattlefieldAlphaHoles } from "./BattlefieldAlphaHoleFillFilter";
+import {
+    fillsBattlefieldAlphaHoles,
+    getBattlefieldAlphaHoleFillFilter,
+    shouldFillBattlefieldAlphaHoles,
+} from "./BattlefieldAlphaHoleFillFilter";
 import { BATTLEFIELD_CREATURE_FRAMING } from "../ui/battlefieldCreatureFraming";
 import { BATTLEFIELD_SHADOW_TUNING_BY_CREATURE } from "../ui/battlefieldShadowTuning";
 import { BATTLEFIELD_HEIGHT_RATIO } from "../pixi/boardFit";
@@ -422,6 +426,14 @@ describe("full-body model ground line", () => {
             }
         }
         expect(shouldFillBattlefieldAlphaHoles("Orc")).toBe(false);
+        // The Peasant's walk, combat and hit sheets are repaired at source; its idle and death are not.
+        expect(fillsBattlefieldAlphaHoles("Peasant", "idle")).toBe(true);
+        expect(fillsBattlefieldAlphaHoles("Peasant", "death")).toBe(true);
+        expect(fillsBattlefieldAlphaHoles("Peasant", "walk")).toBe(false);
+        expect(fillsBattlefieldAlphaHoles("Peasant", "hit")).toBe(false);
+        expect(fillsBattlefieldAlphaHoles("Peasant", "melee_attack_up")).toBe(false);
+        expect(fillsBattlefieldAlphaHoles("Harpy", "walk")).toBe(true);
+        expect(fillsBattlefieldAlphaHoles("Orc", "idle")).toBe(false);
     });
 
     test("makes the contour forty percent more transparent in the furnace-adjacent rows", () => {

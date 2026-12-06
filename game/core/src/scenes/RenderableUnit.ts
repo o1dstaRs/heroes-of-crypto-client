@@ -318,7 +318,7 @@ import {
     shouldApplyRuntimeBattlefieldContour,
 } from "./BattlefieldCreatureContourFilter";
 import { existingParalysisWashFilter, getParalysisWashFilter } from "./ParalysisWashFilter";
-import { getBattlefieldAlphaHoleFillFilter, shouldFillBattlefieldAlphaHoles } from "./BattlefieldAlphaHoleFillFilter";
+import { fillsBattlefieldAlphaHoles, getBattlefieldAlphaHoleFillFilter } from "./BattlefieldAlphaHoleFillFilter";
 import {
     BATTLEFIELD_CREATURE_FRAMING_CHANGE_EVENT,
     isBattlefieldCreatureEditorActive,
@@ -4243,18 +4243,13 @@ export class RenderableUnit extends Unit {
         const retiredBattlefieldStyleFilter = this.battlefieldStyleFilter;
         const retiredBattlefieldAlphaHoleFillFilter = this.battlefieldAlphaHoleFillFilter;
         const retiredBattlefieldContourFilter = this.battlefieldContourFilter;
-        // The approved Peasant walk and combat atlases already have their alpha cracks repaired in the
-        // source frames. Re-running the bridge shader on their antialiased weapon and body edges can
-        // brighten isolated pixels into a white rim during the transition away from idle.
-        const peasantUsesSourceRepairedAtlas =
-            props.name === PEASANT_UNIT_NAME &&
-            (this.walkAnim ||
-                (this.oneShotAnim &&
-                    (isAttackAnimationStateName(this.oneShotAnim.stateName) || this.oneShotAnim.stateName === "hit")));
-        const runtimeAlphaHoleFillFilter =
-            shouldFillBattlefieldAlphaHoles(props.name) && !peasantUsesSourceRepairedAtlas
-                ? getBattlefieldAlphaHoleFillFilter()
-                : undefined;
+        // The approved Peasant walk, combat and hit atlases are crack-repaired at source (fillsBattlefieldAlphaHoles).
+        const runtimeAlphaHoleFillFilter = fillsBattlefieldAlphaHoles(
+            props.name,
+            this.walkAnim ? "walk" : this.oneShotAnim?.stateName,
+        )
+            ? getBattlefieldAlphaHoleFillFilter()
+            : undefined;
         const runtimeContourFilter =
             CREATURE_SPRITE_ANIMATION_SETTINGS.enabled ||
             shouldApplyRuntimeBattlefieldContour(props.name, footprintWidth, footprintHeight)

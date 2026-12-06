@@ -6,6 +6,21 @@ const UNITS_WITH_AUTHORED_ALPHA_CRACKS = new Set(["Peasant", "Harpy", "Elf", "Va
 export const shouldFillBattlefieldAlphaHoles = (unitName: string): boolean =>
     UNITS_WITH_AUTHORED_ALPHA_CRACKS.has(unitName);
 
+const repairedPeasantState = (state: string): boolean =>
+    state === "walk" ||
+    state === "hit" ||
+    state === "attack" ||
+    state.startsWith("attack_") ||
+    state === "melee_attack" ||
+    state.startsWith("melee_attack_");
+/**
+ * Whether the bridge runs on `unitName`'s cel while it plays `state` ("walk" for the gait). The approved Peasant walk,
+ * combat and hit atlases already have their alpha cracks repaired in the source frames; re-running the bridge on their
+ * antialiased weapon and body edges can brighten isolated pixels into a white rim during the transition away from idle.
+ */
+export const fillsBattlefieldAlphaHoles = (unitName: string, state: string | undefined): boolean =>
+    shouldFillBattlefieldAlphaHoles(unitName) && !(unitName === "Peasant" && !!state && repairedPeasantState(state));
+
 const VERTEX = /* glsl */ `
 in vec2 aPosition;
 out vec2 vTextureCoord;
@@ -33,7 +48,8 @@ void main(void) {
 }
 `;
 
-const FRAGMENT = /* glsl */ `
+/** Bridges a transparent texel between opaque artwork on two opposing sides, one screen pixel at a time. */
+export const BATTLEFIELD_ALPHA_HOLE_FILL_FRAGMENT = /* glsl */ `
 in vec2 vTextureCoord;
 in vec2 vTexelSize;
 out vec4 finalColor;
@@ -73,7 +89,10 @@ let sharedFilter: Filter | null | undefined;
 export const getBattlefieldAlphaHoleFillFilter = (): Filter | undefined => {
     if (sharedFilter !== undefined) return sharedFilter ?? undefined;
     try {
-        sharedFilter = Filter.from({ gl: { vertex: VERTEX, fragment: FRAGMENT }, resources: {} });
+        sharedFilter = Filter.from({
+            gl: { vertex: VERTEX, fragment: BATTLEFIELD_ALPHA_HOLE_FILL_FRAGMENT },
+            resources: {},
+        });
         // Match the renderer's capped resolution instead of allocating a 2x intermediate surface for
         // every repaired creature on large Retina displays.
         sharedFilter.resolution = "inherit";

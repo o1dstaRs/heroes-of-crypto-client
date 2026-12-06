@@ -38,6 +38,10 @@ import { MANTIS_EYE_FRAGMENT, mantisEyeIntensity } from "../../core/src/scenes/M
 import { MONK_IDLE_FRAGMENT, monkIdleUniforms } from "../../core/src/scenes/MonkLabIdleVisuals";
 import { NOMAD_IDLE_FRAGMENT, nomadIdlePhases } from "../../core/src/scenes/NomadIdleVisuals";
 import {
+    BATTLEFIELD_ALPHA_HOLE_FILL_FRAGMENT,
+    fillsBattlefieldAlphaHoles,
+} from "../../core/src/scenes/BattlefieldAlphaHoleFillFilter";
+import {
     BERSERKER_IDLE_FRAGMENT,
     BERSERKER_PALETTE_SIZE,
     berserkerIdleUniforms,
@@ -232,6 +236,11 @@ const CANNON_SMOKE_OVER_BODY = [
     finalColor = smoke + texture(uTexture, (uInputMatrix * vec3(vBodyCoord, 1.0)).xy) * (1.0 - smoke.a);`,
     ],
 ].reduce((source, [from, to]) => spliceOnce(source, from, to), CANNON_IDLE_SMOKE_FRAGMENT);
+/** The browser's crack bridge reads its texel size from Pixi's filter vertex; here it comes from the input size. */
+const ALPHA_HOLE_FILL = [
+    ["in vec2 vTexelSize;", "uniform vec4 uInputSize;"],
+    ["void main(void) {", "void main(void) {\n    vec2 vTexelSize = uInputSize.zw;"],
+].reduce((source, [from, to]) => spliceOnce(source, from, to), BATTLEFIELD_ALPHA_HOLE_FILL_FRAGMENT);
 /** The browser's battlefield flag wave speed (battlefieldStackFlag.wave.speed), which the Unicorn's wind follows. */
 export const UNICORN_WIND_SPEED = 2.6;
 /** The Valkyrie's melee lab sheets as the Mac bundles them. Tile zero of each lends the idle blade. */
@@ -311,6 +320,7 @@ export const bodyPrograms = {
     },
     unicornWind: { fragment: UNICORN_IDLE_WIND_FRAGMENT },
     cannonSmoke: { fragment: CANNON_SMOKE_OVER_BODY },
+    alphaHoleFill: { fragment: ALPHA_HOLE_FILL },
     fairyReaction: { fragment: FAIRY_LAB_REACTION_FRAGMENT },
     fairyHead: { fragment: FAIRY_LAB_HEAD_FRAGMENT },
     fairySurface: { fragment: FAIRY_LAB_SURFACE_FRAGMENT },
@@ -440,6 +450,10 @@ const MONK_ACTIONS = new Set([
 ]);
 
 export const bodyCreatures: Record<string, Creature> = {
+    // BattlefieldAlphaHoleFillFilter alone: bodyShade bridges these creatures' authored alpha cracks.
+    Harpy: () => undefined,
+    Elf: () => undefined,
+    Peasant: () => undefined,
     // CrusaderLabIdle: the flaming blade and eye slit follow every walk, hit and melee pose. The idle is baked whole.
     Crusader: (key, frame, _idle, now) => {
         const pose =
@@ -823,8 +837,20 @@ export const bodyCreatures: Record<string, Creature> = {
 };
 
 /** The program and uniforms for a cel, or undefined when the browser draws it as painted. */
-export function bodyShade(creature: string, key: string, frame: number, idleMs: number, nowMs: number, actionMs = 0) {
-    return bodyCreatures[creature]?.(key, frame, idleMs, nowMs, actionMs);
+export function bodyShade(
+    creature: string,
+    key: string,
+    frame: number,
+    idleMs: number,
+    nowMs: number,
+    actionMs = 0,
+): Shade | undefined {
+    const shade = bodyCreatures[creature]?.(key, frame, idleMs, nowMs, actionMs);
+    // BattlefieldAlphaHoleFillFilter: the browser bridges authored alpha cracks before any other body filter. The bridge
+    // reads only neighbouring texels, so a cel cut from a larger canvas needs no placement on it.
+    if (!fillsBattlefieldAlphaHoles(creature, key)) return shade;
+    const fill: Pass = { program: "alphaHoleFill", uniforms: {} };
+    return shade ? { ...shade, before: [fill, ...(shade.before ?? [])] } : { ...fill, bodyRect: [0, 0, 1, 1] };
 }
 
 /**

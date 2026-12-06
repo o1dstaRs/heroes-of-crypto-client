@@ -40,6 +40,7 @@ enum BattleBodyShaders {
         return context.exception == nil ? context : nil
     }()
     private static let shade = script?.objectForKeyedSubscript("hocBodyShade").flatMap { $0.isObject ? $0 : nil }
+    private static let describe = script?.evaluateScript("(value) => JSON.stringify(value)")
     private static let lights = script?.objectForKeyedSubscript("hocBodyLight").flatMap { $0.isObject ? $0 : nil }
     private static let renderer = manifest.flatMap { Renderer(programs: $0.programs) }
 
@@ -75,16 +76,21 @@ enum BattleBodyShaders {
     /// `time` is the battle clock, `idleTime` the creature's idle age and `actionTime` the time into its current
     /// action, all in seconds. A cel cut from a larger canvas (`trimmed`) is shaded only where the browser's filter
     /// states where the cel lies on its canvas.
+    /// A cel that moves with the clocks before shading (`varies`, a native appearance's output) is told apart by them.
     static func art(_ cel: CGImage, creature: String, key: String, frame: Int, trimmed: Bool = false,
-                    time: TimeInterval, idleTime: TimeInterval = 0, actionTime: TimeInterval = 0) -> Art? {
-        guard shaded.contains(creature), let renderer else { return nil }
-        // Several stacks of one creature often share a pose; a frame at 60 Hz needs each result once.
-        let clocks = [time, idleTime, actionTime].map { String(Int(($0 * 60).rounded())) }.joined(separator: "|")
-        let identity = "\(creature)|\(key)|\(frame)|\(cel.width)|\(clocks)"
-        if let cached = renderer.cached(identity) { return cached }
-        guard let result = shade?.call(withArguments: [creature, key, frame, idleTime * 1000, time * 1000,
+                    time: TimeInterval, idleTime: TimeInterval = 0, actionTime: TimeInterval = 0,
+                    varies: Bool = false) -> Art? {
+        guard shaded.contains(creature), let renderer,
+              let result = shade?.call(withArguments: [creature, key, frame, idleTime * 1000, time * 1000,
                                                         actionTime * 1000]),
               result.isObject, let final = pass(result) else { return nil }
+        // Several stacks of one creature often share a pose, and a still shade holds across frames: the result is
+        // known by its cel and the browser uniforms it was shaded with.
+        let clocks = varies ? [time, idleTime, actionTime].map { String(Int(($0 * 60).rounded())) }
+            .joined(separator: "|") : ""
+        let uniforms = describe?.call(withArguments: [result])?.toString() ?? ""
+        let identity = "\(creature)|\(key)|\(frame)|\(cel.width)|\(trimmed)|\(uniforms)|\(clocks)"
+        if let cached = renderer.cached(identity) { return cached }
         let bodyRect = floats(result.forProperty("bodyRect")?.toArray())
         guard !trimmed || bodyRect?.count == 4 else { return nil }
         let before = (result.forProperty("before")?.isArray == true ? result.forProperty("before") : nil)
@@ -96,10 +102,11 @@ enum BattleBodyShaders {
     }
 
     /// The shaded cel alone, for cels the browser's filter keeps on their own canvas.
+    /// Checks shade images of their own making, so each result is also known by its clocks.
     static func image(_ cel: CGImage, creature: String, key: String, frame: Int, time: TimeInterval,
                       idleTime: TimeInterval = 0, actionTime: TimeInterval = 0) -> CGImage? {
-        art(cel, creature: creature, key: key, frame: frame, time: time, idleTime: idleTime, actionTime: actionTime)?
-            .image
+        art(cel, creature: creature, key: key, frame: frame, time: time, idleTime: idleTime, actionTime: actionTime,
+            varies: true)?.image
     }
 
     private static func pass(_ value: JSValue?) -> Renderer.Pass? {
@@ -211,7 +218,7 @@ enum BattleBodyShaders {
             guard let image = read(padded) else { return nil }
             let art = Art(image: image, padding: padding)
             recent.append((identity, art))
-            if recent.count > 24 { recent.removeFirst(recent.count - 24) }
+            if recent.count > 64 { recent.removeFirst(recent.count - 64) }
             return art
         }
 

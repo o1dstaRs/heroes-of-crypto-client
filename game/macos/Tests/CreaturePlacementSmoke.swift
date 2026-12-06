@@ -754,6 +754,50 @@ private func checkBodyShaders() throws {
                                                       idleTime: 2.1), difference(fairyExpected, fairyCleaned) == 0 else {
         throw EngineError(message: "The Fairy's resting breath must take the surface clean-up over its native warp")
     }
+    // The browser bridges one-texel alpha cracks in the Harpy, Elf, Valkyrie and Peasant before their other filters,
+    // and leaves an open gap alone. The Peasant's walk, combat and hit sheets are repaired at source.
+    let crackSide = 40
+    guard let crackContext = CGContext(data: nil, width: crackSide, height: crackSide, bitsPerComponent: 8,
+                                       bytesPerRow: crackSide * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+        throw EngineError(message: "The crack check needs a bitmap")
+    }
+    crackContext.setFillColor(CGColor(srgbRed: 0.6, green: 0.4, blue: 0.2, alpha: 1))
+    // A one-texel crack at x 19 and a four-texel gap from x 26.
+    crackContext.fill([CGRect(x: 4, y: 4, width: 15, height: 32), CGRect(x: 20, y: 4, width: 6, height: 32),
+                       CGRect(x: 30, y: 4, width: 6, height: 32)])
+    guard let cracked = crackContext.makeImage(),
+          let bridged = BattleBodyShaders.image(cracked, creature: "Harpy", key: "idle", frame: 0, time: 1) else {
+        throw EngineError(message: "The Harpy's cels must take the browser's crack bridge")
+    }
+    let bridgedPixels = pixels(bridged, width: crackSide, height: crackSide)
+    let crackAlpha = bridgedPixels[(20 * crackSide + 19) * 4 + 3], gapAlpha = bridgedPixels[(20 * crackSide + 28) * 4 + 3]
+    let peasantWalk = try cel("Peasant", .walk, frame: 2), peasantRest = try cel("Peasant", .idle, frame: 0)
+    guard crackAlpha > 200, gapAlpha < 20,
+          BattleBodyShaders.image(peasantWalk.image, creature: "Peasant", key: "walk", frame: 2, time: 1) == nil,
+          BattleBodyShaders.image(peasantRest.image, creature: "Peasant", key: "idle", frame: 0, time: 1) != nil else {
+        throw EngineError(message: "The crack bridge must close one-texel cracks only (\(crackAlpha), \(gapAlpha)) and " +
+                          "leave the Peasant's repaired sheets alone")
+    }
+    // A still shade is shaded once and reused as the clocks move on; the Elf's native idle comes first.
+    let harpyRest = try cel("Harpy", .idle, frame: 0)
+    guard let early = BattleBodyShaders.art(harpyRest.image, creature: "Harpy", key: "idle", frame: 0, time: 1, idleTime: 1),
+          let late = BattleBodyShaders.art(harpyRest.image, creature: "Harpy", key: "idle", frame: 0, time: 9, idleTime: 9),
+          early.image === late.image else {
+        throw EngineError(message: "A still body shade must be reused across frames")
+    }
+    save(harpyRest.image, "Harpy-idle-0-painted")
+    save(early.image, "Harpy-idle-0-shaded")
+    let elfRest = try cel("Elf", .idle, frame: 0)
+    let elfNative = ElfIdleAppearance.image(elfRest.image, time: 2.3, idleAge: 2.3)
+    let elfShaded = CreatureAnimation.battlefieldImage(elfRest, creature: "Elf", pose: CreaturePose(action: .idle, time: 2.3),
+                                                       idle: (2.3, 2.3), battlefieldTime: 2.3, reduceMotion: false)
+    guard let elfExpected = BattleBodyShaders.image(elfNative, creature: "Elf", key: "idle", frame: 0, time: 2.3,
+                                                    idleTime: 2.3), difference(elfExpected, elfShaded) == 0 else {
+        throw EngineError(message: "The Elf's native idle must take the crack bridge after it")
+    }
+    save(elfNative, "Elf-idle-0-native")
+    save(elfShaded, "Elf-idle-0-shaded")
     // The Tsar Cannon's muzzle breathes smoke past its canvas while it rests, after fading in as the rest begins.
     let resting = try cel("Tsar Cannon", .idle, frame: 0)
     guard let breathing = BattleBodyShaders.art(resting.image, creature: "Tsar Cannon", key: "idle", frame: 0, time: 1,

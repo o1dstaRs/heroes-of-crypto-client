@@ -675,15 +675,21 @@ enum CreatureAnimation {
                                idle: (time: TimeInterval, age: TimeInterval), battlefieldTime: TimeInterval,
                                reduceMotion: Bool, battleMageStanding: @autoclosure () -> CGImage? = nil)
         -> (image: CGImage, trim: CGRect?) {
-        // Frame-locked effects follow the action's own clock; ambient motion rests with Reduce Motion. The Fairy's
-        // native idle breath comes first, as the browser's idle filter precedes its surface clean-up.
-        let input = creature == "Fairy" && sprite.action == .idle
-            ? FairyIdleAppearance.image(sprite.image, frame: sprite.index, elapsed: idle.time) : sprite.image
+        // Frame-locked effects follow the action's own clock; ambient motion rests with Reduce Motion. A native idle
+        // appearance comes first, as the browser's idle filter precedes its crack bridge and surface clean-up.
+        let native: CGImage? = switch creature {
+        case "Fairy" where sprite.action == .idle:
+            FairyIdleAppearance.image(sprite.image, frame: sprite.index, elapsed: idle.time)
+        case "Elf" where sprite.action == .idle && pose.action == .idle && !reduceMotion:
+            ElfIdleAppearance.image(sprite.image, time: battlefieldTime, idleAge: idle.age)
+        default:
+            nil
+        }
         if let key = sprite.key,
-           let shaded = BattleBodyShaders.art(input, creature: creature, key: key, frame: sprite.index,
+           let shaded = BattleBodyShaders.art(native ?? sprite.image, creature: creature, key: key, frame: sprite.index,
                                               trimmed: sprite.trim != nil, time: reduceMotion ? 0 : battlefieldTime,
                                               idleTime: reduceMotion ? 0 : idle.time,
-                                              actionTime: clipTime(creature, pose: pose)) {
+                                              actionTime: clipTime(creature, pose: pose), varies: native != nil) {
             guard shaded.padding > 0 else { return (shaded.image, sprite.trim) }
             let cel = sprite.trim ?? CGRect(x: 0, y: 0, width: 1, height: 1)
             return (shaded.image, cel.insetBy(dx: -cel.width * shaded.padding, dy: -cel.height * shaded.padding))
