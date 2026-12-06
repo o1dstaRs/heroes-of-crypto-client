@@ -93,6 +93,8 @@ const Moment = struct {
     cleanse_count: usize = 0,
     ability_steals: [st.MAX_UNITS]strikes.AbilitySteal = undefined,
     ability_steal_count: usize = 0,
+    lucky_strikes: [st.MAX_UNITS]strikes.LuckyStrike = undefined,
+    lucky_strike_count: usize = 0,
     ray_contacts: [st.MAX_UNITS]strikes.RayContact = undefined,
     ray_contact_count: usize = 0,
     ranged_kills: [st.MAX_UNITS]strikes.RangedKill = undefined,
@@ -520,6 +522,8 @@ fn applyStrike(phase: *Moment, moment: *const Moment, strike: strikes.Strike, bo
     @memcpy(phase.cleanses[0..phase.cleanse_count], strike.cleanses[0..phase.cleanse_count]);
     phase.ability_steal_count = strike.ability_steal_count;
     @memcpy(phase.ability_steals[0..phase.ability_steal_count], strike.ability_steals[0..phase.ability_steal_count]);
+    phase.lucky_strike_count = strike.lucky_strike_count;
+    @memcpy(phase.lucky_strikes[0..phase.lucky_strike_count], strike.lucky_strikes[0..phase.lucky_strike_count]);
     phase.ray_contact_count = strike.ray_contact_count;
     @memcpy(phase.ray_contacts[0..phase.ray_contact_count], strike.ray_contacts[0..phase.ray_contact_count]);
     phase.ranged_kill_count = strike.ranged_kill_count;
@@ -819,6 +823,7 @@ const MomentView = struct {
     misses: []const strikes.Miss,
     cleanses: []const strikes.Cleanse,
     abilitySteals: []const strikes.AbilitySteal,
+    luckyStrikes: []const strikes.LuckyStrike,
     rayContacts: []const strikes.RayContact,
     rangedKills: []const strikes.RangedKill,
     lastFuseExplosions: []const FuseExplosion,
@@ -860,6 +865,7 @@ const MomentView = struct {
             .misses = moment.misses[0..moment.miss_count],
             .cleanses = moment.cleanses[0..moment.cleanse_count],
             .abilitySteals = moment.ability_steals[0..moment.ability_steal_count],
+            .luckyStrikes = moment.lucky_strikes[0..moment.lucky_strike_count],
             .rayContacts = moment.ray_contacts[0..moment.ray_contact_count],
             .rangedKills = moment.ranged_kills[0..moment.ranged_kill_count],
             .lastFuseExplosions = moment.last_fuse_explosions,

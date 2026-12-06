@@ -396,6 +396,9 @@ struct BattleStatusEffects: Decodable {
         washTint(color: kind == .buff ? 0x4dff9e : 0x2a0a3a, age: age)
     }
 
+    /// RenderableUnit.flashLuckyStrike's gold.
+    static let luckyStrikeWash: UInt32 = 0xffd94d
+
     /// RenderableUnit.currentEffectTint: the body washes toward the colour and back, peaking at 70%.
     static func washTint(color: UInt32, age: TimeInterval) -> UInt32? {
         guard (0..<washDuration).contains(age) else { return nil }

@@ -444,6 +444,11 @@ struct Moment: Decodable, Equatable {
         let name: String
     }
 
+    /// A Lucky Strike roll that multiplied the striker's attack or reply (the browser's damageForAnimation.luckyStrikeBy).
+    struct LuckyStrike: Decodable, Equatable {
+        let actor: Int
+    }
+
     struct RayContact: Decodable, Equatable {
         let target: Int
         let progress: Double
@@ -558,6 +563,7 @@ struct Moment: Decodable, Equatable {
     var misses: [Miss]? = nil
     var cleanses: [Cleanse]? = nil
     var abilitySteals: [AbilitySteal]? = nil
+    var luckyStrikes: [LuckyStrike]? = nil
     var rayContacts: [RayContact]? = nil
     var rangedKills: [RangedKill]? = nil
     var lastFuseExplosions: [LastFuseExplosion]? = nil

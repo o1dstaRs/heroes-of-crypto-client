@@ -251,6 +251,8 @@ struct BattlePlayback {
     let fireBreathBurns: [BattleFireBreathBurn]
     let fuseBlasts: [BattleFuseBlast]
     let abilitySteals: [BattleAbilitySteal]
+    /// The contact of each stack's lucky blow this command, which washes it gold.
+    let luckyWashes: [Int: TimeInterval]
     let infestHatches: [BattleInfestHatch]
     let shakes: [BattleScreenShake]
     let chainLightning: [BattleChainLightning]
@@ -366,6 +368,7 @@ struct BattlePlayback {
         let gravechainStyle = BattleGravechain.Style.bundled
         var chains = previous == nil ? [] : priorGravechains.filter { $0.endsAt > started }
         var steals = previous == nil ? [] : priorAbilitySteals.filter { $0.endsAt > started }
+        var luckyWashes = [Int: TimeInterval]()
         var feedback = priorResponseFeedback.filter { after[$0.key] != nil && $0.value > started }
         var cues = previous == nil ? [] : priorCombatCues.filter {
             $0.endsAt.addingTimeInterval(BattleStatusEffects.overheadDuration) > started
@@ -1040,6 +1043,13 @@ struct BattlePlayback {
                                     name: steal.name, started: started.addingTimeInterval(contact(for: steal.victim, strike: strike)),
                                     index: index))
             }
+            // Sandbox.spawnLuckyStrikeVfx: a lucky striker flashes gold at its own blow's contact, once per command. The
+            // browser's Leprechaun shows its own luck only as a flag pop it keeps out of combat, so it does not flash.
+            for lucky in moment.luckyStrikes ?? [] where luckyWashes[lucky.actor] == nil {
+                guard let striker = before[lucky.actor], striker.name != "Leprechaun",
+                      let strike = group.first(where: { $0.moment.actor == lucky.actor }) else { continue }
+                luckyWashes[lucky.actor] = strike.moment.target.map { contact(for: $0, strike: strike) } ?? strike.impact
+            }
             let lightningStart = cursor
             var lastLightningContact = lightningStart
             var lightningWaterBreaks = [Int: TimeInterval]()
@@ -1435,6 +1445,7 @@ struct BattlePlayback {
         lastFuseTimes = detonations
         gravechains = chains
         abilitySteals = steals
+        self.luckyWashes = luckyWashes
         cyclopsDeaths = Array(fragments.suffix(12))
         zenaDeaths = Array(decapitations.suffix(24))
         iceDeaths = shatteredIce
@@ -1704,6 +1715,15 @@ struct BattlePlayback {
             if let scorch = BattleStatusEffects.washTint(color: 0xff6a1a, age: now.timeIntervalSince(started)),
                latest[victim.id].map({ $0.time <= started }) ?? true {
                 tints[victim.id] = scorch
+            }
+        }
+        // Lucky Strike washes the striker gold, as the browser's flashLuckyStrike.
+        for (id, contact) in luckyWashes {
+            let started = self.started.addingTimeInterval(contact)
+            if let gold = BattleStatusEffects.washTint(color: BattleStatusEffects.luckyStrikeWash,
+                                                       age: now.timeIntervalSince(started)),
+               latest[id].map({ $0.time <= started }) ?? true {
+                tints[id] = gold
             }
         }
         return tints

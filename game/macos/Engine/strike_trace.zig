@@ -73,6 +73,8 @@ pub const Cleanse = struct { actor: u8, target: u8, progress: f64 };
 pub const BorrowedBuff = struct { receiver: u8, donor: u8, spell: st.SpellId, laps: f64 };
 /// Predatory Assimilation's steal: the ability card that left the victim for the thief.
 pub const AbilitySteal = struct { thief: u8, victim: u8, name: []const u8 };
+/// A Lucky Strike roll that multiplied an attack or its reply, which the web lists in damageForAnimation.luckyStrikeBy.
+pub const LuckyStrike = struct { actor: u8 };
 pub const RayContact = struct { target: u8, progress: f64 };
 pub const RangedKill = struct { actor: u8, target: u8 };
 pub const ReflectedHit = struct { source: u8, target: u8, damage: f64, casualties: f64, lethal: bool };
@@ -143,6 +145,8 @@ pub const Strike = struct {
     borrowed_buff_count: usize = 0,
     ability_steals: [st.MAX_UNITS]AbilitySteal = undefined,
     ability_steal_count: usize = 0,
+    lucky_strikes: [st.MAX_UNITS]LuckyStrike = undefined,
+    lucky_strike_count: usize = 0,
     ray_contacts: [st.MAX_UNITS]RayContact = undefined,
     ray_contact_count: usize = 0,
     ranged_kills: [st.MAX_UNITS]RangedKill = undefined,
@@ -312,6 +316,15 @@ pub fn recordAbilitySteal(state: *const st.State, thief: u8, victim: u8, ability
     if (strike.ability_steal_count == strike.ability_steals.len) return;
     strike.ability_steals[strike.ability_steal_count] = .{ .thief = thief, .victim = victim, .name = ability.name() };
     strike.ability_steal_count += 1;
+}
+
+pub fn recordLuckyStrike(state: *const st.State, actor: u8) void {
+    const capture = captureFor(state) orelse return;
+    if (capture.count == 0) return;
+    const strike = &capture.strikes[capture.count - 1];
+    if (strike.lucky_strike_count == strike.lucky_strikes.len) return;
+    strike.lucky_strikes[strike.lucky_strike_count] = .{ .actor = actor };
+    strike.lucky_strike_count += 1;
 }
 
 pub fn rayContact(state: *const st.State, target: u8, progress: f64) void {

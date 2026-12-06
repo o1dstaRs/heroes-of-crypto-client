@@ -162,6 +162,7 @@ struct SkirmishSmoke {
         try checkPoisonTick(setup, resources: resources)
         try checkFireBreathBurns(setup, resources: resources)
         try checkPredatoryAssimilation(setup, resources: resources)
+        try checkLuckyStrike(setup, resources: resources)
         try checkInfestHatch(setup, resources: resources)
         try checkArmageddon(setup, resources: resources)
         try checkSummonAppearsAtOnce(setup, resources: resources)
@@ -2585,6 +2586,69 @@ struct SkirmishSmoke {
             }
         }
         throw EngineError(message: "the Queen never stole an ability from the Peasants in \(strikes) strikes")
+    }
+
+    /// The browser's spawnLuckyStrikeVfx: the engine lists a lucky attack or reply, and its striker flashes gold at its
+    /// own contact, once per command. The Leprechaun's own luck plays no flash.
+    @MainActor
+    private static func checkLuckyStrike(_ setup: SandboxSetup, resources: URL) throws {
+        let leprechaun = try setup.creatures.first { $0.name == "Leprechaun" }.unwrap("missing Leprechaun")
+        let peasant = try setup.creatures.first { $0.name == "Peasant" }.unwrap("missing Peasant")
+        var strikes = 0
+        // The roll is 40% a blow, and the evenly matched stacks trade a few blows each, so several sizes give the fixed
+        // seeds enough chances.
+        for (luck, crowd) in [(7, 5), (8, 5), (9, 6), (10, 6), (12, 8)] {
+            let battle = try setup.makeBattle(map: .normal, stacks: [
+                SandboxStack(creature: leprechaun.id, team: .player, amount: leprechaun.amount * luck, x: 3, y: 8),
+                SandboxStack(creature: peasant.id, team: .opponent, amount: peasant.amount * crowd, x: 13, y: 8),
+            ], automated: [], resources: resources)
+            try require(battle.ready(), "could not start the Lucky Strike fixture")
+            var before = try battle.view()
+            let target = try before.stacks.first { $0.name == peasant.name }.unwrap("missing the Peasants").id
+            for _ in 0..<40 {
+                guard let active = before.activeStack, let peasants = before.stacks.first(where: { $0.id == target }),
+                      let lucky = before.stacks.first(where: { $0.name == leprechaun.name }) else { break }
+                let angle = before.attackOptions.first { $0.target == target }?.angles.first
+                if active.team == peasants.team {
+                    try require(battle.perform(.endTurn), "could not pass the Peasants' turn")
+                } else if let angle {
+                    try require(battle.attack(target, from: angle), "the Leprechaun's strike was refused")
+                    strikes += 1
+                } else {
+                    let approach = try before.moves.min {
+                        distance(from: [$0], to: peasants.cells) < distance(from: [$1], to: peasants.cells)
+                    }.unwrap("missing a move toward the Peasants")
+                    try require(battle.choose(approach), "could not close on the Peasants")
+                }
+                let after = try battle.view()
+                defer { before = after }
+                let listed = after.moments.flatMap(\.playbackMoments).flatMap { $0.luckyStrikes ?? [] }
+                try require(listed.allSatisfy { $0.actor == lucky.id }, "only the Leprechaun can strike lucky: \(listed)")
+                guard !listed.isEmpty else { continue }
+                let playback = BattlePlayback(moments: after.moments, previous: before, next: after)
+                try require(playback.luckyWashes.isEmpty, "the Leprechaun's own luck must not flash it")
+                // Any other striker that rolls it, here the Peasants' reply, flashes gold once, at its own contact.
+                var moments = after.moments
+                guard let index = moments.firstIndex(where: { $0.counterattack?.actor == target }) else { continue }
+                moments[index].luckyStrikes = [.init(actor: target), .init(actor: target)]
+                let borrowed = BattlePlayback(moments: moments, previous: before, next: after)
+                let reply = try borrowed.actions.first { $0.moment.actor == target }.unwrap("missing the reply's action")
+                // Melee contact is committed as both swings start, so the reply's gold lands with its damage. Before it and
+                // once it fades, the Peasants show only the washes the plain command shows.
+                func tint(_ timeline: BattlePlayback, after offset: TimeInterval) -> UInt32? {
+                    timeline.statusTints(at: timeline.started.addingTimeInterval(reply.impact + offset))[target]
+                }
+                let fade = BattleStatusEffects.washDuration + 0.01
+                try require(borrowed.luckyWashes == [target: reply.impact] &&
+                            tint(borrowed, after: 0.325) == BattleStatusEffects.washTint(color: 0xffd94d, age: 0.325) &&
+                            tint(borrowed, after: -0.01) == tint(playback, after: -0.01) &&
+                            tint(borrowed, after: fade) == tint(playback, after: fade),
+                            "a lucky reply must flash its striker gold once, at its own contact: \(borrowed.luckyWashes) " +
+                                "\([-0.01, 0.325, fade].map { [tint(borrowed, after: $0), tint(playback, after: $0)] })")
+                return
+            }
+        }
+        throw EngineError(message: "the Leprechaun never struck lucky with a reply in \(strikes) strikes")
     }
 
     /// The browser's InfestHatchPops: the Arachna that Infest raises stays hidden while its victim's death plays out,

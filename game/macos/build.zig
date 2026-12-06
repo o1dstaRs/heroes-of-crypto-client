@@ -45,6 +45,13 @@ fn after(comptime seam: []const u8, comptime code: []const u8) Hook {
     return .{ .seam = seam, .replacement = seam ++ "\n" ++ code };
 }
 
+/// The same call, rolling Lucky Strike through the Mac's listed roll.
+fn listedLuckyStrike(comptime seam: []const u8) Hook {
+    @setEvalBranchQuota(20_000);
+    const index = std.mem.indexOf(u8, seam, "luckyStrike(") orelse @compileError("missing a Lucky Strike roll: " ++ seam);
+    return .{ .seam = seam, .replacement = seam[0..index] ++ "macListedLuckyStrike(" ++ seam[index + "luckyStrike(".len ..] };
+}
+
 fn instrumentedSource(b: *std.Build, file: []const u8, hooks: []const Hook) []const u8 {
     const path = b.path(b.fmt("../heroes-of-crypto-common/zig/src/{s}", .{file})).getPath(b);
     var code = std.fs.cwd().readFileAlloc(b.allocator, path, 2 * 1024 * 1024) catch |err|
@@ -402,6 +409,30 @@ const strike_hooks = [_]Hook{
         \\    }
         ,
     },
+    // The web lists a Lucky Strike roll that multiplied an attack or its reply in damageForAnimation.luckyStrikeBy, and
+    // flashes that striker gold at its contact. A splash victim's, a second punch's or a follow-up shot's roll is not
+    // listed. The rule stays common's: its roll only gains a flag for the listed calls.
+    .{
+        .seam = "fn luckyStrike(s: *State, u: *const Unit, damage: f64) f64 {",
+        .replacement =
+        \\fn luckyStrike(s: *State, u: *const Unit, damage: f64) f64 {
+        \\    return macLuckyStrike(s, u, damage, false);
+        \\}
+        \\fn macListedLuckyStrike(s: *State, u: *const Unit, damage: f64) f64 {
+        \\    return macLuckyStrike(s, u, damage, true);
+        \\}
+        \\fn macLuckyStrike(s: *State, u: *const Unit, damage: f64, listed: bool) f64 {
+        ,
+    },
+    before("        return @floor(damage * abilities.abilityMultiplier(u, a));",
+        \\        if (listed) mac_strikes.recordLuckyStrike(s, u.uid);
+    ),
+    listedLuckyStrike("    var damage_from_attack = luckyStrike(s, att, calculateAttackDamage(s, att, tgt, AT.MELEE, 1, ability_multiplier)) +"),
+    listedLuckyStrike("        var damage_from_response = luckyStrike(s, tgt, calculateAttackDamage(s, tgt, att, AT.MELEE, 1, ability_multiplier)) +"),
+    listedLuckyStrike("        damage_from_attack = luckyStrike(s, att, aoeTail(s, ai, &flight, divisor, ai, died, volley));"),
+    listedLuckyStrike("        damage_from_attack = luckyStrike(s, att, calculateAttackDamage(s, att, tgt, AT.RANGE, divisor, abilities.paralysisFactor(att) orelse 1));"),
+    listedLuckyStrike("            _ = luckyStrike(s, tgt, aoeTail(s, target_ui, &flight, resp_div, ai, died, counter));"),
+    listedLuckyStrike("            var dmg = luckyStrike(s, tgt, calculateAttackDamage(s, tgt, victim, AT.RANGE, resp_div, abilities.paralysisFactor(tgt) orelse 1));"),
 };
 
 fn nativeFleshShield(b: *std.Build, code: []const u8) []const u8 {
