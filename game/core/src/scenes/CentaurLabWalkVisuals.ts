@@ -13,6 +13,8 @@ export function centaurLabWalkScale(frameIndex: number): number {
     return (STATIC_VISIBLE_HEIGHT_RATIO * WALK_STANCE_SCALE) / (WALK_VISIBLE_HEIGHTS[index] / 1024);
 }
 
+/** The walk's ColorMatrixFilter matrix: red becomes 0.8 red + 0.2 green; other channels and alpha are kept. */
+export const CENTAUR_LAB_WALK_COLOR_MATRIX = [0.8, 0.2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0] as const;
 let walkColorFilter: ColorMatrixFilter | undefined;
 
 /** Reduce the redraw's excess red in skin/leather; neutral steel, black and alpha stay unchanged. */
@@ -20,7 +22,7 @@ export function syncCentaurLabWalkColor(sprite: Sprite, enabled: boolean): void 
     if (enabled && !walkColorFilter) {
         walkColorFilter = new ColorMatrixFilter({ resolution: "inherit", antialias: "inherit" });
         // One grade for all eight poses avoids introducing palette changes during the cycle.
-        walkColorFilter.matrix = [0.8, 0.2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0];
+        walkColorFilter.matrix = [...CENTAUR_LAB_WALK_COLOR_MATRIX];
     }
     if (!walkColorFilter) return;
     const installed = sprite.filters ?? [];

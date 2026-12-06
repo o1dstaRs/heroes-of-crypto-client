@@ -28,6 +28,15 @@ export function championPlumePlacement(walkFrame: number): { root: readonly numb
     };
 }
 
+/** The plume's placement on the idle (walkFrame -1) or walking canvas and its wave clock, in seconds. */
+export function championPlumeUniforms(
+    nowMs: number,
+    walkFrame: number,
+): { uPlacement: number[]; uClockCanvas: number[] } {
+    const placement = championPlumePlacement(walkFrame);
+    return { uPlacement: [...placement.root, ...placement.size], uClockCanvas: [nowMs / 1000, placement.canvas] };
+}
+
 const vertex = /* glsl */ `
 in vec2 aPosition;
 out vec2 vBodyCoord;
@@ -42,7 +51,7 @@ void main() {
     gl_Position = vec4(position, 0.0, 1.0);
     vBodyCoord = (uBodyMatrix * vec3(aPosition * uOutputFrame.zw * uInputSize.zw, 1.0)).xy;
 }`;
-const fragment = /* glsl */ `
+export const CHAMPION_PLUME_FRAGMENT = /* glsl */ `
 in vec2 vBodyCoord;
 out vec4 finalColor;
 uniform sampler2D uTexture;
@@ -82,7 +91,7 @@ class ChampionPlumeFilter extends Filter {
         texture: Texture,
     ) {
         super({
-            glProgram: GlProgram.from({ vertex, fragment }),
+            glProgram: GlProgram.from({ vertex, fragment: CHAMPION_PLUME_FRAGMENT }),
             resolution: "inherit",
             antialias: "inherit",
             padding: 12,
@@ -99,10 +108,10 @@ class ChampionPlumeFilter extends Filter {
         });
     }
     public update(texture: Texture, now: number, walkFrame: number): void {
-        const placement = championPlumePlacement(walkFrame);
+        const uniforms = championPlumeUniforms(now, walkFrame);
         this.resources.uPlume = texture.source;
-        this.resources.plume.uniforms.uPlacement.set([...placement.root, ...placement.size]);
-        this.resources.plume.uniforms.uClockCanvas.set([now / 1000, placement.canvas]);
+        this.resources.plume.uniforms.uPlacement.set(uniforms.uPlacement);
+        this.resources.plume.uniforms.uClockCanvas.set(uniforms.uClockCanvas);
     }
     public override apply(...args: Parameters<Filter["apply"]>): void {
         const u = this.resources.plume.uniforms;

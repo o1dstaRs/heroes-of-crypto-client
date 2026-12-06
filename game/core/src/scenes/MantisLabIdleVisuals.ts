@@ -25,7 +25,7 @@ void main() {
     vBodyCoord = (uBodyMatrix * vec3(uv, 1.0)).xy;
 }`;
 
-const fragment = /* glsl */ `
+export const MANTIS_EYE_FRAGMENT = /* glsl */ `
 in vec2 vBodyCoord;
 out vec4 finalColor;
 uniform sampler2D uTexture;
@@ -48,7 +48,7 @@ void main() {
 export class MantisEyeGlowFilter extends Filter {
     public constructor(private readonly sprite: Sprite) {
         super({
-            glProgram: GlProgram.from({ vertex, fragment }),
+            glProgram: GlProgram.from({ vertex, fragment: MANTIS_EYE_FRAGMENT }),
             resolution: "inherit",
             antialias: "inherit",
             resources: {

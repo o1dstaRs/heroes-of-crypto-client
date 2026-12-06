@@ -2,6 +2,11 @@ import { Filter, GlProgram, Matrix, type Sprite } from "pixi.js";
 
 export const SQUIRE_PLUME_PERIOD_MS = 2800 / 1.2;
 
+/** The plume's ripple phase, in radians, at a clock time. */
+export function squirePlumePhase(nowMs: number): number {
+    return ((nowMs % SQUIRE_PLUME_PERIOD_MS) / SQUIRE_PLUME_PERIOD_MS) * Math.PI * 2;
+}
+
 const vertex = /* glsl */ `
 in vec2 aPosition;
 out vec2 vBodyCoord;
@@ -18,7 +23,7 @@ void main() {
     vBodyCoord = (uBodyMatrix * vec3(uv, 1.0)).xy;
 }`;
 
-const fragment = /* glsl */ `
+export const SQUIRE_PLUME_FRAGMENT = /* glsl */ `
 in vec2 vBodyCoord;
 out vec4 finalColor;
 uniform sampler2D uTexture;
@@ -55,7 +60,7 @@ void main() {
 export class SquireIdlePlumeFilter extends Filter {
     public constructor(private readonly sprite: Sprite) {
         super({
-            glProgram: GlProgram.from({ vertex, fragment }),
+            glProgram: GlProgram.from({ vertex, fragment: SQUIRE_PLUME_FRAGMENT }),
             resolution: "inherit",
             antialias: "inherit",
             resources: {
@@ -68,8 +73,7 @@ export class SquireIdlePlumeFilter extends Filter {
         });
     }
     public update(nowMs: number): void {
-        this.resources.plume.uniforms.uPhase =
-            ((nowMs % SQUIRE_PLUME_PERIOD_MS) / SQUIRE_PLUME_PERIOD_MS) * Math.PI * 2;
+        this.resources.plume.uniforms.uPhase = squirePlumePhase(nowMs);
     }
     public override apply(...args: Parameters<Filter["apply"]>): void {
         const uniforms = this.resources.plume.uniforms;

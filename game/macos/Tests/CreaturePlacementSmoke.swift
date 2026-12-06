@@ -529,15 +529,17 @@ private func checkBodyShaders() throws {
         ("Monk", .idle, nil, 3), ("Monk", .walk, nil, 3), ("Monk", .hit, nil, 3), ("Monk", .meleeAttack, nil, 3),
         ("Hydra", .idle, nil, 40), ("Hydra", .walk, nil, 3),
         ("Nightmare", .hit, nil, 2), ("Nightmare", .meleeAttack, nil, 2), ("Nightmare", .cast, nil, 3),
+        ("Champion", .idle, nil, 4), ("Champion", .walk, nil, 3), ("Squire", .idle, nil, 5),
     ]
+    // These change only where a small flame, plume or eye moves over the painted figure.
+    let local: Set<String> = ["Hydra-walk", "Champion-idle", "Champion-walk", "Squire-idle"]
     for (creature, action, direction, frame) in cases {
         let source = try cel(creature, action, direction: direction, frame: frame)
         let early = try shaded(creature, source, at: 1), later = try shaded(creature, source, at: 3)
         let name = "\(creature)-\(source.key!)-\(frame)".replacingOccurrences(of: " ", with: "_")
         save(source.image, name + "-painted")
         save(early, name + "-shaded")
-        // The Hydra's walk changes only where its flame burns over the painted crest.
-        guard difference(source.image, early) > (creature == "Hydra" && action == .walk ? 0.1 : 0.4) else {
+        guard difference(source.image, early) > (local.contains("\(creature)-\(source.key!)") ? 0.1 : 0.4) else {
             throw EngineError(message: "\(creature) \(source.key!) must differ from the painted cel under its body filter")
         }
         guard difference(early, later) > 0.05 else {
@@ -549,14 +551,28 @@ private func checkBodyShaders() throws {
     }
     // Colour grades hold still; they only have to reach the cel.
     for (creature, action, frame) in [("Dryad", CreatureAction.idle, 5), ("Scavenger", .idle, 2), ("Scavenger", .hit, 3),
-                                      ("Nightmare", .death, 2)] {
+                                      ("Nightmare", .death, 2), ("Blacksmith", .walk, 3), ("White Tiger", .walk, 3),
+                                      ("Unicorn", .walk, 3), ("Fairy", .walk, 5), ("Centaur", .walk, 3)] {
         let source = try cel(creature, action, frame: frame)
         let graded = try shaded(creature, source, at: 1)
-        save(source.image, "\(creature)-\(source.key!)-\(frame)-painted")
-        save(graded, "\(creature)-\(source.key!)-\(frame)-shaded")
+        let name = "\(creature)-\(source.key!)-\(frame)".replacingOccurrences(of: " ", with: "_")
+        save(source.image, name + "-painted")
+        save(graded, name + "-shaded")
         guard difference(source.image, graded) > 0.2, difference(graded, try shaded(creature, source, at: 3)) == 0 else {
             throw EngineError(message: "\(creature) \(source.key!) must take the browser's still colour grade")
         }
+    }
+    // The Mantis's eye pulses like an ember, dim as the pulse starts and full at its middle; the rest stays painted.
+    let mantis = try cel("Mantis", .idle, frame: 6)
+    let dim = try shaded("Mantis", mantis, at: 0), ember = try shaded("Mantis", mantis, at: 1.1)
+    save(mantis.image, "Mantis-idle-6-painted")
+    save(ember, "Mantis-idle-6-shaded")
+    func eyeRed(_ image: CGImage) -> Int {
+        let bytes = pixels(image, width: 512, height: 512)
+        return (133..<152).reduce(0) { sum, y in (364..<389).reduce(sum) { $0 + Int(bytes[(y * 512 + $1) * 4]) } }
+    }
+    guard eyeRed(ember) > eyeRed(dim) + 2000, difference(mantis.image, ember) < 0.1 else {
+        throw EngineError(message: "The Mantis's eye alone must pulse (\(eyeRed(dim)) → \(eyeRed(ember)))")
     }
     // The Black Dragon exhales smoke for part of each breath and is painted between exhales.
     let dragon = try cel("Black Dragon", .idle, frame: 20)

@@ -11,9 +11,14 @@ import { ANGEL_ACTION_PALETTE_FRAGMENT, angelActionPaletteUniforms } from "../..
 import { angelActionState, calibratedAngelActionCanvas } from "../../core/src/scenes/AngelActionRegistration";
 import { ANGEL_SWORD_GLOW_FRAGMENT, angelSwordGlowUniforms } from "../../core/src/scenes/AngelSwordGlow";
 import { BLACK_DRAGON_SMOKE_FRAGMENT, blackDragonSmokeTiming } from "../../core/src/scenes/BlackDragonBreathSmoke";
+import { BLACKSMITH_WALK_COLOR_TRANSFERS } from "../../core/src/scenes/BlacksmithWalkColorFilter";
+import { CENTAUR_LAB_WALK_COLOR_MATRIX } from "../../core/src/scenes/CentaurLabWalkVisuals";
+import { CHAMPION_PLUME_FRAGMENT, championPlumeUniforms } from "../../core/src/scenes/ChampionLabPlume";
 import { DRYAD_IDLE_COLOR_MATRIX } from "../../core/src/scenes/DryadIdlePalette";
+import { fairyLabWalkColorMatrix } from "../../core/src/scenes/FairyLabWalkVisuals";
 import { hydraCrestAnchor, hydraCrestFirePhase } from "../../core/src/scenes/HydraCrestFire";
 import { HYDRA_TAIL_GLSL, HYDRA_TAIL_WAVE_SPEED } from "../../core/src/scenes/HydraIdleTail";
+import { MANTIS_EYE_FRAGMENT, mantisEyeIntensity } from "../../core/src/scenes/MantisLabIdleVisuals";
 import { MONK_IDLE_FRAGMENT, monkIdleUniforms } from "../../core/src/scenes/MonkLabIdleVisuals";
 import {
     isNightmareLabAction,
@@ -21,6 +26,9 @@ import {
     nightmareFireUniforms,
 } from "../../core/src/scenes/NightmareLabIdleWindVisuals";
 import { SCAVENGER_HIT_COLOR_GAINS, SCAVENGER_IDLE_COLOR_GAINS } from "../../core/src/scenes/ScavengerIdleColorFilter";
+import { SQUIRE_PLUME_FRAGMENT, squirePlumePhase } from "../../core/src/scenes/SquireIdlePlume";
+import { UNICORN_WALK_RGB_TRANSFERS } from "../../core/src/scenes/UnicornLabWalkVisuals";
+import { WHITE_TIGER_WALK_RGB_TRANSFER } from "../../core/src/scenes/WhiteTigerLabWalkVisuals";
 
 // The browser's per-creature body filters (fire, ice, glows and palettes) as the Mac runs them on each cel. The
 // bundler writes each program's fragment and extra textures to body-shaders.json; this module's `bodyShade`, bundled
@@ -104,6 +112,12 @@ export const bodyPrograms = {
         samplers: { uCanonical: { file: "monk_battlefield_side_right_distance_readable_v1.webp", from: "images" } },
     },
     colorMatrix: { fragment: COLOR_MATRIX_FRAGMENT },
+    mantisEye: { fragment: MANTIS_EYE_FRAGMENT },
+    squirePlume: { fragment: SQUIRE_PLUME_FRAGMENT },
+    championPlume: {
+        fragment: CHAMPION_PLUME_FRAGMENT,
+        samplers: { uPlume: { file: "champion_lab_plume.webp", from: "images" } },
+    },
     blackDragonSmoke: {
         fragment: BLACK_DRAGON_SMOKE_FRAGMENT,
         samplers: { uSmoke: { file: "black_dragon_breath_smoke_v4.webp", from: "images" } },
@@ -148,6 +162,20 @@ export const ANGEL_CAST_FRAME_MS = [
 
 /** A ColorMatrixFilter matrix that scales each channel. */
 const gains = ([r, g, b]: readonly number[]) => [r, 0, 0, 0, 0, 0, g, 0, 0, 0, 0, 0, b, 0, 0, 0, 0, 0, 1, 0];
+/** A ColorMatrixFilter matrix from per-channel slopes and offsets, `[r, g, b, ro, go, bo]`. */
+const transfer = ([r, g, b, ro, go, bo]: readonly number[]) => [
+    ...[r, 0, 0, 0, ro],
+    ...[0, g, 0, 0, go],
+    ...[0, 0, b, 0, bo],
+    ...[0, 0, 0, 1, 0],
+];
+/** A colour grade on the walking cels alone. */
+const walkGrade =
+    (matrix: (frame: number) => readonly number[] | undefined): Creature =>
+    (key, frame) => {
+        const grade = key === "walk" ? matrix(frame) : undefined;
+        return grade && { program: "colorMatrix", uniforms: { uColorMatrix: [...grade] } };
+    };
 
 /** Canvas sizes of the Efreet Lab sheets the browser plays: the walk floats on the idle cels. */
 const EFREET_SHEETS: Record<string, readonly [number, number]> = {
@@ -294,6 +322,31 @@ export const bodyCreatures: Record<string, Creature> = {
             key === "idle" ? SCAVENGER_IDLE_COLOR_GAINS : key === "hit" ? SCAVENGER_HIT_COLOR_GAINS[frame] : undefined;
         return grade && { program: "colorMatrix", uniforms: { uColorMatrix: gains(grade) } };
     },
+    // ChampionLabPlume: the helmet's horsehair crest waves from its fixed metal socket at rest and while walking.
+    Champion: (key, frame, _idle, now) =>
+        key === "idle" || key === "walk"
+            ? {
+                  program: "championPlume",
+                  uniforms: {
+                      ...championPlumeUniforms(now % 3_600_000, key === "walk" ? frame : -1),
+                      uTintAlpha: [1, 1, 1, 1],
+                  },
+              }
+            : undefined,
+    // SquireIdlePlume: the helmet's red fibres ripple in a steady wind at rest.
+    Squire: (key, _frame, _idle, now) =>
+        key === "idle" ? { program: "squirePlume", uniforms: { uPhase: squirePlumePhase(now) } } : undefined,
+    // MantisLabIdleVisuals: the eye's ember pulses at rest.
+    Mantis: (key, _frame, _idle, now) =>
+        key === "idle" ? { program: "mantisEye", uniforms: { uIntensity: mantisEyeIntensity(now) } } : undefined,
+    // Walk grades that match each redrawn walking sheet to the battlefield figure.
+    Blacksmith: walkGrade(
+        (frame) => BLACKSMITH_WALK_COLOR_TRANSFERS[frame] && transfer(BLACKSMITH_WALK_COLOR_TRANSFERS[frame]),
+    ),
+    "White Tiger": walkGrade(() => transfer(WHITE_TIGER_WALK_RGB_TRANSFER)),
+    Unicorn: walkGrade((frame) => UNICORN_WALK_RGB_TRANSFERS[frame] && transfer(UNICORN_WALK_RGB_TRANSFERS[frame])),
+    Fairy: walkGrade(() => fairyLabWalkColorMatrix()),
+    Centaur: walkGrade(() => CENTAUR_LAB_WALK_COLOR_MATRIX),
     // BlackDragonBreathSmoke: the idle exhales a smoke plume from the mouth for part of each breath.
     "Black Dragon": (key, _frame, idle) => {
         const timing = key === "idle" ? blackDragonSmokeTiming(idle) : undefined;
