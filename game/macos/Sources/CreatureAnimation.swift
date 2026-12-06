@@ -549,34 +549,49 @@ enum CreatureAnimation {
         return bodySheets
     }
 
+    /// The idle cels and idle shadow a stack returns to after acting. A paged idle turns its pages on its own clock.
+    static func idleSheets(for creature: String) -> [BattlefieldAtlas.Asset] {
+        guard let clip = clips[creature]?[CreatureAction.idle.rawValue], clip.pages == nil else { return [] }
+        let shadow = (framing?.creatures[creature]?.idleShadow?.frame).map {
+            BattlefieldAtlas.Asset(resource: $0.resource, maxDimension: creature == "Arbalester" ? nil : $0.boardPixelLimit)
+        }
+        return sheets(for: creature, clip: clip) + [shadow].compactMap { $0 }
+    }
+
+    @discardableResult
     static func prewarm(_ creature: String, action: CreatureAction, direction: String? = nil,
-                        firstPageOnly: Bool = false) {
+                        firstPageOnly: Bool = false) -> [BattlefieldAtlas.Asset] {
         guard let key = clipKey(for: creature, action: action, direction: direction),
-              let clip = clips[creature]?[key] else { return }
+              let clip = clips[creature]?[key] else { return [] }
         let assets = sheets(for: creature, clip: clip)
-        for asset in firstPageOnly || clip.pages != nil ? assets.prefix(1) : assets[...] {
+        let warmed = Array(firstPageOnly || clip.pages != nil ? assets.prefix(1) : assets[...])
+        for asset in warmed {
             BattlefieldAtlas.prefetch(asset.resource, maxDimension: asset.maxDimension, combat: action != .idle)
         }
         if action == .idle, let mask = framing?.creatures[creature]?.idleShadow?.frame {
             BattlefieldAtlas.prefetch(mask.resource, maxDimension: creature == "Arbalester" ? nil : mask.boardPixelLimit)
         }
+        return warmed
     }
 
+    /// Decodes the opening cels of whatever the active stack may do, and keeps them for its whole turn: an AI or a
+    /// player can think for longer than the cache keeps an undrawn sheet.
     static func prewarmCombatTurn(_ stack: Stack) {
         let ranged = stack.selectedAttack == .ranged
         let attack: CreatureAction = ranged ? .attack : .meleeAttack
-        prewarm(stack.name, action: attack, firstPageOnly: true)
-        prewarm(stack.name, action: .walk, firstPageOnly: true)
+        var turn = prewarm(stack.name, action: attack, firstPageOnly: true)
+        turn += prewarm(stack.name, action: .walk, firstPageOnly: true)
         if ranged {
             BattleProjectile.forShooter(stack.name)?.prewarm()
             BattleAimArtwork.prewarm(ranged: true)
         }
-        prewarm(stack.name, action: attack, direction: "up", firstPageOnly: true)
-        prewarm(stack.name, action: attack, direction: "down", firstPageOnly: true)
+        turn += prewarm(stack.name, action: attack, direction: "up", firstPageOnly: true)
+        turn += prewarm(stack.name, action: attack, direction: "down", firstPageOnly: true)
         if !stack.book.isEmpty {
-            prewarm(stack.name, action: .cast, firstPageOnly: true)
+            turn += prewarm(stack.name, action: .cast, firstPageOnly: true)
             BattleAimArtwork.prewarm(ranged: false)
         }
+        BattlefieldAtlas.hold(turn, as: .turn)
     }
 
     static func landingDuration(for creature: String) -> TimeInterval {
@@ -820,9 +835,13 @@ enum BattlefieldAtlas {
     private static let combatDecodeQueue = DispatchQueue(label: "io.heroesofcrypto.atlases.combat", qos: .userInitiated)
     // Short impact cues must be drawable while full attack and reaction sheets are decoding.
     private static let statusDecodeQueue = DispatchQueue(label: "io.heroesofcrypto.atlases.status", qos: .userInitiated)
+    /// Sheets kept for what the board is about to play: the active stack's turn, and the exchange on screen.
+    enum Hold { case turn, exchange }
+
     /// Decoded sheets, evicted least recently drawn first. NSCache evicted in batches that took sheets drawn on the
     /// last frame, so ambient fires, shadows and auras blinked out until they decoded again. A sheet drawn or decoded
-    /// within `protectedAge` stays even when the board's working set runs over the budget.
+    /// within `protectedAge` stays even when the board's working set runs over the budget, and so does a held one:
+    /// a stack's attack can wait out a long turn and still start on its first cel.
     @MainActor
     final class SheetCache {
         private struct Entry {
@@ -835,6 +854,7 @@ enum BattlefieldAtlas {
         let limit: Int
         private let clock: () -> TimeInterval
         private var entries: [String: Entry] = [:]
+        private var holds: [Hold: Set<String>] = [:]
         private(set) var totalCost = 0
         private var pressure: DispatchSourceMemoryPressure?
 
@@ -843,7 +863,7 @@ enum BattlefieldAtlas {
             self.clock = clock
         }
 
-        /// Gives memory back like NSCache did when the system runs short, keeping only what is on screen.
+        /// Gives memory back like NSCache did when the system runs short, keeping only what is on screen or about to play.
         func releaseUnderMemoryPressure() {
             let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
             source.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.trim(to: 0) } }
@@ -865,11 +885,19 @@ enum BattlefieldAtlas {
             trim(to: limit)
         }
 
+        /// Keeps `keys` until the same hold is set again; sheets still decoding are kept once they arrive.
+        func hold(_ keys: Set<String>, as hold: Hold) {
+            holds[hold] = keys
+            trim(to: limit)
+        }
+
         private func trim(to budget: Int) {
             guard totalCost > budget else { return }
             let drawnSince = clock() - Self.protectedAge
+            let held = holds.values.reduce(into: Set<String>()) { $0.formUnion($1) }
             for (key, entry) in entries.sorted(by: { $0.value.used < $1.value.used }) {
                 guard totalCost > budget, entry.used < drawnSince else { break }
+                guard !held.contains(key) else { continue }
                 entries[key] = nil
                 totalCost -= entry.cost
             }
@@ -878,9 +906,15 @@ enum BattlefieldAtlas {
 
     private static var loading: [String: Task<Void, Never>] = [:]
     private static var missing: Set<String> = []
+    /// One sandbox battle decodes about 1.2 GB of sheets. A 384 MB budget evicted and decoded them again all fight;
+    /// a sixteenth of the Mac's memory, from 384 MB to 1.5 GB, keeps a board's art resident where the Mac can spare it.
+    nonisolated static func sheetBudget(physicalMemory: UInt64) -> Int {
+        let megabyte: UInt64 = 1024 * 1024
+        return Int(min(1536 * megabyte, max(384 * megabyte, physicalMemory / 16)))
+    }
+
     private static let sheets: SheetCache = {
-        // Keep a crowded board's idle pages resident alongside the next combat clips.
-        let cache = SheetCache(limit: 384 * 1024 * 1024)
+        let cache = SheetCache(limit: sheetBudget(physicalMemory: ProcessInfo.processInfo.physicalMemory))
         cache.releaseUnderMemoryPressure()
         return cache
     }()
@@ -909,7 +943,13 @@ enum BattlefieldAtlas {
         return sheets.contains(key) || missing.contains(key)
     }
 
+    static func hold(_ assets: [Asset], as hold: Hold) {
+        sheets.hold(Set(assets.map { cacheKey($0.resource, $0.maxDimension) }), as: hold)
+    }
+
+    /// Decodes an exchange's sheets and keeps them until the next exchange, so a late reaction still has its art.
     static func prepareCombat(_ assets: [Asset]) -> [Task<Void, Never>] {
+        hold(assets, as: .exchange)
         var seen = Set<Asset>()
         return assets.compactMap { asset in
             guard seen.insert(asset).inserted else { return nil }

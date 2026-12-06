@@ -1428,6 +1428,25 @@ struct SkirmishSmoke {
         add("walk", 10)
         try require(!cache.contains("fire") && ["attack", "hit", "walk"].allSatisfy(cache.contains) && cache.totalCost == 90,
                     "the atlas cache must return to its budget once the sheets it kept are no longer drawn")
+        // A long AI turn: the active stack's attack and the exchange's reaction wait undrawn past the protection.
+        cache.hold(["attack"], as: .turn)
+        cache.hold(["hit"], as: .exchange)
+        now = 20
+        add("cast", 40)
+        try require(!cache.contains("walk") && ["attack", "hit", "cast"].allSatisfy(cache.contains) && cache.totalCost == 120,
+                    "the atlas cache must keep the active turn's and the exchange's sheets until they play")
+        now = 30
+        cache.hold(["cast"], as: .turn)
+        try require(!cache.contains("attack") && cache.contains("hit") && cache.totalCost == 80,
+                    "the next turn's hold must release the previous turn's sheets")
+        cache.hold(["death"], as: .exchange)
+        now = 40
+        add("death", 40)
+        try require(!cache.contains("hit") && ["cast", "death"].allSatisfy(cache.contains) && cache.totalCost == 80,
+                    "a hold set before its sheet decodes must keep the sheet once it arrives")
+        let gigabyte: UInt64 = 1 << 30
+        try require([4, 8, 16, 64].map { BattlefieldAtlas.sheetBudget(physicalMemory: $0 * gigabyte) >> 20 } == [384, 512, 1024, 1536],
+                    "the atlas budget must scale with the Mac's memory between 384 MB and 1.5 GB")
     }
 
     private static func checkTurnClock() throws {

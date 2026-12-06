@@ -1535,25 +1535,34 @@ struct BattlePlayback {
         @MainActor var openingReady: Bool { opening.allSatisfy(BattlefieldAtlas.isPrepared) }
     }
 
+    /// Every sheet the exchange draws: each actor's walk and action, projectiles and the reactions they cause, then the
+    /// idle art its survivors return to. Moves and casts count too, or a stack whose walk or cast art was evicted held
+    /// its idle cel when the exchange began; a long action no longer lets the cache drop the idle it ends on.
     func prepareExchangeAssets() -> ExchangeAssets {
-        let strikes = actions.filter { [.melee, .shot, .obstacle].contains($0.moment.kind) }
         let flight = actions.contains { $0.castling?.isHarpy == true }
         let castlingSheets = flight ? CreatureAnimation.combatSheets(for: "Harpy", action: .walk) +
             CreatureAnimation.combatSheets(for: "Harpy", action: .cast) : []
-        guard !strikes.isEmpty || flight else { return ExchangeAssets(opening: [], loads: []) }
-        let clips = strikes.map { strike -> [BattlefieldAtlas.Asset] in
-            guard let stack = previousStacks[strike.moment.actor], let pose = strike.pose else { return [] }
-            return CreatureAnimation.combatSheets(for: stack.name, action: pose, direction: strike.direction)
+        var opening = castlingSheets
+        var remaining = actions.compactMap { $0.projectile?.flightSheet }
+        for action in actions {
+            guard let stack = previousStacks[action.moment.actor] else { continue }
+            let walk = action.arrival > action.start ? CreatureAnimation.combatSheets(for: stack.name, action: .walk) : []
+            let clip = action.pose.map {
+                CreatureAnimation.combatSheets(for: stack.name, action: $0, direction: action.direction)
+            } ?? []
+            opening += [walk.first, clip.first].compactMap { $0 }
+            remaining += walk.dropFirst() + clip.dropFirst()
         }
-        let opening = clips.compactMap(\.first) + castlingSheets
-        var remaining = strikes.compactMap { $0.projectile?.flightSheet }
         for (id, incoming) in reactions {
             guard let stack = previousStacks[id] else { continue }
             for reaction in incoming {
                 remaining += CreatureAnimation.combatSheets(for: stack.name, action: reaction.action)
             }
         }
-        remaining += clips.flatMap { $0.dropFirst() }
+        let involved = Set(actions.map(\.moment.actor)).union(reactions.keys)
+        for id in involved.sorted() where reactions[id]?.contains(where: { $0.action == .death }) != true {
+            if let stack = previousStacks[id] { remaining += CreatureAnimation.idleSheets(for: stack.name) }
+        }
         return ExchangeAssets(opening: opening, loads: BattlefieldAtlas.prepareCombat(opening + remaining))
     }
 

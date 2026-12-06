@@ -821,6 +821,11 @@ final class SkirmishModel {
             if fightSummary == nil, next.winner != nil || next.stalled {
                 fightSummary = BattleFightSummary(frames: recordedFight)
                 resultsPresented = true
+                // A rematch restores the opening armies; decode their idle art while the results are read, so the
+                // fallen stacks do not return as still figures that pop into motion one by one.
+                for name in Set(recordedFight.first?.stacks.map(\.name) ?? []) {
+                    CreatureAnimation.prewarm(name, action: .idle)
+                }
             }
         }
         if next?.playerTurn != true { spellbookOpen = false }
