@@ -173,7 +173,9 @@ struct BattleStatusEffects: Decodable {
     }
 
     struct Clip: Decodable {
-        enum Style: String, Decodable { case common, roar, cut, beholder, procedural, borrow, petrifying }
+        enum Style: String, Decodable { case common, roar, cut, beholder, procedural, borrow, petrifying, overhead }
+        /// Authored milliseconds between the samples of an overhead clip's opacity.
+        static let opacityStep = 10.0
 
         let resource: String
         let cols: Int
@@ -183,6 +185,7 @@ struct BattleStatusEffects: Decodable {
         let fades: Bool?
         let restarts: Bool?
         let registration: [[Double]]?
+        let opacity: [Double]?
 
         var authoredDuration: Double { durations.reduce(0, +) }
         var pixelLimit: Int { max(1024, max(cols, rows) * 256) }
@@ -196,7 +199,7 @@ struct BattleStatusEffects: Decodable {
             guard (0..<1).contains(progress) else { return nil }
             let total = authoredDuration
             let age = progress * total
-            let accelerated = style != .beholder && style != .procedural && style != .borrow
+            let accelerated = style != .beholder && style != .procedural && style != .borrow && style != .overhead
             let elapsed = reducedMotion ? total * 0.45 :
                 accelerated ? max(age, min(age * appearanceSpeed, total / 3)) : age
 
@@ -207,7 +210,9 @@ struct BattleStatusEffects: Decodable {
             }) else { return nil }
             if reducedMotion { return (frame, 1) }
             let opacity: Double
-            if style == .roar {
+            if style == .overhead, let curve = self.opacity, !curve.isEmpty {
+                opacity = curve[min(curve.count - 1, max(0, Int(elapsed / Self.opacityStep)))]
+            } else if style == .roar {
                 opacity = Self.smooth(elapsed / (total * 0.12)) * Self.smooth((total - elapsed) / (total * 0.22))
             } else if style == .petrifying {
                 opacity = min(1, progress / 0.09, (1 - progress) / 0.18)

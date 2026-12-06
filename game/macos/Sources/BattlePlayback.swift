@@ -335,9 +335,14 @@ struct BattlePlayback {
         previousAutomatedActive = previous?.opponentTurn == true ? previous?.active : nil
         preparedSpell = !replay && previous?.playerTurn == true ? previous?.spell?.name : nil
         fallen = (previous?.stacks ?? []).filter { after[$0.id] == nil && next != nil }
-        // The engine revives a dead Resurrection holder in place and takes the ability away.
+        // The engine revives a dead Resurrection holder in place and takes the ability away. Spending the last
+        // Resurrection cast takes it away too, from a caster that never died.
+        let resurrectionCasters = Set(moments.flatMap(\.playbackMoments).compactMap {
+            $0.kind == .spell && $0.spell == "Resurrection" ? $0.actor : nil
+        })
         let revived = before.values.filter {
-            $0.abilities.contains("Resurrection") && after[$0.id]?.abilities.contains("Resurrection") == false
+            $0.abilities.contains("Resurrection") && after[$0.id]?.abilities.contains("Resurrection") == false &&
+                !resurrectionCasters.contains($0.id)
         }
         spawns = previous == nil ? [] : Set(after.keys).subtracting(before.keys)
 
@@ -353,6 +358,7 @@ struct BattlePlayback {
         var spearImpacts = [BattleProjectile.SpearImpact]()
         var whirlpoolCasts = [BattleWhirlpoolCast]()
         var clouds = [BattlePoisonCloud]()
+        var rises = [BattleResurrection]()
         var changes = [Int: [Reaction]]()
         var hitTimes = [Int: TimeInterval]()
         var fuseContacts = [Int: TimeInterval]()
@@ -1113,6 +1119,16 @@ struct BattlePlayback {
             for holder in opening.damageCast?.mirrors ?? [] where holder.abilities.contains("Magic Reflection") {
                 statusCue("Magic Reflection", kind: .buff, for: holder, at: opening.impact, flashes: false)
             }
+            // A Resurrection cast belongs to its caster: the Angel's painted cels over the caster's flag, and the
+            // browser's renderResurrectionVfx over the stack it raised, with the count it brought back.
+            if moment.kind == .spell, moment.spell == "Resurrection", let caster = after[moment.actor] ?? before[moment.actor] {
+                statusCue("Resurrection", kind: .effect, for: caster, at: opening.impact, flashes: false)
+                // A cast can restore hit points without raising a whole creature: the burst alone shows that.
+                if let id = moment.target, let raised = after[id], let fallen = before[id] {
+                    rises.append(.init(stack: raised, position: positions[id] ?? BattlefieldProjection.logicalCenter(raised.cells),
+                                       start: opening.impact, raised: max(0, raised.amount - fallen.amount)))
+                }
+            }
             if moment.kind == .spell, let target = moment.target.flatMap({ after[$0] }),
                let name = moment.spell, name == "Armor Rune" || name == "Weapon Rune",
                !applications.contains(where: { $0.target == target.id && $0.name == name }) {
@@ -1302,7 +1318,6 @@ struct BattlePlayback {
         // A revived stack survives the snapshots, which show at most a hit. Play the web's sequence instead: the death
         // clip at the killing contact, its last cel as a ghost, then the risen stack.
         var ghosts = [Int: Range<TimeInterval>]()
-        var rises = [BattleResurrection]()
         for stack in revived {
             guard let death = CreatureAnimation.timing(for: stack.name, action: .death, direction: nil)?.duration else { continue }
             var reactions = changes[stack.id] ?? []
@@ -1313,6 +1328,8 @@ struct BattlePlayback {
             let rise = contact + death + Self.resurrectionGhostSeconds
             reactions.append(Reaction(start: contact, duration: rise - contact, action: .death, playback: death))
             changes[stack.id] = reactions
+            // The browser's renderAngelResurrectionEvent: an automatic revival belongs to its recipient.
+            statusCue("Resurrection", kind: .effect, for: stack, at: contact, flashes: false)
             ghosts[stack.id] = (contact + death)..<rise
             let risen = after[stack.id] ?? stack
             rises.append(.init(stack: risen, position: BattlefieldProjection.logicalCenter(risen.cells), start: rise,

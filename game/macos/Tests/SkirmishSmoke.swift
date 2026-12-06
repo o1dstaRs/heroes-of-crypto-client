@@ -152,6 +152,7 @@ struct SkirmishSmoke {
         try checkFireWall(setup, resources: resources)
         try checkFireWallCrossing(setup, resources: resources)
         try checkSelfResurrection(setup, resources: resources)
+        try checkResurrectionCast(setup, resources: resources)
         try checkVineThrow(setup, artwork: artwork, resources: resources)
         try checkDamageSpells(setup, resources: resources)
         try checkThunderbirdLightning(setup, resources: resources)
@@ -2746,6 +2747,77 @@ struct SkirmishSmoke {
                     burst.position == BattlefieldProjection.logicalCenter(risen.cells) &&
                     abs(burst.ends - burst.start - 1.6) < 0.000_001,
                     "the resurrection light must start with the rise over the risen Angel and count what came back")
+        // The browser's renderAngelResurrectionEvent: an automatic revival pops the painted cels over its recipient.
+        let pops = playback.combatCues.filter { $0.statusName == "Resurrection" }
+        try require(pops.count == 1 && pops[0].stack.id == target.id &&
+                    pops[0].started == playback.started.addingTimeInterval(fall.start) &&
+                    pops[0].statusClip?.style == .overhead,
+                    "the revival must pop the Angel's resurrection cels over the Angel at the killing blow")
+        let clip = try pops[0].statusClip.unwrap("missing the resurrection clip")
+        let opening = try clip.sample(at: 0.03, appearanceSpeed: 1.25, reducedMotion: false).unwrap("missing the first cel")
+        let middle = try clip.sample(at: 0.5, appearanceSpeed: 1.25, reducedMotion: false).unwrap("missing the middle cel")
+        try require(opening.frame == 0 && abs(opening.opacity - 30 / 70) < 0.001 && middle.frame == 4 &&
+                    middle.opacity == 1 && clip.sample(at: 1, appearanceSpeed: 1.25, reducedMotion: false) == nil,
+                    "the resurrection cels must play evenly over the overhead window under the browser's fade")
+    }
+
+    /// The browser's spell_cast path for Resurrection: the Angel's cels over the caster, and the light with the raised
+    /// count over the stack it brought back. Spending the last cast takes the card away without a death.
+    @MainActor
+    private static func checkResurrectionCast(_ setup: SandboxSetup, resources: URL) throws {
+        guard Bundle.main.url(forResource: "animations", withExtension: "json") != nil else { return }
+        let angel = try setup.creatures.first { $0.name == "Angel" }.unwrap("missing Angel")
+        let peasant = try setup.creatures.first { $0.name == "Peasant" }.unwrap("missing Peasant")
+        let shooter = try setup.creatures.first { $0.name == "Arbalester" }.unwrap("missing Arbalester")
+        for volley in [shooter.amount, shooter.amount / 3, shooter.amount * 3] where volley > 0 {
+            let battle = try setup.makeBattle(map: .normal, stacks: [
+                SandboxStack(creature: angel.id, team: .player, amount: angel.amount, x: 3, y: 8),
+                SandboxStack(creature: peasant.id, team: .player, amount: peasant.amount * 4, x: 3, y: 3),
+                SandboxStack(creature: shooter.id, team: .opponent, amount: volley, x: 13, y: 8),
+            ], automated: [], resources: resources)
+            try require(battle.ready(), "could not start the Resurrection cast fixture")
+            var before = try battle.view()
+            let target = try before.stacks.first { $0.name == peasant.name }.unwrap("missing the Peasants")
+            for _ in 0..<12 {
+                guard let active = before.activeStack, let peasants = before.stacks.first(where: { $0.id == target.id })
+                else { break }
+                let wounded = peasants.amount < target.amount
+                let resurrection = before.spells.first { $0.name == "Resurrection" && $0.available }
+                if active.team != peasants.team, before.attacks.contains(peasants.id), !wounded,
+                   let anchor = peasants.anchor {
+                    try require(battle.choose(anchor), "the volley at the Peasants was refused")
+                } else if active.name == angel.name, wounded, let resurrection {
+                    try require(battle.chooseSpell(resurrection.id), "Resurrection could not be armed")
+                    try require(battle.choose(try peasants.anchor.unwrap("missing the Peasants' cell")),
+                                "Resurrection on the Peasants was refused")
+                    let after = try battle.view()
+                    let cast = try after.moments.flatMap(\.playbackMoments).first {
+                        $0.kind == .spell && $0.spell == "Resurrection"
+                    }.unwrap("the Resurrection cast was not recorded")
+                    let raised = try after.stacks.first { $0.id == peasants.id }.unwrap("the Peasants left the board")
+                    let caster = try after.stacks.first { $0.id == active.id }.unwrap("the Angel left the board")
+                    let playback = BattlePlayback(moments: after.moments, previous: before, next: after)
+                    let action = try playback.actions.first { $0.moment.actor == active.id && $0.moment.kind == .spell }
+                        .unwrap("missing the cast's action")
+                    let at = playback.started.addingTimeInterval(action.impact)
+                    let pops = playback.combatCues.filter { $0.statusName == "Resurrection" }
+                    let burst = try playback.resurrections.first.unwrap("the cast played no resurrection light")
+                    try require(cast.target == peasants.id && raised.amount > peasants.amount &&
+                                pops.count == 1 && pops[0].stack.id == active.id && pops[0].started == at &&
+                                playback.resurrections.count == 1 && burst.stack.id == peasants.id &&
+                                burst.start == action.impact && burst.raised == raised.amount - peasants.amount,
+                                "the cast must pop over the Angel and raise the light and count over the Peasants")
+                    try require(playback.reactions[active.id]?.contains { $0.action == .death } != true &&
+                                (caster.abilities.contains("Resurrection") || active.abilities.contains("Resurrection")),
+                                "a Resurrection caster must not be staged as dying and rising")
+                    return
+                } else {
+                    try require(battle.perform(.endTurn), "could not pass \(active.name)'s turn")
+                }
+                before = try battle.view()
+            }
+        }
+        throw EngineError(message: "the Angel never cast Resurrection on wounded Peasants")
     }
 
     @MainActor

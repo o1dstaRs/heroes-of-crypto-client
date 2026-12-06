@@ -11,6 +11,7 @@ import { isPassiveEffectName } from "../../core/src/scenes/effect_pops";
 import { PARALYSIS_WASH_STRENGTH } from "../../core/src/scenes/ParalysisWashFilter";
 import { AI_TURN_BRAIN_STYLE } from "../../core/src/scenes/sandbox/AiTurnBrainLoop";
 import { BEHOLDER_DEBUFFS, beholderDebuffTextureName } from "../../core/src/scenes/sandbox/BeholderDebuffPops";
+import { ANGEL_RESURRECTION_EFFECT } from "../../core/src/scenes/sandbox/AngelResurrectionPops";
 import { BOAR_SALIVA_EFFECT } from "../../core/src/scenes/sandbox/BoarSalivaPops";
 import { beholderDebuffFramePose } from "../../core/src/scenes/sandbox/beholderDebuffRegistration";
 import { BORROWED_GRACE_HALO, borrowedGraceFlagKind } from "../../core/src/scenes/sandbox/borrowedGraceTransfers";
@@ -84,8 +85,10 @@ type Clip = {
     cols: number;
     rows: number;
     durations: readonly number[];
-    style: "common" | "roar" | "cut" | "beholder" | "procedural" | "borrow" | "petrifying";
+    style: "common" | "roar" | "cut" | "beholder" | "procedural" | "borrow" | "petrifying" | "overhead";
     fades?: boolean;
+    /** The web's alphaAt, every OVERHEAD_OPACITY_STEP_MS of the authored timeline. */
+    opacity?: number[];
     restarts?: boolean;
     registration?: ReturnType<typeof beholderDebuffFramePose>[];
 };
@@ -166,6 +169,15 @@ clips["Mass Magic Mirror"] = clips["Magic Mirror"];
 addClip("Battle Roar", images.vfx_battle_roar_short_atlas, animationAtlases["Vfx Battle Roar"].short, "roar");
 addClip("Boar Saliva", BOAR_SALIVA_EFFECT.url, BOAR_SALIVA_EFFECT.meta);
 addClip("Magic Reflection", MAGIC_REFLECTION_EFFECT.url, MAGIC_REFLECTION_EFFECT.meta);
+// The Angel's painted resurrection plays its authored lifetime evenly over the overhead window, without the status
+// appearance speed-up, under its own engine fade.
+const OVERHEAD_OPACITY_STEP_MS = 10;
+const resurrection = addClip("Resurrection", ANGEL_RESURRECTION_EFFECT.url, ANGEL_RESURRECTION_EFFECT.meta, "overhead");
+resurrection.opacity = Array.from(
+    { length: Math.ceil(ANGEL_RESURRECTION_EFFECT.durationMs / OVERHEAD_OPACITY_STEP_MS) },
+    (_, index) =>
+        Math.round(Math.max(0, ANGEL_RESURRECTION_EFFECT.alphaAt!(index * OVERHEAD_OPACITY_STEP_MS)) * 10_000) / 10_000,
+);
 addClip("Borrowed Grace", images.vfx_borrowed_grace_pop_atlas, animationAtlases["Vfx Borrowed Grace"].pop, "borrow");
 addClip(
     "Petrifying Gaze",
