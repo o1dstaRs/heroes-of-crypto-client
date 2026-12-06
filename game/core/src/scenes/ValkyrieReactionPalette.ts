@@ -93,12 +93,10 @@ void main(){
     gl_Position=vec4(p.x*2.0/uOutputTexture.x-1.0,p.y*2.0*uOutputTexture.z/uOutputTexture.y-uOutputTexture.z,0.0,1.0);
     vTextureCoord=aPosition*uOutputFrame.zw*uInputSize.zw;
 }`;
-export function valkyrieReactionPalette(state: Reaction): Filter {
+/** The material curves that match a redrawn hit or death pose to the idle. */
+export function valkyrieReactionPaletteFragment(state: Reaction): string {
     const samples = authored[state];
-    return new Filter({
-        glProgram: GlProgram.from({
-            vertex,
-            fragment: /* glsl */ `
+    return /* glsl */ `
         in vec2 vTextureCoord;
         out vec4 finalColor;
         uniform sampler2D uTexture;
@@ -114,7 +112,13 @@ export function valkyrieReactionPalette(state: Reaction): Filter {
             float skin=smoothstep(1.42,1.62,c.r/max(c.g,1.0/255.0))*smoothstep(.55,.70,c.b/max(c.g,1.0/255.0));
             vec3 rgb=(steel(c)*s+gold(c)*g+wings(c)*(1.0-s-g))*(1.0-skin*.12);
             finalColor=vec4(clamp(rgb,0.0,1.0)*p.a,p.a);
-        }`,
+        }`;
+}
+export function valkyrieReactionPalette(state: Reaction): Filter {
+    return new Filter({
+        glProgram: GlProgram.from({
+            vertex,
+            fragment: valkyrieReactionPaletteFragment(state),
         }),
         resolution: "inherit",
         antialias: "inherit",

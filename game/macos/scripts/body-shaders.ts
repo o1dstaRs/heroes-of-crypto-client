@@ -50,6 +50,18 @@ import {
     arbalesterAppearanceUniforms,
 } from "../../core/src/scenes/ArbalesterAppearance";
 import {
+    VALKYRIE_ATTACK_GEOMETRY_FRAGMENT,
+    valkyrieAttackGeometryUniforms,
+    valkyrieAttackPose,
+} from "../../core/src/scenes/ValkyrieAttackGeometry";
+import { VALKYRIE_HIT_SUPPORT_FRAGMENT, valkyrieHitSupportUniforms } from "../../core/src/scenes/ValkyrieHitSupport";
+import {
+    valkyrieLabActionAnchorX,
+    valkyrieReactionPaletteState,
+    valkyrieReactionPoseScale,
+} from "../../core/src/scenes/ValkyrieLabReactions";
+import { valkyrieReactionPaletteFragment } from "../../core/src/scenes/ValkyrieReactionPalette";
+import {
     WYVERN_LAB_FOOT_X,
     WYVERN_LAB_POSES,
     type WyvernLabPose,
@@ -125,6 +137,16 @@ void main() {
     finalColor = vec4(rgb, max(body.a, max(rgb.r, max(rgb.g, rgb.b))));
 }`;
 
+/** The Valkyrie's melee lab sheets as the Mac bundles them. Tile zero of each lends the idle blade. */
+export const VALKYRIE_MELEE_SHEETS = {
+    melee_attack: "valkyrie_lab_current_melee_attack_atlas.webp",
+    melee_attack_up: "valkyrie_lab_current_melee_attack_up_atlas.webp",
+    melee_attack_down: "valkyrie_lab_current_melee_attack_down_atlas.webp",
+} as const;
+/** Those sheets' layout in the browser's pixels: 4 × 2 tiles of 768 px. */
+export const VALKYRIE_MELEE_SHEET = { columns: 4, rows: 2, tile: 768 } as const;
+/** The hit sprite's anchor y: the lab idle's foot on the 512 px hit canvas, as the Mac's hit framing records it. */
+export const VALKYRIE_HIT_ANCHOR_Y = 0.9032745361328125;
 /** The Arbalester's walk head mask: eight 126 × 159 cells in a 4 × 2 grid. */
 export const ARBALESTER_HEAD_MASK = { file: "arbalester_walk_head_opacity_mask_v2.webp", width: 504, height: 318 };
 /** Frame widths of the Arbalester clips its appearance filter changes, as the browser's atlases declare them. */
@@ -184,6 +206,21 @@ export const bodyPrograms = {
     centaurMelee: { fragment: CENTAUR_MELEE_PALETTE_FRAGMENT },
     trollAttack: { fragment: TROLL_ATTACK_PALETTE_FRAGMENT },
     trollCast: { fragment: TROLL_CAST_MATCH_FRAGMENT },
+    valkyrieHitPalette: { fragment: valkyrieReactionPaletteFragment("hit") },
+    valkyrieDeathPalette: { fragment: valkyrieReactionPaletteFragment("death") },
+    valkyrieHitSupport: { fragment: VALKYRIE_HIT_SUPPORT_FRAGMENT },
+    valkyrieMelee: {
+        fragment: VALKYRIE_ATTACK_GEOMETRY_FRAGMENT,
+        samplers: { uIdleAtlas: { file: VALKYRIE_MELEE_SHEETS.melee_attack, from: "atlases" } },
+    },
+    valkyrieMeleeUp: {
+        fragment: VALKYRIE_ATTACK_GEOMETRY_FRAGMENT,
+        samplers: { uIdleAtlas: { file: VALKYRIE_MELEE_SHEETS.melee_attack_up, from: "atlases" } },
+    },
+    valkyrieMeleeDown: {
+        fragment: VALKYRIE_ATTACK_GEOMETRY_FRAGMENT,
+        samplers: { uIdleAtlas: { file: VALKYRIE_MELEE_SHEETS.melee_attack_down, from: "atlases" } },
+    },
     arbalester: {
         fragment: ARBALESTER_APPEARANCE_FRAGMENT,
         samplers: { uHeadMask: { file: ARBALESTER_HEAD_MASK.file, from: "images" } },
@@ -472,6 +509,41 @@ export const bodyCreatures: Record<string, Creature> = {
             uniforms[name] = typeof value === "number" ? [value] : Array.from(value);
         }
         return { program: "arbalester", uniforms };
+    },
+    // ValkyrieLabReactions: the hit and death palettes (melee poses share the hit's), then the hit's planted soles or
+    // the melee's limb widths and idle blade. The approved vertical cast keeps its authored weapon and body.
+    Valkyrie: (key, frame) => {
+        const palette = valkyrieReactionPaletteState(key, frame);
+        const passes: Pass[] = palette
+            ? [{ program: palette === "hit" ? "valkyrieHitPalette" : "valkyrieDeathPalette", uniforms: {} }]
+            : [];
+        let padding = 0;
+        if (key === "hit" && frame > 0 && frame < 7) {
+            const scale = valkyrieReactionPoseScale(key, frame);
+            const anchorX = valkyrieLabActionAnchorX("hit");
+            passes.push({
+                program: "valkyrieHitSupport",
+                uniforms: valkyrieHitSupportUniforms(frame, scale, anchorX, VALKYRIE_HIT_ANCHOR_Y),
+            });
+            padding = 48 / 512;
+        }
+        const geometry = {
+            melee_attack: "valkyrieMelee",
+            melee_attack_up: "valkyrieMeleeUp",
+            melee_attack_down: "valkyrieMeleeDown",
+        } as const;
+        const program = Object.hasOwn(geometry, key) ? geometry[key as keyof typeof geometry] : undefined;
+        const pose = program && valkyrieAttackPose(key, frame);
+        if (pose) {
+            const { columns, rows, tile } = VALKYRIE_MELEE_SHEET;
+            passes.push({
+                program,
+                uniforms: valkyrieAttackGeometryUniforms(pose, false, [columns * tile, rows * tile]),
+            });
+            padding = 80 / 768;
+        }
+        const final = passes.pop();
+        return final && { ...final, before: passes, padding };
     },
     // WyvernLabWalkPalette: each walk pose's materials match the idle; strike poses also grow about the foot.
     // The cel is never mirrored here, so the pivot keeps its unmirrored x.

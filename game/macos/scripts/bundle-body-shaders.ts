@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import sharp from "sharp";
 import { resolveAnimationsOutputLocation, resolveImagesLocation } from "../../core/src/assetLocations";
@@ -6,6 +6,9 @@ import { animationAtlases } from "../../core/src/generated/animation_atlases";
 import {
     ANGEL_CALIBRATED_SHEETS,
     ARBALESTER_CEL_WIDTHS,
+    VALKYRIE_HIT_ANCHOR_Y,
+    VALKYRIE_MELEE_SHEET,
+    VALKYRIE_MELEE_SHEETS,
     ARBALESTER_HEAD_MASK,
     ANGEL_CAST_FRAME_MS,
     type BodyProgram,
@@ -79,6 +82,26 @@ for (const [key, width] of Object.entries(ARBALESTER_CEL_WIDTHS)) {
 const headMask = await sharp(join(resolveImagesLocation(process.env), ARBALESTER_HEAD_MASK.file)).metadata();
 if (headMask.width !== ARBALESTER_HEAD_MASK.width || headMask.height !== ARBALESTER_HEAD_MASK.height) {
     throw new Error("The Arbalester's head repair needs the 504 × 318 walk mask");
+}
+
+// The Valkyrie's geometry reads its idle blade from each melee sheet's tile zero, and its hit support plants the
+// soles about the anchor the Mac's hit framing uses.
+const bundledClips = JSON.parse(readFileSync(join(resources, "animations.json"), "utf8")).Valkyrie;
+for (const [key, file] of Object.entries(VALKYRIE_MELEE_SHEETS)) {
+    const source = bundledClips[key]?.frameSources?.[0];
+    const sheet = await sharp(join(atlases, file)).metadata();
+    const { columns, rows } = VALKYRIE_MELEE_SHEET;
+    if (
+        source?.resource !== file ||
+        source.columns !== columns ||
+        source.rows !== rows ||
+        sheet.width! * rows !== sheet.height! * columns
+    ) {
+        throw new Error(`The Valkyrie's ${key} geometry must read the bundled ${columns} × ${rows} sheet`);
+    }
+}
+if (bundledClips.hit?.footAnchor !== VALKYRIE_HIT_ANCHOR_Y) {
+    throw new Error("The Valkyrie's hit support must plant the soles about the hit framing's anchor");
 }
 
 const ashMoth = animationAtlases["Ash Moth"].idle;

@@ -223,7 +223,7 @@ void main() {
         p.y * 2.0 * uOutputTexture.z / uOutputTexture.y - uOutputTexture.z, 0.0, 1.0);
     vBodyCoord = (uBodyMatrix * vec3(aPosition * uOutputFrame.zw * uInputSize.zw, 1.0)).xy;
 }`;
-const fragment = /* glsl */ `
+export const VALKYRIE_ATTACK_GEOMETRY_FRAGMENT = /* glsl */ `
 in vec2 vBodyCoord;
 out vec4 finalColor;
 uniform sampler2D uTexture;
@@ -318,10 +318,48 @@ void main() {
     vec4 blade=texture(uIdleAtlas,idle/uAtlasSize)*mask;
     finalColor=blade+body*(1.0-blade.a);
 }`;
+type ValkyrieAttackPose = NonNullable<ReturnType<typeof valkyrieAttackPose>>;
+const CAST_BLADE_BOUNDS = [
+    [420, 142, 526, 260],
+    [430, 131, 538, 244],
+    [470, 116, 579, 233],
+    [432, 113, 539, 232],
+    [419, 110, 548, 236],
+    [452, 115, 561, 233],
+];
+/**
+ * The geometry filter's uniforms for one pose. `atlasSize` is the pixel size of the action atlas whose tile zero
+ * lends the idle blade.
+ */
+export function valkyrieAttackGeometryUniforms(
+    pose: ValkyrieAttackPose,
+    cast: boolean,
+    atlasSize: readonly [number, number],
+): Record<string, number | number[]> {
+    const castFrame = VALKYRIE_ATTACK_POSES.cast.indexOf(pose as (typeof VALKYRIE_ATTACK_POSES.cast)[number]);
+    const angle = (pose.axe[2] * Math.PI) / 180;
+    return {
+        uWidths: cast ? [0.96, 0.96, 0.93, 0.94] : [0.84, 0.84, 0.8, 0.82],
+        uCast: cast ? 1 : 0,
+        uBladeBounds: CAST_BLADE_BOUNDS[castFrame] ?? [0, 0, 768, 768],
+        uUpperArm: pose.arm.slice(0, 4),
+        uForearm: pose.arm.slice(2, 6),
+        uTorso: [...pose.torso],
+        uFarThigh: pose.farLeg.slice(0, 4),
+        uFarShin: pose.farLeg.slice(2, 6),
+        uNearThigh: pose.nearLeg.slice(0, 4),
+        uNearShin: pose.nearLeg.slice(2, 6),
+        uSoleX: [pose.soles[0], pose.soles[1], pose.soles[3], pose.soles[4]],
+        uSoleY: [pose.soles[2], pose.soles[5]],
+        uAxe: [pose.axe[0], pose.axe[1], Math.cos(angle), Math.sin(angle)],
+        uBackAxe: pose.axe[2] === 140 ? 1 : 0,
+        uAtlasSize: [...atlasSize],
+    };
+}
 class AttackGeometryFilter extends Filter {
     public constructor(private readonly sprite: Sprite) {
         super({
-            glProgram: GlProgram.from({ vertex, fragment }),
+            glProgram: GlProgram.from({ vertex, fragment: VALKYRIE_ATTACK_GEOMETRY_FRAGMENT }),
             padding: 80,
             resolution: "inherit",
             antialias: "inherit",
@@ -353,35 +391,15 @@ class AttackGeometryFilter extends Filter {
             },
         });
     }
-    public update(pose: NonNullable<ReturnType<typeof valkyrieAttackPose>>, cast: boolean): void {
+    public update(pose: ValkyrieAttackPose, cast: boolean): void {
         const u = this.resources.geometry.uniforms;
-        u.uWidths.set(cast ? [0.96, 0.96, 0.93, 0.94] : [0.84, 0.84, 0.8, 0.82]);
-        u.uCast = cast ? 1 : 0;
-        const castFrame = VALKYRIE_ATTACK_POSES.cast.indexOf(pose as (typeof VALKYRIE_ATTACK_POSES.cast)[number]);
-        const bladeBounds = [
-            [420, 142, 526, 260],
-            [430, 131, 538, 244],
-            [470, 116, 579, 233],
-            [432, 113, 539, 232],
-            [419, 110, 548, 236],
-            [452, 115, 561, 233],
-        ];
-        u.uBladeBounds.set(bladeBounds[castFrame] ?? [0, 0, 768, 768]);
-        u.uUpperArm.set(pose.arm.slice(0, 4));
-        u.uForearm.set(pose.arm.slice(2, 6));
-        u.uTorso.set(pose.torso);
-        u.uFarThigh.set(pose.farLeg.slice(0, 4));
-        u.uFarShin.set(pose.farLeg.slice(2, 6));
-        u.uNearThigh.set(pose.nearLeg.slice(0, 4));
-        u.uNearShin.set(pose.nearLeg.slice(2, 6));
-        u.uSoleX.set([pose.soles[0], pose.soles[1], pose.soles[3], pose.soles[4]]);
-        u.uSoleY.set([pose.soles[2], pose.soles[5]]);
-        const angle = (pose.axe[2] * Math.PI) / 180;
-        u.uAxe.set([pose.axe[0], pose.axe[1], Math.cos(angle), Math.sin(angle)]);
-        u.uBackAxe = pose.axe[2] === 140 ? 1 : 0;
         const source = this.sprite.texture.source;
+        const uniforms = valkyrieAttackGeometryUniforms(pose, cast, [source.width, source.height]);
+        for (const [name, value] of Object.entries(uniforms)) {
+            if (typeof value === "number") u[name] = value;
+            else u[name].set(value);
+        }
         this.resources.uIdleAtlas = source;
-        u.uAtlasSize.set([source.width, source.height]);
     }
     public override apply(...args: Parameters<Filter["apply"]>): void {
         const u = this.resources.geometry.uniforms;

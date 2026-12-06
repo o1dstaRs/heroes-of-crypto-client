@@ -43,7 +43,7 @@ void main() {
     vTextureCoord = aPosition * uOutputFrame.zw * uInputSize.zw;
     vBodyCoord = (uBodyMatrix * vec3(vTextureCoord, 1.0)).xy;
 }`;
-const fragment = /* glsl */ `
+export const VALKYRIE_HIT_SUPPORT_FRAGMENT = /* glsl */ `
 in vec2 vTextureCoord;
 in vec2 vBodyCoord;
 out vec4 finalColor;
@@ -70,10 +70,20 @@ void main() {
     vec2 uv = (uInputMatrix * vec3(source / 512.0, 1.0)).xy;
     finalColor = texture(uTexture, clamp(uv, uInputClamp.xy, uInputClamp.zw));
 }`;
+/** The support filter's uniforms for a hit frame drawn at `scale` about the sprite's anchor. */
+export function valkyrieHitSupportUniforms(frame: number, scale: number, anchorX: number, anchorY: number) {
+    const pose = valkyrieHitSupport(frame, scale, anchorX, anchorY);
+    return {
+        uTargetX: pose.targetX,
+        uSourceX: pose.sourceX,
+        uSoleY: [...pose.targetY, ...pose.sourceY],
+        uBodyShift: pose.bodyShift,
+    };
+}
 class HitSupportFilter extends Filter {
     public constructor(private readonly sprite: Sprite) {
         super({
-            glProgram: GlProgram.from({ vertex, fragment }),
+            glProgram: GlProgram.from({ vertex, fragment: VALKYRIE_HIT_SUPPORT_FRAGMENT }),
             padding: 48,
             resolution: "inherit",
             antialias: "inherit",
@@ -90,12 +100,9 @@ class HitSupportFilter extends Filter {
         });
     }
     public update(frame: number, scale: number): void {
-        const pose = valkyrieHitSupport(frame, scale, this.sprite.anchor.x, this.sprite.anchor.y);
         const u = this.resources.support.uniforms;
-        u.uTargetX.set(pose.targetX);
-        u.uSourceX.set(pose.sourceX);
-        u.uSoleY.set([...pose.targetY, ...pose.sourceY]);
-        u.uBodyShift.set(pose.bodyShift);
+        const uniforms = valkyrieHitSupportUniforms(frame, scale, this.sprite.anchor.x, this.sprite.anchor.y);
+        for (const [name, value] of Object.entries(uniforms)) u[name].set(value);
     }
     public override apply(...args: Parameters<Filter["apply"]>): void {
         const u = this.resources.support.uniforms;
