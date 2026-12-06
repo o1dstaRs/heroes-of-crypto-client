@@ -17,7 +17,8 @@ void main() {
     vec2 uv = aPosition * uOutputFrame.zw * uInputSize.zw;
     vBodyCoord = (uBodyMatrix * vec3(uv, 1.0)).xy;
 }`;
-const fragment = /* glsl */ `
+/** The matte edge clean-up every Fairy cel takes, with each calibrated pose's palette and the strike's lean. */
+export const FAIRY_LAB_SURFACE_FRAGMENT = /* glsl */ `
 in vec2 vBodyCoord;
 out vec4 finalColor;
 uniform sampler2D uTexture;
@@ -84,10 +85,26 @@ void main() {
     finalColor = vec4(clamp(rgb, 0.0, 1.0) * alpha, alpha);
 }`;
 
+/** The surface pass's uniforms for `state`'s frame `frame`, `elapsedMs` into an action. */
+export function fairyLabSurfaceUniforms(state: string | undefined, elapsedMs: number, frame: number) {
+    const palette = state ? FAIRY_LAB_PALETTE[state]?.[frame] : undefined;
+    const uniforms: Record<string, number | number[]> = {
+        uMotion: fairyLabAttackMotion(state, elapsedMs),
+        uPaletteOn: palette ? 1 : 0,
+    };
+    if (palette) {
+        uniforms.uBootRect = [...palette.rect];
+        uniforms.uPinkGain = [...palette.gains[0]];
+        uniforms.uSkinGain = [...palette.gains[1]];
+        uniforms.uOliveGain = [...palette.gains[2]];
+        palette.ramp.forEach((stop, i) => (uniforms[`uBootRamp${i}`] = [...stop]));
+    }
+    return uniforms;
+}
 class FairySurfaceFilter extends Filter {
     public constructor(private readonly sprite: Sprite) {
         super({
-            glProgram: GlProgram.from({ vertex, fragment }),
+            glProgram: GlProgram.from({ vertex, fragment: FAIRY_LAB_SURFACE_FRAGMENT }),
             resolution: "inherit",
             antialias: "inherit",
             resources: {
@@ -112,15 +129,10 @@ class FairySurfaceFilter extends Filter {
     }
     public update(state: string | undefined, elapsedMs: number, frame: number): void {
         const uniforms = this.resources.fairySurface.uniforms;
-        uniforms.uMotion.set(fairyLabAttackMotion(state, elapsedMs));
-        const palette = state ? FAIRY_LAB_PALETTE[state]?.[frame] : undefined;
-        uniforms.uPaletteOn = palette ? 1 : 0;
-        if (palette) {
-            uniforms.uBootRect.set(palette.rect);
-            uniforms.uPinkGain.set(palette.gains[0]);
-            uniforms.uSkinGain.set(palette.gains[1]);
-            uniforms.uOliveGain.set(palette.gains[2]);
-            palette.ramp.forEach((stop, i) => uniforms[`uBootRamp${i}`].set(stop));
+        // A pose without a palette leaves the previous calibration in place; uPaletteOn switches it off.
+        for (const [name, value] of Object.entries(fairyLabSurfaceUniforms(state, elapsedMs, frame))) {
+            if (typeof value === "number") uniforms[name] = value;
+            else uniforms[name].set(value);
         }
     }
     public override apply(...args: Parameters<Filter["apply"]>): void {

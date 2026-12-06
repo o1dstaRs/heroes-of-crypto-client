@@ -23,6 +23,9 @@ import { CHAMPION_PLUME_FRAGMENT, championPlumeUniforms } from "../../core/src/s
 import { cyclopsClothMotion } from "../../core/src/scenes/CyclopsIdleCloth";
 import { CYCLOPS_IDLE_CLOTH_FRAGMENT } from "../../core/src/scenes/CyclopsIdleClothVisuals";
 import { DRYAD_IDLE_COLOR_MATRIX } from "../../core/src/scenes/DryadIdlePalette";
+import { FAIRY_LAB_HEAD_FRAGMENT, fairyLabHeadUniforms } from "../../core/src/scenes/FairyLabHeadVisuals";
+import { FAIRY_LAB_REACTION_FRAGMENT, fairyLabReactionUniforms } from "../../core/src/scenes/FairyLabReactionVisuals";
+import { FAIRY_LAB_SURFACE_FRAGMENT, fairyLabSurfaceUniforms } from "../../core/src/scenes/FairyLabSurfaceVisuals";
 import { fairyLabWalkColorMatrix } from "../../core/src/scenes/FairyLabWalkVisuals";
 import { GARGANTUAN_WALK_PALETTE_FRAGMENT } from "../../core/src/scenes/GargantuanLabWalkVisuals";
 import { griffinFeatherAgeMs } from "../../core/src/scenes/GriffinLabIdle";
@@ -308,6 +311,9 @@ export const bodyPrograms = {
     },
     unicornWind: { fragment: UNICORN_IDLE_WIND_FRAGMENT },
     cannonSmoke: { fragment: CANNON_SMOKE_OVER_BODY },
+    fairyReaction: { fragment: FAIRY_LAB_REACTION_FRAGMENT },
+    fairyHead: { fragment: FAIRY_LAB_HEAD_FRAGMENT },
+    fairySurface: { fragment: FAIRY_LAB_SURFACE_FRAGMENT },
     berserkerIdle: {
         fragment: BERSERKER_IDLE_FRAGMENT,
         samplers: { uPalette: { file: "berserker_idle_palette.png", from: "generated" } },
@@ -745,7 +751,25 @@ export const bodyCreatures: Record<string, Creature> = {
         if (!horn) return grade;
         return { program: "unicornHorn", uniforms: horn, before: grade ? [grade] : [], padding: 64 / 768 };
     },
-    Fairy: walkGrade(() => fairyLabWalkColorMatrix()),
+    // The browser's Fairy chain: FairyLabReactionVisuals re-registers and grades the hit and death poses, each walk
+    // pose takes FairyLabHeadVisuals' head and body registration and then its grade, and FairyLabSurfaceVisuals
+    // always runs last: the matte edge clean-up, each calibrated pose's palette and the strike's lean. The Mac's
+    // own FairyIdleAppearance paints the idle's breath before this chain.
+    Fairy: (key, frame, _idle, _now, actionMs) => {
+        const passes: Pass[] = [];
+        const reaction = fairyLabReactionUniforms(key, frame);
+        if (reaction) passes.push({ program: "fairyReaction", uniforms: reaction });
+        if (key === "walk") {
+            const head = fairyLabHeadUniforms(frame);
+            if (head) passes.push({ program: "fairyHead", uniforms: head });
+            passes.push({ program: "colorMatrix", uniforms: { uColorMatrix: [...fairyLabWalkColorMatrix()] } });
+        }
+        return {
+            program: "fairySurface",
+            uniforms: fairyLabSurfaceUniforms(key, actionMs, frame),
+            before: passes,
+        };
+    },
     // BlackDragonBreathSmoke: the idle exhales a smoke plume from the mouth for part of each breath.
     "Black Dragon": (key, _frame, idle) => {
         const timing = key === "idle" ? blackDragonSmokeTiming(idle) : undefined;

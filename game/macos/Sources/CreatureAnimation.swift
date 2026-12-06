@@ -675,9 +675,12 @@ enum CreatureAnimation {
                                idle: (time: TimeInterval, age: TimeInterval), battlefieldTime: TimeInterval,
                                reduceMotion: Bool, battleMageStanding: @autoclosure () -> CGImage? = nil)
         -> (image: CGImage, trim: CGRect?) {
-        // Frame-locked effects follow the action's own clock; ambient motion rests with Reduce Motion.
+        // Frame-locked effects follow the action's own clock; ambient motion rests with Reduce Motion. The Fairy's
+        // native idle breath comes first, as the browser's idle filter precedes its surface clean-up.
+        let input = creature == "Fairy" && sprite.action == .idle
+            ? FairyIdleAppearance.image(sprite.image, frame: sprite.index, elapsed: idle.time) : sprite.image
         if let key = sprite.key,
-           let shaded = BattleBodyShaders.art(sprite.image, creature: creature, key: key, frame: sprite.index,
+           let shaded = BattleBodyShaders.art(input, creature: creature, key: key, frame: sprite.index,
                                               trimmed: sprite.trim != nil, time: reduceMotion ? 0 : battlefieldTime,
                                               idleTime: reduceMotion ? 0 : idle.time,
                                               actionTime: clipTime(creature, pose: pose)) {

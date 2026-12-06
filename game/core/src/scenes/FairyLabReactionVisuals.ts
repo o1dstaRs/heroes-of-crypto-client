@@ -112,7 +112,8 @@ void main() {
     vec2 uv = aPosition * uOutputFrame.zw * uInputSize.zw;
     vBodyCoord = (uBodyMatrix * vec3(uv, 1.0)).xy;
 }`;
-const fragment = /* glsl */ `
+/** The hit and death poses re-registered onto the idle's legs and graded to its materials. */
+export const FAIRY_LAB_REACTION_FRAGMENT = /* glsl */ `
 in vec2 vBodyCoord;
 out vec4 finalColor;
 uniform sampler2D uTexture;
@@ -155,10 +156,26 @@ void main() {
         * mix(vec3(1.0), uBootGrade, bootArea * brown);
     finalColor = vec4(clamp(color.rgb * grade, vec3(0.0), vec3(color.a)), color.a);
 }`;
+/** Whether the reaction pass shades this frame; the canonical idle frames that open and close it are left alone. */
+export const fairyLabReactionEnabled = (state: string | undefined, frame: number): boolean =>
+    (state === "hit" && frame > 0 && frame < 5) || (state === "death" && frame > 0 && frame < 7);
+/** The reaction pass's uniforms for a hit or death frame, or undefined for a frame it leaves alone. */
+export function fairyLabReactionUniforms(state: string | undefined, frame: number) {
+    if (!fairyLabReactionEnabled(state, frame)) return undefined;
+    const [boots, olive, pink, skin] = (state === "hit" ? hitGrades : deathGrades)[frame];
+    return {
+        uPose: [...(state === "hit" ? hitPoses : deathPoses)[frame]],
+        uProne: state === "death" && frame >= 4 ? 1 : 0,
+        uBootGrade: [...boots],
+        uOliveGrade: [...olive],
+        uPinkGrade: [...pink],
+        uSkinGrade: [...skin],
+    };
+}
 class FairyReactionFilter extends Filter {
     public constructor(private readonly sprite: Sprite) {
         super({
-            glProgram: GlProgram.from({ vertex, fragment }),
+            glProgram: GlProgram.from({ vertex, fragment: FAIRY_LAB_REACTION_FRAGMENT }),
             resolution: "inherit",
             antialias: "inherit",
             resources: {
@@ -177,13 +194,14 @@ class FairyReactionFilter extends Filter {
     }
     public update(state: string, frame: number): void {
         const uniforms = this.resources.fairyReaction.uniforms;
-        uniforms.uPose.set((state === "hit" ? hitPoses : deathPoses)[frame]);
-        uniforms.uProne = state === "death" && frame >= 4 ? 1 : 0;
-        const [boots, olive, pink, skin] = (state === "hit" ? hitGrades : deathGrades)[frame];
-        uniforms.uBootGrade.set(boots);
-        uniforms.uOliveGrade.set(olive);
-        uniforms.uPinkGrade.set(pink);
-        uniforms.uSkinGrade.set(skin);
+        const values = fairyLabReactionUniforms(state, frame);
+        if (!values) return;
+        uniforms.uPose.set(values.uPose);
+        uniforms.uProne = values.uProne;
+        uniforms.uBootGrade.set(values.uBootGrade);
+        uniforms.uOliveGrade.set(values.uOliveGrade);
+        uniforms.uPinkGrade.set(values.uPinkGrade);
+        uniforms.uSkinGrade.set(values.uSkinGrade);
     }
     public override apply(...args: Parameters<Filter["apply"]>): void {
         const uniforms = this.resources.fairyReaction.uniforms;
@@ -194,7 +212,7 @@ class FairyReactionFilter extends Filter {
 }
 const filters = new WeakMap<Sprite, FairyReactionFilter>();
 export function syncFairyLabReaction(sprite: Sprite, state: string | undefined, frame: number): void {
-    const enabled = (state === "hit" && frame > 0 && frame < 5) || (state === "death" && frame > 0 && frame < 7);
+    const enabled = fairyLabReactionEnabled(state, frame);
     let filter = filters.get(sprite);
     if (enabled && !filter) {
         filter = new FairyReactionFilter(sprite);

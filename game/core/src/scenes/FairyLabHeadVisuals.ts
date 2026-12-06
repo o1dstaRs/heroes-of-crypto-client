@@ -50,7 +50,8 @@ void main() {
     vTextureCoord = aPosition * uOutputFrame.zw * uInputSize.zw;
     vBodyCoord = (uBodyMatrix * vec3(vTextureCoord, 1.0)).xy;
 }`;
-const fragment = /* glsl */ `
+/** Each walk pose registered onto the idle's body, with the head held at the idle's size through the neck. */
+export const FAIRY_LAB_HEAD_FRAGMENT = /* glsl */ `
 in vec2 vTextureCoord;
 in vec2 vBodyCoord;
 out vec4 finalColor;
@@ -71,10 +72,16 @@ void main() {
     vec2 uv = (uInputMatrix * vec3(source / 768.0, 1.0)).xy;
     finalColor = texture(uTexture, clamp(uv, uInputClamp.xy, uInputClamp.zw));
 }`;
+/** The head pass's uniforms for a walk frame, or undefined past the measured poses. */
+export function fairyLabHeadUniforms(frame: number) {
+    const pose = FAIRY_LAB_HEAD_POSES[frame];
+    if (!pose) return undefined;
+    return { uHeadBounds: pose.slice(0, 4), uHeadScale: pose.slice(4), uBodyPose: [...FAIRY_LAB_BODY_POSES[frame]] };
+}
 class FairyHeadFilter extends Filter {
     public constructor(private readonly sprite: Sprite) {
         super({
-            glProgram: GlProgram.from({ vertex, fragment }),
+            glProgram: GlProgram.from({ vertex, fragment: FAIRY_LAB_HEAD_FRAGMENT }),
             resolution: "inherit",
             antialias: "inherit",
             resources: {
@@ -89,10 +96,11 @@ class FairyHeadFilter extends Filter {
         });
     }
     public update(frame: number): void {
-        const pose = FAIRY_LAB_HEAD_POSES[frame];
-        this.resources.head.uniforms.uHeadBounds.set(pose.slice(0, 4));
-        this.resources.head.uniforms.uHeadScale.set(pose.slice(4));
-        this.resources.head.uniforms.uBodyPose.set(FAIRY_LAB_BODY_POSES[frame]);
+        const values = fairyLabHeadUniforms(frame);
+        if (!values) return;
+        this.resources.head.uniforms.uHeadBounds.set(values.uHeadBounds);
+        this.resources.head.uniforms.uHeadScale.set(values.uHeadScale);
+        this.resources.head.uniforms.uBodyPose.set(values.uBodyPose);
     }
     public override apply(...args: Parameters<Filter["apply"]>): void {
         const uniforms = this.resources.head.uniforms;

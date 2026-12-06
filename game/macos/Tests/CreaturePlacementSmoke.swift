@@ -563,7 +563,8 @@ private func checkBodyShaders() throws {
                                       ("Troll", .meleeAttack, 2), ("Troll", .cast, 3), ("Arbalester", .walk, 3),
                                       ("Arbalester", .death, 7), ("Arbalester", .meleeAttack, 5), ("Arbalester", .attack, 4),
                                       ("Wyvern", .walk, 7), ("Wyvern", .meleeAttack, 3), ("Valkyrie", .hit, 3),
-                                      ("Valkyrie", .death, 4), ("Valkyrie", .meleeAttack, 3)] {
+                                      ("Valkyrie", .death, 4), ("Valkyrie", .meleeAttack, 3), ("Fairy", .hit, 2),
+                                      ("Fairy", .death, 5), ("Fairy", .meleeAttack, 3)] {
         let source = try cel(creature, action, frame: frame)
         let graded = try shaded(creature, source, at: 1)
         let name = "\(creature)-\(source.key!)-\(frame)".replacingOccurrences(of: " ", with: "_")
@@ -730,6 +731,28 @@ private func checkBodyShaders() throws {
     save(shifting, "Berserker-idle-0-shaded")
     guard toneChange > 0.2, shift > 0.2 else {
         throw EngineError(message: "The Berserker's idle must change its tones (\(toneChange)) and shift (\(shift))")
+    }
+    // The Fairy's strike leans her upper body through its middle, and her resting breath keeps its native warp under
+    // the surface clean-up every Fairy cel takes.
+    let fairyStrike = try cel("Fairy", .meleeAttack, frame: 3)
+    guard let fairyLean = BattleBodyShaders.image(fairyStrike.image, creature: "Fairy", key: "melee_attack", frame: 3,
+                                                  time: 1, actionTime: 0.47),
+          let fairyUpright = BattleBodyShaders.image(fairyStrike.image, creature: "Fairy", key: "melee_attack", frame: 3,
+                                                     time: 1, actionTime: 0),
+          difference(fairyLean, fairyUpright) > 0.2 else {
+        throw EngineError(message: "The Fairy's strike must lean her upper body as the browser's does")
+    }
+    let fairyRest = try cel("Fairy", .idle, frame: 4)
+    let fairyBreath = FairyIdleAppearance.image(fairyRest.image, frame: 4, elapsed: 2.1)
+    let fairyCleaned = CreatureAnimation.battlefieldImage(fairyRest, creature: "Fairy",
+                                                          pose: CreaturePose(action: .idle, time: 2.1), idle: (2.1, 2.1),
+                                                          battlefieldTime: 2.1, reduceMotion: false)
+    save(fairyBreath, "Fairy-idle-4-native")
+    save(fairyCleaned, "Fairy-idle-4-shaded")
+    guard difference(fairyBreath, fairyCleaned) > 0.05,
+          let fairyExpected = BattleBodyShaders.image(fairyBreath, creature: "Fairy", key: "idle", frame: 4, time: 2.1,
+                                                      idleTime: 2.1), difference(fairyExpected, fairyCleaned) == 0 else {
+        throw EngineError(message: "The Fairy's resting breath must take the surface clean-up over its native warp")
     }
     // The Tsar Cannon's muzzle breathes smoke past its canvas while it rests, after fading in as the rest begins.
     let resting = try cel("Tsar Cannon", .idle, frame: 0)
