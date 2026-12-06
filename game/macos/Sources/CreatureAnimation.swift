@@ -285,6 +285,8 @@ enum CreatureAnimation {
         let anchorX: CGFloat
         let trim: CGRect?
         var attackDirection: String? = nil
+        /// The bundled clip the cel comes from, such as `melee_attack_up`.
+        var key: String? = nil
     }
 
     struct ShadowFrame {
@@ -649,12 +651,18 @@ enum CreatureAnimation {
         let attackDirection = pose.verticalAttack.flatMap { key.hasSuffix("_\($0)") ? $0 : nil }
         return Frame(image: image, index: index, action: frame.action, foot: frame.foot, heightScale: frame.height,
                      widthRatio: frame.widthRatio * trimRatio, anchorX: frame.anchorX, trim: trim?.rect,
-                     attackDirection: attackDirection)
+                     attackDirection: attackDirection, key: key)
     }
 
     static func battlefieldImage(_ sprite: Frame, creature: String, pose: CreaturePose,
                                  idle: (time: TimeInterval, age: TimeInterval), battlefieldTime: TimeInterval,
                                  reduceMotion: Bool, battleMageStanding: @autoclosure () -> CGImage? = nil) -> CGImage {
+        if let key = sprite.key, sprite.trim == nil,
+           let shaded = BattleBodyShaders.image(sprite.image, creature: creature, key: key, frame: sprite.index,
+                                                time: reduceMotion ? 0 : battlefieldTime,
+                                                idleTime: reduceMotion ? 0 : idle.time) {
+            return shaded
+        }
         guard sprite.action == .idle || (creature == "Nightmare" && sprite.action == .walk) else { return sprite.image }
         switch creature {
         case "Battle Mage" where pose.action == .idle:

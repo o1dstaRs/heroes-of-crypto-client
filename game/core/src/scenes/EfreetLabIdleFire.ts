@@ -173,6 +173,35 @@ void main() {
     finalColor=vec4(min(body.rgb+flameColor*flameAlpha,vec3(alpha)),alpha);
 }`;
 
+/** The fire filter's per-cel uniforms; the clock, wind phase and eased movement strength are set separately. */
+export function efreetFireUniforms(
+    frameIndex: number,
+    moving: boolean,
+    authoredReaction: boolean,
+    authoredState: string,
+) {
+    const meleeBounds = authoredReaction
+        ? authoredState === "cast"
+            ? EFREET_LAB_CAST_FIRE_BOUNDS[frameIndex]
+            : EFREET_LAB_MELEE_FIRE_BOUNDS[authoredState]?.[frameIndex]
+        : undefined;
+    return {
+        uAuthoredReaction: authoredReaction ? 1 : 0,
+        uHandFireBounds: authoredReaction ? (hitHandFireBounds[frameIndex] ?? idleHandFireBounds) : idleHandFireBounds,
+        uHitWidthScale: authoredReaction && authoredState === "hit" ? 384 / (hitBodyWidths[frameIndex] ?? 384) : 1,
+        uMeleeFire: meleeBounds ? 1 : 0,
+        uCastFire: meleeBounds && authoredState === "cast" ? 1 : 0,
+        uMeleeFireA: meleeBounds?.[0] ?? [0, 0, 0, 0],
+        uMeleeFireB: meleeBounds?.[1] ?? [0, 0, 0, 0],
+        uMeleeFireC: meleeBounds?.[2] ?? [0, 0, 0, 0],
+        uIdleDebrisBounds:
+            !authoredReaction && frameIndex < EFREET_LAB_CLAP_START_FRAME && [6, 7].includes(frameIndex % 12)
+                ? [253, 150, 284, 177]
+                : [0, 0, 0, 0],
+        uClapping: !moving && frameIndex >= EFREET_LAB_CLAP_START_FRAME ? 1 : 0,
+    };
+}
+
 class EfreetIdleFireFilter extends Filter {
     private lastUpdateMs?: number;
     private movementStrength = 0;
@@ -215,33 +244,16 @@ class EfreetIdleFireFilter extends Filter {
         authoredReaction: boolean,
         authoredState: string,
     ): void {
-        this.resources.fire.uniforms.uAuthoredReaction = authoredReaction ? 1 : 0;
-        this.resources.fire.uniforms.uHandFireBounds = authoredReaction
-            ? (hitHandFireBounds[frameIndex] ?? idleHandFireBounds)
-            : idleHandFireBounds;
-        this.resources.fire.uniforms.uHitWidthScale =
-            authoredReaction && authoredState === "hit" ? 384 / (hitBodyWidths[frameIndex] ?? 384) : 1;
-        const meleeBounds = authoredReaction
-            ? authoredState === "cast"
-                ? EFREET_LAB_CAST_FIRE_BOUNDS[frameIndex]
-                : EFREET_LAB_MELEE_FIRE_BOUNDS[authoredState]?.[frameIndex]
-            : undefined;
-        this.resources.fire.uniforms.uMeleeFire = meleeBounds ? 1 : 0;
-        this.resources.fire.uniforms.uCastFire = meleeBounds && authoredState === "cast" ? 1 : 0;
-        this.resources.fire.uniforms.uMeleeFireA = meleeBounds?.[0] ?? [0, 0, 0, 0];
-        this.resources.fire.uniforms.uMeleeFireB = meleeBounds?.[1] ?? [0, 0, 0, 0];
-        this.resources.fire.uniforms.uMeleeFireC = meleeBounds?.[2] ?? [0, 0, 0, 0];
-        this.resources.fire.uniforms.uIdleDebrisBounds =
-            !authoredReaction && frameIndex < EFREET_LAB_CLAP_START_FRAME && [6, 7].includes(frameIndex % 12)
-                ? [253, 150, 284, 177]
-                : [0, 0, 0, 0];
+        Object.assign(
+            this.resources.fire.uniforms,
+            efreetFireUniforms(frameIndex, moving, authoredReaction, authoredState),
+        );
         const dt = this.lastUpdateMs === undefined ? 0 : Math.max(0, nowMs - this.lastUpdateMs);
         this.lastUpdateMs = nowMs;
         this.movementStrength += ((moving ? 1 : 0) - this.movementStrength) * (1 - Math.exp(-dt / 140));
         this.resources.fire.uniforms.uMoving = this.movementStrength;
         this.resources.fire.uniforms.uWindPhase = windPhase;
         this.resources.fire.uniforms.uTime = nowMs / 1000;
-        this.resources.fire.uniforms.uClapping = !moving && frameIndex >= EFREET_LAB_CLAP_START_FRAME ? 1 : 0;
     }
     public override apply(...args: Parameters<Filter["apply"]>): void {
         const u = this.resources.fire.uniforms;

@@ -14,17 +14,23 @@ void main() {
     gl_Position = vec4(position, 0.0, 1.0);
     vTextureCoord = aPosition * uOutputFrame.zw * uInputSize.zw;
 }`;
+/**
+ * Reference: black legs, saturated crimson carapace, restrained silver seams. The same material treatment applies to
+ * idle, gait, attacks, hit and the corpse, after every other pass. Shared with the Mac's baked atlases.
+ */
+export const ARACHNA_SPIDER_MATERIAL_GLSL = /* glsl */ `
+vec3 spiderMaterial(vec3 rgb) {
+    float red = smoothstep(0.045, 0.20, rgb.r - max(rgb.g, rgb.b));
+    return rgb * mix(vec3(0.70), vec3(1.02, 0.74, 0.78), red);
+}`;
 const fragment = /* glsl */ `
 in vec2 vTextureCoord;
 out vec4 finalColor;
 uniform sampler2D uTexture;
+${ARACHNA_SPIDER_MATERIAL_GLSL}
 void main() {
     vec4 color = texture(uTexture, vTextureCoord);
-    vec3 rgb = color.rgb / max(color.a, 0.0001);
-    // Reference: black legs, saturated crimson carapace, restrained silver seams.
-    // Apply the same material treatment to idle, gait, attacks, hit and the corpse.
-    float red = smoothstep(0.045, 0.20, rgb.r - max(rgb.g, rgb.b));
-    rgb *= mix(vec3(0.70), vec3(1.02, 0.74, 0.78), red);
+    vec3 rgb = spiderMaterial(color.rgb / max(color.a, 0.0001));
     finalColor = vec4(clamp(rgb, 0.0, 1.0) * color.a, color.a);
 }`;
 const filters = new WeakMap<Sprite, Filter>();
@@ -57,11 +63,37 @@ const materialCurve = (material: number, name: string) => {
         return result;
     }`;
 };
+const PALETTE_MATERIALS = ["Red", "Neutral"] as const;
+/** Maps one painted cel's materials onto the idle palette; `spiderFramePaletteUniforms` gives each cel's knots. */
+export const ARACHNA_SPIDER_FRAME_PALETTE_GLSL = /* glsl */ `
+${PALETTE_MATERIALS.flatMap((name) => Array.from({ length: 5 }, (_, i) => `uniform vec3 u${name}${i};`)).join("\n")}
+${materialCurve(0, "Red")}
+${materialCurve(1, "Neutral")}
+vec3 spiderFramePalette(vec3 rgb) {
+    float red = smoothstep(0.045, 0.11, rgb.r - max(rgb.g, rgb.b)) * smoothstep(1.25, 1.5, rgb.r / max(rgb.g, 0.001));
+    return clamp(mix(Neutral(rgb), Red(rgb), red), 0.0, 1.0);
+}`;
+/** The frame palette's knots for one cel, as `uRed0`..`uNeutral4` vec3 uniforms. */
+export function spiderFramePaletteUniforms(state: string, frame: number): Record<string, number[]> {
+    const curves = spiderFramePalette(state, frame);
+    return Object.fromEntries(
+        PALETTE_MATERIALS.flatMap((name, material) =>
+            Array.from({ length: 5 }, (_, knot) => [
+                `u${name}${knot}`,
+                [0, 1, 2].map((channel) => curves[material][channel][knot]),
+            ]),
+        ),
+    );
+}
+/** Canonical cels already match idle byte for byte and take no frame palette. */
+export function spiderFrameNeedsPalette(state: string, frame: number): boolean {
+    return !idleCels.has(spiderFramePalette(state, frame));
+}
 /** Normalize painted cels before eye/slime effects and the unchanged idle material grade. */
 export class ArachnaSpiderFramePaletteFilter extends Filter {
     public constructor() {
         const uniforms = Object.fromEntries(
-            ["Red", "Neutral"].flatMap((name) =>
+            PALETTE_MATERIALS.flatMap((name) =>
                 Array.from({ length: 5 }, (_, i) => [
                     `u${name}${i}`,
                     { value: new Float32Array(3), type: "vec3<f32>" },
@@ -75,15 +107,11 @@ export class ArachnaSpiderFramePaletteFilter extends Filter {
                 in vec2 vTextureCoord;
                 out vec4 finalColor;
                 uniform sampler2D uTexture;
-                ${["Red", "Neutral"].flatMap((name) => Array.from({ length: 5 }, (_, i) => `uniform vec3 u${name}${i};`)).join("\n")}
-                ${materialCurve(0, "Red")}
-                ${materialCurve(1, "Neutral")}
+                ${ARACHNA_SPIDER_FRAME_PALETTE_GLSL}
                 void main() {
                     vec4 color = texture(uTexture, vTextureCoord);
-                    vec3 rgb = color.rgb / max(color.a, 0.0001);
-                    float red = smoothstep(0.045, 0.11, rgb.r - max(rgb.g, rgb.b)) * smoothstep(1.25, 1.5, rgb.r / max(rgb.g, 0.001));
-                    rgb = mix(Neutral(rgb), Red(rgb), red);
-                    finalColor = vec4(clamp(rgb, 0.0, 1.0) * color.a, color.a);
+                    vec3 rgb = spiderFramePalette(color.rgb / max(color.a, 0.0001));
+                    finalColor = vec4(rgb * color.a, color.a);
                 }
             `,
             }),
@@ -92,19 +120,14 @@ export class ArachnaSpiderFramePaletteFilter extends Filter {
         });
     }
     public update(state: string, frame: number): void {
-        const curves = spiderFramePalette(state, frame);
-        for (const [material, name] of ["Red", "Neutral"].entries()) {
-            for (let knot = 0; knot < 5; knot++) {
-                const values = this.resources.palette.uniforms[`u${name}${knot}`] as Float32Array;
-                for (let channel = 0; channel < 3; channel++) values[channel] = curves[material][channel][knot];
-            }
+        for (const [key, values] of Object.entries(spiderFramePaletteUniforms(state, frame))) {
+            (this.resources.palette.uniforms[key] as Float32Array).set(values);
         }
     }
 }
 export function syncArachnaSpiderLabPalette(sprite: Sprite, enabled: boolean, state = "idle", frame = 0): void {
-    const curves = spiderFramePalette(state, frame);
     // Canonical first/last cels must match idle byte-for-byte, without a second grade.
-    const needsMatch = enabled && !idleCels.has(curves);
+    const needsMatch = enabled && spiderFrameNeedsPalette(state, frame);
     let frameFilter = frameFilters.get(sprite);
     if (needsMatch && !frameFilter) {
         frameFilter = new ArachnaSpiderFramePaletteFilter();

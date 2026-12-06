@@ -82,6 +82,7 @@ bun scripts/bundle-water-shield.ts "$contents/Resources"
 bun scripts/bundle-gravechain.ts "$contents/Resources"
 bun scripts/bundle-vine-throw.ts "$contents/Resources"
 bun scripts/bundle-damage-spells.ts "$contents/Resources"
+bun scripts/bundle-body-shaders.ts "$contents/Resources"
 bun build --target browser --format iife --minify scripts/battle-presentation.ts --outfile "$contents/Resources/battle-presentation.js"
 bun scripts/bundle-status-effects.ts "$contents/Resources" "$stage/render-status-shader"
 bun scripts/bundle-fight-log.ts "$contents/Resources"
@@ -118,7 +119,7 @@ if [[ "${1:-}" == "--test" ]]; then
         Sources/BattleGravechain.swift Tests/GravechainSmoke.swift \
         Sources/BattlefieldOptics.swift Tests/OpticsSmoke.swift Tests/EffectMeshSmoke.swift \
         Sources/BattleDamageSpell.swift Sources/BattleCannonGas.swift Sources/BattleStatusEffects.swift Sources/BattleChakram.swift Sources/SandboxKeyboardShortcuts.swift \
-        Sources/CreatureAnimation.swift Sources/BattleDragonFireBreath.swift Sources/BattleProjectile.swift Sources/FairyIdleAppearance.swift Sources/BattleMageIdleAppearance.swift \
+        Sources/CreatureAnimation.swift Sources/BattleBodyShaders.swift Sources/BattleDragonFireBreath.swift Sources/BattleProjectile.swift Sources/FairyIdleAppearance.swift Sources/BattleMageIdleAppearance.swift \
         Sources/ElfIdleAppearance.swift Sources/NightmareIdleAppearance.swift Sources/GoblinKnightIdleAppearance.swift \
         Sources/LeprechaunAppearance.swift \
         Sources/FirePitRegistration.swift Sources/SandboxTurnClock.swift Sources/SandboxSetup.swift Sources/SandboxLoadouts.swift \

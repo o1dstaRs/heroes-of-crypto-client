@@ -66,7 +66,8 @@ void main() {
     vBodyCoord = (uBodyMatrix * vec3(uv, 1.0)).xy;
 }`;
 
-const fragment = /* glsl */ `
+/** Idle sway, cape, sword gesture, palette, ice glow and floor fissure; the Mac runs it on its idle cels. */
+export const GOBLIN_IDLE_FRAGMENT = /* glsl */ `
 in vec2 vBodyCoord;
 out vec4 finalColor;
 uniform sampler2D uTexture;
@@ -168,10 +169,25 @@ void main() {
     finalColor = figure + floorIce * (1.0 - figure.a);
 }`;
 
+/** The idle filter's uniforms at an idle age, with the gesture atlas and fissure decal loaded or not. */
+export function goblinKnightIdleUniforms(elapsedMs: number, ready: boolean, fissureReady: boolean) {
+    const etch = goblinIdleEtch(elapsedMs);
+    return {
+        uFissureReady: fissureReady ? 1 : 0,
+        uTime: Math.max(0, Number.isFinite(elapsedMs) ? elapsedMs : 0) / 1000,
+        uReady: ready ? 1 : 0,
+        uFrame: etch.frame,
+        uGesture: ready && etch.active ? 1 : 0,
+        uSegments: etch.segments,
+        uFrost: ready ? etch.frost : 0,
+        uBlade: [...(ready ? GOBLIN_ETCH_BLADE_POSES[etch.frame] : [414, 481, 598, 709])],
+    };
+}
+
 export class GoblinKnightIdleFilter extends Filter {
     public constructor(private readonly sprite: Sprite) {
         super({
-            glProgram: GlProgram.from({ vertex, fragment }),
+            glProgram: GlProgram.from({ vertex, fragment: GOBLIN_IDLE_FRAGMENT }),
             padding: 12,
             resolution: "inherit",
             antialias: "inherit",
@@ -206,17 +222,11 @@ export class GoblinKnightIdleFilter extends Filter {
         const uniforms = this.resources.goblin.uniforms;
         const fissureReady = !!fissure && fissure.width > 16 && fissure.height > 4;
         if (fissureReady) this.resources.uFissure = fissure.source;
-        uniforms.uFissureReady = fissureReady ? 1 : 0;
-        uniforms.uTime = Math.max(0, Number.isFinite(elapsedMs) ? elapsedMs : 0) / 1000;
-        const etch = goblinIdleEtch(elapsedMs);
         const ready = atlas?.width === 3072 && atlas.height === 2304;
         if (ready) this.resources.uAtlas = atlas.source;
-        uniforms.uReady = ready ? 1 : 0;
-        uniforms.uFrame = etch.frame;
-        uniforms.uGesture = ready && etch.active ? 1 : 0;
-        uniforms.uSegments = etch.segments;
-        uniforms.uFrost = ready ? etch.frost : 0;
-        uniforms.uBlade.set(ready ? GOBLIN_ETCH_BLADE_POSES[etch.frame] : [414, 481, 598, 709]);
+        const { uBlade, ...values } = goblinKnightIdleUniforms(elapsedMs, ready, fissureReady);
+        Object.assign(uniforms, values);
+        uniforms.uBlade.set(uBlade);
     }
     public override apply(...args: Parameters<Filter["apply"]>): void {
         const uniforms = this.resources.goblin.uniforms;

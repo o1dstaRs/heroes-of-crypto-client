@@ -143,7 +143,8 @@ void main() {
     vBodyCoord = (uBodyMatrix * vec3(vTextureCoord, 1.0)).xy;
 }`;
 
-const fragment = /* glsl */ `
+/** Orb glow, robe and gold grade, hood nod and reaction fit; the Mac runs it on its Monk cels. */
+export const MONK_IDLE_FRAGMENT = /* glsl */ `
 in vec2 vTextureCoord;
 in vec2 vBodyCoord;
 out vec4 finalColor;
@@ -214,13 +215,52 @@ void main() {
     finalColor = body + glow * (1.0 - body.a);
 }`;
 
+/** The Monk filter's uniforms at an idle age, for a cel of the idle, walk or a reaction. */
+export function monkIdleUniforms(elapsedMs: number, frame: number, reaction?: string) {
+    const gains = MONK_IDLE_MATERIAL_GAINS[Math.max(0, Math.min(23, frame))];
+    const phase = (elapsedMs / MONK_IDLE_CYCLE_MS) * Math.PI * 2;
+    // Three seconds to 80%, three seconds back to full strength, with smooth turnarounds.
+    const breathing = 0.9 + 0.1 * Math.cos((elapsedMs / 6000) * Math.PI * 2);
+    const action = reaction === "hit" || reaction === "death" ? reaction : undefined;
+    const reactionFrame = action ? MONK_REACTION_FRAMES[action][Math.max(0, Math.min(21, frame))] : undefined;
+    const ranged = MONK_RANGED_FRAMES[reaction as keyof typeof MONK_RANGED_FRAMES]?.[Math.max(0, Math.min(15, frame))];
+    const walking = reaction === "walk";
+    const melee = MONK_MELEE_ORBS[reaction as keyof typeof MONK_MELEE_ORBS];
+    const hit = action === "hit" ? MONK_REACTION_FRAMES.hit[Math.max(0, Math.min(21, frame))] : undefined;
+    return {
+        uClothGain: [...gains[0]],
+        uGoldGain: [...gains[1]],
+        uHeadAngle: monkIdleHeadAngle(elapsedMs),
+        uPhase: phase,
+        uUpHeadScale:
+            reaction === "attack_up" && ranged
+                ? ranged.headScale
+                : reaction === "melee_attack_up"
+                  ? (150 - MONK_UP_HEAD_TOP[Math.max(0, Math.min(15, frame))]) / 122
+                  : 1,
+        uReaction: reactionFrame || walking || melee || ranged ? 1 : 0,
+        // Hit recoil stays above the planted canonical lower robe and feet.
+        uPlantFeet: action === "hit" ? 1 : 0,
+        uOrb: [
+            ...(walking
+                ? MONK_WALK_ORBS[Math.max(0, Math.min(7, frame))]
+                : (ranged?.orb ??
+                  melee?.[Math.max(0, Math.min(15, frame))] ??
+                  reactionFrame?.orb ?? [515 + 2 * Math.sin(phase), 232])),
+        ],
+        uGlowStrength: breathing * (ranged?.glow ?? reactionFrame?.glow ?? 1),
+        uHitWidths: [...(hit?.widths ?? [1, 1, 1, 1])],
+        uHitCenters: [...(hit?.centers ?? [384, 384, 384, 384])],
+    };
+}
+
 export class MonkIdleFilter extends Filter {
     public constructor(
         private readonly sprite: Sprite,
         canonical: Texture,
     ) {
         super({
-            glProgram: GlProgram.from({ vertex, fragment }),
+            glProgram: GlProgram.from({ vertex, fragment: MONK_IDLE_FRAGMENT }),
             resolution: "inherit",
             padding: 24,
             antialias: "inherit",
@@ -248,36 +288,17 @@ export class MonkIdleFilter extends Filter {
     public update(elapsedMs: number, frame: number, canonical: Texture, reaction?: string): void {
         this.resources.uCanonical = canonical.source;
         const u = this.resources.monk.uniforms;
-        const gains = MONK_IDLE_MATERIAL_GAINS[Math.max(0, Math.min(23, frame))];
-        u.uClothGain.set(gains[0]);
-        u.uGoldGain.set(gains[1]);
-        u.uHeadAngle = monkIdleHeadAngle(elapsedMs);
-        u.uPhase = (elapsedMs / MONK_IDLE_CYCLE_MS) * Math.PI * 2;
-        // Three seconds to 80%, three seconds back to full strength, with smooth turnarounds.
-        u.uGlowStrength = 0.9 + 0.1 * Math.cos((elapsedMs / 6000) * Math.PI * 2);
-        const action = reaction === "hit" || reaction === "death" ? reaction : undefined;
-        const reactionFrame = action ? MONK_REACTION_FRAMES[action][Math.max(0, Math.min(21, frame))] : undefined;
-        u.uUpHeadScale =
-            reaction === "melee_attack_up" ? (150 - MONK_UP_HEAD_TOP[Math.max(0, Math.min(15, frame))]) / 122 : 1;
-        const ranged =
-            MONK_RANGED_FRAMES[reaction as keyof typeof MONK_RANGED_FRAMES]?.[Math.max(0, Math.min(15, frame))];
-        if (reaction === "attack_up" && ranged) u.uUpHeadScale = ranged.headScale;
-        const walking = reaction === "walk";
-        const melee = MONK_MELEE_ORBS[reaction as keyof typeof MONK_MELEE_ORBS];
-        u.uReaction = reactionFrame || walking || melee || ranged ? 1 : 0;
-        // Hit recoil stays above the planted canonical lower robe and feet.
-        u.uPlantFeet = action === "hit" ? 1 : 0;
-        u.uOrb.set(
-            walking
-                ? MONK_WALK_ORBS[Math.max(0, Math.min(7, frame))]
-                : (ranged?.orb ??
-                      melee?.[Math.max(0, Math.min(15, frame))] ??
-                      reactionFrame?.orb ?? [515 + 2 * Math.sin(u.uPhase), 232]),
+        const { uClothGain, uGoldGain, uOrb, uHitWidths, uHitCenters, ...scalars } = monkIdleUniforms(
+            elapsedMs,
+            frame,
+            reaction,
         );
-        u.uGlowStrength *= ranged?.glow ?? reactionFrame?.glow ?? 1;
-        const hit = action === "hit" ? MONK_REACTION_FRAMES.hit[Math.max(0, Math.min(21, frame))] : undefined;
-        u.uHitWidths.set(hit?.widths ?? [1, 1, 1, 1]);
-        u.uHitCenters.set(hit?.centers ?? [384, 384, 384, 384]);
+        Object.assign(u, scalars);
+        u.uClothGain.set(uClothGain);
+        u.uGoldGain.set(uGoldGain);
+        u.uOrb.set(uOrb);
+        u.uHitWidths.set(uHitWidths);
+        u.uHitCenters.set(uHitCenters);
     }
     public override apply(...args: Parameters<Filter["apply"]>): void {
         const u = this.resources.monk.uniforms;

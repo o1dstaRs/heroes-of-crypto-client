@@ -65,7 +65,8 @@ void main() {
     vBodyCoord = (uBodyMatrix * vec3(uv, 1.0)).xy;
 }`;
 
-const fragment = /* glsl */ `
+/** The flaming blade, eye slit and idle cloth over one cel; the Mac bakes it into the walk, hit and melee atlases. */
+export const CRUSADER_FIRE_FRAGMENT = /* glsl */ `
 in vec2 vBodyCoord;
 out vec4 finalColor;
 uniform sampler2D uTexture;
@@ -163,7 +164,7 @@ export class CrusaderLabIdleFilter extends Filter {
     private activatedAtMs: number | undefined;
     public constructor(private readonly sprite: Sprite) {
         super({
-            glProgram: GlProgram.from({ vertex, fragment }),
+            glProgram: GlProgram.from({ vertex, fragment: CRUSADER_FIRE_FRAGMENT }),
             resolution: "inherit",
             antialias: "inherit",
             padding: 4,

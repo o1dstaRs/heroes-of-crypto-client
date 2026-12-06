@@ -1,4 +1,9 @@
-import { GOBLIN_SHARED_PALETTE_GLSL } from "../../core/src/scenes/GoblinKnightPalette";
+import {
+    ARACHNA_SPIDER_FRAME_PALETTE_GLSL,
+    ARACHNA_SPIDER_MATERIAL_GLSL,
+    spiderFrameNeedsPalette,
+    spiderFramePaletteUniforms,
+} from "../../core/src/scenes/ArachnaSpiderLabPalette";
 import { HEALER_LAB_WALK_COLOR_MATRIX } from "../../core/src/scenes/HealerLabWalkPalette";
 import {
     MANTICORE_WALK_REGISTRATION,
@@ -37,6 +42,68 @@ vec4 walkPixel(vec2 uv) {
 
 type Uniforms = Record<string, number | readonly number[]>;
 type WalkShader = { fragment: string; uniforms: (frame: number) => Uniforms };
+
+/** A colour pass, `vec4 actionGrade(vec4 premultiplied)`, with its uniforms for one cel. */
+type ActionGrade = { glsl: string; uniforms: (frame: number) => Uniforms };
+
+/**
+ * Static colour passes the browser runs after every other body pass of a creature, on each action, idle included.
+ * The Mac bakes them into each action's atlas, and into the baked idle after the idle's own shader.
+ */
+const actionGrades: Readonly<Partial<Record<string, (action: string) => ActionGrade>>> = {
+    // ArachnaSpiderLabPalette: a painted cel's frame palette, then the material grade.
+    "Arachna Spider": (action) => ({
+        glsl: /* glsl */ `
+uniform float uMatch;
+${ARACHNA_SPIDER_FRAME_PALETTE_GLSL}
+${ARACHNA_SPIDER_MATERIAL_GLSL}
+vec4 actionGrade(vec4 pixel) {
+    vec3 rgb = pixel.rgb / max(pixel.a, 0.0001);
+    if (uMatch > 0.5) rgb = spiderFramePalette(rgb);
+    return vec4(clamp(spiderMaterial(rgb), 0.0, 1.0) * pixel.a, pixel.a);
+}`,
+        uniforms: (frame) => ({
+            uMatch: Number(spiderFrameNeedsPalette(action, frame)),
+            ...spiderFramePaletteUniforms(action, frame),
+        }),
+    }),
+};
+
+/** The creature's colour pass over an action's painted cels. */
+export function actionShader(creature: string, action: string): WalkShader | undefined {
+    const grade = actionGrades[creature]?.(action);
+    return (
+        grade && {
+            fragment: /* glsl */ `${inputs}
+${grade.glsl}
+void main() {
+    finalColor = actionGrade(walkPixel(vBodyCoord));
+}`,
+            uniforms: grade.uniforms,
+        }
+    );
+}
+
+/** The browser's procedural idle shader followed by the creature's colour pass, as one program. */
+export function gradedIdle(
+    creature: string,
+    fragment: string,
+    uniforms: readonly Uniforms[],
+): { fragment: string; uniforms: Uniforms[] } | undefined {
+    const grade = actionGrades[creature]?.("idle");
+    if (!grade) return undefined;
+    const entry = /void\s+main\s*\(\s*\)/g;
+    if (fragment.match(entry)?.length !== 1) throw new Error("Could not find the idle shader entry for " + creature);
+    return {
+        fragment: `${fragment.replace(entry, "void idleMain()")}
+${grade.glsl}
+void main() {
+    idleMain();
+    finalColor = actionGrade(finalColor);
+}`,
+        uniforms: uniforms.map((frame, index) => ({ ...frame, ...grade.uniforms(index) })),
+    };
+}
 
 /** Static passes from the web movement cels, applied before the native atlas is packaged. */
 export const walkShaders: Readonly<Partial<Record<string, WalkShader>>> = {
@@ -85,14 +152,6 @@ void main() {
             const transfer = TROLL_LAB_WALK_COLOR_TRANSFERS[frame];
             return { uGain: transfer?.slice(0, 3) ?? [1, 1, 1], uOffset: transfer?.slice(3) ?? [0, 0, 0] };
         },
-    },
-    "Goblin Knight": {
-        fragment: /* glsl */ `${inputs}
-${GOBLIN_SHARED_PALETTE_GLSL}
-void main() {
-    finalColor = goblinPalette(walkPixel(vBodyCoord), 0.0);
-}`,
-        uniforms: () => ({}),
     },
     Valkyrie: {
         fragment: /* glsl */ `${inputs}

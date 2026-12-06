@@ -1684,9 +1684,12 @@ struct SkirmishSmoke {
                 try require(framePixels(frame.image) != framePixels(idle.image), "Goblin Knight's sword gesture drew its standing pose")
             }
         }
+        // Reduce Motion keeps the browser's palette and ice glow but holds the cape, sway and glints still.
         let still = CreatureAnimation.battlefieldImage(idle, creature: creature, pose: rest, idle: (0, 0),
                                                        battlefieldTime: 0, reduceMotion: true)
-        try require(still === idle.image, "Goblin Knight's cape should rest with Reduce Motion enabled")
+        let later = CreatureAnimation.battlefieldImage(idle, creature: creature, pose: rest, idle: (4.2, 4.2),
+                                                       battlefieldTime: 3.7, reduceMotion: true)
+        try require(framePixels(still) == framePixels(later), "Goblin Knight's cape should rest with Reduce Motion enabled")
     }
 
     @MainActor

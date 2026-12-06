@@ -1,0 +1,101 @@
+import { copyFileSync, existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { resolveAnimationsOutputLocation, resolveImagesLocation } from "../../core/src/assetLocations";
+import { animationAtlases } from "../../core/src/generated/animation_atlases";
+import { type BodySampler, bodyCreatures, bodyPrograms, bodyShade } from "./body-shaders";
+
+// Writes body-shaders.json (each creature body filter's fragment and extra textures) and body-shaders.js (the
+// browser's uniform functions for every cel, run by the app in JavaScriptCore).
+const resources = process.argv[2];
+if (!resources) throw new Error("Pass the app's Resources directory.");
+const atlases = join(resources, "Atlases");
+
+function sampler({ file, from }: BodySampler): string {
+    const target = join(atlases, file);
+    if (from === "atlases") {
+        if (!existsSync(target)) throw new Error(`${file} must be bundled before the body shaders that read it`);
+        return file;
+    }
+    const source =
+        from === "images"
+            ? join(resolveImagesLocation(process.env), file)
+            : join(resolveAnimationsOutputLocation(process.env), from.animation, "atlas", file);
+    if (!existsSync(source)) throw new Error(`Missing ${file} for a creature body shader (${source})`);
+    copyFileSync(source, target);
+    return file;
+}
+
+// Desktop GLSL 1.50 runs Pixi's GLSL ES fragments unchanged once the inputs Pixi's preamble supplies are declared.
+function desktop(fragment: string): string {
+    let source = fragment.replace(/^\s*#version[^\n]*$/gm, "").replace(/^\s*precision\s+\w+\s+\w+\s*;\s*$/gm, "");
+    if (!/\bout\s+vec4\s+finalColor\s*;/.test(source)) source = "out vec4 finalColor;\n" + source;
+    for (const input of ["vTextureCoord", "vBodyCoord"]) {
+        if (source.includes(input) && !new RegExp(`\\bin\\s+vec2\\s+${input}\\s*;`).test(source)) {
+            source = `in vec2 ${input};\n` + source;
+        }
+    }
+    return "#version 150\n" + source;
+}
+
+// The Efreet's canvas sizes are those of the Lab sheets the browser plays; its walk floats on the idle cels.
+for (const key of ["idle", "walk", "hit", "cast", "melee_attack", "melee_attack_up", "melee_attack_down"]) {
+    const sheet = animationAtlases["Efreet Lab"][key === "walk" ? "idle" : key];
+    const shade = bodyShade("Efreet", key, 0, 0, 0);
+    if (!sheet || String(shade?.uniforms.uPoseSize) !== String([sheet.frameWidth, sheet.frameHeight])) {
+        throw new Error(`The Efreet ${key} body shader must use the Lab sheet's canvas`);
+    }
+}
+
+// A NaN would reach GL as an undefined colour.
+for (const creature of Object.keys(bodyCreatures)) {
+    for (const key of [
+        "idle",
+        "walk",
+        "hit",
+        "death",
+        "cast",
+        "attack",
+        "attack_up",
+        "melee_attack",
+        "melee_attack_up",
+    ]) {
+        for (let frame = 0; frame < 40; frame++) {
+            for (const ms of [0, 1234.5, 7400, 9100]) {
+                const shade = bodyShade(creature, key, frame, ms, ms);
+                for (const value of Object.values(shade?.uniforms ?? {}).flat()) {
+                    if (!Number.isFinite(value))
+                        throw new Error(`${creature} ${key} ${frame} has a non-finite uniform`);
+                }
+            }
+        }
+    }
+}
+
+const programs = Object.fromEntries(
+    Object.entries(bodyPrograms).map(([name, program]) => [
+        name,
+        {
+            fragment: desktop(program.fragment),
+            samplers:
+                "samplers" in program
+                    ? Object.fromEntries(Object.entries(program.samplers).map(([key, spec]) => [key, sampler(spec)]))
+                    : undefined,
+        },
+    ]),
+);
+writeFileSync(
+    join(resources, "body-shaders.json"),
+    JSON.stringify({ programs, creatures: Object.keys(bodyCreatures) }),
+);
+
+const bundle = await Bun.build({
+    entrypoints: [join(import.meta.dir, "body-shaders-runtime.ts")],
+    format: "iife",
+    target: "browser",
+    minify: true,
+    define: { "process.env": "{}" },
+});
+if (!bundle.success) throw new AggregateError(bundle.logs, "Could not bundle the body shader uniforms");
+// JavaScriptCore evaluates a classic script; module-only syntax would fail there.
+new Function(await bundle.outputs[0].text());
+await Bun.write(join(resources, "body-shaders.js"), bundle.outputs[0]);

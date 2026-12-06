@@ -156,7 +156,8 @@ void main() {
     vTextureCoord = aPosition * uOutputFrame.zw * uInputSize.zw;
     vBodyCoord = (uBodyMatrix * vec3(vTextureCoord, 1.0)).xy;
 }`;
-const fragment = /* glsl */ `
+/** The walk, reaction and attack palette with the ice glow; the Mac runs it on its cels. */
+export const GOBLIN_ACTION_FRAGMENT = /* glsl */ `
 in vec2 vTextureCoord;
 in vec2 vBodyCoord;
 uniform mat3 uInputMatrix;
@@ -366,7 +367,7 @@ function goblinAttackDestinationPoint(x: number, y: number, offsets: readonly nu
 class GoblinPaletteFilter extends Filter {
     public constructor(private readonly sprite: Sprite) {
         super({
-            glProgram: GlProgram.from({ vertex, fragment }),
+            glProgram: GlProgram.from({ vertex, fragment: GOBLIN_ACTION_FRAGMENT }),
             resources: {
                 uNeutral: Texture.WHITE.source,
                 paletteSource: {
@@ -401,6 +402,80 @@ class GoblinPaletteFilter extends Filter {
         super.apply(...args);
     }
 }
+export type GoblinActionUniforms = {
+    uIdleSource: number;
+    uCanvas: number;
+    uHit: number;
+    uAttackFrame: number;
+    uAttackVisor?: number[];
+    uAttackSupport: number[];
+    uNeutralReady: number;
+    uReaction: number;
+    uGlow: number;
+    uBlade: number[];
+    uAuthoredBlade: number[];
+    uRegistration: number[];
+    uFeet: number[];
+};
+/** The palette filter's uniforms for one walk, reaction or attack cel. */
+export function goblinActionUniforms(
+    idleSource: boolean,
+    reaction: string | undefined,
+    frame: number,
+    neutralReady: boolean,
+): GoblinActionUniforms {
+    const attack = !!reaction?.startsWith("melee_attack");
+    const support = attack
+        ? GOBLIN_ATTACK_SUPPORT_OFFSETS[reaction as keyof typeof GOBLIN_ATTACK_SUPPORT_OFFSETS][
+              Math.max(0, Math.min(7, frame))
+          ]
+        : [0, 0, 0, 0];
+    const attackMode = reaction === "melee_attack" ? 3 : reaction === "melee_attack_up" ? 4 : 5;
+    const poses = attack
+        ? GOBLIN_ATTACK_BLADES[reaction as keyof typeof GOBLIN_ATTACK_BLADES]
+        : GOBLIN_MOVING_BLADES[reaction === "hit" ? "hit" : "walk"];
+    const authored = [...poses[Math.max(0, Math.min(7, frame))]];
+    const blade: number[] = [...authored];
+    if (attack && frame > 0 && frame < 7) {
+        const dx = blade[2] - blade[0];
+        const dy = blade[3] - blade[1];
+        const wrist = goblinAttackDestinationPoint(blade[0], blade[1], support);
+        blade[0] = wrist[0];
+        blade[1] = wrist[1];
+        const scale = Math.hypot(236, 232) / Math.hypot(dx, dy);
+        blade[2] = blade[0] + dx * scale;
+        blade[3] = blade[1] + dy * scale;
+    }
+    const registration = goblinHitRegistration(frame);
+    return {
+        uIdleSource: idleSource ? 1 : 0,
+        uCanvas: attack ? 1280 : 768,
+        uHit: reaction === "hit" || attack ? 1 : 0,
+        uAttackFrame: frame,
+        ...(attack && {
+            uAttackVisor: [
+                ...GOBLIN_ATTACK_VISORS[reaction as keyof typeof GOBLIN_ATTACK_VISORS][Math.max(0, Math.min(7, frame))],
+            ],
+        }),
+        uAttackSupport: [...support],
+        uNeutralReady: neutralReady ? 1 : 0,
+        uReaction:
+            reaction === "hit" || attack
+                ? frame === 0 || frame === 7
+                    ? 0
+                    : attack
+                      ? attackMode
+                      : 1
+                : reaction === "death"
+                  ? 2
+                  : 0,
+        uGlow: reaction === "death" ? 0 : 1,
+        uBlade: blade,
+        uAuthoredBlade: authored,
+        uRegistration: registration.slice(0, 4),
+        uFeet: registration.slice(4),
+    };
+}
 const filters = new WeakMap<Sprite, GoblinPaletteFilter>();
 export function syncGoblinWalkPalette(
     sprite: Sprite,
@@ -416,54 +491,18 @@ export function syncGoblinWalkPalette(
         filters.set(sprite, filter);
     }
     if (!filter) return;
-    filter.resources.paletteSource.uniforms.uIdleSource = idleSource ? 1 : 0;
     const u = filter.resources.paletteSource.uniforms;
-    const attack = !!reaction?.startsWith("melee_attack");
-    u.uCanvas = attack ? 1280 : 768;
-    u.uHit = reaction === "hit" || attack ? 1 : 0;
-    u.uAttackFrame = frame;
-    if (attack)
-        u.uAttackVisor.set(
-            GOBLIN_ATTACK_VISORS[reaction as keyof typeof GOBLIN_ATTACK_VISORS][Math.max(0, Math.min(7, frame))],
-        );
-    const support = attack
-        ? GOBLIN_ATTACK_SUPPORT_OFFSETS[reaction as keyof typeof GOBLIN_ATTACK_SUPPORT_OFFSETS][
-              Math.max(0, Math.min(7, frame))
-          ]
-        : [0, 0, 0, 0];
-    u.uAttackSupport.set(support);
-    u.uNeutralReady = neutral?.width === 3072 && neutral.height === 2304 ? 1 : 0;
-    if (u.uNeutralReady) filter.resources.uNeutral = neutral!.source;
-    const attackMode = reaction === "melee_attack" ? 3 : reaction === "melee_attack_up" ? 4 : 5;
-    u.uReaction =
-        reaction === "hit" || attack
-            ? frame === 0 || frame === 7
-                ? 0
-                : attack
-                  ? attackMode
-                  : 1
-            : reaction === "death"
-              ? 2
-              : 0;
-    u.uGlow = reaction === "death" ? 0 : 1;
-    const poses = attack
-        ? GOBLIN_ATTACK_BLADES[reaction as keyof typeof GOBLIN_ATTACK_BLADES]
-        : GOBLIN_MOVING_BLADES[reaction === "hit" ? "hit" : "walk"];
-    u.uBlade.set(poses[Math.max(0, Math.min(7, frame))]);
-    u.uAuthoredBlade.set(u.uBlade);
-    if (attack && frame > 0 && frame < 7) {
-        const dx = u.uBlade[2] - u.uBlade[0];
-        const dy = u.uBlade[3] - u.uBlade[1];
-        const wrist = goblinAttackDestinationPoint(u.uBlade[0], u.uBlade[1], support);
-        u.uBlade[0] = wrist[0];
-        u.uBlade[1] = wrist[1];
-        const scale = Math.hypot(236, 232) / Math.hypot(dx, dy);
-        u.uBlade[2] = u.uBlade[0] + dx * scale;
-        u.uBlade[3] = u.uBlade[1] + dy * scale;
+    const values = goblinActionUniforms(
+        idleSource,
+        reaction,
+        frame,
+        neutral?.width === 3072 && neutral.height === 2304,
+    );
+    for (const [key, value] of Object.entries(values)) {
+        if (typeof value === "number") (u as Record<string, unknown>)[key] = value;
+        else (u[key as keyof typeof u] as Float32Array).set(value);
     }
-    const registration = goblinHitRegistration(frame);
-    u.uRegistration.set(registration.slice(0, 4));
-    u.uFeet.set(registration.slice(4));
+    if (u.uNeutralReady) filter.resources.uNeutral = neutral!.source;
     const installed = sprite.filters ?? [];
     if (installed.includes(filter) === enabled) return;
     const remaining = installed.filter((entry) => entry !== filter);

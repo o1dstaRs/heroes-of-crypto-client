@@ -155,7 +155,7 @@ import {
 } from "../../core/src/ui/battlefieldCreatureFraming";
 import { resolveBattlefieldShadowTuningForBuild } from "../../core/src/ui/battlefieldShadowTuning";
 import { idleTimeline } from "./idle-timeline";
-import { walkShaders } from "./walk-shaders";
+import { actionShader, gradedIdle, walkShaders } from "./walk-shaders";
 
 const atlasIndex: Record<string, Record<string, IAtlasAnimationMeta>> = generatedAtlases;
 const actions = [
@@ -851,12 +851,14 @@ export async function bundleAnimations(
                     continue;
                 }
                 const resource = fileStem(creature, "web_idle_atlas.webp");
+                // The browser grades the deformed idle afterwards, as a separate filter the capture leaves out.
+                const program = gradedIdle(creature, idle.fragment, idle.uniforms) ?? idle;
                 const clip = await bakeShaderAtlas(
                     source.path,
                     join(atlases, resource),
                     shaderRenderer,
-                    idle.fragment,
-                    idle.uniforms,
+                    program.fragment,
+                    program.uniforms,
                 );
                 animations.idle = {
                     resource,
@@ -985,13 +987,14 @@ export async function bundleAnimations(
                           !authoredRegistration.some(hasRegistration)
                         ? board.frames.map(() => canvasRegistration)
                         : authoredRegistration;
-                const walkShader = action === "walk" ? walkShaders[creature] : undefined;
+                const walkShader =
+                    (action === "walk" ? walkShaders[creature] : undefined) ?? actionShader(creature, action);
                 let frameSources = board.frames;
                 if (shaderRenderer && walkShader) {
                     frameSources = board.frames.slice();
                     const pages = Map.groupBy(board.frames.keys(), (index) => board.frames[index].resource);
                     for (const [source, indices] of pages) {
-                        const resource = source.replace(/\.webp$/, "_native_walk.webp");
+                        const resource = source.replace(/\.webp$/, `_native_${action}.webp`);
                         const input = files.get(source)!;
                         const frame = board.frames[indices[0]];
                         const tile = Math.min(768, input.width / frame.columns, input.height / frame.rows);

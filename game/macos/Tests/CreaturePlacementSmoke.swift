@@ -140,6 +140,7 @@ private struct WebCreaturePlacement: Decodable {
 @MainActor
 func checkCreatureBoardPlacement(_ reference: URL, artwork: BattlefieldArtwork) throws {
     try checkCreatureShadowCompositing()
+    try checkBodyShaders()
     let roster = try JSONDecoder().decode([String: WebCreaturePlacement].self, from: Data(contentsOf: reference))
     let expected = Set(CreatureAnimation.boardCreatureNames)
     guard Set(roster.keys) == expected, !expected.isEmpty else {
@@ -382,5 +383,127 @@ private func checkCreatureShadowCompositing() throws {
     guard (115...143).contains(bytes[cast]), bytes[cast] == bytes[cast + 1], bytes[cast] == bytes[cast + 2],
           bytes[clear] > 248, (181...202).contains(bytes[contact]) else {
         throw EngineError(message: "The native shadow must darken the ground only where its silhouette or contact patch is painted")
+    }
+}
+
+/// Browser body filters: the Crusader's blade burns while it walks, is hit and attacks; the Goblin Knight's sword
+/// casts its ice glow at rest and in action; the Efreet's fire keeps moving in every state the browser burns it; the
+/// Monk's orb glows and breathes; the Hydra's crest burns and its tail waves; the Dryad and Scavenger take the
+/// browser's colour grades.
+@MainActor
+private func checkBodyShaders() throws {
+    let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
+    func pixels(_ image: CGImage, width: Int, height: Int) -> [UInt8] {
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        bytes.withUnsafeMutableBytes { buffer in
+            let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                    bytesPerRow: width * 4, space: rgb, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            context?.interpolationQuality = .high
+            context?.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        }
+        return bytes
+    }
+    /// Pixels matching `test` inside `region` of a `canvas`-pixel square, from the top left. Shaded cels render
+    /// smaller than painted ones, so both are counted at the canvas size.
+    func count(_ image: CGImage, canvas: CGFloat, region: CGRect, _ test: (Int, Int, Int, Int) -> Bool) -> Int {
+        let width = Int(canvas), height = Int(canvas)
+        let bytes = pixels(image, width: width, height: height)
+        var total = 0
+        for y in Int(region.minY / canvas * CGFloat(height))..<Int(region.maxY / canvas * CGFloat(height)) {
+            for x in Int(region.minX / canvas * CGFloat(width))..<Int(region.maxX / canvas * CGFloat(width)) {
+                let i = (y * width + x) * 4
+                if test(Int(bytes[i]), Int(bytes[i + 1]), Int(bytes[i + 2]), Int(bytes[i + 3])) { total += 1 }
+            }
+        }
+        return total
+    }
+    func difference(_ a: CGImage, _ b: CGImage) -> Double {
+        let lhs = pixels(a, width: 96, height: 96), rhs = pixels(b, width: 96, height: 96)
+        return zip(lhs, rhs).reduce(0.0) { $0 + abs(Double($1.0) - Double($1.1)) } / Double(lhs.count)
+    }
+    func cel(_ creature: String, _ action: CreatureAction, direction: String? = nil, frame: Int) throws -> CreatureAnimation.Frame {
+        guard let cel = CreatureAnimation.frame(creature, pose: CreaturePose(action: action, time: 0, verticalAttack: direction,
+                                                                             frameIndex: frame)),
+              cel.key != nil else {
+            throw EngineError(message: "\(creature) \(action.rawValue) cels must carry their clip key for the body shader")
+        }
+        return cel
+    }
+    func shaded(_ creature: String, _ cel: CreatureAnimation.Frame, at time: TimeInterval) throws -> CGImage {
+        guard let image = BattleBodyShaders.image(cel.image, creature: creature, key: cel.key!, frame: cel.index, time: time,
+                                                  idleTime: time) else {
+            throw EngineError(message: "\(creature) \(cel.key!) frame \(cel.index) must take the browser's body filter")
+        }
+        return image
+    }
+
+    // Set HOC_BODY_SHADER_DUMP to a directory to review each painted and shaded cel.
+    let dump = ProcessInfo.processInfo.environment["HOC_BODY_SHADER_DUMP"].map { URL(fileURLWithPath: $0) }
+    func save(_ image: CGImage, _ name: String) {
+        guard let dump, let target = CGImageDestinationCreateWithURL(dump.appendingPathComponent(name + ".png") as CFURL,
+                                                                      "public.png" as CFString, 1, nil) else { return }
+        CGImageDestinationAddImage(target, image, nil)
+        CGImageDestinationFinalize(target)
+    }
+
+    let fire: (Int, Int, Int, Int) -> Bool = { r, _, b, a in a > 96 && r > 200 && r - b > 120 }
+    let iceGlow: (Int, Int, Int, Int) -> Bool = { r, g, b, a in a > 64 && b > 170 && g > 120 && b - r > 70 }
+    let walk = try cel("Crusader", .walk, frame: 2)
+    let blade = CGRect(x: 500, y: 150, width: 210, height: 230)
+    let raw = count(walk.image, canvas: 768, region: blade, fire)
+    let burning = count(try shaded("Crusader", walk, at: 1), canvas: 768, region: blade, fire)
+    guard burning > raw + 400 else {
+        throw EngineError(message: "The Crusader's blade must burn while it walks (\(raw) → \(burning) flame pixels)")
+    }
+    let knight = try cel("Goblin Knight", .idle, frame: 0)
+    let sword = CGRect(x: 380, y: 440, width: 260, height: 300)
+    let plain = count(knight.image, canvas: 768, region: sword, iceGlow)
+    let lit = try shaded("Goblin Knight", knight, at: 2)
+    save(knight.image, "Goblin_Knight-glow-painted")
+    save(lit, "Goblin_Knight-glow-shaded")
+    let glowing = count(lit, canvas: 768, region: sword, iceGlow)
+    guard glowing > plain + 150 else {
+        throw EngineError(message: "The Goblin Knight's sword must glow with ice at rest (\(plain) → \(glowing) pixels)")
+    }
+    let cases: [(String, CreatureAction, String?, Int)] = [
+        ("Crusader", .walk, nil, 2), ("Crusader", .hit, nil, 2), ("Crusader", .meleeAttack, nil, 2),
+        ("Crusader", .meleeAttack, "up", 2),
+        ("Goblin Knight", .idle, nil, 0), ("Goblin Knight", .walk, nil, 3), ("Goblin Knight", .hit, nil, 3),
+        ("Goblin Knight", .meleeAttack, "down", 3),
+        ("Efreet", .idle, nil, 4), ("Efreet", .walk, nil, 5), ("Efreet", .hit, nil, 3), ("Efreet", .cast, nil, 3),
+        ("Efreet", .meleeAttack, nil, 3),
+        ("Monk", .idle, nil, 3), ("Monk", .walk, nil, 3), ("Monk", .hit, nil, 3), ("Monk", .meleeAttack, nil, 3),
+        ("Hydra", .idle, nil, 40), ("Hydra", .walk, nil, 3),
+    ]
+    for (creature, action, direction, frame) in cases {
+        let source = try cel(creature, action, direction: direction, frame: frame)
+        let early = try shaded(creature, source, at: 1), later = try shaded(creature, source, at: 3)
+        let name = "\(creature)-\(source.key!)-\(frame)".replacingOccurrences(of: " ", with: "_")
+        save(source.image, name + "-painted")
+        save(early, name + "-shaded")
+        // The Hydra's walk changes only where its flame burns over the painted crest.
+        guard difference(source.image, early) > (creature == "Hydra" && action == .walk ? 0.1 : 0.4) else {
+            throw EngineError(message: "\(creature) \(source.key!) must differ from the painted cel under its body filter")
+        }
+        guard difference(early, later) > 0.05 else {
+            throw EngineError(message: "\(creature) \(source.key!) must keep moving while its frame holds")
+        }
+        guard pixels(early, width: early.width, height: early.height)[3] == 0 else {
+            throw EngineError(message: "\(creature) \(source.key!) must leave the empty canvas transparent")
+        }
+    }
+    // Colour grades hold still; they only have to reach the cel.
+    for (creature, action, frame) in [("Dryad", CreatureAction.idle, 5), ("Scavenger", .idle, 2), ("Scavenger", .hit, 3)] {
+        let source = try cel(creature, action, frame: frame)
+        let graded = try shaded(creature, source, at: 1)
+        save(source.image, "\(creature)-\(source.key!)-\(frame)-painted")
+        save(graded, "\(creature)-\(source.key!)-\(frame)-shaded")
+        guard difference(source.image, graded) > 0.2, difference(graded, try shaded(creature, source, at: 3)) == 0 else {
+            throw EngineError(message: "\(creature) \(source.key!) must take the browser's still colour grade")
+        }
+    }
+    guard BattleBodyShaders.image(walk.image, creature: "Crusader", key: "death", frame: 0, time: 1) == nil,
+          BattleBodyShaders.image(walk.image, creature: "Pikeman", key: "walk", frame: 0, time: 1) == nil else {
+        throw EngineError(message: "Cels the browser draws as painted must keep their pixels")
     }
 }
