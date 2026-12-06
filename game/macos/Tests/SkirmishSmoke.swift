@@ -846,12 +846,13 @@ struct SkirmishSmoke {
             }
             try require(shot.projectile?.atlasCanvasScale == 512.0 / 496 && shot.projectile?.spin == -22.5 * 0.055,
                         "the rock lost its painted diameter or web roll")
-            let impact = try shot.projectile?.impact.unwrap("missing the stone-impact effect")
-            let first = impact?.image(at: 0, inBackground: false).flatMap(framePixels)
-            let later = impact?.image(at: 0.12, inBackground: false).flatMap(framePixels)
-            try require(first != nil && later != nil && first != later && playback.duration >= shot.impact + 0.25,
-                        "the stone impact lost its animation or was cut off early")
         }
+        // Like the browser, each rock shatters into the 3D stone fracture on its blast cell instead of a flat burst.
+        let blast = BattlefieldProjection.logicalCenter([center])
+        try require(shot.projectile?.impact == nil && volleys.allSatisfy { action in
+            guard let fracture = action.stoneFracture else { return false }
+            return fracture.start == action.impact && fracture.victim == nil && fracture.position == blast
+        }, "each Gargantuan rock must break apart on its blast cell at contact")
     }
 
     @MainActor
@@ -2474,6 +2475,13 @@ struct SkirmishSmoke {
                     playback.spawnOpacity(for: risen, elapsed: ghost) == 0.25, "the fallen Angel was not held as a ghost")
         try require(playback.pose(for: risen, elapsed: rise + 0.01, idleTime: rise, fallen: false).action == .idle &&
                     playback.spawnOpacity(for: risen, elapsed: rise + 0.01) == 1, "the Angel did not rise after the ghost")
+        // Light, sound and the raised count belong to the rise, over the stack the engine brought back.
+        let burst = try playback.resurrections.first.unwrap("the rise played no resurrection light")
+        try require(playback.resurrections.count == 1 && burst.stack.id == risen.id && abs(burst.start - rise) < 0.000_001 &&
+                    burst.raised == risen.amount && burst.raised > 0 &&
+                    burst.position == BattlefieldProjection.logicalCenter(risen.cells) &&
+                    abs(burst.ends - burst.start - 1.6) < 0.000_001,
+                    "the resurrection light must start with the rise over the risen Angel and count what came back")
     }
 
     @MainActor

@@ -992,6 +992,9 @@ final class SkirmishModel {
         for time in playback.lastFuseTimes {
             cues.append((time, .effect("last_fuse_explosion")))
         }
+        for rise in playback.resurrections {
+            cues.append((rise.start, .effect("resurrection")))
+        }
         animationTask?.cancel()
         sound.stopMovement()
         animationTask = nil

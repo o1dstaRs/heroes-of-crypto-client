@@ -226,6 +226,25 @@ struct BattleProjectile: Decodable {
         }
     }
 
+    /// Where a Cyclops or Gargantuan rock shatters: the struck creature's ground point, else the aimed floor point.
+    struct StoneFracture {
+        // The browser's fracture lasts 1,850 ms of effect time, played 1.6 times as fast.
+        static let duration: TimeInterval = 1.85 / 1.6
+
+        let victim: Stack?
+        let position: CGPoint
+        let facing: CGFloat
+        let start: TimeInterval
+
+        var ends: TimeInterval { start + Self.duration }
+
+        @MainActor
+        func ground(in field: BattlefieldProjection) -> CGPoint {
+            guard let victim else { return field.point(x: position.x, y: position.y) }
+            return CreatureAnimation.boardPresentation(victim, position: position, projection: field, facing: facing).ground
+        }
+    }
+
     struct Atlas: Decodable {
         let columns: Int
         let rows: Int

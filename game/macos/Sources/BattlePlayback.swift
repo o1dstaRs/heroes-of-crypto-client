@@ -110,6 +110,7 @@ struct BattlePlayback {
         let stone: BattleProjectile.StoneThrow?
         let spear: BattleProjectile.SpearStrike?
         let axe: BattleProjectile.AxeThrow?
+        let stoneFracture: BattleProjectile.StoneFracture?
 
         var completesAt: TimeInterval { max(actionEnd, impact) }
         var shotFlight: Range<TimeInterval>? {
@@ -212,6 +213,8 @@ struct BattlePlayback {
     let chainLightning: [BattleChainLightning]
     let chakramWounds: [BattleChakram.Wound]
     let piercingSpearImpacts: [BattleProjectile.SpearImpact]
+    let whirlpools: [BattleWhirlpoolCast]
+    let resurrections: [BattleResurrection]
     let reactions: [Int: [Reaction]]
     let fallen: [Stack]
     let idleResumes: [Int: Date]
@@ -298,6 +301,7 @@ struct BattlePlayback {
         var lightningCasts = [BattleChainLightning]()
         var bladeWounds = [BattleChakram.Wound]()
         var spearImpacts = [BattleProjectile.SpearImpact]()
+        var whirlpoolCasts = [BattleWhirlpoolCast]()
         var changes = [Int: [Reaction]]()
         var hitTimes = [Int: TimeInterval]()
         var fuseContacts = [Int: TimeInterval]()
@@ -657,8 +661,30 @@ struct BattlePlayback {
                 return BattleFireTraversal(actor: moment.actor, cells: cells, path: route.map { Self.center(at: $0, for: stack) },
                                            flying: stack?.flies == true, start: start, arrival: arrival, rapidCharge: rapidCharge)
             }
+            // The browser opens the pool under the target as the caster's spell pose begins, live and in replay.
+            if moment.kind == .spell, moment.spell == "Whirlpool" {
+                let victim = moment.target.flatMap { before[$0] }
+                if let victim, let center = positions[victim.id] {
+                    whirlpoolCasts.append(.init(center: center, width: CGFloat(victim.footprint.width),
+                                                height: CGFloat(victim.footprint.height), start: moveEnd))
+                } else if let cell = moment.aim {
+                    whirlpoolCasts.append(.init(center: CGPoint(x: CGFloat(cell.x) + 0.5, y: CGFloat(cell.y) + 0.5),
+                                                width: 1, height: 1, start: moveEnd))
+                }
+            }
             let skewerContact = Self.skewerContact(for: moment, actor: before[moment.actor],
                                                    attackPosition: attackPosition, before: before, after: after)
+            // Every Cyclops and Gargantuan rock breaks apart at its contact: an area throw on its blast cell, as the
+            // browser's visualImpact, and an aimed shot at the struck creature's feet.
+            let stoneFracture: BattleProjectile.StoneFracture? = {
+                guard launchesProjectile, release != nil, let stack, stack.name == "Cyclops" || stack.name == "Gargantuan"
+                else { return nil }
+                if moment.splash == nil, let id = moment.target, let victim = before[id], let position = positions[id] {
+                    return .init(victim: victim, position: position,
+                                 facing: movementStates[id]?.facing ?? Self.homeFacing(for: victim), start: impact)
+                }
+                return destination.map { .init(victim: nil, position: $0, facing: 1, start: impact) }
+            }()
             let action = Action(moment: moment, counterattack: counterattack, start: start, arrival: arrival,
                           landingEnd: landingEnd, moveEnd: moveEnd,
                           actionEnd: actionEnd, projectile: projectile, release: release, impact: impact,
@@ -667,7 +693,7 @@ struct BattlePlayback {
                           movementStart: movementStart, startPosition: positions[moment.actor],
                           attackPosition: attackPosition, target: destination, skewerContact: skewerContact,
                           damageCast: damageCast, fireTraversal: fireTraversal, castling: castling, chakram: chakram,
-                          stone: stone, spear: spear, axe: axe)
+                          stone: stone, spear: spear, axe: axe, stoneFracture: stoneFracture)
             if let stack, castling != nil || routeDistance > 0 || (pose != nil && movementStates[stack.id] != nil) {
                 // The board keeps the last heading through idle and starts the next move from that pose.
                 movementStates[stack.id] = MovementState(facing: Self.facing(for: stack, action: action, elapsed: action.completesAt),
@@ -1152,6 +1178,7 @@ struct BattlePlayback {
         // A revived stack survives the snapshots, which show at most a hit. Play the web's sequence instead: the death
         // clip at the killing contact, its last cel as a ghost, then the risen stack.
         var ghosts = [Int: Range<TimeInterval>]()
+        var rises = [BattleResurrection]()
         for stack in revived {
             guard let death = CreatureAnimation.timing(for: stack.name, action: .death, direction: nil)?.duration else { continue }
             var reactions = changes[stack.id] ?? []
@@ -1163,15 +1190,20 @@ struct BattlePlayback {
             reactions.append(Reaction(start: contact, duration: rise - contact, action: .death, playback: death))
             changes[stack.id] = reactions
             ghosts[stack.id] = (contact + death)..<rise
+            let risen = after[stack.id] ?? stack
+            rises.append(.init(stack: risen, position: BattlefieldProjection.logicalCenter(risen.cells), start: rise,
+                               raised: risen.amount))
             cursor = max(cursor, rise)
         }
         resurrectionGhosts = ghosts
+        resurrections = rises
         actions = phases
         swordImpacts = swordContacts.sorted { $0.start < $1.start }
         fireShieldImpacts = shieldBurns
         chainLightning = lightningCasts
         chakramWounds = bladeWounds
         piercingSpearImpacts = spearImpacts
+        whirlpools = whirlpoolCasts
         reactions = changes.mapValues { $0.sorted { $0.start < $1.start } }
         contacts = hitTimes
         statusContacts = statusTimes
@@ -1404,6 +1436,12 @@ struct BattlePlayback {
               cast.actor.id == previousActive, cast.spell.rawValue == preparedSpell,
               let end = action.moment.projectileEnd, let release = cast.release, elapsed < release else { return nil }
         return (cast.actor, end.point)
+    }
+
+    /// Whirlpool's one-lap lock keeps its pool under the creature for as long as the presented status lasts.
+    func showsWhirlpool(_ stack: Stack, elapsed: TimeInterval, reducedMotion: Bool) -> Bool {
+        statusStack(for: stack, elapsed: elapsed, reducedMotion: reducedMotion).statuses
+            .contains { $0.kind != .buff && $0.name == "Whirlpool" }
     }
 
     func showsWaterShield(_ stack: Stack, elapsed: TimeInterval, reducedMotion: Bool, fallen: Bool) -> Bool {

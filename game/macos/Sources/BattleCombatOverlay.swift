@@ -30,6 +30,7 @@ struct BattleCombatOverlay {
     private static let resultStyle = BattleFloatingResult.style
     private static let damageFont = BattleGlyphFont(size: resultStyle.damage.fontSize, shadowDistance: resultStyle.damage.shadow.distance)
     private static let killFont = BattleGlyphFont(size: resultStyle.kills.fontSize)
+    private static let raisedFont = BattleGlyphFont(size: 26, shadowDistance: 2)
 
     private var resultScale: CGSize {
         let x = projection.worldPointScale
@@ -89,6 +90,11 @@ struct BattleCombatOverlay {
             drawHealth(delta, casualties: casualties, tone: cue.damageTone, in: context)
         }
         for (cue, clip) in petrifications { drawPetrification(cue, clip: clip, at: now, in: canvas) }
+        if !reduceMotion {
+            for rise in playback.resurrections where rise.raised > 0 {
+                drawRaised(rise, age: now.timeIntervalSince(playback.started.addingTimeInterval(rise.start)), in: canvas)
+            }
+        }
         for draw in statusDraws { draw(canvas) }
     }
 
@@ -167,6 +173,41 @@ struct BattleCombatOverlay {
         var context = canvas
         context.opacity *= pose.opacity
         context.draw(Image(decorative: image, scale: 1).interpolation(.high), in: rect)
+    }
+
+    /// The web's free floating label: it pops from 0.55 with a slight overshoot, rises 72 world pixels and fades.
+    private func drawRaised(_ rise: BattleResurrection, age: TimeInterval, in canvas: GraphicsContext) {
+        let style = Self.resultStyle
+        let life = style.duration
+        guard age >= 0, age < life else { return }
+        let t = age / life
+        let ease = 1 - pow(1 - t, 3)
+        let pop = life * 0.2
+        var scale = 1.0
+        if age < pop {
+            let x = age / pop - 1, overshoot = 1.70158
+            scale = 0.55 + 0.45 * (1 + (overshoot + 1) * x * x * x + overshoot * x * x)
+        }
+        let opacity = age < life * style.fadeIn ? age / (life * style.fadeIn) :
+            t > style.fadeOutFrom ? 1 - (t - style.fadeOutFrom) / (1 - style.fadeOutFrom) : 1
+        let ground = projection.point(x: rise.position.x, y: rise.position.y)
+        let world = resultScale
+        var context = canvas
+        context.opacity *= max(0, min(1, opacity))
+        context.translateBy(x: ground.x, y: ground.y - projection.screenCellHeight * 1.4 - (20 + 72 * ease) * world.height)
+        context.scaleBy(x: world.width * scale, y: world.height * scale)
+        let shadow = style.damage.shadow
+        var caption = context
+        caption.translateBy(x: 0, y: -34)
+        caption.addFilter(.shadow(color: .black, radius: 2, x: cos(.pi / 6) * 2, y: sin(.pi / 6) * 2))
+        Self.raisedFont.draw("RAISED", strokeWidth: 5, fill: BattlePalette.color(0xfff3c4),
+                             outline: BattlePalette.color(0x7a5b12), in: caption)
+        var count = context
+        count.translateBy(x: 0, y: 16)
+        count.addFilter(.shadow(color: .black, radius: shadow.blur / 2,
+                                x: cos(shadow.angle) * shadow.distance, y: sin(shadow.angle) * shadow.distance))
+        Self.damageFont.draw("+\(rise.raised)", strokeWidth: style.damage.strokeWidth, fill: BattlePalette.color(0xffd76a),
+                             outline: BattlePalette.color(0x5c4600), in: count)
     }
 
     private func drawHealth(_ delta: Double, casualties: Int, tone: BattleCombatCue.DamageTone?, in context: GraphicsContext) {

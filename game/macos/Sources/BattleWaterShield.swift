@@ -175,3 +175,76 @@ enum BattleWaterShield {
         }
     }
 }
+
+/// The web's held Whirlpool: while the one-lap lock lasts, a coiling pool turns beneath the creature.
+enum BattleWhirlpoolPool {
+    /// The cast's waterline, shared with the painted vortex: at most five percent, from three slow waves.
+    static func edgeScale(angle: Double, milliseconds: Double, radius: Double) -> Double {
+        let t = milliseconds / 1000
+        let waves = 0.025 * sin(angle * 3 + t * 1.7) + 0.015 * sin(angle * 5 - t * 2.1 + 0.8) +
+            0.01 * sin(angle * 7 + t * 1.1 + 2.3)
+        return 1 + waves * min(1, radius * radius)
+    }
+
+    private static func hex(_ value: UInt32) -> Color {
+        Color(.sRGB, red: Double((value >> 16) & 255) / 255, green: Double((value >> 8) & 255) / 255,
+              blue: Double(value & 255) / 255, opacity: 1)
+    }
+
+    /// Draws in the browser's world units: y up, with the camera's separate column and row scales.
+    @MainActor
+    static func draw(_ stack: Stack, position: CGPoint, projection: BattlefieldProjection, time: TimeInterval,
+                     in canvas: GraphicsContext) {
+        let center = projection.point(x: position.x, y: position.y)
+        let pixel = projection.worldPointScale
+        guard pixel > 0 else { return }
+        let cell = projection.screenCellWidth / pixel
+        func extent(_ side: Int32) -> CGFloat { cell * (0.66 + 0.46 * CGFloat(side - 1)) }
+        let rx = extent(stack.footprint.width), ry = extent(stack.footprint.height)
+        let squash: CGFloat = 0.42
+        var context = canvas
+        context.translateBy(x: center.x, y: center.y)
+        context.scaleBy(x: pixel, y: -projection.screenCellHeight / cell)
+        let pulse = 0.5 + 0.5 * sin(time * 4.2)
+
+        var rim = Path()
+        for index in 0..<64 {
+            let angle = CGFloat(index) / 64 * 2 * .pi
+            let edge = CGFloat(edgeScale(angle: Double(angle), milliseconds: time * 1000, radius: 1))
+            let point = CGPoint(x: cos(angle) * rx * edge, y: sin(angle) * ry * squash * edge)
+            if index == 0 { rim.move(to: point) } else { rim.addLine(to: point) }
+        }
+        rim.closeSubpath()
+        context.fill(rim, with: .color(hex(0x063b5c).opacity(0.28 + pulse * 0.06)))
+        let eye = CGRect(x: -rx * 0.32, y: -ry * squash * 0.34, width: rx * 0.64, height: ry * squash * 0.68)
+        context.fill(Path(ellipseIn: eye), with: .color(hex(0x021b35).opacity(0.72)))
+        context.stroke(rim, with: .color(hex(0x42d7ff).opacity(0.46)), lineWidth: max(1.5, cell * 0.025))
+
+        // Four currents coil from the rim into the eye; turning the construction sells the pull.
+        for arm in 0..<4 {
+            var current = Path()
+            for point in 0..<18 {
+                let progress = CGFloat(point) / 17
+                let coil = 0.94 - progress * 0.7
+                let angle = CGFloat(-time * 3.25) + CGFloat(arm) / 4 * 2 * .pi + progress * .pi * 1.7
+                let location = CGPoint(x: cos(angle) * rx * coil, y: sin(angle) * ry * coil * squash)
+                if point == 0 { current.move(to: location) } else { current.addLine(to: location) }
+            }
+            let even = arm.isMultiple(of: 2)
+            context.stroke(current, with: .color(hex(even ? 0x8cecff : 0x28bde9).opacity(0.58)),
+                           style: StrokeStyle(lineWidth: max(1.5, cell * (even ? 0.035 : 0.026)), lineCap: .butt,
+                                              lineJoin: .miter))
+        }
+
+        // Foam and droplets race around the rim at different radii.
+        for index in 0..<12 {
+            let angle = CGFloat(-time * (3.6 + Double(index % 3) * 0.25)) + CGFloat(index) / 12 * 2 * .pi
+            let orbit = 0.72 + CGFloat(index % 4) * 0.07
+            let size = cell * (0.018 + CGFloat(index % 3) * 0.008)
+            let drop = CGRect(x: cos(angle) * rx * orbit - size, y: sin(angle) * ry * orbit * squash - size,
+                              width: size * 2, height: size * 2)
+            context.fill(Path(ellipseIn: drop), with: .color(hex(index % 3 == 0 ? 0xd9f8ff : 0x64dcff)
+                    .opacity(0.62 + Double(index % 2) * 0.2)))
+        }
+    }
+}

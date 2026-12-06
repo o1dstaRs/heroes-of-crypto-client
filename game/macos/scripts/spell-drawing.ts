@@ -1,3 +1,5 @@
+import { meshUniformNames } from "./glsl-declarations";
+
 // The native build records the spell modules' Pixi draw calls for SwiftUI Canvas.
 // These classes cover the display operations used by those modules and have no browser or GPU dependencies.
 type Transform = [number, number, number, number, number, number];
@@ -41,6 +43,12 @@ export class Container {
     destroyed = false;
     blendMode = "normal";
     filters: (BlurFilter | Filter)[] | null = null;
+    private destroyedListeners: (() => void)[] = [];
+
+    once(event: "destroyed", listener: () => void): this {
+        if (event === "destroyed") this.destroyedListeners.push(listener);
+        return this;
+    }
 
     addChild(...nodes: Container[]): void {
         for (const node of nodes) {
@@ -60,7 +68,9 @@ export class Container {
     destroy(options?: { children?: boolean }): void {
         this.detach();
         if (options?.children) for (const child of this.children.slice()) child.destroy(options);
+        if (this.destroyed) return;
         this.destroyed = true;
+        for (const listener of this.destroyedListeners.splice(0)) listener();
     }
 
     transform(): Transform {
@@ -265,9 +275,195 @@ export class Filter {
     destroy(): void {}
 }
 export class Matrix {}
-export const GlProgram = { from: () => null };
 
-// Each command has a shared transform and paint followed by a sprite, path, circle, or ellipse. Layer
+// Mesh programs are identified by their fragment source; the bundler emits the matching Metal functions.
+type MeshProgram = { id: number; uniforms: string[] };
+const meshPrograms = new Map<string, MeshProgram>();
+
+/** The damage-spell runtime registers its shaded meshes; the other native bundles draw none. */
+export function registerMeshPrograms(programs: readonly { id: number; fragment: string }[]): void {
+    for (const { id, fragment } of programs) meshPrograms.set(fragment, { id, uniforms: meshUniformNames(fragment) });
+}
+export const GlProgram = {
+    from: ({ fragment }: { vertex?: string; fragment?: string } = {}): MeshProgram | null =>
+        meshPrograms.get(fragment ?? "") ?? null,
+};
+
+class AttributeBuffer {
+    constructor(readonly data: Float32Array) {}
+    update(): void {}
+}
+
+export class Geometry {
+    readonly attributes: Record<string, { buffer: AttributeBuffer }>;
+    readonly indices?: ArrayLike<number>;
+
+    constructor({
+        attributes,
+        indexBuffer,
+    }: {
+        attributes: Record<string, { buffer: Float32Array; format?: string }>;
+        indexBuffer?: ArrayLike<number>;
+    }) {
+        this.attributes = Object.fromEntries(
+            Object.entries(attributes).map(([name, { buffer }]) => [name, { buffer: new AttributeBuffer(buffer) }]),
+        );
+        this.indices = indexBuffer;
+    }
+
+    destroy(): void {}
+}
+
+export class MeshGeometry extends Geometry {
+    constructor({
+        positions,
+        uvs,
+        indices,
+    }: {
+        positions: Float32Array;
+        uvs: Float32Array;
+        indices?: ArrayLike<number>;
+    }) {
+        // Pixi's default quad winding for a four-vertex mesh.
+        super({
+            attributes: { aPosition: { buffer: positions }, aUV: { buffer: uvs } },
+            indexBuffer: indices ?? [0, 1, 2, 0, 2, 3],
+        });
+    }
+}
+
+export class Shader {
+    readonly program: MeshProgram | null;
+    readonly resources: Record<string, { uniforms: Record<string, number> }>;
+
+    constructor({
+        glProgram,
+        resources,
+    }: {
+        glProgram: MeshProgram | null;
+        resources: Record<string, Record<string, { value: number; type?: string }>>;
+    }) {
+        this.program = glProgram;
+        this.resources = Object.fromEntries(
+            Object.entries(resources).map(([group, entries]) => [
+                group,
+                { uniforms: Object.fromEntries(Object.entries(entries).map(([name, { value }]) => [name, value])) },
+            ]),
+        );
+    }
+
+    uniform(name: string): number {
+        for (const group of Object.values(this.resources))
+            if (name in group.uniforms) return Number(group.uniforms[name]);
+        return 0;
+    }
+
+    destroy(): void {}
+}
+
+export class Mesh extends Container {
+    tint = 0xffffff;
+    readonly geometry: Geometry;
+    readonly shader: Shader;
+
+    constructor({ geometry, shader }: { geometry: Geometry; shader: Shader }) {
+        super();
+        this.geometry = geometry;
+        this.shader = shader;
+    }
+}
+
+// A textured grid, as Pixi's MeshPlane: positions may be rewritten each frame, UVs span the texture frame.
+export class MeshPlane extends Container {
+    tint = 0xffffff;
+    autoResize = true;
+    texture: Texture;
+    readonly geometry: Geometry & { getAttribute(name: string): { buffer: AttributeBuffer } };
+
+    constructor({ texture, verticesX, verticesY }: { texture: Texture; verticesX: number; verticesY: number }) {
+        super();
+        this.texture = texture;
+        const count = verticesX * verticesY;
+        const positions = new Float32Array(count * 2),
+            uvs = new Float32Array(count * 2);
+        for (let i = 0; i < count; i++) {
+            const u = (i % verticesX) / (verticesX - 1),
+                v = Math.floor(i / verticesX) / (verticesY - 1);
+            positions.set([u * texture.frame.width, v * texture.frame.height], i * 2);
+            uvs.set([u, v], i * 2);
+        }
+        const indices: number[] = [];
+        for (let y = 0; y < verticesY - 1; y++)
+            for (let x = 0; x < verticesX - 1; x++) {
+                const a = y * verticesX + x,
+                    b = a + 1,
+                    c = a + verticesX,
+                    d = c + 1;
+                indices.push(a, b, c, b, d, c);
+            }
+        const geometry = new Geometry({
+            attributes: { aPosition: { buffer: positions }, aUV: { buffer: uvs } },
+            indexBuffer: indices,
+        });
+        this.geometry = Object.assign(geometry, {
+            getAttribute: (name: string) => geometry.attributes[name],
+        });
+    }
+}
+
+// The plane's triangles with their texture coordinates, for the native textured-mesh pass.
+function recordPlane(plane: MeshPlane, list: number[]): void {
+    const positions = plane.geometry.attributes.aPosition.buffer.data;
+    const uvs = plane.geometry.attributes.aUV.buffer.data;
+    const indices = plane.geometry.indices ?? [];
+    list.push(plane.texture.source.id, plane.texture.index, indices.length);
+    for (let i = 0; i < indices.length; i++) {
+        const vertex = indices[i];
+        list.push(positions[vertex * 2], positions[vertex * 2 + 1], uvs[vertex * 2], uvs[vertex * 2 + 1]);
+    }
+}
+
+// Interleaves the attributes of every drawn triangle, in declaration order, and skips collapsed triangles.
+function recordMesh(mesh: Mesh, list: number[]): boolean {
+    const program = mesh.shader.program;
+    const attributes = Object.values(mesh.geometry.attributes).map(({ buffer }) => buffer.data);
+    if (!program || !attributes.length) return false;
+    const count = attributes[0].length / 2;
+    const sizes = attributes.map((data) => data.length / count);
+    if (!Number.isInteger(count) || sizes.some((size) => !Number.isInteger(size))) return false;
+    const indices = mesh.geometry.indices ?? Array.from({ length: count }, (_, i) => i);
+    const stride = sizes.reduce((sum, size) => sum + size, 0);
+    list.push(program.id, program.uniforms.length);
+    for (const name of program.uniforms) list.push(mesh.shader.uniform(name));
+    list.push(stride);
+    const countAt = list.length;
+    list.push(0);
+    const positions = attributes[0];
+    let emitted = 0;
+    for (let i = 0; i + 2 < indices.length; i += 3) {
+        const a = indices[i] * 2,
+            b = indices[i + 1] * 2,
+            c = indices[i + 2] * 2;
+        const collapsed =
+            positions[a] === positions[b] &&
+            positions[a] === positions[c] &&
+            positions[a + 1] === positions[b + 1] &&
+            positions[a + 1] === positions[c + 1];
+        if (collapsed) continue;
+        for (let k = 0; k < 3; k++) {
+            const vertex = indices[i + k];
+            attributes.forEach((data, attribute) => {
+                const size = sizes[attribute];
+                for (let j = 0; j < size; j++) list.push(data[vertex * size + j]);
+            });
+        }
+        emitted += 3;
+    }
+    list[countAt] = emitted;
+    return true;
+}
+
+// Each command has a shared transform and paint followed by a sprite, path, circle, ellipse, or shaded mesh. Layer
 // packets retain Pixi depth so the native wall flames can interleave with creature sprites.
 export function recordLayer(layer: Container, world: Transform = [1, 0, 0, -1, 0, 0]): Float32Array {
     const list: number[] = [];
@@ -292,6 +488,14 @@ export function recordLayer(layer: Container, world: Transform = [1, 0, 0, -1, 0
                 node.width,
                 node.height,
             );
+        } else if (node instanceof MeshPlane) {
+            list.push(5, alpha, add, node.tint, blur, ...matrix);
+            recordPlane(node, list);
+        } else if (node instanceof Mesh) {
+            const header = [4, alpha, add, node.tint, blur, ...matrix];
+            const start = list.length;
+            list.push(...header);
+            if (!recordMesh(node, list)) list.length = start;
         } else if (node instanceof Graphics) {
             for (const { shape, paint } of node.context.shapes) {
                 const header = [alpha * (paint.alpha ?? 1), add, paint.color ?? 0xffffff, blur];

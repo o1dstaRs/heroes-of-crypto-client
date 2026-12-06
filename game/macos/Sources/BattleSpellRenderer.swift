@@ -75,6 +75,9 @@ final class BattleSpellRenderer {
             case lightning(BattleChainLightning)
             case wound(BattleChakram.Wound)
             case piercingSpear(BattleProjectile.SpearImpact)
+            case stone(BattleProjectile.StoneFracture)
+            case whirlpool(BattleWhirlpoolCast)
+            case resurrection(BattleResurrection)
         }
 
         let effect: Effect
@@ -90,6 +93,9 @@ final class BattleSpellRenderer {
             case let .lightning(chain): playbackStart.addingTimeInterval(chain.start)
             case let .wound(hit): playbackStart.addingTimeInterval(hit.start)
             case let .piercingSpear(hit): playbackStart.addingTimeInterval(hit.start)
+            case let .stone(fracture): playbackStart.addingTimeInterval(fracture.start)
+            case let .whirlpool(pool): playbackStart.addingTimeInterval(pool.start)
+            case let .resurrection(rise): playbackStart.addingTimeInterval(rise.start)
             }
         }
 
@@ -102,6 +108,9 @@ final class BattleSpellRenderer {
             case let .lightning(chain): playbackStart.addingTimeInterval(chain.ends)
             case let .wound(hit): playbackStart.addingTimeInterval(hit.ends)
             case let .piercingSpear(hit): playbackStart.addingTimeInterval(hit.ends)
+            case let .stone(fracture): playbackStart.addingTimeInterval(fracture.ends)
+            case let .whirlpool(pool): playbackStart.addingTimeInterval(pool.ends)
+            case let .resurrection(rise): playbackStart.addingTimeInterval(rise.ends)
             }
         }
     }
@@ -227,12 +236,17 @@ final class BattleSpellRenderer {
             scheduled += playback.chainLightning.map { Scheduled(effect: .lightning($0), playbackStart: playback.started) }
             scheduled += playback.chakramWounds.map { Scheduled(effect: .wound($0), playbackStart: playback.started) }
             scheduled += playback.piercingSpearImpacts.map { Scheduled(effect: .piercingSpear($0), playbackStart: playback.started) }
+            scheduled += playback.whirlpools.map { Scheduled(effect: .whirlpool($0), playbackStart: playback.started) }
+            scheduled += playback.resurrections.map { Scheduled(effect: .resurrection($0), playbackStart: playback.started) }
             for action in playback.actions {
                 if let cast = action.damageCast, cast.spell != .fireWall {
                     scheduled.append(Scheduled(effect: .cast(cast), playbackStart: playback.started))
                 }
                 if let move = action.fireTraversal {
                     scheduled.append(Scheduled(effect: .crossing(move), playbackStart: playback.started))
+                }
+                if let fracture = action.stoneFracture {
+                    scheduled.append(Scheduled(effect: .stone(fracture), playbackStart: playback.started))
                 }
             }
         }
@@ -393,6 +407,38 @@ final class BattleSpellRenderer {
             return ["kind": "Chakram Wound", "start": start, "size": projection.screenCellWidth / scale,
                     "from": coords(origin), "to": coords(target), "scale": ["x": scale, "y": max(0.001, scale * stretch)]]
         }
+        if case let .stone(fracture) = event.effect {
+            return ["kind": "Stone Fracture", "start": start, "size": size, "to": coords(fracture.ground(in: projection))]
+        }
+        if case let .resurrection(rise) = event.effect {
+            // ResurrectionVfx's floor disk: 1.25 cells around the stack (1.4× for a large body), clipped to the board.
+            let center = rise.position, radius = 1.25 * (rise.large ? 1.4 : 1)
+            let left = max(center.x - radius, 0), right = min(center.x + radius, 16)
+            let bottom = max(center.y - radius, 0), top = min(center.y + radius, 16)
+            var positions = [CGFloat](), uvs = [CGFloat]()
+            let steps = 24
+            if right > left && top > bottom {
+                for row in 0...steps {
+                    for column in 0...steps {
+                        let x = left + (right - left) * CGFloat(column) / CGFloat(steps)
+                        let y = top - (top - bottom) * CGFloat(row) / CGFloat(steps)
+                        let point = projection.point(x: x, y: y)
+                        positions += [point.x, -point.y]
+                        uvs += [0.5 + (x - center.x) / radius * 0.5, 0.5 - (y - center.y) / radius * 0.5]
+                    }
+                }
+            }
+            return ["kind": "Resurrection", "start": start, "size": size, "large": rise.large,
+                    "to": coords(projection.point(x: center.x, y: center.y)),
+                    "cellWidth": projection.screenCellWidth, "cellHeight": projection.screenCellHeight,
+                    "sigil": ["positions": positions, "uvs": uvs, "columns": positions.isEmpty ? 0 : steps + 1]]
+        }
+        if case let .whirlpool(pool) = event.effect {
+            let bounds = projection.quad(centerX: pool.center.x, centerY: pool.center.y, width: pool.width, height: pool.height).bounds
+            return ["kind": "Whirlpool", "start": start, "size": size,
+                    "ground": ["center": coords(CGPoint(x: bounds.midX, y: bounds.midY)), "width": bounds.width,
+                               "height": bounds.height]]
+        }
         if case let .piercingSpear(hit) = event.effect {
             let path = hit.strike.path(in: projection, direction: hit.direction)
             return ["kind": "Piercing Spear Impact", "start": start, "size": size, "from": coords(path.from), "to": coords(path.to)]
@@ -496,11 +542,13 @@ final class BattleSpellRenderer {
             let type = Int(list[offset])
             let value = { (index: Int) in CGFloat(list[offset + index]) }
             let color = UInt32(list[offset + 3])
-            var context = canvas
-            context.opacity *= Double(list[offset + 1])
-            if list[offset + 2] == 1 { context.blendMode = .plusLighter }
-            if list[offset + 4] > 0 { context.addFilter(.blur(radius: value(4))) }
-            context.concatenate(CGAffineTransform(a: value(5), b: value(6), c: value(7), d: value(8), tx: value(9), ty: value(10)))
+            var styled = canvas
+            styled.opacity *= Double(list[offset + 1])
+            if list[offset + 2] == 1 { styled.blendMode = .plusLighter }
+            if list[offset + 4] > 0 { styled.addFilter(.blur(radius: value(4))) }
+            let transform = CGAffineTransform(a: value(5), b: value(6), c: value(7), d: value(8), tx: value(9), ty: value(10))
+            var context = styled
+            context.concatenate(transform)
 
             switch type {
             case 0:
@@ -542,6 +590,31 @@ final class BattleSpellRenderer {
                 if width > 0 { context.stroke(path, with: paint, lineWidth: width) }
                 else { context.fill(path, with: paint) }
                 offset += 16
+            case 4:
+                // A shaded mesh: program, uniforms, then interleaved triangle vertices.
+                guard offset + 12 < list.count else { return }
+                let program = Int(list[offset + 11]), uniformCount = Int(list[offset + 12])
+                let layout = offset + 13 + uniformCount
+                guard uniformCount >= 0, layout + 1 < list.count else { return }
+                let stride = Int(list[layout]), count = Int(list[layout + 1])
+                let end = layout + 2 + stride * count
+                guard stride > 0, count >= 0, end <= list.count else { return }
+                BattleEffectMeshes.draw(program: program, tint: color, uniforms: list[(offset + 13)..<layout], stride: stride,
+                                        vertices: list[(layout + 2)..<end], transform: transform, in: styled)
+                offset = end
+            case 5:
+                // A textured plane: atlas, frame, then x, y, u, v for each triangle vertex.
+                guard offset + 13 < list.count else { return }
+                let key = Int(list[offset + 11]), frame = Int(list[offset + 12]), count = Int(list[offset + 13])
+                let end = offset + 14 + count * 4
+                guard count >= 0, end <= list.count else { return }
+                if let atlas = atlases[key],
+                   let image = BattlefieldAtlas.frame(atlas.resource, columns: atlas.cols, rows: atlas.rows, index: frame,
+                                                      inBackground: true, combat: true) {
+                    BattleEffectMeshes.drawTextured(image, key: "\(atlas.resource)#\(frame)", tint: color,
+                                                    vertices: list[(offset + 14)..<end], transform: transform, in: styled)
+                }
+                offset = end
             default: return
             }
         }

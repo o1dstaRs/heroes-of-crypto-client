@@ -154,8 +154,11 @@ struct BattlefieldSprites<Ground: View>: View {
         let brutalityExpiry = playback.zenaDeaths.map(\.endsAt).max() ?? .distantPast
         let woundExpiry = playback.chakramWounds.map(\.ends).max().map { playback.started.addingTimeInterval($0) }
         let spearExpiry = playback.piercingSpearImpacts.map(\.ends).max().map { playback.started.addingTimeInterval($0) }
+        let floorExpiry = (playback.actions.compactMap { $0.stoneFracture?.ends } + playback.whirlpools.map(\.ends) +
+                           playback.resurrections.map(\.ends)).max()
+            .map { playback.started.addingTimeInterval($0) }
         let effectExpiry = max(detachedExpiry, lightningExpiry ?? .distantPast, brutalityExpiry,
-                               woundExpiry ?? .distantPast, spearExpiry ?? .distantPast)
+                               woundExpiry ?? .distantPast, spearExpiry ?? .distantPast, floorExpiry ?? .distantPast)
         let hasDetachedEffects = !reduceMotion && effectExpiry > Date()
         let idleShield = !reduceMotion && battle.stacks.contains { $0.name == "Mermaid" && $0.hasWaterShield }
         let activelyControlled = battle.playerTurn && !idleShield
@@ -203,7 +206,7 @@ struct BattlefieldSprites<Ground: View>: View {
                         }
                     }
                 }
-                if !playback.combatCues.isEmpty {
+                if !playback.combatCues.isEmpty || !playback.resurrections.isEmpty {
                     Canvas { context, size in
                         BattleCombatOverlay(playback: playback, projection: projection, battle: battle,
                                             reduceMotion: reduceMotion, locale: locale, layout: combatOverlayLayout,
@@ -370,6 +373,9 @@ struct BattlefieldSprites<Ground: View>: View {
             let shielded = playback.showsWaterShield(stack, elapsed: elapsed, reducedMotion: reduceMotion, fallen: fallen)
             if shielded && stack.name != "Mermaid" {
                 BattleWaterShield.ring(stack, position: origin, projection: projection, time: idle, in: context)
+            }
+            if !fallen && playback.showsWhirlpool(stack, elapsed: elapsed, reducedMotion: reduceMotion) {
+                BattleWhirlpoolPool.draw(stack, position: origin, projection: projection, time: idle, in: context)
             }
             let status = playback.flagStatus(for: stack, elapsed: elapsed, now: now, reducedMotion: reduceMotion)
             let frozen = playback.isFrozen(stack, elapsed: elapsed, reducedMotion: reduceMotion)

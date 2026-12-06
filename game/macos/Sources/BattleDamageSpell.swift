@@ -143,6 +143,29 @@ struct BattleDamageCast {
     }
 }
 
+/// The web's resurrection burst: light, sound and the raised count arrive with the rise, after the death pose.
+struct BattleResurrection {
+    static let duration: TimeInterval = 1.6
+
+    let stack: Stack
+    let position: CGPoint
+    let start: TimeInterval
+    let raised: Int
+    var large: Bool { stack.footprint != .single }
+    var ends: TimeInterval { start + Self.duration }
+}
+
+/// The web's Whirlpool cast: painted water drains into the target's footprint for 2.6 s of real time.
+struct BattleWhirlpoolCast {
+    static let duration: TimeInterval = 2.6
+
+    let center: CGPoint
+    let width: CGFloat
+    let height: CGFloat
+    let start: TimeInterval
+    var ends: TimeInterval { start + Self.duration }
+}
+
 struct BattleFireTraversal {
     let actor: Int
     let cells: [Cell]

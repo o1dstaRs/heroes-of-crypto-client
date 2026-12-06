@@ -42,6 +42,41 @@ extension SkirmishSmoke {
         let afterRing = try ring.view()
         try require(afterRing.moments.first?.hurt == [neighbor.id], "Ring of Fire damaged someone outside its preview")
 
+        // Whirlpool opens its painted vortex under the whole chained creature as the cast pose begins, and the
+        // held pool follows the presented status rather than the cast. Teams alternate and the Wolf's next, skipped
+        // turn consumes the lock, so the faster Wolf opens the lap and a distant Arbalester waits after the cast.
+        // No Squire stands by: its Arcane Ward could resist the lock.
+        let poolCaster = try required(setup.creatures.first { $0.name == "Magic Dragon" }, "missing the Whirlpool caster")
+        let laggard = try required(setup.creatures.first { $0.name == "Arbalester" }, "missing the waiting opponent")
+        let whirlpool = try setup.makeBattle(map: .normal, stacks: [
+            SandboxStack(creature: poolCaster.id, team: .player, amount: poolCaster.amount, x: 3, y: 8),
+            SandboxStack(creature: wolf.id, team: .opponent, amount: wolf.amount, x: side.x, y: side.y),
+            SandboxStack(creature: laggard.id, team: .opponent, amount: laggard.amount, x: 14, y: 2),
+        ], automated: [], resources: resources)
+        try require(whirlpool.ready(), "could not start the Whirlpool fixture")
+        var poolTurn = try whirlpool.view()
+        for _ in 0..<8 where poolTurn.activeStack?.name != poolCaster.name {
+            try require(whirlpool.perform(.endTurn), "could not reach the Whirlpool caster")
+            poolTurn = try whirlpool.view()
+        }
+        let poolCard = try required(poolTurn.spells.first { $0.name == "Whirlpool" && $0.available }, "missing Whirlpool")
+        try require(whirlpool.chooseSpell(poolCard.id), "could not arm Whirlpool")
+        let armedPool = try whirlpool.view()
+        let chainedWolf = try required(armedPool.stacks.first { $0.anchor == side }, "missing the Whirlpool target")
+        try require(whirlpool.choose(side), "the engine refused Whirlpool")
+        let chained = try whirlpool.view()
+        let pool = BattlePlayback(moments: chained.moments, previous: armedPool, next: chained)
+        let vortex = try required(pool.whirlpools.first, "Whirlpool scheduled no vortex")
+        let poolCast = try required(pool.actions.first { $0.moment.spell == "Whirlpool" }, "missing the Whirlpool cast")
+        try require(pool.whirlpools.count == 1 && vortex.start == poolCast.moveEnd &&
+                    vortex.center == BattlefieldProjection.logicalCenter(chainedWolf.cells) &&
+                    vortex.width == CGFloat(chainedWolf.footprint.width) && vortex.height == CGFloat(chainedWolf.footprint.height) &&
+                    vortex.ends == vortex.start + 2.6, "the vortex must cover the chained creature as the cast pose begins")
+        let heldWolf = try required(chained.stacks.first { $0.id == chainedWolf.id }, "the chained Wolf vanished")
+        try require(!pool.showsWhirlpool(heldWolf, elapsed: 0, reducedMotion: false) &&
+                    pool.showsWhirlpool(heldWolf, elapsed: pool.duration, reducedMotion: false),
+                    "the held pool must appear with the Whirlpool status, not before it")
+
         let meteors: [(BattleDamageSpell, String, Cell, Int)] = [
             (.meteorShower, "Magic Dragon", centre, 3),
             (.meteorite, "Battle Mage", Cell(x: 12, y: 8), 2),

@@ -3,12 +3,6 @@ import { join } from "node:path";
 
 import { animationAtlases } from "../../core/src/generated/animation_atlases";
 import { usesAuthoredRangedRelease } from "../../core/src/pixi/creatureAnimationSettings";
-import {
-    GARGANTUAN_IMPACT_AREA_CELLS,
-    GARGANTUAN_IMPACT_DURATIONS,
-    GARGANTUAN_IMPACT_FRAME_SIZE,
-    GARGANTUAN_IMPACT_PAINTED_EXTENT,
-} from "../../core/src/scenes/GargantuanStoneImpact";
 import { MONK_ORB_RELEASE_FRAME } from "../../core/src/scenes/MonkRangedAnimationFrames";
 import {
     ARBALESTER_BOLT_SPEED_MULTIPLIER,
@@ -75,14 +69,6 @@ const dart = (key: string, widthCells: number, releaseFrame?: number): Projectil
 });
 
 const medusa = animationAtlases["Medusa Lab"].projectile;
-const rockImpact = {
-    resource: "vfx_gargantuan_stone_impact_v1_atlas.webp",
-    columns: 4,
-    rows: 6,
-    durations: GARGANTUAN_IMPACT_DURATIONS.map((milliseconds) => milliseconds / 1000),
-    paintedFraction: GARGANTUAN_IMPACT_PAINTED_EXTENT / GARGANTUAN_IMPACT_FRAME_SIZE,
-    footprint: GARGANTUAN_IMPACT_AREA_CELLS,
-};
 const chakramBounce = {
     resource: "zena_chakram_burst_v17.webp",
     columns: 4,
@@ -124,8 +110,8 @@ const shooters: Record<string, Projectile> = {
         widthCells: GARGANTUAN_ROCK.fallbackDiameterCells,
         spin: -CHAKRAM_SPIN_PER_SECOND * GARGANTUAN_ROCK.rollMultiplier,
         atlasCanvasScale: GARGANTUAN_ROCK.textureSize / GARGANTUAN_ROCK.paintedDiameter,
+        // Its rock shatters with the web's 3D fracture (BattleEffectMeshes), like the Cyclops boulder.
         arcCells: 0.4,
-        impact: rockImpact,
     },
     Medusa: {
         ...dart(`${ART.medusa}_quarter`, 1.08),
@@ -179,7 +165,6 @@ export function bundleProjectiles(output: string): void {
                 : join(images, resource);
             copyFileSync(source, join(atlases, resource));
         }
-        copyFileSync(join(images, rockImpact.resource), join(atlases, rockImpact.resource));
         copyFileSync(join(images, chakramBounce.resource), join(atlases, chakramBounce.resource));
         copyFileSync(
             join(animations, "output", "vfx_tsar_cannon_impact_v19", "atlas", cannonImpact.resource),

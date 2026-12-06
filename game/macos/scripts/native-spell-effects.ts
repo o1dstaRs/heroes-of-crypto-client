@@ -24,28 +24,43 @@ import {
 } from "../../core/src/scenes/sandbox/FireWallCrossingEffect";
 import { fireWallCrossingSchedule } from "../../core/src/scenes/sandbox/fireWallCrossing";
 import { drawHelpingHandLink, helpingHandLinkPhase } from "../../core/src/scenes/sandbox/HelpingHandLinks";
+import { CyclopsStoneFracture } from "../../core/src/scenes/sandbox/CyclopsStoneFracture";
 import { createIceFragments, drawIceFragments, iceShatterSeed } from "../../core/src/scenes/sandbox/IceShatter";
 import { PiercingSpearImpacts } from "../../core/src/scenes/sandbox/PiercingSpearImpact";
+import {
+    RESURRECTION_LIGHT_FRAGMENT,
+    RESURRECTION_SIGIL_FRAGMENT,
+    RESURRECTION_VERTEX,
+} from "../../core/src/scenes/sandbox/ResurrectionShaders";
 import type { SpellAtmosphereSample } from "../../core/src/scenes/sandbox/SpellAtmosphere";
 import { createFireParticleMaterials, SpellFireParticles } from "../../core/src/scenes/sandbox/SpellFireParticles";
 import { SpellFireSprites } from "../../core/src/scenes/sandbox/SpellFireSprites";
 import { ThunderbirdLightningProcedural } from "../../core/src/scenes/sandbox/ThunderbirdLightningProcedural";
-import type { WhirlpoolFootprint as Footprint } from "../../core/src/scenes/sandbox/WhirlpoolSprites";
+import { type WhirlpoolFootprint as Footprint, WhirlpoolSprites } from "../../core/src/scenes/sandbox/WhirlpoolSprites";
 import { BrutalityMotion, ZENA_BRUTALITY_LIFE } from "../../core/src/scenes/sandbox/ZenaBrutalityVfx";
 import { StunStars, stunBodySway } from "../../core/src/scenes/StunStars";
 import { refreshedIdlePhaseRatio } from "../../core/src/settings/idleTiming";
+import { RESURRECTION_BURST_DURATION_MS } from "../../core/src/settings/statusEffectTiming";
 import { STUN_ORBIT_DEFAULTS } from "../../core/src/settings/stunOrbitSettings";
 import {
     atlasSources,
     Container,
     Filter,
+    GlProgram,
     Graphics,
     materialPixels,
+    Mesh,
+    MeshGeometry,
     Rectangle,
     recordLayer,
+    registerMeshPrograms,
+    Shader,
     Sprite,
     Texture,
 } from "./spell-drawing";
+import { NATIVE_MESH_PROGRAMS } from "./native-mesh-programs";
+
+registerMeshPrograms(NATIVE_MESH_PROGRAMS);
 
 type Point = { x: number; y: number };
 type Cast = {
@@ -69,6 +84,10 @@ type Cast = {
     moveDuration?: number;
     flying?: boolean;
     actor?: number;
+    cellWidth?: number;
+    cellHeight?: number;
+    large?: boolean;
+    sigil?: { positions: number[]; uvs: number[]; columns: number };
 };
 type Wall = { x: number; y: number; l: number; world: Point & { width: number; height: number } };
 
@@ -101,6 +120,7 @@ for (const [id, key, meta] of [
     [-2, images.vfx_ring_fire_burst_atlas, animationAtlases["Vfx Ring Fire"].burst],
     [-3, images.vfx_meteor_shower_impact_atlas, animationAtlases["Vfx Meteor Shower"].impact],
     [-4, images.vfx_stun_pop_atlas, animationAtlases["Vfx Stun"].pop],
+    [-5, images.vfx_whirlpool_swirl_atlas, animationAtlases["Vfx Whirlpool"].swirl],
 ] as const) {
     atlasSources.set(key, { id, width: meta.atlasWidth, height: meta.atlasHeight });
 }
@@ -173,6 +193,91 @@ const piercingSpearImpacts = new PiercingSpearImpacts(
     (graphics, depth) => attach(graphics as unknown as PixiContainer, depth),
 );
 let wall = new FireWallLayer(attachWall, () => materials, attach);
+// The browser puts the fracture on its world root above the units container, so it covers nearby creatures.
+const STONE_FRACTURE_DEPTH = 5001;
+const stoneFracture = new CyclopsStoneFracture((node) => attach(node, STONE_FRACTURE_DEPTH));
+let stoneClock: number | undefined;
+// The pool reads its start from the clock after its atlas promise settles; pin that read to the cast.
+let whirlpoolStart: number | undefined;
+const whirlpools = new WhirlpoolSprites(attach, () => whirlpoolStart ?? time, emit);
+// The browser's resurrection light: its pillar over every figure (4560 on the world root) and its sigil on the floor.
+const RESURRECTION_LIGHT_DEPTH = 5002;
+const RESURRECTION_SIGIL_DEPTH = 120;
+let resurrections: { layers: Container[]; meshes: Mesh[]; start: number }[] = [];
+
+function resurrectionMesh(
+    positions: number[],
+    uvs: number[],
+    indices: number[],
+    fragment: string,
+    uniforms: Record<string, number>,
+): Mesh {
+    const mesh = new Mesh({
+        geometry: new MeshGeometry({ positions: new Float32Array(positions), uvs: new Float32Array(uvs), indices }),
+        shader: new Shader({
+            glProgram: GlProgram.from({ vertex: RESURRECTION_VERTEX, fragment }),
+            resources: {
+                resurrection: Object.fromEntries(Object.entries(uniforms).map(([name, value]) => [name, { value }])),
+            },
+        }),
+    });
+    mesh.blendMode = "add";
+    return mesh;
+}
+
+// ResurrectionVfx.spawn with the Mac's projected board: the pillar keeps the browser's cell proportions, and the
+// sigil is the same clipped floor disk, projected by the native board and textured by the web's UV rule.
+function spawnResurrection(cast: Cast, to: Point): void {
+    const { cellWidth = 0, cellHeight = 0, sigil } = cast;
+    if (!(cellWidth > 0 && cellHeight > 0)) return;
+    const scale = cast.large ? 1.4 : 1;
+    const width = cellWidth * 3.2 * scale;
+    const below = cellHeight * 0.55 * scale;
+    const total = below + cellHeight * 6 * scale;
+    const left = to.x - width / 2,
+        right = to.x + width / 2,
+        bottom = to.y - below,
+        top = bottom + total;
+    const light = new Container();
+    const pillar = resurrectionMesh(
+        [left, bottom, right, bottom, right, top, left, top],
+        [0, 0, 1, 0, 1, 1, 0, 1],
+        [0, 1, 2, 0, 2, 3],
+        RESURRECTION_LIGHT_FRAGMENT,
+        {
+            uProgress: 0,
+            uTime: 0,
+            uAspect: width / total,
+            uBody: (below + cellHeight * 0.75 * scale) / total,
+            uCell: (cellHeight * scale) / total,
+        },
+    );
+    light.addChild(pillar);
+    attach(light as unknown as PixiContainer, RESURRECTION_LIGHT_DEPTH);
+    const layers = [light],
+        meshes = [pillar];
+    if (sigil && sigil.columns > 1 && sigil.positions.length === sigil.columns * sigil.columns * 2) {
+        const indices: number[] = [];
+        for (let row = 0; row < sigil.columns - 1; row++) {
+            for (let col = 0; col < sigil.columns - 1; col++) {
+                const a = row * sigil.columns + col,
+                    b = a + sigil.columns;
+                indices.push(a, b, a + 1, a + 1, b, b + 1);
+            }
+        }
+        const floor = new Container();
+        const disk = resurrectionMesh(sigil.positions, sigil.uvs, indices, RESURRECTION_SIGIL_FRAGMENT, {
+            uProgress: 0,
+            uTime: 0,
+        });
+        floor.addChild(disk);
+        attach(floor as unknown as PixiContainer, RESURRECTION_SIGIL_DEPTH);
+        layers.push(floor);
+        meshes.push(disk);
+    }
+    resurrections.push({ layers, meshes, start: cast.start });
+}
+
 type Afterburn = {
     actor: number;
     glow: Sprite;
@@ -208,6 +313,17 @@ function begin(cast: Cast): Promise<void> | void {
         }
         if (kind === "Piercing Spear Impact" && from && to) {
             piercingSpearImpacts.spawn(to, { x: to.x - from.x, y: to.y - from.y }, size, cast.start);
+        }
+        if (kind === "Stone Fracture" && to) {
+            if (!stoneFracture.activeCount) stoneClock = cast.start;
+            stoneFracture.spawn(to, size);
+        }
+        if (kind === "Resurrection" && to) spawnResurrection(cast, to);
+        if (kind === "Whirlpool" && ground) {
+            whirlpoolStart = cast.start;
+            return whirlpools.spawn(ground).finally(() => {
+                whirlpoolStart = undefined;
+            });
         }
         if (kind === "Lightning Strike" && to) lightning.spawn([to], size, "natural");
         if (kind === "Chain Lightning" && cast.targets) lightning.spawn(cast.targets, size);
@@ -304,8 +420,27 @@ function render(frameTime: number, actors: Record<number, Point> = {}) {
     ambient = [];
     particles.update();
     sprites.update();
+    whirlpools.update();
+    resurrections = resurrections.filter((burst) => {
+        // ResurrectionVfx.update: a real-time burst, independent of the battle simulation.
+        const age = Math.max(0, frameTime - burst.start);
+        if (age >= RESURRECTION_BURST_DURATION_MS) {
+            for (const layer of burst.layers) layer.destroy({ children: true });
+            return false;
+        }
+        for (const mesh of burst.meshes) {
+            const uniforms = mesh.shader.resources.resurrection.uniforms;
+            uniforms.uProgress = age / RESURRECTION_BURST_DURATION_MS;
+            uniforms.uTime = age / 1000;
+        }
+        return true;
+    });
     lightning.update();
     piercingSpearImpacts.update(frameTime);
+    // Projectile effects tick with the browser's quarter-second simulation delta.
+    const stoneDelta = stoneClock === undefined ? 0 : Math.max(0, frameTime - stoneClock) / 1000;
+    stoneFracture.update(stoneDelta / 4);
+    stoneClock = stoneFracture.activeCount ? frameTime : undefined;
     chakramWounds = chakramWounds.filter((hit) => {
         // The browser advances these drops by 1/240 s on each 60 Hz simulation tick.
         const steps = Math.floor(((frameTime - hit.start) * 60) / 1000);
@@ -528,6 +663,12 @@ Object.assign(globalThis, {
             sprites.clear();
             lightning.clear();
             piercingSpearImpacts.clear();
+            stoneFracture.clear();
+            stoneClock = undefined;
+            whirlpools.clear();
+            whirlpoolStart = undefined;
+            for (const burst of resurrections) for (const layer of burst.layers) layer.destroy({ children: true });
+            resurrections = [];
             wall.destroy();
             wall = new FireWallLayer(attachWall, () => materials, attach);
             for (const burn of fireBurns) burn.layer.destroy({ children: true });

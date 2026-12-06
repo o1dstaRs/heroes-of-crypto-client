@@ -273,6 +273,7 @@ for (const event of [
     "summon",
     "water_shield_dissolve",
     "last_fuse_explosion",
+    "resurrection",
 ]) {
     copyFileSync(join(corePublic, "audio/events", `${event}.mp3`), join(sounds, `${event}.mp3`));
 }
