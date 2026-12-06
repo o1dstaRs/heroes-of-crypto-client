@@ -59,7 +59,8 @@ final class BattleSmokeClouds {
         let dt = max(0, lastFrame.map { now.timeIntervalSince($0) } ?? 0)
         lastFrame = now
         guard (!tiles.isEmpty || !clouds.isEmpty), let (style, renderer, volume) = Self.graphics else { return nil }
-        let seconds = dt * style.timeScale
+        // SmokeCloudLayer scales the browser's quarter-speed simulation step by timeScale 4, back to real seconds.
+        let seconds = dt * style.timeScale * BrowserEffectClock.effectSecondsPerSecond
         if !reduceMotion {
             // A 30 Hz canvas may coalesce web simulation ticks, but a background pause must not advance the noise.
             time += dt > 0.1 ? style.maxTimeStep : seconds

@@ -2644,7 +2644,9 @@ struct SkirmishSmoke {
             let impact = playback.started.addingTimeInterval(playback.impactTime)
             let flame = try playback.fireTransitions[preview.lit[0]].unwrap("the cast had no ignition cue")
             try require(flame.ignites && flame.started == impact && flame.opacity(at: impact) == 0 &&
-                        flame.opacity(at: impact.addingTimeInterval(0.33)) == 1, "Fire Wall did not ignite at the cast contact")
+                        flame.opacity(at: impact.addingTimeInterval(1.27)) < 1 &&
+                        flame.opacity(at: impact.addingTimeInterval(1.29)) == 1,
+                        "Fire Wall did not ignite at the cast contact over the browser's 1.28 s")
             try require(!battle.rotateFireWall() && battle.perform(.endTurn), "the wall blocked the next turn")
             let following = try battle.view()
             try require(following.fireCells == cast.fireCells, "the flames disappeared on the next turn")

@@ -162,13 +162,17 @@ struct BattlePlayback {
     }
 
     struct FireTransition {
+        /// FireWallLayer's IGNITE_SECONDS and BURNOUT_SECONDS, which run on the browser's effect clock.
+        static let ignition = BrowserEffectClock.real(0.32)
+        static let burnout = BrowserEffectClock.real(0.5)
+
         let ignites: Bool
         let started: Date
 
-        var endsAt: Date { started.addingTimeInterval(ignites ? 0.32 : 0.5) }
+        var endsAt: Date { started.addingTimeInterval(ignites ? Self.ignition : Self.burnout) }
 
         func opacity(at time: Date) -> Double {
-            let progress = min(1, max(0, time.timeIntervalSince(started) / (ignites ? 0.32 : 0.5)))
+            let progress = min(1, max(0, time.timeIntervalSince(started) / (ignites ? Self.ignition : Self.burnout)))
             return ignites ? progress : 1 - progress
         }
     }

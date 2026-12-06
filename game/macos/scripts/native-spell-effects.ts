@@ -488,7 +488,7 @@ function render(frameTime: number, actors: Record<number, Point> = {}) {
     });
     // The display list goes idle between spells. That gap must never count as ignition time.
     const wallDelta = wallStarted === undefined ? dt : Math.min(dt, Math.max(0, (frameTime - wallStarted) / 1000));
-    wall.update(wallDelta, walls, wallSize, (cell) => (cell as Wall).world);
+    wall.update(wallDelta * EFFECT_SECONDS_PER_SECOND, walls, wallSize, (cell) => (cell as Wall).world);
     wallStarted = undefined;
     fireBurns = fireBurns.filter(({ layer, start, particles: sparks, afterburn }) => {
         const elapsed = ((frameTime - start) / 1000) * EFFECT_SECONDS_PER_SECOND;

@@ -277,7 +277,7 @@ final class BattleSpellRenderer {
             for index in scheduled.indices { scheduled[index].sent = false }
         }
         if burning != activeWalls {
-            if burning.count < activeWalls.count { wallDecay = now.addingTimeInterval(0.5) }
+            if burning.count < activeWalls.count { wallDecay = now.addingTimeInterval(BattlePlayback.FireTransition.burnout) }
             activeWalls = burning
             let cells = burning.map { tile -> [String: Any] in
                 let metrics = projection.terrainMetrics(tile.cell)
