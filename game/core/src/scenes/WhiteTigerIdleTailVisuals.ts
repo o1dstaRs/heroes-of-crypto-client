@@ -1,6 +1,11 @@
 import { Filter, GlProgram, Matrix, type Sprite } from "pixi.js";
 import { WHITE_TIGER_TAIL_GLSL, WHITE_TIGER_TAIL_SPEED } from "./WhiteTigerIdleTail";
 
+/** The tail's sway phase, in radians, at a clock time. */
+export function whiteTigerTailPhase(nowMs: number): number {
+    return (nowMs * 0.001 * WHITE_TIGER_TAIL_SPEED) % (Math.PI * 2);
+}
+
 const vertex = /* glsl */ `
 in vec2 aPosition;
 out vec2 vBodyCoord;
@@ -16,7 +21,7 @@ void main() {
     vec2 uv = aPosition * uOutputFrame.zw * uInputSize.zw;
     vBodyCoord = (uBodyMatrix * vec3(uv, 1.0)).xy;
 }`;
-const fragment = /* glsl */ `
+export const WHITE_TIGER_TAIL_FRAGMENT = /* glsl */ `
 in vec2 vBodyCoord;
 out vec4 finalColor;
 uniform sampler2D uTexture;
@@ -35,7 +40,7 @@ void main() {
 class WhiteTigerTailFilter extends Filter {
     public constructor(private readonly sprite: Sprite) {
         super({
-            glProgram: GlProgram.from({ vertex, fragment }),
+            glProgram: GlProgram.from({ vertex, fragment: WHITE_TIGER_TAIL_FRAGMENT }),
             resolution: "inherit",
             antialias: "inherit",
             resources: {
@@ -48,7 +53,7 @@ class WhiteTigerTailFilter extends Filter {
         });
     }
     public update(nowMs: number): void {
-        this.resources.tail.uniforms.uPhase = (nowMs * 0.001 * WHITE_TIGER_TAIL_SPEED) % (Math.PI * 2);
+        this.resources.tail.uniforms.uPhase = whiteTigerTailPhase(nowMs);
     }
     public override apply(...args: Parameters<Filter["apply"]>): void {
         const uniforms = this.resources.tail.uniforms;

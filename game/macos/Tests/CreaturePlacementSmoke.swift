@@ -530,9 +530,11 @@ private func checkBodyShaders() throws {
         ("Hydra", .idle, nil, 40), ("Hydra", .walk, nil, 3),
         ("Nightmare", .hit, nil, 2), ("Nightmare", .meleeAttack, nil, 2), ("Nightmare", .cast, nil, 3),
         ("Champion", .idle, nil, 4), ("Champion", .walk, nil, 3), ("Squire", .idle, nil, 5),
+        ("White Tiger", .idle, nil, 4), ("Centaur", .idle, nil, 3), ("Cyclops", .idle, nil, 1), ("Nomad", .idle, nil, 3),
     ]
-    // These change only where a small flame, plume or eye moves over the painted figure.
-    let local: Set<String> = ["Hydra-walk", "Champion-idle", "Champion-walk", "Squire-idle"]
+    // These change only where a small flame, plume, tail or cloth moves over the painted figure.
+    let local: Set<String> = ["Hydra-walk", "Champion-idle", "Champion-walk", "Squire-idle", "White Tiger-idle",
+                              "Centaur-idle", "Cyclops-idle", "Nomad-idle"]
     for (creature, action, direction, frame) in cases {
         let source = try cel(creature, action, direction: direction, frame: frame)
         let early = try shaded(creature, source, at: 1), later = try shaded(creature, source, at: 3)
@@ -545,14 +547,17 @@ private func checkBodyShaders() throws {
         guard difference(early, later) > 0.05 else {
             throw EngineError(message: "\(creature) \(source.key!) must keep moving while its frame holds")
         }
-        guard pixels(early, width: early.width, height: early.height)[3] == 0 else {
-            throw EngineError(message: "\(creature) \(source.key!) must leave the empty canvas transparent")
+        // Some sheets carry a faint painted haze; the filter must add nothing to the empty canvas.
+        let painted = pixels(source.image, width: early.width, height: early.height)[3]
+        guard pixels(early, width: early.width, height: early.height)[3] <= painted &+ 2 else {
+            throw EngineError(message: "\(creature) \(source.key!) must leave the empty canvas as painted")
         }
     }
     // Colour grades hold still; they only have to reach the cel.
     for (creature, action, frame) in [("Dryad", CreatureAction.idle, 5), ("Scavenger", .idle, 2), ("Scavenger", .hit, 3),
                                       ("Nightmare", .death, 2), ("Blacksmith", .walk, 3), ("White Tiger", .walk, 3),
-                                      ("Unicorn", .walk, 3), ("Fairy", .walk, 5), ("Centaur", .walk, 3)] {
+                                      ("Unicorn", .walk, 3), ("Fairy", .walk, 5), ("Centaur", .walk, 3),
+                                      ("Gargantuan", .walk, 3)] {
         let source = try cel(creature, action, frame: frame)
         let graded = try shaded(creature, source, at: 1)
         let name = "\(creature)-\(source.key!)-\(frame)".replacingOccurrences(of: " ", with: "_")

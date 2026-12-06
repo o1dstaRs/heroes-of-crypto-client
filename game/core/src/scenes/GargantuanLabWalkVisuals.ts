@@ -21,6 +21,24 @@ const curves = materials
     })
     .join("\n");
 
+/** The walk's material palette, matched to the idle on skin, stone and cloth. */
+export const GARGANTUAN_WALK_PALETTE_FRAGMENT = /* glsl */ `
+in vec2 vTextureCoord;
+out vec4 finalColor;
+uniform sampler2D uTexture;
+${curves}
+void main() {
+    vec4 color = texture(uTexture, vTextureCoord);
+    vec3 rgb = color.rgb / max(color.a, 0.0001);
+    float cloth = smoothstep(1.15,1.30,rgb.r/max(rgb.g,0.001)) * smoothstep(0.96,1.01,rgb.b/max(rgb.g,0.001));
+    float stone = smoothstep(1.12,1.22,rgb.r/max(rgb.g,0.001)) * (1.0-cloth);
+    float cyan = smoothstep(1.05,1.25,rgb.g/max(rgb.r,0.001)) * smoothstep(1.05,1.25,rgb.b/max(rgb.r,0.001));
+    vec3 corrected = mix(Neutral(rgb),Stone(rgb),stone);
+    corrected = mix(corrected,Cloth(rgb),cloth);
+    corrected = mix(corrected,rgb,cyan);
+    finalColor = vec4(clamp(corrected,0.0,1.0)*color.a,color.a);
+}`;
+
 // One calibration for the entire gait, measured on corresponding skin, stone
 // and cloth patches of canonical idle. Preserve cyan accents and alpha.
 function createPaletteFilter(): Filter {
@@ -40,22 +58,7 @@ function createPaletteFilter(): Filter {
                     gl_Position = vec4(p, 0.0, 1.0);
                     vTextureCoord = aPosition * uOutputFrame.zw * uInputSize.zw;
                 }`,
-            fragment: `
-                in vec2 vTextureCoord;
-                out vec4 finalColor;
-                uniform sampler2D uTexture;
-                ${curves}
-                void main() {
-                    vec4 color = texture(uTexture, vTextureCoord);
-                    vec3 rgb = color.rgb / max(color.a, 0.0001);
-                    float cloth = smoothstep(1.15,1.30,rgb.r/max(rgb.g,0.001)) * smoothstep(0.96,1.01,rgb.b/max(rgb.g,0.001));
-                    float stone = smoothstep(1.12,1.22,rgb.r/max(rgb.g,0.001)) * (1.0-cloth);
-                    float cyan = smoothstep(1.05,1.25,rgb.g/max(rgb.r,0.001)) * smoothstep(1.05,1.25,rgb.b/max(rgb.r,0.001));
-                    vec3 corrected = mix(Neutral(rgb),Stone(rgb),stone);
-                    corrected = mix(corrected,Cloth(rgb),cloth);
-                    corrected = mix(corrected,rgb,cyan);
-                    finalColor = vec4(clamp(corrected,0.0,1.0)*color.a,color.a);
-                }`,
+            fragment: GARGANTUAN_WALK_PALETTE_FRAGMENT,
         }),
     });
 }

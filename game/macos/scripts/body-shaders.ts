@@ -12,14 +12,20 @@ import { angelActionState, calibratedAngelActionCanvas } from "../../core/src/sc
 import { ANGEL_SWORD_GLOW_FRAGMENT, angelSwordGlowUniforms } from "../../core/src/scenes/AngelSwordGlow";
 import { BLACK_DRAGON_SMOKE_FRAGMENT, blackDragonSmokeTiming } from "../../core/src/scenes/BlackDragonBreathSmoke";
 import { BLACKSMITH_WALK_COLOR_TRANSFERS } from "../../core/src/scenes/BlacksmithWalkColorFilter";
+import { centaurIdleWindMotion } from "../../core/src/scenes/CentaurLabIdleWind";
+import { CENTAUR_IDLE_WIND_FRAGMENT } from "../../core/src/scenes/CentaurLabIdleWindVisuals";
 import { CENTAUR_LAB_WALK_COLOR_MATRIX } from "../../core/src/scenes/CentaurLabWalkVisuals";
 import { CHAMPION_PLUME_FRAGMENT, championPlumeUniforms } from "../../core/src/scenes/ChampionLabPlume";
+import { cyclopsClothMotion } from "../../core/src/scenes/CyclopsIdleCloth";
+import { CYCLOPS_IDLE_CLOTH_FRAGMENT } from "../../core/src/scenes/CyclopsIdleClothVisuals";
 import { DRYAD_IDLE_COLOR_MATRIX } from "../../core/src/scenes/DryadIdlePalette";
 import { fairyLabWalkColorMatrix } from "../../core/src/scenes/FairyLabWalkVisuals";
+import { GARGANTUAN_WALK_PALETTE_FRAGMENT } from "../../core/src/scenes/GargantuanLabWalkVisuals";
 import { hydraCrestAnchor, hydraCrestFirePhase } from "../../core/src/scenes/HydraCrestFire";
 import { HYDRA_TAIL_GLSL, HYDRA_TAIL_WAVE_SPEED } from "../../core/src/scenes/HydraIdleTail";
 import { MANTIS_EYE_FRAGMENT, mantisEyeIntensity } from "../../core/src/scenes/MantisLabIdleVisuals";
 import { MONK_IDLE_FRAGMENT, monkIdleUniforms } from "../../core/src/scenes/MonkLabIdleVisuals";
+import { NOMAD_IDLE_FRAGMENT, nomadIdlePhases } from "../../core/src/scenes/NomadIdleVisuals";
 import {
     isNightmareLabAction,
     NIGHTMARE_FIRE_FRAGMENT,
@@ -28,6 +34,7 @@ import {
 import { SCAVENGER_HIT_COLOR_GAINS, SCAVENGER_IDLE_COLOR_GAINS } from "../../core/src/scenes/ScavengerIdleColorFilter";
 import { SQUIRE_PLUME_FRAGMENT, squirePlumePhase } from "../../core/src/scenes/SquireIdlePlume";
 import { UNICORN_WALK_RGB_TRANSFERS } from "../../core/src/scenes/UnicornLabWalkVisuals";
+import { WHITE_TIGER_TAIL_FRAGMENT, whiteTigerTailPhase } from "../../core/src/scenes/WhiteTigerIdleTailVisuals";
 import { WHITE_TIGER_WALK_RGB_TRANSFER } from "../../core/src/scenes/WhiteTigerLabWalkVisuals";
 
 // The browser's per-creature body filters (fire, ice, glows and palettes) as the Mac runs them on each cel. The
@@ -113,6 +120,11 @@ export const bodyPrograms = {
     },
     colorMatrix: { fragment: COLOR_MATRIX_FRAGMENT },
     mantisEye: { fragment: MANTIS_EYE_FRAGMENT },
+    whiteTigerTail: { fragment: WHITE_TIGER_TAIL_FRAGMENT },
+    centaurWind: { fragment: CENTAUR_IDLE_WIND_FRAGMENT },
+    cyclopsCloth: { fragment: CYCLOPS_IDLE_CLOTH_FRAGMENT },
+    nomadWind: { fragment: NOMAD_IDLE_FRAGMENT },
+    gargantuanWalk: { fragment: GARGANTUAN_WALK_PALETTE_FRAGMENT },
     squirePlume: { fragment: SQUIRE_PLUME_FRAGMENT },
     championPlume: {
         fragment: CHAMPION_PLUME_FRAGMENT,
@@ -339,14 +351,30 @@ export const bodyCreatures: Record<string, Creature> = {
     // MantisLabIdleVisuals: the eye's ember pulses at rest.
     Mantis: (key, _frame, _idle, now) =>
         key === "idle" ? { program: "mantisEye", uniforms: { uIntensity: mantisEyeIntensity(now) } } : undefined,
+    // WhiteTigerIdleTailVisuals: the tail sways at rest; the walk takes the sheet's colour transfer.
+    "White Tiger": (key, frame, _idle, now) =>
+        key === "idle"
+            ? { program: "whiteTigerTail", uniforms: { uPhase: whiteTigerTailPhase(now) } }
+            : walkGrade(() => transfer(WHITE_TIGER_WALK_RGB_TRANSFER))(key, frame, 0, now, 0),
+    // CentaurLabIdleWindVisuals: wind through the hair and tail at rest; the walk takes its red correction.
+    Centaur: (key, frame, idle, now) =>
+        key === "idle"
+            ? { program: "centaurWind", uniforms: { uMotion: centaurIdleWindMotion(idle) } }
+            : walkGrade(() => CENTAUR_LAB_WALK_COLOR_MATRIX)(key, frame, idle, now, 0),
+    // CyclopsIdleClothVisuals: the loincloth sways from each pose's belt to its hem.
+    Cyclops: (key, frame, _idle, now) =>
+        key === "idle" ? { program: "cyclopsCloth", uniforms: { uMotion: cyclopsClothMotion(now, frame) } } : undefined,
+    // NomadIdleVisuals: wind through the tail and hair at rest.
+    Nomad: (key, _frame, idle) =>
+        key === "idle" ? { program: "nomadWind", uniforms: nomadIdlePhases(idle) } : undefined,
+    // GargantuanLabWalkVisuals: the walk's skin, stone and cloth matched to the idle.
+    Gargantuan: (key) => (key === "walk" ? { program: "gargantuanWalk", uniforms: {} } : undefined),
     // Walk grades that match each redrawn walking sheet to the battlefield figure.
     Blacksmith: walkGrade(
         (frame) => BLACKSMITH_WALK_COLOR_TRANSFERS[frame] && transfer(BLACKSMITH_WALK_COLOR_TRANSFERS[frame]),
     ),
-    "White Tiger": walkGrade(() => transfer(WHITE_TIGER_WALK_RGB_TRANSFER)),
     Unicorn: walkGrade((frame) => UNICORN_WALK_RGB_TRANSFERS[frame] && transfer(UNICORN_WALK_RGB_TRANSFERS[frame])),
     Fairy: walkGrade(() => fairyLabWalkColorMatrix()),
-    Centaur: walkGrade(() => CENTAUR_LAB_WALK_COLOR_MATRIX),
     // BlackDragonBreathSmoke: the idle exhales a smoke plume from the mouth for part of each breath.
     "Black Dragon": (key, _frame, idle) => {
         const timing = key === "idle" ? blackDragonSmokeTiming(idle) : undefined;
