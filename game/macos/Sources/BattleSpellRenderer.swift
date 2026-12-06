@@ -72,6 +72,7 @@ final class BattleSpellRenderer {
             case crossing(BattleFireTraversal)
             case sword(BattleSwordImpact)
             case fireShield(BattleFireShieldImpact)
+            case fireBreath(BattleFireBreathBurn)
             case lightning(BattleChainLightning)
             case wound(BattleChakram.Wound)
             case piercingSpear(BattleProjectile.SpearImpact)
@@ -90,6 +91,7 @@ final class BattleSpellRenderer {
             case let .crossing(move): playbackStart.addingTimeInterval(move.start)
             case let .sword(impact): playbackStart.addingTimeInterval(impact.start)
             case let .fireShield(impact): playbackStart.addingTimeInterval(impact.start)
+            case let .fireBreath(burn): playbackStart.addingTimeInterval(burn.start)
             case let .lightning(chain): playbackStart.addingTimeInterval(chain.start)
             case let .wound(hit): playbackStart.addingTimeInterval(hit.start)
             case let .piercingSpear(hit): playbackStart.addingTimeInterval(hit.start)
@@ -105,6 +107,7 @@ final class BattleSpellRenderer {
             case let .crossing(move): playbackStart.addingTimeInterval(move.ends)
             case let .sword(impact): playbackStart.addingTimeInterval(impact.ends)
             case let .fireShield(impact): playbackStart.addingTimeInterval(impact.ends)
+            case let .fireBreath(burn): playbackStart.addingTimeInterval(burn.ends)
             case let .lightning(chain): playbackStart.addingTimeInterval(chain.ends)
             case let .wound(hit): playbackStart.addingTimeInterval(hit.ends)
             case let .piercingSpear(hit): playbackStart.addingTimeInterval(hit.ends)
@@ -233,6 +236,7 @@ final class BattleSpellRenderer {
             if playback.resetsCombatCues { clear() }
             scheduled += playback.swordImpacts.map { Scheduled(effect: .sword($0), playbackStart: playback.started) }
             scheduled += playback.fireShieldImpacts.map { Scheduled(effect: .fireShield($0), playbackStart: playback.started) }
+            scheduled += playback.fireBreathBurns.map { Scheduled(effect: .fireBreath($0), playbackStart: playback.started) }
             scheduled += playback.chainLightning.map { Scheduled(effect: .lightning($0), playbackStart: playback.started) }
             scheduled += playback.chakramWounds.map { Scheduled(effect: .wound($0), playbackStart: playback.started) }
             scheduled += playback.piercingSpearImpacts.map { Scheduled(effect: .piercingSpear($0), playbackStart: playback.started) }
@@ -447,6 +451,11 @@ final class BattleSpellRenderer {
             let target = spriteAnchor(impact.target, position: impact.position, facing: impact.facing, projection: projection,
                                       pose: CreaturePose(action: .idle, time: 0), x: 0.5, y: 0.5)
             return ["kind": "Fire Shield", "start": start, "size": size, "to": coords(target)]
+        }
+        if case let .fireBreath(burn) = event.effect {
+            let target = spriteAnchor(burn.target, position: burn.position, facing: burn.facing, projection: projection,
+                                      pose: CreaturePose(action: .idle, time: 0), x: 0.5, y: 0.5)
+            return ["kind": "Fire Breath", "start": start, "size": size, "to": coords(target)]
         }
         if case let .sword(impact) = event.effect {
             let origin = projection.point(x: impact.origin.x, y: impact.origin.y)

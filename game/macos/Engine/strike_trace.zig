@@ -86,6 +86,8 @@ pub const LightningHit = struct {
     covenantBefore: bool,
 };
 pub const FuseHit = struct { target: u8, damage: f64, casualties: f64, lethal: bool };
+/// A Fire Breath burn on a creature standing on the band behind the breather's target.
+pub const BreathHit = struct { source: u8, target: u8, damage: f64, casualties: f64, lethal: bool };
 /// Poison that lands as the next creature activates, in the turn advance after a command.
 pub const PoisonTick = struct { target: u8, damage: f64, casualties: f64, lethal: bool };
 pub const CapturedFuse = struct { source: u8, hits: std.ArrayList(FuseHit) = .empty };
@@ -147,6 +149,7 @@ pub const Strike = struct {
     fire_shield_start: usize,
     sword_start: usize,
     lightning_start: usize,
+    breath_start: usize,
     end: ?*const Snapshot = null,
 };
 
@@ -165,6 +168,7 @@ pub const Capture = struct {
     fire_shield_hits: std.ArrayList(ReflectedHit) = .empty,
     sword_burns: std.ArrayList(SwordBurn) = .empty,
     lightning_hits: std.ArrayList(LightningHit) = .empty,
+    breath_hits: std.ArrayList(BreathHit) = .empty,
     poison_ticks: std.ArrayList(PoisonTick) = .empty,
 
     pub fn init(state: *const st.State, allocator: std.mem.Allocator) Capture {
@@ -180,6 +184,7 @@ pub const Capture = struct {
         self.fire_shield_hits = .empty;
         self.sword_burns = .empty;
         self.lightning_hits = .empty;
+        self.breath_hits = .empty;
         self.poison_ticks = .empty;
         _ = self.boundaries.reset(.retain_capacity);
     }
@@ -227,6 +232,7 @@ pub fn begin(state: *const st.State, kind: Kind, aim: Aim) void {
         .fire_shield_start = capture.fire_shield_hits.items.len,
         .sword_start = capture.sword_burns.items.len,
         .lightning_start = capture.lightning_hits.items.len,
+        .breath_start = capture.breath_hits.items.len,
     };
     capture.count += 1;
 }
@@ -380,6 +386,22 @@ pub fn applyLightningDamage(state: *st.State, source: u8, target: u8, damage: f6
             null,
         .waterSpentBefore = water_spent,
         .covenantBefore = covenant,
+    }) catch {};
+    return dealt;
+}
+
+pub fn applyBreathDamage(state: *st.State, source: u8, target: u8, damage: f64) f64 {
+    const capture = captureFor(state) orelse return engine.applyDamageFrom(state, target, damage, 0, false, st.Element.FIRE, source);
+    const victim = &state.units[target];
+    const hp = engine.cumulativeHp(victim);
+    const amount = victim.amount_alive;
+    const dealt = engine.applyDamageFrom(state, target, damage, 0, false, st.Element.FIRE, source);
+    capture.breath_hits.append(capture.boundaries.allocator(), .{
+        .source = state.units[source].uid,
+        .target = victim.uid,
+        .damage = @max(0, hp - engine.cumulativeHp(victim)),
+        .casualties = @max(0, amount - victim.amount_alive),
+        .lethal = victim.isDead(),
     }) catch {};
     return dealt;
 }

@@ -46,6 +46,7 @@ const Presentation = struct {
     fire_shield_hits: []const strikes.ReflectedHit = &.{},
     sword_burns: []const strikes.SwordBurn = &.{},
     lightning_hits: []const strikes.LightningHit = &.{},
+    breath_hits: []const strikes.BreathHit = &.{},
 };
 const Moment = struct {
     kind: MomentKind,
@@ -63,6 +64,7 @@ const Moment = struct {
     fire_shield_hits: []const strikes.ReflectedHit = &.{},
     sword_burns: []const strikes.SwordBurn = &.{},
     lightning_hits: []const strikes.LightningHit = &.{},
+    breath_hits: []const strikes.BreathHit = &.{},
     poison_ticks: []const strikes.PoisonTick = &.{},
     splash: ?tactics.Splash = null,
     counterattack: ?Counterattack = null,
@@ -211,6 +213,7 @@ const Battle = struct {
         moment.fire_shield_hits = self.strike_storage.allocator().dupe(strikes.ReflectedHit, presentation.fire_shield_hits) catch &.{};
         moment.sword_burns = self.strike_storage.allocator().dupe(strikes.SwordBurn, presentation.sword_burns) catch &.{};
         moment.lightning_hits = self.strike_storage.allocator().dupe(strikes.LightningHit, presentation.lightning_hits) catch &.{};
+        moment.breath_hits = self.strike_storage.allocator().dupe(strikes.BreathHit, presentation.breath_hits) catch &.{};
         if (moment.kind == .shot and flights.count != 0) {
             const first = &flights.items[0];
             if (first.actor == moment.actor) moment.target = first.contacts[0].target;
@@ -307,6 +310,11 @@ const Battle = struct {
             if (moment.lightning_hits.len > 0) {
                 const end_index = if (next) |later| later.lightning_start else moment.lightning_hits.len;
                 phase.lightning_hits = moment.lightning_hits[strike.lightning_start..end_index];
+            }
+            if (moment.breath_hits.len > 0) {
+                const start = if (index == 0) 0 else strike.breath_start;
+                const end_index = if (next) |later| later.breath_start else moment.breath_hits.len;
+                phase.breath_hits = moment.breath_hits[start..end_index];
             }
             recordHealthChanges(phase, prior, end);
             recordStatusApplications(phase, prior, end, recorded[index..][0..1]);
@@ -449,6 +457,7 @@ const Battle = struct {
             .fire_shield_hits = strike_capture.fire_shield_hits.items,
             .sword_burns = strike_capture.sword_burns.items,
             .lightning_hits = strike_capture.lightning_hits.items,
+            .breath_hits = strike_capture.breath_hits.items,
         });
         self.prepared_spell = null;
         self.recordEvents(events.slice());
@@ -776,6 +785,7 @@ const MomentView = struct {
     fireShieldHits: []const strikes.ReflectedHit,
     swordBurns: []const strikes.SwordBurn,
     lightningHits: []const strikes.LightningHit,
+    breathHits: []const strikes.BreathHit,
     poisonTicks: []const strikes.PoisonTick,
     splash: ?tactics.Splash,
     counterattack: ?Counterattack,
@@ -814,6 +824,7 @@ const MomentView = struct {
             .fireShieldHits = moment.fire_shield_hits,
             .swordBurns = moment.sword_burns,
             .lightningHits = moment.lightning_hits,
+            .breathHits = moment.breath_hits,
             .poisonTicks = moment.poison_ticks,
             .splash = moment.splash,
             .counterattack = moment.counterattack,
@@ -1442,6 +1453,7 @@ const OpponentTurn = struct {
             .fire_shield_hits = turn.strike_capture.fire_shield_hits.items,
             .sword_burns = turn.strike_capture.sword_burns.items,
             .lightning_hits = turn.strike_capture.lightning_hits.items,
+            .breath_hits = turn.strike_capture.breath_hits.items,
         };
         const after = HealthSnapshot.capture(state);
         if (accepted and kind != .decide) turn.battle.journal.push(action, seed, state, events);

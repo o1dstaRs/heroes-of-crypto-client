@@ -304,9 +304,11 @@ function begin(cast: Cast): Promise<void> | void {
         if (kind === "Fireforged Sword Impact" && from && to) {
             particles.swordImpact(to, size, { x: to.x - from.x, y: to.y - from.y }, cast.targetUnitId);
         }
-        if (kind === "Fire Shield" && to) {
+        // A shield's reflection is a lick of flame; a dragon's breath is the full burn (Sandbox's fireBurnTargets).
+        if ((kind === "Fire Shield" || kind === "Fire Breath") && to) {
             const layer = new Container();
-            const sparks = fireBurnParticles(pixiFireGlow, to, size, FIRE_SHIELD_BURN_SCALE);
+            const scale = kind === "Fire Shield" ? FIRE_SHIELD_BURN_SCALE : 1;
+            const sparks = fireBurnParticles(pixiFireGlow, to, size, scale);
             layer.addChild(...sparks.map(({ sprite }) => sprite as unknown as Container));
             attach(layer as unknown as PixiContainer, 5525);
             fireBurns.push({ layer, start: cast.start, particles: sparks });

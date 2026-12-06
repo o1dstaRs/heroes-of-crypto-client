@@ -23,7 +23,7 @@ struct BattleFlagStatus {
 }
 
 struct BattleCombatCue {
-    enum DamageTone { case fireWall, fireShield, reflection, petrifyingGaze, chainLightning, poison }
+    enum DamageTone { case fireWall, fireShield, fireBreath, reflection, petrifyingGaze, chainLightning, poison }
 
     enum Kind {
         case health(delta: Double, casualties: Int)
@@ -210,6 +210,7 @@ struct BattlePlayback {
     let actions: [Action]
     let swordImpacts: [BattleSwordImpact]
     let fireShieldImpacts: [BattleFireShieldImpact]
+    let fireBreathBurns: [BattleFireBreathBurn]
     let chainLightning: [BattleChainLightning]
     let chakramWounds: [BattleChakram.Wound]
     let piercingSpearImpacts: [BattleProjectile.SpearImpact]
@@ -300,6 +301,7 @@ struct BattlePlayback {
         var phases = [Action]()
         var swordContacts = [BattleSwordImpact]()
         var shieldBurns = [BattleFireShieldImpact]()
+        var breathBurns = [BattleFireBreathBurn]()
         var lightningCasts = [BattleChainLightning]()
         var bladeWounds = [BattleChakram.Wound]()
         var spearImpacts = [BattleProjectile.SpearImpact]()
@@ -719,6 +721,10 @@ struct BattlePlayback {
             let lightningTotals = Dictionary(grouping: lightningHits, by: \.target).mapValues { hits in
                 (damage: hits.reduce(0) { $0 + $1.damage }, casualties: hits.reduce(0) { $0 + $1.casualties })
             }
+            let breathHits = (moment.breathHits ?? []).filter { $0.damage > 0 || $0.casualties > 0 }
+            let breathTotals = Dictionary(grouping: breathHits, by: \.target).mapValues { hits in
+                (damage: hits.reduce(0) { $0 + $1.damage }, casualties: hits.reduce(0) { $0 + $1.casualties })
+            }
             let specialRangedKills = (moment.rangedKills ?? []).filter {
                 guard after[$0.target] == nil else { return false }
                 let name = before[$0.actor]?.name
@@ -858,7 +864,7 @@ struct BattlePlayback {
                 let gazeDamage = gazes.filter { $0.target == id }.reduce(0) { $0 + $1.damage }
                 let blastDamage = (blastHits[id] ?? []).reduce(0) { $0 + $1.damage }
                 let otherDamage = gazeDamage + blastDamage + (reflectedTotals[id]?.damage ?? 0) +
-                    (lightningTotals[id]?.damage ?? 0)
+                    (lightningTotals[id]?.damage ?? 0) + (breathTotals[id]?.damage ?? 0)
                 let remainingDamage = (moment.healthChanges?.first { $0.target == id }?.delta ?? -1) + otherDamage
                 if otherDamage > 0 && remainingDamage >= -0.001 { continue }
                 let impact = contact(for: id)
@@ -927,10 +933,12 @@ struct BattlePlayback {
                 let reflected = reflectedTotals[change.target]
                 let delta = change.delta - covered.reduce(0) { $0 + $1.contact.delta } +
                     petrified.reduce(0) { $0 + $1.damage } + blasts.reduce(0) { $0 + $1.damage } +
-                    (reflected?.damage ?? 0) + (lightningTotals[change.target]?.damage ?? 0)
+                    (reflected?.damage ?? 0) + (lightningTotals[change.target]?.damage ?? 0) +
+                    (breathTotals[change.target]?.damage ?? 0)
                 let casualties = change.casualties - covered.reduce(0) { $0 + $1.contact.casualties } -
                     petrified.reduce(0) { $0 + $1.casualties } - blasts.reduce(0) { $0 + $1.casualties } -
-                    (reflected?.casualties ?? 0) - (lightningTotals[change.target]?.casualties ?? 0)
+                    (reflected?.casualties ?? 0) - (lightningTotals[change.target]?.casualties ?? 0) -
+                    (breathTotals[change.target]?.casualties ?? 0)
                 // Devour Essence can restore some of the lightning damage after the exchange.
                 if delta > 0.001, casualties == 0, (lightningTotals[change.target]?.damage ?? 0) > 0 {
                     recoveryAfterLightning[change.target] = delta
@@ -946,6 +954,23 @@ struct BattlePlayback {
                 if lastFuse { fuseContacts[hit.target] = impact }
                 healthCue(hit.target, delta: -hit.damage, casualties: hit.casualties, at: impact, silentHurt: lastFuse)
                 cursor = max(cursor, react(hit.target, at: impact, lethal: hit.lethal, reflector: before[hit.source]))
+            }
+            // As the browser's showFireBreathDamageAtImpact: every creature the breath reaches burns, shows an orange
+            // count and flinches or falls on the strike's own contact.
+            for hit in breathHits {
+                guard let strike = group.first(where: { $0.moment.actor == hit.source }), let victim = before[hit.target]
+                else { continue }
+                let impact = contact(for: hit.target, strike: strike)
+                let position = positions[hit.target] ?? BattlefieldProjection.logicalCenter(victim.cells)
+                let outgoing = phases.last { $0.moment.actor == hit.target && $0.start <= impact }
+                let facing = outgoing.map { Self.facing(for: victim, action: $0, elapsed: impact) }
+                    ?? movementStates[hit.target]?.facing ?? Self.homeFacing(for: victim)
+                breathBurns.append(.init(target: victim, position: position, facing: facing, start: impact))
+                let lethal = hit.lethal && after[hit.target] == nil
+                if lethal && fuseSources.contains(hit.target) { fuseContacts[hit.target] = impact }
+                healthCue(hit.target, delta: -hit.damage, casualties: hit.casualties, at: impact, tone: .fireBreath,
+                          silentHurt: strike.counterattack != nil || fuseContacts[hit.target] == impact)
+                cursor = max(cursor, react(hit.target, at: impact, lethal: lethal))
             }
             let lightningStart = cursor
             var lastLightningContact = lightningStart
@@ -1217,6 +1242,7 @@ struct BattlePlayback {
         actions = phases
         swordImpacts = swordContacts.sorted { $0.start < $1.start }
         fireShieldImpacts = shieldBurns
+        fireBreathBurns = breathBurns
         chainLightning = lightningCasts
         chakramWounds = bladeWounds
         piercingSpearImpacts = spearImpacts

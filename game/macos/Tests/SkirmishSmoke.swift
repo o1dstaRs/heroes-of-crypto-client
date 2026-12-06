@@ -159,6 +159,7 @@ struct SkirmishSmoke {
         try checkHelpingHand(setup, resources: resources)
         try checkStatusEffects(setup, resources: resources)
         try checkPoisonTick(setup, resources: resources)
+        try checkFireBreathBurns(setup, resources: resources)
         try checkWaterShield(setup, resources: resources)
         try checkRangedMovement(data)
         try checkAttackAngles(data, artwork: artwork, resources: url.deletingLastPathComponent())
@@ -2434,6 +2435,67 @@ struct SkirmishSmoke {
         let playback = BattlePlayback(moments: next.moments, previous: view, next: next)
         try require(playback.reactions[mover.id]?.isEmpty != false, "the Fire Wall burn played a hit reaction")
         try require(playback.combatCues.contains { $0.stack.id == mover.id }, "the Fire Wall burn lost its damage number")
+    }
+
+    /// A Black Dragon's breath runs on past its target. Each creature it reaches burns with the browser's full fire,
+    /// an orange count and a flinch on the strike's contact, apart from the strike's own damage.
+    @MainActor
+    private static func checkFireBreathBurns(_ setup: SandboxSetup, resources: URL) throws {
+        let dragon = try setup.creatures.first { $0.name == "Black Dragon" }.unwrap("missing Black Dragon")
+        let peasant = try setup.creatures.first { $0.name == "Peasant" }.unwrap("missing Peasant")
+        let battle = try setup.makeBattle(map: .normal, stacks: [
+            SandboxStack(creature: dragon.id, team: .player, amount: dragon.amount, x: 3, y: 8),
+            SandboxStack(creature: peasant.id, team: .opponent, amount: peasant.amount, x: 12, y: 8),
+            SandboxStack(creature: peasant.id, team: .opponent, amount: peasant.amount, x: 13, y: 8),
+        ], automated: [], resources: resources)
+        try require(battle.ready(), "could not start the Fire Breath fixture")
+        var before = try battle.view()
+        let target = try before.stacks.first { $0.name == peasant.name && $0.anchor == Cell(x: 12, y: 8) }
+            .unwrap("missing the breathed-on Peasants").id
+        let behind = try before.stacks.first { $0.name == peasant.name && $0.anchor == Cell(x: 13, y: 8) }
+            .unwrap("missing the Peasants behind them").id
+        for _ in 0..<12 {
+            let active = try before.activeStack.unwrap("the Fire Breath fixture ended")
+            // Strike from the west, so the band runs on east through the stack behind.
+            let angle = before.attackOptions.first { $0.target == target }?.angles
+                .filter { $0.cell.x < 12 && (7...8).contains($0.cell.y) }.max { $0.cell.x < $1.cell.x }
+            if active.name != dragon.name {
+                try require(battle.perform(.endTurn), "could not pass \(active.name)'s turn")
+                before = try battle.view()
+                continue
+            }
+            guard let angle else {
+                let approach = try before.moves.filter { $0.x < 10 }.max { ($0.x, -abs($0.y - 8)) < ($1.x, -abs($1.y - 8)) }
+                    .unwrap("the Dragon could not close on the Peasants")
+                try require(battle.choose(approach), "could not move the Dragon toward the Peasants")
+                before = try battle.view()
+                continue
+            }
+            try require(battle.attack(target, from: angle), "the Dragon's breathing strike was refused")
+            let after = try battle.view()
+            let staged = after.moments.flatMap(\.playbackMoments)
+            let breath = staged.flatMap { $0.breathHits ?? [] }
+            let hit = try breath.first { $0.target == behind }.unwrap("the breath never reached the Peasants behind: \(breath)")
+            let playback = BattlePlayback(moments: after.moments, previous: before, next: after)
+            let strike = try playback.actions.first { $0.moment.kind == .melee && $0.moment.target == target }
+                .unwrap("missing the breathing strike")
+            let burns = playback.fireBreathBurns.filter { $0.target.id == behind }
+            let cues = playback.combatCues.filter { $0.stack.id == behind }
+            let delta: (BattleCombatCue) -> Double = { cue in
+                if case let .health(delta, _) = cue.kind { delta } else { 0 }
+            }
+            let orange = cues.filter { $0.damageTone == .fireBreath }
+            let recorded = staged.flatMap { $0.healthChanges ?? [] }.filter { $0.target == behind }.reduce(0) { $0 + $1.delta }
+            try require(hit.damage > 0 && burns.count == 1 && burns[0].start == strike.impact &&
+                        orange.count == 1 && delta(orange[0]) == -hit.damage &&
+                        orange[0].started == playback.started.addingTimeInterval(strike.impact) &&
+                        playback.reactions[behind]?.first?.start == strike.impact &&
+                        abs(cues.reduce(0) { $0 + delta($1) } - recorded) < 0.001 &&
+                        !playback.fireBreathBurns.contains { $0.target.id == target },
+                        "the breath must burn the stack behind once, orange, on the strike's contact, apart from the strike")
+            return
+        }
+        throw EngineError(message: "the Dragon never breathed on the Peasants")
     }
 
     /// The Wyvern's Venom Cloud poisons the Peasants it strikes. The tick lands as they activate, in the turn advance

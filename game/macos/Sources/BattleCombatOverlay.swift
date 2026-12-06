@@ -270,7 +270,7 @@ struct BattleCombatOverlay {
         let healing = delta > 0
         let colors: (UInt32, UInt32) = if healing { (0x66ff99, 0x0b3d1e) }
             else if tone == .fireWall { (0xffb347, 0x5a1500) }
-            else if tone == .fireShield { (0xffb13c, 0x7a3800) }
+            else if tone == .fireShield || tone == .fireBreath { (0xffb13c, 0x7a3800) }
             else if tone == .reflection { (0xbfefff, 0x12384d) }
             else if tone == .petrifyingGaze { (0xd8d8d8, 0x5a5a5a) }
             else if tone == .chainLightning { (0xb86bff, 0x3b0a5c) }

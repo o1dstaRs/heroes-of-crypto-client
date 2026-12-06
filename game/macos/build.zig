@@ -241,6 +241,11 @@ const strike_hooks = [_]Hook{
         .seam = "const dealt = engine.applyDamageFrom(s, ei, dmg, 0, false, st.Element.UNSET, null);",
         .replacement = "const dealt = mac_strikes.applyLightningDamage(s, from_i, ei, dmg);",
     },
+    // Each creature the breath reaches, so the Mac burns it with the browser's orange count at the strike's contact.
+    .{
+        .seam = "const dealt = engine.applyDamageFrom(s, vi, dmg, 0, false, st.Element.FIRE, from_i);",
+        .replacement = "const dealt = mac_strikes.applyBreathDamage(s, from_i, vi, dmg);",
+    },
     after("    const missed = missRoll(s, att, tgt); // M1",
         \\    mac_strikes.begin(s, .melee, .{ .target = ti });
     ),

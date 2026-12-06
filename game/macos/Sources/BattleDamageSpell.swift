@@ -219,6 +219,16 @@ struct BattleFireShieldImpact {
     var ends: TimeInterval { start + (BattleDamageSpellRules.bundled?.fireShieldBurn ?? 1.424) }
 }
 
+/// The browser's burn on each creature a Fire Breath reaches, with its orange count, at the strike's contact.
+struct BattleFireBreathBurn {
+    let target: Stack
+    let position: CGPoint
+    let facing: CGFloat
+    let start: TimeInterval
+
+    var ends: TimeInterval { start + (BattleDamageSpellRules.bundled?.fireShieldBurn ?? 1.424) }
+}
+
 struct BattleChainLightning {
     struct Target {
         let stack: Stack
