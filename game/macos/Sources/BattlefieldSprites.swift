@@ -149,7 +149,7 @@ struct BattlefieldSprites<Ground: View>: View {
     var body: some View {
         let deathEnds: [Date] = playback.cyclopsDeaths.map(\.endsAt) + playback.iceDeaths.map(\.endsAt)
         let auraEnds: [Date] = playback.gravechains.map(\.endsAt) + playback.waterShieldBreaks.map(\.endsAt) +
-            playback.abilitySteals.map(\.endsAt)
+            playback.abilitySteals.map(\.endsAt) + playback.infestHatches.map(\.endsAt)
         let detachedExpiry = (deathEnds + auraEnds + playback.landings.values.map(\.endsAt)).max() ?? .distantPast
         let lightningExpiry = playback.chainLightning.map(\.ends).max().map { playback.started.addingTimeInterval($0) }
         let brutalityExpiry = playback.zenaDeaths.map(\.endsAt).max() ?? .distantPast
@@ -237,6 +237,9 @@ struct BattlefieldSprites<Ground: View>: View {
             BattleStatusEffects.bundled?.aiTurnBrain?.prewarm()
             if battle.stacks.contains(where: { $0.name == "Arachna Queen" }) {
                 BattleStatusEffects.bundled?.predatoryAssimilation?.prewarm()
+            }
+            if battle.stacks.contains(where: { $0.abilities.contains("Infest") }) {
+                BattleStatusEffects.bundled?.infestHatch?.prewarm()
             }
             spellRenderer.prewarm()
             if !reduceMotion {
@@ -657,6 +660,9 @@ struct BattlefieldSprites<Ground: View>: View {
         } else {
             sprite = pose.action == .idle ? nil : CreatureAnimation.frame(stack.name, pose: resting, inBackground: true)
         }
+        if !reduceMotion, let hatch = playback.infestHatches.first(where: { $0.stack == stack.id }) {
+            drawInfestHatch(hatch, stack: stack, presentation: presentation, facing: facing, at: now, in: canvas)
+        }
         var context = canvas
         if !reduceMotion { context.opacity *= playback.spawnOpacity(for: stack, elapsed: elapsed) }
         let displayed = playback.amount(for: stack, elapsed: elapsed, reducedMotion: reduceMotion)
@@ -779,6 +785,31 @@ struct BattlefieldSprites<Ground: View>: View {
             if let stun { spellRenderer.draw(stun.stars, in: context) }
         }
         return aimTint == nil && context.opacity > 0 ? flag : nil
+    }
+
+    /// InfestHatchPops registers its cels once on the creature's idle canvas: centred on it, mirrored with it, the
+    /// reference square spanning it. They stand in the body's own depth slot, so creatures in front still cover them.
+    private func drawInfestHatch(_ hatch: BattleInfestHatch, stack: Stack, presentation: CreatureBoardPresentation,
+                                 facing: CGFloat, at now: Date, in canvas: GraphicsContext) {
+        let age = now.timeIntervalSince(hatch.started)
+        guard let style = BattleStatusEffects.bundled?.infestHatch, let index = style.frame(at: age) else { return }
+        let art = style.art(for: hatch.creature)
+        guard let cel = BattlefieldAtlas.frame(art.resource, columns: art.cols, rows: art.rows,
+                                               index: min(index, art.frameCount - 1),
+                                               maxDimension: BattleStatusEffects.InfestHatch.pixelLimit,
+                                               inBackground: true, combat: true),
+              let idle = CreatureAnimation.frame(stack.name, pose: CreaturePose(action: .idle, time: 0), inBackground: true)
+        else { return }
+        let canvasSize = presentation.canvasSize(for: idle)
+        let center = CGPoint(x: presentation.ground.x + (0.5 - idle.anchorX) * canvasSize.width * facing,
+                             y: presentation.ground.y + (0.5 - idle.foot) * canvasSize.height)
+        let size = CGSize(width: canvasSize.width * style.scale(art), height: canvasSize.height * style.scale(art))
+        var layer = canvas
+        layer.opacity *= style.opacity(at: age)
+        layer.translateBy(x: center.x, y: center.y)
+        layer.scaleBy(x: facing, y: 1)
+        layer.draw(Image(decorative: cel, scale: 1),
+                   in: CGRect(x: -size.width / 2, y: -size.height / 2, width: size.width, height: size.height))
     }
 
     /// The browser lays each burst just above the cannon's body: the shot's smoke over it, the hit's sparks added.

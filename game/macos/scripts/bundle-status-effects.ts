@@ -28,6 +28,16 @@ import {
     type FlagPopKind,
 } from "../../core/src/scenes/sandbox/CommonFlagPops";
 import { MAGIC_REFLECTION_EFFECT } from "../../core/src/scenes/sandbox/MagicReflectionPops";
+import {
+    INFEST_BODY_HANDOFF_FRAME,
+    INFEST_CORPSE_BEAT_MS,
+    INFEST_CORPSE_WAIT_MS,
+    INFEST_HATCH_FADE_IN_MS,
+    INFEST_HATCH_FRAME_MS,
+    INFEST_HATCH_DURATION_MS,
+    INFEST_HATCH_SPEED,
+    INFEST_REFERENCE_CANVAS,
+} from "../../core/src/scenes/sandbox/InfestHatchPops";
 import { MISS_STEALTH } from "../../core/src/scenes/sandbox/missStealth";
 import {
     ASSIMILATION_LAYOUT,
@@ -111,6 +121,27 @@ const grab = animationAtlases["Vfx Predatory Assimilation"]?.grab;
 if (!grab) throw new Error("Missing web timing for Predatory Assimilation");
 const grabResource = basename(localImage(images.vfx_predatory_assimilation_grab_atlas));
 copyArt(images.vfx_predatory_assimilation_grab_atlas, join(atlasDir, grabResource));
+// Infest hatches the summoned Arachna from its victim's corpse: authored cels stand in for the hidden body, which
+// takes over at the handoff cel. The cels are registered on the creature's idle canvas, padded around it.
+const hatchArt = (kind: "Spider" | "Queen", url: string) => {
+    const hatch = animationAtlases[`Vfx Arachna Infest ${kind}`]?.hatch;
+    if (!hatch) throw new Error(`Missing web timing for the Infest ${kind} hatch`);
+    const resource = basename(localImage(url));
+    copyArt(url, join(atlasDir, resource));
+    return { resource, ...hatch.layout, frameCount: hatch.frameCount, frameWidth: hatch.frameWidth };
+};
+const infestHatch = {
+    spider: hatchArt("Spider", images.vfx_arachna_infest_spider_hatch_atlas),
+    queen: hatchArt("Queen", images.vfx_arachna_infest_queen_hatch_atlas),
+    speed: INFEST_HATCH_SPEED,
+    durationMs: INFEST_HATCH_DURATION_MS,
+    frameMs: INFEST_HATCH_FRAME_MS,
+    handoffFrame: INFEST_BODY_HANDOFF_FRAME,
+    referenceCanvas: INFEST_REFERENCE_CANVAS,
+    corpseBeatMs: INFEST_CORPSE_BEAT_MS,
+    corpseWaitMs: INFEST_CORPSE_WAIT_MS,
+    fadeInMs: INFEST_HATCH_FADE_IN_MS,
+};
 const ASSIMILATION_STEP_MS = 10;
 const predatoryAssimilation = {
     resource: grabResource,
@@ -259,5 +290,6 @@ writeFileSync(
         missStealth: MISS_STEALTH,
         paralysisWashStrength: PARALYSIS_WASH_STRENGTH,
         predatoryAssimilation,
+        infestHatch,
     }),
 );

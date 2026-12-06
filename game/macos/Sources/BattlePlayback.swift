@@ -92,6 +92,24 @@ struct BattleAbilitySteal: Equatable {
     var endsAt: Date { started.addingTimeInterval(BattleStatusEffects.overheadDuration) }
 }
 
+/// The browser's spawnInfestHatch: an Arachna that Infest raised stays hidden while its victim's death plays, then
+/// hatches from the corpse in authored cels until its body takes over.
+struct BattleInfestHatch: Equatable {
+    let stack: Int
+    let creature: String
+    let started: Date
+    let handoff: Date
+    let endsAt: Date
+
+    init(stack: Int, creature: String, started: Date, style: BattleStatusEffects.InfestHatch) {
+        self.stack = stack
+        self.creature = creature
+        self.started = started
+        handoff = started.addingTimeInterval(style.handoff)
+        endsAt = started.addingTimeInterval(style.duration)
+    }
+}
+
 @MainActor
 struct BattlePlayback {
     // The web moves 16 cells per simulation second at one quarter real-time speed.
@@ -233,6 +251,7 @@ struct BattlePlayback {
     let fireBreathBurns: [BattleFireBreathBurn]
     let fuseBlasts: [BattleFuseBlast]
     let abilitySteals: [BattleAbilitySteal]
+    let infestHatches: [BattleInfestHatch]
     let shakes: [BattleScreenShake]
     let chainLightning: [BattleChainLightning]
     let chakramWounds: [BattleChakram.Wound]
@@ -297,6 +316,7 @@ struct BattlePlayback {
          priorWaterShieldBreaks: [BattleWaterShieldBreak] = [],
          priorGravechains: [BattleGravechain.Wave] = [],
          priorAbilitySteals: [BattleAbilitySteal] = [],
+         priorInfestHatches: [BattleInfestHatch] = [],
          priorLandings: [Int: Landing] = [:], priorMovementStates: [Int: MovementState] = [:], replay: Bool = false) {
         let started = Date()
         self.started = started
@@ -1313,6 +1333,27 @@ struct BattlePlayback {
         piercingSpearImpacts = spearImpacts
         whirlpools = whirlpoolCasts
         reactions = changes.mapValues { $0.sorted { $0.start < $1.start } }
+        // Infest raises its Arachna on the corpse's cells (or the corpse's anchor), so the corpse is the dead stack
+        // standing nearest the summon. Its hatch waits for that death to play out, as the browser's does.
+        var hatches = previous == nil ? [] : priorInfestHatches.filter { $0.endsAt > started && after[$0.stack] != nil }
+        if let style = BattleStatusEffects.bundled?.infestHatch {
+            for id in spawns.sorted() {
+                guard let summon = after[id], BattleStatusEffects.InfestHatch.hatches(summon.name) else { continue }
+                let nest = BattlefieldProjection.logicalCenter(summon.cells)
+                var corpse: (death: Reaction, distance: CGFloat)?
+                for dead in before.keys where after[dead] == nil {
+                    guard let death = reactions[dead]?.last(where: { $0.action == .death }), let at = positions[dead]
+                    else { continue }
+                    let distance: CGFloat = hypot(at.x - nest.x, at.y - nest.y)
+                    if distance < 1.5, distance < corpse?.distance ?? .infinity { corpse = (death, distance) }
+                }
+                guard let corpse = corpse?.death else { continue }
+                let wait = style.wait(corpse: corpse.playback ?? corpse.duration)
+                hatches.append(.init(stack: id, creature: summon.name, started: started.addingTimeInterval(corpse.start + wait),
+                                     style: style))
+            }
+        }
+        infestHatches = hatches
         // As the browser's syncCannonEngineVfx: muzzle gas when the shot cel fires, sparks when a hit reaction begins.
         var gases = [BattleCannonGas]()
         for (id, stack) in before where stack.name == "Tsar Cannon" {
@@ -1669,6 +1710,10 @@ struct BattlePlayback {
 
     func spawnOpacity(for stack: Stack, elapsed: TimeInterval) -> Double {
         if resurrectionGhosts[stack.id]?.contains(elapsed) == true { return 0.25 }
+        // A hatching Arachna is all cels until the handoff, then its body at once: the browser shows no crossfade.
+        if let hatch = infestHatches.first(where: { $0.stack == stack.id }) {
+            return started.addingTimeInterval(elapsed) < hatch.handoff ? 0 : 1
+        }
         guard spawns.contains(stack.id) else { return 1 }
         return min(1, max(0, (elapsed - impactTime) / 0.18))
     }

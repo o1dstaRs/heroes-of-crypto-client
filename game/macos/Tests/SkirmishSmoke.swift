@@ -161,6 +161,7 @@ struct SkirmishSmoke {
         try checkPoisonTick(setup, resources: resources)
         try checkFireBreathBurns(setup, resources: resources)
         try checkPredatoryAssimilation(setup, resources: resources)
+        try checkInfestHatch(setup, resources: resources)
         try checkWaterShield(setup, resources: resources)
         try checkRangedMovement(data)
         try checkAttackAngles(data, artwork: artwork, resources: url.deletingLastPathComponent())
@@ -2578,6 +2579,69 @@ struct SkirmishSmoke {
             }
         }
         throw EngineError(message: "the Queen never stole an ability from the Peasants in \(strikes) strikes")
+    }
+
+    /// The browser's InfestHatchPops: the Arachna that Infest raises stays hidden while its victim's death plays out,
+    /// hatches in authored cels, and its body takes over at the handoff cel, also across a turn that starts sooner.
+    @MainActor
+    private static func checkInfestHatch(_ setup: SandboxSetup, resources: URL) throws {
+        let queen = try setup.creatures.first { $0.name == "Arachna Queen" }.unwrap("missing Arachna Queen")
+        let peasant = try setup.creatures.first { $0.name == "Peasant" }.unwrap("missing Peasant")
+        let battle = try setup.makeBattle(map: .normal, stacks: [
+            SandboxStack(creature: queen.id, team: .player, amount: queen.amount * 3, x: 3, y: 8),
+            SandboxStack(creature: peasant.id, team: .opponent, amount: peasant.amount, x: 13, y: 8),
+        ], automated: [], resources: resources)
+        try require(battle.ready(), "could not start the Infest fixture")
+        var before = try battle.view()
+        let target = try before.stacks.first { $0.name == peasant.name }.unwrap("missing the Peasants").id
+        for _ in 0..<24 {
+            guard let active = before.activeStack, let peasants = before.stacks.first(where: { $0.id == target }) else {
+                throw EngineError(message: "the Infest fixture ended: \(before.stacks.map { "\($0.name) \($0.amount)" })")
+            }
+            if active.team == peasants.team {
+                try require(battle.perform(.endTurn), "could not pass the Peasants' turn")
+            } else if let angle = before.attackOptions.first(where: { $0.target == target })?.angles.first {
+                try require(battle.attack(target, from: angle), "the Queen's strike was refused")
+            } else {
+                let approach = try before.moves.min {
+                    distance(from: [$0], to: peasants.cells) < distance(from: [$1], to: peasants.cells)
+                }.unwrap("missing a move toward the Peasants")
+                try require(battle.choose(approach), "could not close on the Peasants")
+            }
+            let after = try battle.view()
+            defer { before = after }
+            let known = Set(before.stacks.map(\.id))
+            guard let spider = after.stacks.first(where: { !known.contains($0.id) && $0.name == "Arachna Spider" }) else {
+                continue
+            }
+            let playback = BattlePlayback(moments: after.moments, previous: before, next: after)
+            let style = try (BattleStatusEffects.bundled?.infestHatch).unwrap("missing the hatch timeline")
+            let hatch = try playback.infestHatches.first.unwrap("the Infest summon raised no hatch")
+            let death = try (playback.reactions[target]?.last { $0.action == .death }).unwrap("the Peasants played no death")
+            let wait = style.wait(corpse: death.playback ?? death.duration)
+            let offset = { (date: Date) in date.timeIntervalSince(playback.started) }
+            try require(playback.infestHatches.count == 1 && hatch.stack == spider.id && hatch.creature == spider.name &&
+                        abs(offset(hatch.started) - death.start - wait) < 0.0001 && wait >= 0.55 &&
+                        abs(hatch.handoff.timeIntervalSince(hatch.started) - 13 * 0.15 / 1.35) < 0.0001 &&
+                        abs(hatch.endsAt.timeIntervalSince(hatch.started) - 2.25 / 1.35) < 0.0001,
+                        "the spider must hatch once the Peasants' death plays out: \(hatch), death \(death)")
+            let handoff = offset(hatch.handoff)
+            try require(playback.spawnOpacity(for: spider, elapsed: 0) == 0 &&
+                        playback.spawnOpacity(for: spider, elapsed: handoff - 0.01) == 0 &&
+                        playback.spawnOpacity(for: spider, elapsed: handoff + 0.01) == 1,
+                        "the spider's body must stay hidden until the handoff cel, then show at once")
+            try require(style.frame(at: 0) == 0 && style.frame(at: style.handoff - 0.001) == 12 &&
+                        style.frame(at: style.handoff + 0.001) == nil && style.frame(at: -0.01) == nil &&
+                        abs(style.opacity(at: 0.0445) - 0.5) < 0.01 && style.opacity(at: 0.2) == 1,
+                        "the hatch cels must follow the browser's timeline")
+            let handedOn = BattlePlayback(previous: after, next: after, priorInfestHatches: playback.infestHatches)
+            try require(handedOn.infestHatches == playback.infestHatches &&
+                        handedOn.spawnOpacity(for: spider, elapsed: 0) == 0 &&
+                        BattlePlayback(priorInfestHatches: playback.infestHatches).infestHatches.isEmpty,
+                        "a hatch still playing must carry into the next turn and clear on a reset")
+            return
+        }
+        throw EngineError(message: "the Queen's Infest never raised a spider")
     }
 
     /// The Wyvern's Venom Cloud poisons the Peasants it strikes. The tick lands as they activate, in the turn advance

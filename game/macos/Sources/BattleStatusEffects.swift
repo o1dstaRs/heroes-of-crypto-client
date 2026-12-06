@@ -286,6 +286,46 @@ struct BattleStatusEffects: Decodable {
         }
     }
 
+    /// The browser's InfestHatchPops: once the victim's death plays out, authored cels hatch the summoned Arachna from
+    /// its corpse while the body stays hidden, and the body takes over at the handoff cel. Real time, as the browser's.
+    struct InfestHatch: Decodable {
+        struct Art: Decodable {
+            let resource: String
+            let cols, rows, frameCount: Int
+            let frameWidth: Double
+        }
+
+        let spider, queen: Art
+        let speed, durationMs, frameMs, referenceCanvas, corpseBeatMs, corpseWaitMs, fadeInMs: Double
+        let handoffFrame: Int
+
+        /// Frames 1024 px cels at 512 px, about what a hatching body covers on a Retina board.
+        static let pixelLimit = 2048
+
+        static func hatches(_ creature: String) -> Bool { creature == "Arachna Spider" || creature == "Arachna Queen" }
+
+        var duration: TimeInterval { durationMs / 1000 }
+        var handoff: TimeInterval { Double(handoffFrame) * frameMs / speed / 1000 }
+        /// A generic death gets the corpse beat; a death clip plays out first, up to the wait cap.
+        func wait(corpse clip: TimeInterval) -> TimeInterval { max(corpseBeatMs / 1000, min(corpseWaitMs / 1000, clip)) }
+        func art(for creature: String) -> Art { creature == "Arachna Queen" ? queen : spider }
+        /// The cel the browser shows at this age; nil once the body has taken over.
+        func frame(at age: TimeInterval) -> Int? {
+            guard age >= 0, age < duration else { return nil }
+            let frame = Int(age * 1000 * speed / frameMs)
+            return frame < handoffFrame ? frame : nil
+        }
+
+        func opacity(at age: TimeInterval) -> Double { min(1, max(0, age) * 1000 * speed / fadeInMs) }
+        /// The cel's inner reference square spans the creature's idle canvas; the rest is padding for unfolding legs.
+        func scale(_ art: Art) -> CGFloat { CGFloat(art.frameWidth / referenceCanvas) }
+
+        @MainActor
+        func prewarm() {
+            for art in [spider, queen] { BattlefieldAtlas.prefetchStatus(art.resource, maxDimension: Self.pixelLimit) }
+        }
+    }
+
     let clips: [String: Clip]
     let flagMotions: [String: FlagMotion]?
     let aiTurnBrain: AiTurnBrain?
@@ -301,6 +341,7 @@ struct BattleStatusEffects: Decodable {
     let missStealth: MissStealth?
     let paralysisWashStrength: Float?
     let predatoryAssimilation: PredatoryAssimilation?
+    let infestHatch: InfestHatch?
 
     static let bundled: Self? = {
         guard let url = Bundle.main.url(forResource: "status-effects", withExtension: "json") else { return nil }

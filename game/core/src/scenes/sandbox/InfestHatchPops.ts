@@ -9,13 +9,20 @@ const hatchAssets = {
 } as const;
 type HatchKind = keyof typeof hatchAssets;
 export const INFEST_HATCH_SPEED = 1.35;
+/** Authored length of one hatch cel, before the speed-up. */
+export const INFEST_HATCH_FRAME_MS = 150;
 export const INFEST_HATCH_DURATION_MS = 2250 / INFEST_HATCH_SPEED;
 // Cels have 128px transparent padding around the 768px idle coordinate system.
 // Padding protects unfolding legs; it must not shrink the figure to fit the atlas cell.
-const INFEST_REFERENCE_CANVAS = 768;
+export const INFEST_REFERENCE_CANVAS = 768;
 // Complete connected poses: top/front opening, crawl out, plant rear feet, settle.
 // The final three cels use the canonical figure; hand off without any reveal mask or crossfade.
-const INFEST_BODY_HANDOFF_FRAME = 13;
+export const INFEST_BODY_HANDOFF_FRAME = 13;
+/** A generic shatter gets this corpse beat before the hatch; a custom death plays out first, up to the wait cap. */
+export const INFEST_CORPSE_BEAT_MS = 550;
+export const INFEST_CORPSE_WAIT_MS = 6000;
+/** Authored milliseconds over which the first cel fades in. */
+export const INFEST_HATCH_FADE_IN_MS = 120;
 export function isInfestHatchSummon(event: { sourceAbility?: string; unitName: string; merged: boolean }): boolean {
     return (
         event.sourceAbility === "Infest" &&
@@ -29,7 +36,9 @@ const hatchKindOf = (unitName: string): HatchKind => (unitName === "Arachna Quee
 const HATCH_DEPTH_OFFSET = 0.5;
 const leases: Record<HatchKind, number> = { spider: 0, queen: 0 };
 export function infestHatchFrame(ageMs: number): number | undefined {
-    return ageMs >= INFEST_HATCH_DURATION_MS ? undefined : Math.floor((Math.max(0, ageMs) * INFEST_HATCH_SPEED) / 150);
+    return ageMs >= INFEST_HATCH_DURATION_MS
+        ? undefined
+        : Math.floor((Math.max(0, ageMs) * INFEST_HATCH_SPEED) / INFEST_HATCH_FRAME_MS);
 }
 /** Holds only the visual body; the authoritative summoned unit keeps its real id, stats and cells. */
 export class InfestHatchPops {
@@ -138,7 +147,8 @@ export class InfestHatchPops {
             if (!frames) continue;
             if (p.started === undefined) {
                 // Custom death cels finish first; generic shatter gets a short corpse beat.
-                if (now - p.queuedAt < 550 || (!p.corpseFinished() && now - p.queuedAt < 6000)) continue;
+                const waited = now - p.queuedAt;
+                if (waited < INFEST_CORPSE_BEAT_MS || (!p.corpseFinished() && waited < INFEST_CORPSE_WAIT_MS)) continue;
                 p.started = now;
             }
             // A cel torn down with the board (scene replacement destroys the units layer's children) is redrawn.
@@ -182,7 +192,7 @@ export class InfestHatchPops {
             p.sprite.texture = frames[frame];
             p.sprite.position.set(registration.x, registration.y);
             p.sprite.scale.set(registration.scaleX, registration.scaleY);
-            p.sprite.alpha = Math.min(1, ((now - p.started) * INFEST_HATCH_SPEED) / 120);
+            p.sprite.alpha = Math.min(1, ((now - p.started) * INFEST_HATCH_SPEED) / INFEST_HATCH_FADE_IN_MS);
         }
     }
     public clear(): void {
