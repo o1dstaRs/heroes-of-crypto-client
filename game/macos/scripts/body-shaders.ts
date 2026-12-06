@@ -21,8 +21,12 @@ import { CYCLOPS_IDLE_CLOTH_FRAGMENT } from "../../core/src/scenes/CyclopsIdleCl
 import { DRYAD_IDLE_COLOR_MATRIX } from "../../core/src/scenes/DryadIdlePalette";
 import { fairyLabWalkColorMatrix } from "../../core/src/scenes/FairyLabWalkVisuals";
 import { GARGANTUAN_WALK_PALETTE_FRAGMENT } from "../../core/src/scenes/GargantuanLabWalkVisuals";
+import { griffinFeatherAgeMs } from "../../core/src/scenes/GriffinLabIdle";
+import { GRIFFIN_FEATHER_FRAGMENT } from "../../core/src/scenes/GriffinLabIdleVisuals";
 import { hydraCrestAnchor, hydraCrestFirePhase } from "../../core/src/scenes/HydraCrestFire";
 import { HYDRA_TAIL_GLSL, HYDRA_TAIL_WAVE_SPEED } from "../../core/src/scenes/HydraIdleTail";
+import { manticoreLabAttackEye } from "../../core/src/scenes/ManticoreLabAttackEyes";
+import { MANTICORE_IDLE_FRAGMENT, manticoreIdleUniforms } from "../../core/src/scenes/ManticoreLabIdleVisuals";
 import { MANTIS_EYE_FRAGMENT, mantisEyeIntensity } from "../../core/src/scenes/MantisLabIdleVisuals";
 import { MONK_IDLE_FRAGMENT, monkIdleUniforms } from "../../core/src/scenes/MonkLabIdleVisuals";
 import { NOMAD_IDLE_FRAGMENT, nomadIdlePhases } from "../../core/src/scenes/NomadIdleVisuals";
@@ -120,6 +124,8 @@ export const bodyPrograms = {
     },
     colorMatrix: { fragment: COLOR_MATRIX_FRAGMENT },
     mantisEye: { fragment: MANTIS_EYE_FRAGMENT },
+    griffinFeathers: { fragment: GRIFFIN_FEATHER_FRAGMENT },
+    manticore: { fragment: MANTICORE_IDLE_FRAGMENT },
     whiteTigerTail: { fragment: WHITE_TIGER_TAIL_FRAGMENT },
     centaurWind: { fragment: CENTAUR_IDLE_WIND_FRAGMENT },
     cyclopsCloth: { fragment: CYCLOPS_IDLE_CLOTH_FRAGMENT },
@@ -369,6 +375,20 @@ export const bodyCreatures: Record<string, Creature> = {
         key === "idle" ? { program: "nomadWind", uniforms: nomadIdlePhases(idle) } : undefined,
     // GargantuanLabWalkVisuals: the walk's skin, stone and cloth matched to the idle.
     Gargantuan: (key) => (key === "walk" ? { program: "gargantuanWalk", uniforms: {} } : undefined),
+    // GriffinLabIdleVisuals: two feathers drift loose while the Griffin preens.
+    Griffin: (key, _frame, idle) => {
+        const age = key === "idle" ? griffinFeatherAgeMs(idle) : -1;
+        return age >= 0 ? { program: "griffinFeathers", uniforms: { uFeatherAge: age / 1000 } } : undefined;
+    },
+    // ManticoreLabIdleVisuals: the eye burns through the redrawn melee frames, and the body sags as death opens. The
+    // Mac bakes the idle from the same shader.
+    Manticore: (key, frame, _idle, now, actionMs) => {
+        if (key === "death" && frame === 0) {
+            return { program: "manticore", uniforms: manticoreIdleUniforms(actionMs, 1, true) };
+        }
+        const eye = manticoreLabAttackEye(key, frame);
+        return eye && { program: "manticore", uniforms: manticoreIdleUniforms(now % 3_600_000, 1, false, eye) };
+    },
     // Walk grades that match each redrawn walking sheet to the battlefield figure.
     Blacksmith: walkGrade(
         (frame) => BLACKSMITH_WALK_COLOR_TRANSFERS[frame] && transfer(BLACKSMITH_WALK_COLOR_TRANSFERS[frame]),

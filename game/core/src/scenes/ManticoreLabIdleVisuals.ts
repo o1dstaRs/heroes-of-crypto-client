@@ -18,7 +18,7 @@ void main() {
     vec2 uv = aPosition * uOutputFrame.zw * uInputSize.zw;
     vBodyCoord = (uBodyMatrix * vec3(uv, 1.0)).xy;
 }`;
-const fragment = /* glsl */ `
+export const MANTICORE_IDLE_FRAGMENT = /* glsl */ `
 in vec2 vBodyCoord;
 out vec4 finalColor;
 uniform sampler2D uTexture;
@@ -57,10 +57,37 @@ void main() {
     rgb = mix(rgb, vec3(1.0, 0.78, 0.62), uReaction.z);
     finalColor = vec4(clamp(rgb, 0.0, 1.0) * color.a, color.a);
 }`;
+/**
+ * The filter's uniforms: the idle's motion and eye, the eye alone on a redrawn attack frame, or the fall that opens
+ * the death, after `elapsedMs` of idle or of the death.
+ */
+export function manticoreIdleUniforms(
+    elapsedMs: number,
+    eyeOpacity = 1,
+    deathOpening = false,
+    attackEye?: readonly [number, number],
+): { uMotion: number[]; uEye: number[]; uReaction: number[] } {
+    if (deathOpening) {
+        const t = Math.min(1, Math.max(0, elapsedMs / MANTICORE_LAB_DEATH_OPENING_MS));
+        const fall = t * t * (3 - 2 * t);
+        return {
+            uMotion: [38 * fall, 0, 0, 0.8],
+            uEye: attackEye ? [attackEye[0], attackEye[1], 896, 1] : [626, 492, 768, 0],
+            uReaction: [-5 * fall, 0, 0, 1 - fall],
+        };
+    }
+    const motion = manticoreIdleMotion(elapsedMs);
+    return {
+        uMotion: attackEye ? [0, 0, 0, motion[3]] : [...motion],
+        uEye: attackEye ? [attackEye[0], attackEye[1], 896, 1] : [626, 492, 768, 0],
+        uReaction: [0, 0, 0, eyeOpacity],
+    };
+}
+
 class ManticoreIdleFilter extends Filter {
     public constructor(private readonly sprite: Sprite) {
         super({
-            glProgram: GlProgram.from({ vertex, fragment }),
+            glProgram: GlProgram.from({ vertex, fragment: MANTICORE_IDLE_FRAGMENT }),
             resolution: "inherit",
             antialias: "inherit",
             resources: {
@@ -80,17 +107,10 @@ class ManticoreIdleFilter extends Filter {
         deathOpening = false,
         attackEye?: readonly [number, number],
     ): void {
-        this.resources.idle.uniforms.uMotion.set(manticoreIdleMotion(elapsedMs));
-        this.resources.idle.uniforms.uEye.set(attackEye ? [attackEye[0], attackEye[1], 896, 1] : [626, 492, 768, 0]);
-        if (attackEye) this.resources.idle.uniforms.uMotion.fill(0, 0, 3);
-        this.resources.idle.uniforms.uReaction.set([0, 0, 0, 0]);
-        this.resources.idle.uniforms.uReaction[3] = eyeOpacity;
-        if (deathOpening) {
-            const t = Math.min(1, Math.max(0, elapsedMs / MANTICORE_LAB_DEATH_OPENING_MS));
-            const fall = t * t * (3 - 2 * t);
-            this.resources.idle.uniforms.uMotion.set([38 * fall, 0, 0, 0.8]);
-            this.resources.idle.uniforms.uReaction.set([-5 * fall, 0, 0, 1 - fall]);
-        }
+        const uniforms = manticoreIdleUniforms(elapsedMs, eyeOpacity, deathOpening, attackEye);
+        this.resources.idle.uniforms.uMotion.set(uniforms.uMotion);
+        this.resources.idle.uniforms.uEye.set(uniforms.uEye);
+        this.resources.idle.uniforms.uReaction.set(uniforms.uReaction);
     }
     public override apply(...args: Parameters<Filter["apply"]>): void {
         const uniforms = this.resources.idle.uniforms;

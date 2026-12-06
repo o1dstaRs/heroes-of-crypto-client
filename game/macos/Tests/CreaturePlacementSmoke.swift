@@ -579,6 +579,51 @@ private func checkBodyShaders() throws {
     guard eyeRed(ember) > eyeRed(dim) + 2000, difference(mantis.image, ember) < 0.1 else {
         throw EngineError(message: "The Mantis's eye alone must pulse (\(eyeRed(dim)) → \(eyeRed(ember)))")
     }
+    // The Manticore's eye burns through its redrawn melee, at each frame's eye on the 896 px canvas.
+    for (direction, eye) in [(String?.none, (681, 550)), ("up", (596, 446))] {
+        let strike = try cel("Manticore", .meleeAttack, direction: direction, frame: 3)
+        let burning = try shaded("Manticore", strike, at: 1)
+        func glow(_ image: CGImage) -> Int {
+            let bytes = pixels(image, width: 896, height: 896)
+            return ((eye.1 - 16)..<(eye.1 + 16)).reduce(0) { sum, y in
+                ((eye.0 - 16)..<(eye.0 + 16)).reduce(sum) { $0 + Int(bytes[(y * 896 + $1) * 4]) - Int(bytes[(y * 896 + $1) * 4 + 1]) }
+            }
+        }
+        save(strike.image, "Manticore-\(strike.key!)-3-painted")
+        save(burning, "Manticore-\(strike.key!)-3-shaded")
+        guard glow(burning) > glow(strike.image) + 8000, difference(strike.image, burning) < 0.4 else {
+            throw EngineError(message: "The Manticore's eye alone must burn in \(strike.key!) (\(glow(strike.image)) → \(glow(burning)))")
+        }
+    }
+    // The Griffin's feathers fall only while it preens, and the Manticore's body sags as its death opens.
+    let preen = try cel("Griffin", .idle, frame: 60)
+    func feathers(at time: TimeInterval) -> CGImage? {
+        BattleBodyShaders.image(preen.image, creature: "Griffin", key: "idle", frame: preen.index, time: time,
+                                idleTime: time)
+    }
+    guard feathers(at: 0) == nil, let release = stride(from: 0.0, through: 30.0, by: 0.05).first(where: {
+              feathers(at: $0) != nil
+          }), let feathered = feathers(at: release + 0.4) else {
+        throw EngineError(message: "The Griffin must shed feathers during its preen alone")
+    }
+    let groomed = pixels(preen.image, width: 768, height: 768), shed = pixels(feathered, width: 768, height: 768)
+    let changed = stride(from: 0, to: groomed.count, by: 4).filter { abs(Int(groomed[$0 + 3]) - Int(shed[$0 + 3])) > 24 }
+        .count
+    save(preen.image, "Griffin-idle-60-painted")
+    save(feathered, "Griffin-idle-60-shaded")
+    guard changed > 40 else {
+        throw EngineError(message: "The Griffin's loose feathers must show mid-flight (\(changed) pixels)")
+    }
+    let dying = try cel("Manticore", .death, frame: 0)
+    guard let opening = BattleBodyShaders.art(dying.image, creature: "Manticore", key: "death", frame: 0, time: 1,
+                                              actionTime: 0.2)?.image,
+          difference(dying.image, opening) > 0.1,
+          BattleBodyShaders.image(try cel("Manticore", .death, frame: 2).image, creature: "Manticore", key: "death",
+                                  frame: 2, time: 1) == nil else {
+        throw EngineError(message: "The Manticore must sag as its death opens, and only on the opening frame")
+    }
+    save(dying.image, "Manticore-death-0-painted")
+    save(opening, "Manticore-death-0-shaded")
     // The Black Dragon exhales smoke for part of each breath and is painted between exhales.
     let dragon = try cel("Black Dragon", .idle, frame: 20)
     let exhale = try shaded("Black Dragon", dragon, at: 1.5), drift = try shaded("Black Dragon", dragon, at: 2.2)
