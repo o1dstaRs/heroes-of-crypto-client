@@ -83,6 +83,9 @@ fn nativeAbilities(b: *std.Build) []const u8 {
             \\        @import("strike_trace.zig").recordBorrowedBuff(s, thief.uid, target.uid, borrowed.*);
             \\    };
         ),
+        after("    grantStolen(s, thief, ability, &entries);",
+            \\    @import("strike_trace.zig").recordAbilitySteal(s, thief.uid, target.uid, picked);
+        ),
     });
 }
 

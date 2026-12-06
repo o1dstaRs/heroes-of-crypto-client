@@ -29,6 +29,12 @@ import {
 } from "../../core/src/scenes/sandbox/CommonFlagPops";
 import { MAGIC_REFLECTION_EFFECT } from "../../core/src/scenes/sandbox/MagicReflectionPops";
 import { MISS_STEALTH } from "../../core/src/scenes/sandbox/missStealth";
+import {
+    ASSIMILATION_LAYOUT,
+    ASSIMILATION_LIFE_MS,
+    ASSIMILATION_RELEASE_MS,
+    assimilationPose,
+} from "../../core/src/scenes/sandbox/predatoryAssimilationPose";
 import { terrifyingGazeFragment } from "../../core/src/scenes/sandbox/TerrifyingGazePops";
 import {
     OVERHEAD_EFFECT_DURATION_MS,
@@ -99,6 +105,32 @@ for (const [kind, { url, meta }] of Object.entries(commonFlagPopArt)) {
     clip.restarts = commonFlagRestarts(kind as FlagPopKind);
 }
 clips["Mass Riot"] = clips.Riot;
+// Predatory Assimilation's claw is not a flag pop: it carries the stolen card between two flags. Its pose is sampled
+// every 10 authored milliseconds, so the Mac follows the browser's curve without a second copy of it.
+const grab = animationAtlases["Vfx Predatory Assimilation"]?.grab;
+if (!grab) throw new Error("Missing web timing for Predatory Assimilation");
+const grabResource = basename(localImage(images.vfx_predatory_assimilation_grab_atlas));
+copyArt(images.vfx_predatory_assimilation_grab_atlas, join(atlasDir, grabResource));
+const ASSIMILATION_STEP_MS = 10;
+const predatoryAssimilation = {
+    resource: grabResource,
+    ...grab.layout,
+    lifeMs: ASSIMILATION_LIFE_MS,
+    releaseMs: ASSIMILATION_RELEASE_MS,
+    stepMs: ASSIMILATION_STEP_MS,
+    poses: Array.from({ length: ASSIMILATION_LIFE_MS / ASSIMILATION_STEP_MS }, (_, index) => {
+        const pose = assimilationPose(index * ASSIMILATION_STEP_MS);
+        return [
+            pose.travel,
+            pose.frame,
+            pose.clawAlpha,
+            pose.capturedAlpha,
+            pose.acquiredAlpha,
+            pose.acquiredScale,
+        ].map((value) => Math.round(value * 10_000) / 10_000);
+    }),
+    layout: ASSIMILATION_LAYOUT,
+};
 clips["Mass Magic Mirror"] = clips["Magic Mirror"];
 addClip("Battle Roar", images.vfx_battle_roar_short_atlas, animationAtlases["Vfx Battle Roar"].short, "roar");
 addClip("Boar Saliva", BOAR_SALIVA_EFFECT.url, BOAR_SALIVA_EFFECT.meta);
@@ -226,5 +258,6 @@ writeFileSync(
         floatingResult: FLOATING_RESULT,
         missStealth: MISS_STEALTH,
         paralysisWashStrength: PARALYSIS_WASH_STRENGTH,
+        predatoryAssimilation,
     }),
 );

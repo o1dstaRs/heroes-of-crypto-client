@@ -438,6 +438,12 @@ struct Moment: Decodable, Equatable {
         let progress: Double
     }
 
+    /// Predatory Assimilation: the ability card that left the victim for the thief on this strike.
+    struct AbilitySteal: Decodable, Equatable {
+        let thief, victim: Int
+        let name: String
+    }
+
     struct RayContact: Decodable, Equatable {
         let target: Int
         let progress: Double
@@ -541,6 +547,7 @@ struct Moment: Decodable, Equatable {
     var strikes: [Moment]? = nil
     var misses: [Miss]? = nil
     var cleanses: [Cleanse]? = nil
+    var abilitySteals: [AbilitySteal]? = nil
     var rayContacts: [RayContact]? = nil
     var rangedKills: [RangedKill]? = nil
     var lastFuseExplosions: [LastFuseExplosion]? = nil

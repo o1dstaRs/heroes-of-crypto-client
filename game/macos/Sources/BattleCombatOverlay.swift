@@ -67,13 +67,7 @@ struct BattleCombatOverlay {
                 $0.statusName == "Borrowed Grace" || $0.statusName == "Magic Reflection" || $0.statusName == "Miss"
             }
             guard let stack = live ?? captured?.stack else { continue }
-            let position = live != nil && !reduceMotion ? playback.logicalPosition(stack, at: elapsed) :
-                live.map { BattlefieldProjection.logicalCenter($0.cells) } ?? captured?.position ?? first.position
-            let facing = playback.facing(for: stack, elapsed: elapsed, reducedMotion: reduceMotion)
-            let figure = CreatureAnimation.boardPresentation(stack, position: position, projection: projection, facing: facing)
-            let flag = playback.stackFlag(for: stack, at: position, board: figure, projection: projection,
-                                          facing: facing, elapsed: elapsed, reduceMotion: reduceMotion)
-            let edge = flag?.top ?? CGPoint(x: figure.ground.x, y: figure.ground.y - figure.height)
+            let edge = flagTop(stack, live: live != nil, fallback: captured?.position ?? first.position, elapsed: elapsed)
             let tiles = statusTiles(row, cell: cell, now: now)
             placeEffects(tiles, beside: numbers[id] ?? [], flag: edge, boardWidth: size.width, now: now)
             statusDraws.append { context in
@@ -101,7 +95,66 @@ struct BattleCombatOverlay {
                 drawRaised(rise, age: now.timeIntervalSince(playback.started.addingTimeInterval(rise.start)), in: canvas)
             }
         }
+        drawAbilitySteals(at: now, in: canvas)
         for draw in statusDraws { draw(canvas) }
+    }
+
+    /// The top of a stack's flag, where the browser anchors its overhead effects.
+    private func flagTop(_ stack: Stack, live: Bool, fallback: CGPoint, elapsed: TimeInterval) -> CGPoint {
+        let position = live && !reduceMotion ? playback.logicalPosition(stack, at: elapsed) :
+            live ? BattlefieldProjection.logicalCenter(stack.cells) : fallback
+        let facing = playback.facing(for: stack, elapsed: elapsed, reducedMotion: reduceMotion)
+        let figure = CreatureAnimation.boardPresentation(stack, position: position, projection: projection, facing: facing)
+        let flag = playback.stackFlag(for: stack, at: position, board: figure, projection: projection,
+                                      facing: facing, elapsed: elapsed, reduceMotion: reduceMotion)
+        return flag?.top ?? CGPoint(x: figure.ground.x, y: figure.ground.y - figure.height)
+    }
+
+    /// The browser's PredatoryAssimilationPops: the claw closes on the card above the victim's flag, arcs over to the
+    /// thief's flag, lets go, and the card is revealed there, larger.
+    private func drawAbilitySteals(at now: Date, in canvas: GraphicsContext) {
+        guard !reduceMotion, !playback.abilitySteals.isEmpty,
+              let style = BattleStatusEffects.bundled?.predatoryAssimilation else { return }
+        let cell = projection.spriteCellSize
+        let squash = projection.screenCellHeight / max(1, projection.screenCellWidth)
+        for steal in playback.abilitySteals {
+            guard let pose = style.pose(at: now.timeIntervalSince(steal.started)), now >= steal.started else { continue }
+            let atTheft = steal.started.timeIntervalSince(playback.started)
+            let victimLive = battle.stacks.contains { $0.id == steal.victim.id }
+            let thief = battle.stacks.first { $0.id == steal.thief.id }
+            // Lifted in board cells above each flag; a second card from the same strike sits a row higher.
+            let lift = cell * (style.layout.lift + CGFloat(steal.index) * style.layout.stackLift) * squash
+            var from = flagTop(steal.victim, live: victimLive, fallback: steal.victimPosition, elapsed: max(0, atTheft))
+            var to = flagTop(thief ?? steal.thief, live: thief != nil, fallback: steal.thiefPosition,
+                             elapsed: max(0, now.timeIntervalSince(playback.started)))
+            from.y -= lift
+            to.y -= lift
+            let travel = pose.travel
+            let center = CGPoint(x: from.x + (to.x - from.x) * travel,
+                                 y: from.y + (to.y - from.y) * travel - sin(travel * .pi) * cell * style.layout.arc * squash)
+            let slug = BattleResources.creature(steal.name)
+            let card = BattleResources.cgImage("ability-\(slug)") ?? BattleResources.cgImage("spell-\(slug)")
+            if pose.captured > 0, let card {
+                var layer = canvas
+                layer.opacity *= pose.captured
+                let side = cell * style.layout.captured
+                draw(card, at: center, size: CGSize(width: side, height: side), in: layer)
+            }
+            if pose.claw > 0, let claw = BattlefieldAtlas.frame(style.resource, columns: style.cols, rows: style.rows,
+                                                               index: pose.frame, maxDimension: style.pixelLimit,
+                                                               inBackground: true, combat: true) {
+                var layer = canvas
+                layer.opacity *= pose.claw
+                let side = cell * style.layout.claw
+                draw(claw, at: center, size: CGSize(width: side, height: side), in: layer)
+            }
+            if pose.acquired > 0, let card {
+                var layer = canvas
+                layer.opacity *= pose.acquired
+                let side = cell * style.layout.acquired * pose.acquiredScale
+                draw(card, at: center, size: CGSize(width: side, height: side), in: layer)
+            }
+        }
     }
 
     private func placeEffects(_ tiles: [StatusTile], beside numbers: [BattleCombatCue], flag: CGPoint,

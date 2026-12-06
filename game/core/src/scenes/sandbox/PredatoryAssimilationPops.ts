@@ -3,46 +3,20 @@ import { overheadEffectElapsedMs } from "../../settings/statusEffectTiming";
 import { Assets, Container, Rectangle, Sprite, Texture } from "pixi.js";
 import { animationAtlases } from "../../generated/animation_atlases";
 import { images } from "../../imageAssets";
+import {
+    ASSIMILATION_LAYOUT,
+    ASSIMILATION_LIFE_MS,
+    ASSIMILATION_RELEASE_MS,
+    assimilationPose,
+} from "./predatoryAssimilationPose";
 
 type Anchor = Readonly<{ x: number; y: number }>;
 const atlasUrl = images.vfx_predatory_assimilation_grab_atlas;
-const GRIP_MS = 420;
-const ARRIVAL_MS = 980;
-const RELEASE_MS = 1200;
-const LIFE_MS = 2200;
+const RELEASE_MS = ASSIMILATION_RELEASE_MS;
+const LIFE_MS = ASSIMILATION_LIFE_MS;
 let leases = 0;
-const clamp = (v: number) => Math.max(0, Math.min(1, v));
-const smooth = (v: number) => {
-    const t = clamp(v);
-    return t * t * (3 - 2 * t);
-};
 
-/** Claw closes before travelling; the acquired card appears only after the claw releases it. */
-export function assimilationPose(age: number) {
-    return {
-        travel: smooth((age - GRIP_MS) / (ARRIVAL_MS - GRIP_MS)),
-        frame:
-            age < 140
-                ? 0
-                : age < 260
-                  ? 1
-                  : age < 340
-                    ? 2
-                    : age < GRIP_MS
-                      ? 3
-                      : age < 700
-                        ? 4
-                        : age < ARRIVAL_MS
-                          ? 5
-                          : age < 1090
-                            ? 6
-                            : 7,
-        clawAlpha: smooth(age / 120) * (1 - smooth((age - 1090) / 110)),
-        capturedAlpha: smooth((age - 260) / 120) * (1 - smooth((age - ARRIVAL_MS) / 100)),
-        acquiredAlpha: smooth((age - RELEASE_MS) / 130) * smooth((LIFE_MS - age) / 250),
-        finished: age >= LIFE_MS,
-    };
-}
+export { assimilationPose };
 
 /** Painted claw cels carry the actual stolen card, then reveal it above the recipient's live flag. */
 export class PredatoryAssimilationPops {
@@ -121,9 +95,9 @@ export class PredatoryAssimilationPops {
         const captured = new Sprite(icon);
         const acquired = new Sprite(icon);
         for (const sprite of [claw, captured, acquired]) sprite.anchor.set(0.5);
-        claw.width = claw.height = cell * 1.5;
-        captured.width = captured.height = cell * 0.26;
-        acquired.width = acquired.height = cell * 0.78;
+        claw.width = claw.height = cell * ASSIMILATION_LAYOUT.claw;
+        captured.width = captured.height = cell * ASSIMILATION_LAYOUT.captured;
+        acquired.width = acquired.height = cell * ASSIMILATION_LAYOUT.acquired;
         root.addChild(captured, claw, acquired);
         root.scale.set(1, -1);
         const started = this.now();
@@ -133,7 +107,7 @@ export class PredatoryAssimilationPops {
             return pose.travel >= 1 ? (follow() ?? to) : from;
         });
         // Offset is fixed in world units; following resolves replacement units after ranked hydration.
-        const offset = cell * (0.85 + stackIndex * 0.9);
+        const offset = cell * (ASSIMILATION_LAYOUT.lift + stackIndex * ASSIMILATION_LAYOUT.stackLift);
         this.pops.push({
             root,
             claw,
@@ -172,7 +146,7 @@ export class PredatoryAssimilationPops {
             const p = pose.travel;
             pop.root.position.set(
                 pop.from.x + (pop.to.x - pop.from.x) * p,
-                pop.from.y + (pop.to.y - pop.from.y) * p + Math.sin(p * Math.PI) * pop.cell * 0.35,
+                pop.from.y + (pop.to.y - pop.from.y) * p + Math.sin(p * Math.PI) * pop.cell * ASSIMILATION_LAYOUT.arc,
             );
             const transform = pop.root.parent?.getGlobalTransform();
             if (transform)
@@ -184,7 +158,7 @@ export class PredatoryAssimilationPops {
             pop.claw.alpha = pose.clawAlpha;
             pop.captured.alpha = pose.capturedAlpha;
             pop.acquired.alpha = pose.acquiredAlpha;
-            const size = pop.cell * 0.78 * (0.85 + 0.15 * smooth((age - RELEASE_MS) / 160));
+            const size = pop.cell * ASSIMILATION_LAYOUT.acquired * pose.acquiredScale;
             pop.acquired.width = pop.acquired.height = size;
         }
     }

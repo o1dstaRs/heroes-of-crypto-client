@@ -76,6 +76,22 @@ struct BattleCombatCue {
 }
 
 /// A presentation timeline for one accepted engine update. All times are relative to one clock.
+/// The browser's spawnAbilityStealVfx: Predatory Assimilation's claw carries the stolen card from the victim's flag to
+/// the thief's, starting at the thief's own contact.
+struct BattleAbilitySteal: Equatable {
+    let thief: Stack
+    let victim: Stack
+    /// Logical board points, kept for a stack that leaves the board.
+    let thiefPosition: CGPoint
+    let victimPosition: CGPoint
+    let name: String
+    let started: Date
+    /// Several cards from one strike stack above the flag.
+    let index: Int
+
+    var endsAt: Date { started.addingTimeInterval(BattleStatusEffects.overheadDuration) }
+}
+
 @MainActor
 struct BattlePlayback {
     // The web moves 16 cells per simulation second at one quarter real-time speed.
@@ -216,6 +232,7 @@ struct BattlePlayback {
     let fireShieldImpacts: [BattleFireShieldImpact]
     let fireBreathBurns: [BattleFireBreathBurn]
     let fuseBlasts: [BattleFuseBlast]
+    let abilitySteals: [BattleAbilitySteal]
     let shakes: [BattleScreenShake]
     let chainLightning: [BattleChainLightning]
     let chakramWounds: [BattleChakram.Wound]
@@ -279,6 +296,7 @@ struct BattlePlayback {
          priorIceDeaths: [IceDeath] = [],
          priorWaterShieldBreaks: [BattleWaterShieldBreak] = [],
          priorGravechains: [BattleGravechain.Wave] = [],
+         priorAbilitySteals: [BattleAbilitySteal] = [],
          priorLandings: [Int: Landing] = [:], priorMovementStates: [Int: MovementState] = [:], replay: Bool = false) {
         let started = Date()
         self.started = started
@@ -321,6 +339,7 @@ struct BattlePlayback {
         var detonations = [TimeInterval]()
         let gravechainStyle = BattleGravechain.Style.bundled
         var chains = previous == nil ? [] : priorGravechains.filter { $0.endsAt > started }
+        var steals = previous == nil ? [] : priorAbilitySteals.filter { $0.endsAt > started }
         var feedback = priorResponseFeedback.filter { after[$0.key] != nil && $0.value > started }
         var cues = previous == nil ? [] : priorCombatCues.filter {
             $0.endsAt.addingTimeInterval(BattleStatusEffects.overheadDuration) > started
@@ -982,6 +1001,19 @@ struct BattlePlayback {
                           silentHurt: strike.counterattack != nil || fuseContacts[hit.target] == impact)
                 cursor = max(cursor, react(hit.target, at: impact, lethal: lethal))
             }
+            // Each stolen card leaves the victim on the thief's own contact: the initiating strike's or the response's.
+            var stealIndex = [Int: Int]()
+            for steal in moment.abilitySteals ?? [] {
+                guard let thief = before[steal.thief], let victim = before[steal.victim],
+                      let strike = group.first(where: { $0.moment.actor == steal.thief }) else { continue }
+                let index = stealIndex[steal.thief, default: 0]
+                stealIndex[steal.thief] = index + 1
+                steals.append(.init(thief: thief, victim: victim,
+                                    thiefPosition: positions[steal.thief] ?? BattlefieldProjection.logicalCenter(thief.cells),
+                                    victimPosition: positions[steal.victim] ?? BattlefieldProjection.logicalCenter(victim.cells),
+                                    name: steal.name, started: started.addingTimeInterval(contact(for: steal.victim, strike: strike)),
+                                    index: index))
+            }
             let lightningStart = cursor
             var lastLightningContact = lightningStart
             var lightningWaterBreaks = [Int: TimeInterval]()
@@ -1331,6 +1363,7 @@ struct BattlePlayback {
         }
         lastFuseTimes = detonations
         gravechains = chains
+        abilitySteals = steals
         cyclopsDeaths = Array(fragments.suffix(12))
         zenaDeaths = Array(decapitations.suffix(24))
         iceDeaths = shatteredIce
@@ -1582,6 +1615,17 @@ struct BattlePlayback {
             latest[cue.stack.id] = (cue.started, kind)
         }
         var tints = latest.compactMapValues { BattleStatusEffects.washTint(kind: $0.kind, age: now.timeIntervalSince($0.time)) }
+        // Predatory Assimilation darkens the victim at the theft and flashes the thief as the claw lets go of the card.
+        let release = BattleStatusEffects.bundled?.predatoryAssimilation?.release ?? 0.71
+        for steal in abilitySteals {
+            for (id, kind, at) in [(steal.victim.id, StackStatus.Kind.debuff, steal.started),
+                                   (steal.thief.id, .buff, steal.started.addingTimeInterval(release))] {
+                if let wash = BattleStatusEffects.washTint(kind: kind, age: now.timeIntervalSince(at)),
+                   latest[id].map({ $0.time <= at }) ?? true {
+                    tints[id] = wash
+                }
+            }
+        }
         // A Last Fuse hit scorches the creature's body orange, as the browser's flashScorch.
         for blast in fuseBlasts {
             guard let victim = blast.victim else { continue }

@@ -245,6 +245,47 @@ struct BattleStatusEffects: Decodable {
         }
     }
 
+    /// The browser's PredatoryAssimilationPops: a painted claw grabs the stolen card above the victim's flag, carries it
+    /// to the thief's and reveals it there. The authored timeline plays over the overhead duration, in real time.
+    struct PredatoryAssimilation: Decodable {
+        struct Layout: Decodable {
+            let claw, captured, acquired, lift, stackLift, arc: CGFloat
+        }
+
+        struct Pose {
+            let travel: CGFloat
+            let frame: Int
+            let claw, captured, acquired: Double
+            let acquiredScale: CGFloat
+        }
+
+        let resource: String
+        let cols: Int
+        let rows: Int
+        let lifeMs: Double
+        let releaseMs: Double
+        let stepMs: Double
+        let poses: [[Double]]
+        let layout: Layout
+
+        var pixelLimit: Int { max(1024, max(cols, rows) * 256) }
+        /// Real seconds after the theft's contact when the claw lets go of the card above the thief.
+        var release: TimeInterval { releaseMs / lifeMs * BattleStatusEffects.overheadDuration }
+
+        func pose(at age: TimeInterval) -> Pose? {
+            let authored = max(0, age) / BattleStatusEffects.overheadDuration * lifeMs
+            guard authored < lifeMs, let row = poses.isEmpty ? nil : poses[min(poses.count - 1, Int(authored / stepMs))],
+                  row.count >= 6 else { return nil }
+            return Pose(travel: CGFloat(row[0]), frame: Int(row[1]), claw: row[2], captured: row[3], acquired: row[4],
+                        acquiredScale: CGFloat(row[5]))
+        }
+
+        @MainActor
+        func prewarm() {
+            BattlefieldAtlas.prefetchStatus(resource, maxDimension: pixelLimit)
+        }
+    }
+
     let clips: [String: Clip]
     let flagMotions: [String: FlagMotion]?
     let aiTurnBrain: AiTurnBrain?
@@ -259,6 +300,7 @@ struct BattleStatusEffects: Decodable {
     let floatingResult: BattleFloatingResult?
     let missStealth: MissStealth?
     let paralysisWashStrength: Float?
+    let predatoryAssimilation: PredatoryAssimilation?
 
     static let bundled: Self? = {
         guard let url = Bundle.main.url(forResource: "status-effects", withExtension: "json") else { return nil }

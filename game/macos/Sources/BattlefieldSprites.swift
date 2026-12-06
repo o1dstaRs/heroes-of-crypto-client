@@ -147,9 +147,10 @@ struct BattlefieldSprites<Ground: View>: View {
     @State private var expiredCombatCuesThrough = Date.distantPast
 
     var body: some View {
-        let detachedExpiry = (playback.cyclopsDeaths.map(\.endsAt) + playback.iceDeaths.map(\.endsAt) +
-                            playback.gravechains.map(\.endsAt) + playback.waterShieldBreaks.map(\.endsAt) +
-                            playback.landings.values.map(\.endsAt)).max() ?? .distantPast
+        let deathEnds: [Date] = playback.cyclopsDeaths.map(\.endsAt) + playback.iceDeaths.map(\.endsAt)
+        let auraEnds: [Date] = playback.gravechains.map(\.endsAt) + playback.waterShieldBreaks.map(\.endsAt) +
+            playback.abilitySteals.map(\.endsAt)
+        let detachedExpiry = (deathEnds + auraEnds + playback.landings.values.map(\.endsAt)).max() ?? .distantPast
         let lightningExpiry = playback.chainLightning.map(\.ends).max().map { playback.started.addingTimeInterval($0) }
         let brutalityExpiry = playback.zenaDeaths.map(\.endsAt).max() ?? .distantPast
         let woundExpiry = playback.chakramWounds.map(\.ends).max().map { playback.started.addingTimeInterval($0) }
@@ -207,7 +208,8 @@ struct BattlefieldSprites<Ground: View>: View {
                         }
                     }
                 }
-                if !playback.combatCues.isEmpty || !playback.resurrections.isEmpty || !playback.poisonClouds.isEmpty {
+                if !playback.combatCues.isEmpty || !playback.resurrections.isEmpty || !playback.poisonClouds.isEmpty ||
+                    !playback.abilitySteals.isEmpty {
                     Canvas { context, size in
                         BattleCombatOverlay(playback: playback, projection: projection, battle: battle,
                                             reduceMotion: reduceMotion, locale: locale, layout: combatOverlayLayout,
@@ -233,6 +235,9 @@ struct BattlefieldSprites<Ground: View>: View {
             BattleIceMaterial.prewarm()
             BattleWaterShield.prewarm()
             BattleStatusEffects.bundled?.aiTurnBrain?.prewarm()
+            if battle.stacks.contains(where: { $0.name == "Arachna Queen" }) {
+                BattleStatusEffects.bundled?.predatoryAssimilation?.prewarm()
+            }
             spellRenderer.prewarm()
             if !reduceMotion {
                 BattleCyclopsDeath.prewarm()

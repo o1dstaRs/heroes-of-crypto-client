@@ -160,6 +160,7 @@ struct SkirmishSmoke {
         try checkStatusEffects(setup, resources: resources)
         try checkPoisonTick(setup, resources: resources)
         try checkFireBreathBurns(setup, resources: resources)
+        try checkPredatoryAssimilation(setup, resources: resources)
         try checkWaterShield(setup, resources: resources)
         try checkRangedMovement(data)
         try checkAttackAngles(data, artwork: artwork, resources: url.deletingLastPathComponent())
@@ -2496,6 +2497,87 @@ struct SkirmishSmoke {
             return
         }
         throw EngineError(message: "the Dragon never breathed on the Peasants")
+    }
+
+    /// The browser's spawnAbilityStealVfx: the claw takes the stolen card from the victim at the Queen's own contact,
+    /// darkens the victim, and flashes the Queen as it lets the card go above her flag.
+    @MainActor
+    private static func checkPredatoryAssimilation(_ setup: SandboxSetup, resources: URL) throws {
+        let queen = try setup.creatures.first { $0.name == "Arachna Queen" }.unwrap("missing Arachna Queen")
+        let decoy = try setup.creatures.first { $0.name == "Thunderbird" }.unwrap("missing Thunderbird")
+        let peasant = try setup.creatures.first { $0.name == "Peasant" }.unwrap("missing Peasant")
+        var strikes = 0
+        // A steal is a 25% roll, so a few stack sizes give the fixed seeds several chances. The faster Thunderbird
+        // strikes first in each lap and draws the Peasants' reply, so the Queen's own strikes go unanswered.
+        for crowd in [2, 3, 4, 5, 6, 8, 10, 12] {
+            let battle = try setup.makeBattle(map: .normal, stacks: [
+                SandboxStack(creature: queen.id, team: .player, amount: queen.amount, x: 3, y: 8),
+                SandboxStack(creature: decoy.id, team: .player, amount: decoy.amount, x: 3, y: 4),
+                SandboxStack(creature: peasant.id, team: .opponent, amount: peasant.amount * crowd, x: 13, y: 8),
+            ], automated: [], resources: resources)
+            try require(battle.ready(), "could not start the Predatory Assimilation fixture")
+            var before = try battle.view()
+            let target = try before.stacks.first { $0.name == peasant.name }.unwrap("missing the Peasants").id
+            for _ in 0..<40 {
+                guard let active = before.activeStack, let peasants = before.stacks.first(where: { $0.id == target }),
+                      before.stacks.contains(where: { $0.name == queen.name }) else { break }
+                let angle = before.attackOptions.first { $0.target == target }?.angles.first
+                let decoyStands = before.stacks.contains { $0.name == decoy.name }
+                if active.team == peasants.team ||
+                    (active.name == queen.name && angle != nil && !peasants.responded && decoyStands) {
+                    try require(battle.perform(.endTurn), "could not pass \(active.name)'s turn")
+                } else if let angle {
+                    try require(battle.attack(target, from: angle), "\(active.name)'s strike was refused")
+                    if active.name == queen.name { strikes += 1 }
+                } else {
+                    let approach = try before.moves.min {
+                        distance(from: [$0], to: peasants.cells) < distance(from: [$1], to: peasants.cells)
+                    }.unwrap("missing a move toward the Peasants")
+                    try require(battle.choose(approach), "could not close on the Peasants")
+                }
+                let after = try battle.view()
+                defer { before = after }
+                let staged = after.moments.flatMap(\.playbackMoments)
+                let stolen = staged.flatMap { $0.abilitySteals ?? [] }
+                let kept = after.stacks.first { $0.id == target }?.abilities.count
+                if stolen.isEmpty, let kept, kept < peasants.abilities.count {
+                    throw EngineError(message: "the Peasants lost an ability without a traced steal")
+                }
+                guard !stolen.isEmpty else { continue }
+                let playback = BattlePlayback(moments: after.moments, previous: before, next: after)
+                let strike = try playback.actions.first { $0.moment.actor == active.id && $0.moment.kind == .melee }
+                    .unwrap("missing the Queen's strike")
+                let steals = playback.abilitySteals
+                let names = Set(["Bitter Experience", "Absorb Penalties Aura"])
+                try require(stolen.allSatisfy { $0.thief == active.id && $0.victim == target && names.contains($0.name) } &&
+                            steals.count == stolen.count && steals.map(\.index) == Array(0..<stolen.count) &&
+                            steals.allSatisfy {
+                                $0.started == playback.started.addingTimeInterval(strike.impact) &&
+                                    abs($0.endsAt.timeIntervalSince($0.started) - BattleStatusEffects.overheadDuration) < 0.0001
+                            }, "the stolen card must leave the Peasants on the Queen's contact: \(stolen)")
+                let style = try (BattleStatusEffects.bundled?.predatoryAssimilation).unwrap("missing the claw timeline")
+                let grip = try style.pose(at: 0).unwrap("missing the claw's first pose")
+                let released = try style.pose(at: style.release + 0.15).unwrap("missing the revealed card")
+                try require(grip.travel == 0 && grip.frame == 0 && grip.acquired == 0 &&
+                            released.travel == 1 && released.frame == 7 && released.acquired > 0.5 && released.claw == 0 &&
+                            style.pose(at: BattleStatusEffects.overheadDuration) == nil &&
+                            abs(style.release - 1.2 / 2.2 * BattleStatusEffects.overheadDuration) < 0.0001,
+                            "the claw must close, travel and release the card on the browser's timeline")
+                let theft = steals[0].started
+                let tints = playback.statusTints(at: theft.addingTimeInterval(0.325))
+                let flash = playback.statusTints(at: theft.addingTimeInterval(style.release + 0.325))
+                try require(tints[target] == BattleStatusEffects.washTint(kind: .debuff, age: 0.325) &&
+                            (after.stacks.contains { $0.id == active.id } ?
+                                flash[active.id] == BattleStatusEffects.washTint(kind: .buff, age: 0.325) : true),
+                            "the theft must darken the Peasants and flash the Queen as the card arrives")
+                let handoff = BattlePlayback(previous: after, next: after, priorAbilitySteals: steals)
+                try require(handoff.abilitySteals == steals &&
+                            BattlePlayback(priorAbilitySteals: steals).abilitySteals.isEmpty,
+                            "a claw still flying must carry into the next turn and clear on a reset")
+                return
+            }
+        }
+        throw EngineError(message: "the Queen never stole an ability from the Peasants in \(strikes) strikes")
     }
 
     /// The Wyvern's Venom Cloud poisons the Peasants it strikes. The tick lands as they activate, in the turn advance

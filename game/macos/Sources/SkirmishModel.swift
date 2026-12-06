@@ -914,6 +914,7 @@ final class SkirmishModel {
                        priorCyclopsDeaths: playback.cyclopsDeaths, priorZenaDeaths: playback.zenaDeaths,
                        priorIceDeaths: playback.iceDeaths,
                        priorWaterShieldBreaks: playback.waterShieldBreaks, priorGravechains: playback.gravechains,
+                       priorAbilitySteals: playback.abilitySteals,
                        priorLandings: playback.landings, priorMovementStates: playback.movementStates,
                        replay: isReplaying)
     }
