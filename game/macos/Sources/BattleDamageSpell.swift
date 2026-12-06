@@ -27,6 +27,12 @@ enum BrowserEffectClock {
     static func real(_ effectSeconds: TimeInterval) -> TimeInterval { effectSeconds / effectSecondsPerSecond }
 }
 
+/// EmberCovenantRings' break and absorb bursts, in seconds of the browser's effect clock.
+enum BattleCovenantTiming {
+    static let breakSeconds = 0.85
+    static let absorbSeconds = 0.65
+}
+
 struct BattleDamageSpellRules: Decodable {
     struct Flight: Decodable {
         let min: Double

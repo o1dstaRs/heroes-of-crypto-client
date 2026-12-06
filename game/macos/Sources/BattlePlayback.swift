@@ -331,8 +331,10 @@ struct BattlePlayback {
         let brutalityCuts = BattleZenaDeath.rules?.cuts ?? [:]
         var decapitations = previous == nil ? [] : priorZenaDeaths.filter { $0.endsAt > started && after[$0.stack.id] == nil }
         var shatteredIce = previous == nil ? [] : priorIceDeaths.filter { $0.endsAt > started && before[$0.stack.id] == nil }
-        var shatteredCovenants = priorCovenantBreaks.filter { started.timeIntervalSince($0.value) < 0.85 }
-        var absorbedByCovenant = priorCovenantAbsorbs.filter { started.timeIntervalSince($0.value) < 0.65 }
+        let covenantBreak = BrowserEffectClock.real(BattleCovenantTiming.breakSeconds)
+        let covenantAbsorb = BrowserEffectClock.real(BattleCovenantTiming.absorbSeconds)
+        var shatteredCovenants = priorCovenantBreaks.filter { started.timeIntervalSince($0.value) < covenantBreak }
+        var absorbedByCovenant = priorCovenantAbsorbs.filter { started.timeIntervalSince($0.value) < covenantAbsorb }
         var recordedShields = Set<Int>()
         func dissolveShield(_ id: Int, at time: TimeInterval) {
             guard let stack = before[id] ?? after[id], recordedShields.insert(id).inserted else { return }

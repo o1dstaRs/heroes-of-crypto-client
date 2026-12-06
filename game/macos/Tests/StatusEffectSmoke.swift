@@ -309,6 +309,12 @@ extension SkirmishSmoke {
         try require(spent.stacks.first { $0.id == shielded.id }?.hasEmberCovenant == false &&
                     shatter.covenantBreaks[shielded.id] == shatter.started.addingTimeInterval(shatter.impactTime(for: shielded)),
                     "a blocked physical shot did not break the Covenant at impact")
+        // The ring breaks over 0.85 s of the browser's quarter-speed effect clock, so the next turn keeps it for 3.4 s.
+        let carried = { (age: TimeInterval) in
+            BattlePlayback(previous: spent, next: spent,
+                           priorCovenantBreaks: [shielded.id: Date().addingTimeInterval(-age)]).covenantBreaks[shielded.id]
+        }
+        try require(carried(3.3) != nil && carried(3.45) == nil, "the Covenant break must last the browser's 3.4 s into the next turn")
 
         let js = try JSContext().unwrap("the status renderer had no JavaScript context")
         js.evaluateScript(try String(contentsOf: resources.appendingPathComponent("damage-spells.js"), encoding: .utf8))

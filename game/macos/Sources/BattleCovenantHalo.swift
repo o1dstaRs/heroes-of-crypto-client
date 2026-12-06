@@ -3,7 +3,10 @@ import SwiftUI
 @MainActor
 enum BattleCovenantHalo {
     private static let turn = 2 * Double.pi
+    private static let breakSeconds = BattleCovenantTiming.breakSeconds
+    private static let absorbSeconds = BattleCovenantTiming.absorbSeconds
 
+    /// Every time this draws with is on the browser's effect clock.
     static func draw(at flag: CGPoint, cell: CGFloat, id: Int, time: TimeInterval, age: TimeInterval,
                      breakAge: TimeInterval?, absorbAge: TimeInterval?, in canvas: GraphicsContext) {
         let phase = Double(String(id).utf8.reduce(UInt32(2166136261)) { ($0 ^ UInt32($1)) &* 16777619 }) /
@@ -11,8 +14,8 @@ enum BattleCovenantHalo {
         var context = canvas
         context.translateBy(x: flag.x, y: flag.y)
         context.scaleBy(x: max(17, cell * 0.42) * 2.15, y: max(9, cell * 0.20) * 2.75)
-        if let absorbAge, (0..<0.65).contains(absorbAge) {
-            let progress = absorbAge / 0.65
+        if let absorbAge, (0..<absorbSeconds).contains(absorbAge) {
+            let progress = absorbAge / absorbSeconds
             let growth = 1 - pow(1 - progress, 3)
             var burst = context
             burst.blendMode = .plusLighter
@@ -34,7 +37,7 @@ enum BattleCovenantHalo {
                              lineWidth: 0.008 * (1 - progress))
             }
         }
-        let broken = max(0, (breakAge ?? 0) / 0.85)
+        let broken = max(0, (breakAge ?? 0) / breakSeconds)
         guard broken < 1 else { return }
         let breaking = (breakAge ?? -1) >= 0
         let rise = 1 - pow(1 - broken, 3)

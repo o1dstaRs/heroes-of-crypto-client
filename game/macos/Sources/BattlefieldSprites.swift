@@ -748,14 +748,17 @@ struct BattlefieldSprites<Ground: View>: View {
         }
         if aimTint == nil, let flag {
             let center = flag.center
-            let breakAge = playback.covenantBreaks[stack.id].map { now.timeIntervalSince($0) }
-            let wearsCovenant = stack.hasEmberCovenant || (breakAge ?? 1) < 0.85 && !reduceMotion
+            // EmberCovenantRings turns, pulses, appears and breaks on the browser's quarter-speed effect clock.
+            let rate = BrowserEffectClock.effectSecondsPerSecond
+            let breakAge = playback.covenantBreaks[stack.id].map { now.timeIntervalSince($0) * rate }
+            let wearsCovenant = stack.hasEmberCovenant || (breakAge ?? 1) < BattleCovenantTiming.breakSeconds && !reduceMotion
             if wearsCovenant {
                 let began = lastFrames.covenantStarts[stack.id] ?? now
                 lastFrames.covenantStarts[stack.id] = began
-                BattleCovenantHalo.draw(at: center, cell: projection.spriteCellSize, id: stack.id, time: flagTime,
-                                        age: reduceMotion ? 1 : now.timeIntervalSince(began), breakAge: breakAge,
-                                        absorbAge: playback.covenantAbsorbs[stack.id].map { now.timeIntervalSince($0) }, in: context)
+                let absorbAge = playback.covenantAbsorbs[stack.id].map { now.timeIntervalSince($0) * rate }
+                BattleCovenantHalo.draw(at: center, cell: projection.spriteCellSize, id: stack.id, time: flagTime * rate,
+                                        age: reduceMotion ? 1 : now.timeIntervalSince(began) * rate, breakAge: breakAge,
+                                        absorbAge: absorbAge, in: context)
             } else {
                 lastFrames.covenantStarts[stack.id] = nil
             }
