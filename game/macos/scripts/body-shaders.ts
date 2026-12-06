@@ -35,6 +35,12 @@ import { MANTIS_EYE_FRAGMENT, mantisEyeIntensity } from "../../core/src/scenes/M
 import { MONK_IDLE_FRAGMENT, monkIdleUniforms } from "../../core/src/scenes/MonkLabIdleVisuals";
 import { NOMAD_IDLE_FRAGMENT, nomadIdlePhases } from "../../core/src/scenes/NomadIdleVisuals";
 import {
+    BERSERKER_IDLE_FRAGMENT,
+    BERSERKER_PALETTE_SIZE,
+    berserkerIdleUniforms,
+    berserkerPaletteData,
+} from "../../core/src/scenes/BerserkerIdleVisuals";
+import {
     isNightmareLabAction,
     NIGHTMARE_FIRE_FRAGMENT,
     nightmareFireUniforms,
@@ -105,8 +111,19 @@ import { WHITE_TIGER_WALK_RGB_TRANSFER } from "../../core/src/scenes/WhiteTigerL
 // from the same functions the browser's filters call.
 
 export type BodyUniforms = Record<string, number | readonly number[]>;
-/** A texture besides the cel: a bundled atlas, a runtime image, or a sheet from the animations output. */
-export type BodySampler = { file: string; from: "atlases" | "images" | { animation: string } };
+/**
+ * A texture besides the cel: a bundled atlas, a runtime image, a sheet from the animations output, or a table the
+ * browser builds in JavaScript (`generated`, one of `GENERATED_SAMPLERS`).
+ */
+export type BodySampler = { file: string; from: "atlases" | "images" | "generated" | { animation: string } };
+/** Lookup textures the browser fills from data rather than art: RGBA rows the bundler writes as sRGB PNGs. */
+export const GENERATED_SAMPLERS: Record<string, { width: number; height: number; rgba: () => Uint8Array }> = {
+    "berserker_idle_palette.png": { ...BERSERKER_PALETTE_SIZE, rgba: berserkerPaletteData },
+};
+/** The Berserker's sword idle holds as the browser plays them, which its rest pose's weight shift follows. */
+export const BERSERKER_IDLE_DURATIONS = [
+    3150, 110, 110, 110, 130, 110, 110, 110, 110, 240, 1000, 240, 110, 110, 110, 110, 130, 110, 110, 110,
+] as const;
 export type BodyProgram = { fragment: string; samplers?: Record<string, BodySampler> };
 
 // Pixi's ColorMatrixFilter at full strength: the matrix applies to straight colour, without clamping.
@@ -291,6 +308,10 @@ export const bodyPrograms = {
     },
     unicornWind: { fragment: UNICORN_IDLE_WIND_FRAGMENT },
     cannonSmoke: { fragment: CANNON_SMOKE_OVER_BODY },
+    berserkerIdle: {
+        fragment: BERSERKER_IDLE_FRAGMENT,
+        samplers: { uPalette: { file: "berserker_idle_palette.png", from: "generated" } },
+    },
     unicornDust: {
         fragment: OVERLAY_FRAGMENT,
         samplers: { uOverlay: { file: "unicorn_lab_dust_atlas.webp", from: "images" } },
@@ -561,6 +582,14 @@ export const bodyCreatures: Record<string, Creature> = {
         const palette = centaurMeleePaletteUniforms(key, frame);
         if (palette) return { program: "centaurMelee", uniforms: palette };
         return walkGrade(() => CENTAUR_LAB_WALK_COLOR_MATRIX)(key, frame, idle, now, 0);
+    },
+    // BerserkerIdleVisuals: each sword-idle pose's tones match the reference pose, the rest pose shifts its weight and
+    // pose 9 dips its head with the boots planted.
+    Berserker: (key, frame, idle) => {
+        if (key !== "idle") return undefined;
+        const uniforms = berserkerIdleUniforms(frame, idle, BERSERKER_IDLE_DURATIONS);
+        if (!uniforms.uPose && !uniforms.uSway[0] && !uniforms.uSway[1]) return undefined;
+        return { program: "berserkerIdle", uniforms };
     },
     // TsarCannonLabIdle: smoke breathes from the muzzle while the cannon rests, fading in as the rest begins. The lab
     // idle atlas already turns the barrel.

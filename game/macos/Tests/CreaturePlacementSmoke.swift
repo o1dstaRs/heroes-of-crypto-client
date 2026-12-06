@@ -712,6 +712,25 @@ private func checkBodyShaders() throws {
     guard shifted == 0 else {
         throw EngineError(message: "The Wolf's paws must stay planted through its bite (\(shifted) pixels moved)")
     }
+    // The Berserker's sword-idle poses take the reference pose's tones, and its rest pose shifts its weight only
+    // inside the first hold's envelope.
+    let swordPose = try cel("Berserker", .idle, frame: 5)
+    let rest = try cel("Berserker", .idle, frame: 0)
+    guard let toned = BattleBodyShaders.image(swordPose.image, creature: "Berserker", key: "idle", frame: 5, time: 1,
+                                              idleTime: 3.5),
+          let shifting = BattleBodyShaders.image(rest.image, creature: "Berserker", key: "idle", frame: 0, time: 1,
+                                                 idleTime: 0.8),
+          BattleBodyShaders.image(rest.image, creature: "Berserker", key: "idle", frame: 0, time: 1,
+                                  idleTime: 0) == nil else {
+        throw EngineError(message: "The Berserker's idle must take the browser's tones and weight shift")
+    }
+    let toneChange = difference(swordPose.image, toned), shift = difference(rest.image, shifting)
+    save(swordPose.image, "Berserker-idle-5-painted")
+    save(toned, "Berserker-idle-5-shaded")
+    save(shifting, "Berserker-idle-0-shaded")
+    guard toneChange > 0.2, shift > 0.2 else {
+        throw EngineError(message: "The Berserker's idle must change its tones (\(toneChange)) and shift (\(shift))")
+    }
     // The Tsar Cannon's muzzle breathes smoke past its canvas while it rests, after fading in as the rest begins.
     let resting = try cel("Tsar Cannon", .idle, frame: 0)
     guard let breathing = BattleBodyShaders.art(resting.image, creature: "Tsar Cannon", key: "idle", frame: 0, time: 1,

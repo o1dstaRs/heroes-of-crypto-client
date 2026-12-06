@@ -7,6 +7,8 @@ import { battlefieldStackFlag } from "../../core/src/scenes/battlefieldStackFlag
 import {
     ANGEL_CALIBRATED_SHEETS,
     ARBALESTER_CEL_WIDTHS,
+    BERSERKER_IDLE_DURATIONS,
+    GENERATED_SAMPLERS,
     UNICORN_WIND_SPEED,
     VALKYRIE_HIT_ANCHOR_Y,
     VALKYRIE_MELEE_SHEET,
@@ -27,8 +29,20 @@ const resources = process.argv[2];
 if (!resources) throw new Error("Pass the app's Resources directory.");
 const atlases = join(resources, "Atlases");
 
+// The browser builds these tables in JavaScript; write them as sRGB PNGs, which the app uploads texel for texel.
+for (const [file, { width, height, rgba }] of Object.entries(GENERATED_SAMPLERS)) {
+    await sharp(Buffer.from(rgba()), { raw: { width, height, channels: 4 } })
+        .withIccProfile("srgb")
+        .png()
+        .toFile(join(atlases, file));
+}
+
 function sampler({ file, from }: BodySampler): string {
     const target = join(atlases, file);
+    if (from === "generated") {
+        if (!GENERATED_SAMPLERS[file]) throw new Error(`${file} is not a generated body-shader table`);
+        return file;
+    }
     if (from === "atlases") {
         if (!existsSync(target)) throw new Error(`${file} must be bundled before the body shaders that read it`);
         return file;
@@ -88,7 +102,8 @@ if (headMask.width !== ARBALESTER_HEAD_MASK.width || headMask.height !== ARBALES
 
 // The Valkyrie's geometry reads its idle blade from each melee sheet's tile zero, and its hit support plants the
 // soles about the anchor the Mac's hit framing uses.
-const bundledClips = JSON.parse(readFileSync(join(resources, "animations.json"), "utf8")).Valkyrie;
+const bundledAnimations = JSON.parse(readFileSync(join(resources, "animations.json"), "utf8"));
+const bundledClips = bundledAnimations.Valkyrie;
 for (const [key, file] of Object.entries(VALKYRIE_MELEE_SHEETS)) {
     const source = bundledClips[key]?.frameSources?.[0];
     const sheet = await sharp(join(atlases, file)).metadata();
@@ -108,6 +123,11 @@ if (bundledClips.hit?.footAnchor !== VALKYRIE_HIT_ANCHOR_Y) {
 
 if (UNICORN_WIND_SPEED !== battlefieldStackFlag.wave.speed) {
     throw new Error("The Unicorn's wind must follow the battlefield flag's wave speed");
+}
+
+// The Berserker's rest pose shifts its weight over the idle's first hold; the app must play the same holds.
+if (JSON.stringify(bundledAnimations.Berserker?.idle?.durations) !== JSON.stringify(BERSERKER_IDLE_DURATIONS)) {
+    throw new Error("The Berserker's idle weight shift must follow the bundled sword idle's holds");
 }
 
 const ashMoth = animationAtlases["Ash Moth"].idle;

@@ -35,21 +35,27 @@ export function berserkerWaitingMotion(elapsedMs: number, durations: readonly nu
     return { x: 4 * Math.sin(phase) * envelope, y: Math.sin(phase * 2) * envelope };
 }
 
-let palette: BufferImageSource | undefined;
-function paletteSource(): BufferImageSource {
-    if (palette) return palette;
-    const data = new Uint8Array(256 * BERSERKER_POSE_TONES.length * 4);
-    for (let pose = 0; pose < BERSERKER_POSE_TONES.length; pose++) {
-        for (let value = 0; value < 256; value++) {
-            const at = (pose * 256 + value) * 4;
+/** The idle palette's lookup texture: one row of 256 opaque RGBA texels per pose, mapping each channel's value. */
+export const BERSERKER_PALETTE_SIZE = { width: 256, height: BERSERKER_POSE_TONES.length } as const;
+export function berserkerPaletteData(): Uint8Array {
+    const data = new Uint8Array(BERSERKER_PALETTE_SIZE.width * BERSERKER_PALETTE_SIZE.height * 4);
+    for (let pose = 0; pose < BERSERKER_PALETTE_SIZE.height; pose++) {
+        for (let value = 0; value < BERSERKER_PALETTE_SIZE.width; value++) {
+            const at = (pose * BERSERKER_PALETTE_SIZE.width + value) * 4;
             for (let c = 0; c < 3; c++) data[at + c] = Math.round(berserkerPaletteValue(pose, c, value));
             data[at + 3] = 255;
         }
     }
+    return data;
+}
+
+let palette: BufferImageSource | undefined;
+function paletteSource(): BufferImageSource {
+    if (palette) return palette;
     return (palette = new BufferImageSource({
-        resource: data,
-        width: 256,
-        height: BERSERKER_POSE_TONES.length,
+        resource: berserkerPaletteData(),
+        width: BERSERKER_PALETTE_SIZE.width,
+        height: BERSERKER_PALETTE_SIZE.height,
         scaleMode: "linear",
         alphaMode: "no-premultiply-alpha",
     }));
@@ -72,7 +78,8 @@ void main(void) {
     vBodyCoord = (uBodyMatrix * vec3(vTextureCoord, 1.0)).xy;
 }
 `;
-const fragment = /* glsl */ `
+/** The idle's tone match to the reference pose, the rest pose's weight shift and pose 9's head dip, over the cel. */
+export const BERSERKER_IDLE_FRAGMENT = /* glsl */ `
 in vec2 vTextureCoord;
 in vec2 vBodyCoord;
 out vec4 finalColor;
@@ -110,10 +117,20 @@ void main(void) {
 }
 `;
 
+/** The idle filter's uniforms for playback frame `frame`, `elapsedMs` into an idle of frame `durations`. */
+export function berserkerIdleUniforms(
+    frame: number,
+    elapsedMs: number,
+    durations: readonly number[],
+): { uPose: number; uSway: [number, number] } {
+    const motion = frame === 0 ? berserkerWaitingMotion(elapsedMs, durations) : { x: 0, y: 0 };
+    return { uPose: BERSERKER_IDLE_POSE_ORDER[frame] ?? 0, uSway: [motion.x, motion.y] };
+}
+
 class BerserkerIdleFilter extends Filter {
     public constructor(private readonly sprite: Sprite) {
         super({
-            glProgram: GlProgram.from({ vertex, fragment }),
+            glProgram: GlProgram.from({ vertex, fragment: BERSERKER_IDLE_FRAGMENT }),
             resolution: "inherit",
             antialias: "inherit",
             padding: 0,
@@ -129,9 +146,9 @@ class BerserkerIdleFilter extends Filter {
         });
     }
     public update(frame: number, elapsedMs: number, durations: readonly number[]): void {
-        const motion = frame === 0 ? berserkerWaitingMotion(elapsedMs, durations) : { x: 0, y: 0 };
-        this.resources.appearance.uniforms.uPose = BERSERKER_IDLE_POSE_ORDER[frame] ?? 0;
-        this.resources.appearance.uniforms.uSway.set([motion.x, motion.y]);
+        const { uPose, uSway } = berserkerIdleUniforms(frame, elapsedMs, durations);
+        this.resources.appearance.uniforms.uPose = uPose;
+        this.resources.appearance.uniforms.uSway.set(uSway);
     }
     public override apply(...args: Parameters<Filter["apply"]>): void {
         const uniforms = this.resources.appearance.uniforms;
