@@ -1035,7 +1035,8 @@ struct BattlePlayback {
                     chains.append(.init(started: started.addingTimeInterval(impact), links: wave.links, style: style))
                     for link in wave.links where link.applied && after[link.target] != nil {
                         let status = Moment.StatusApplication(target: link.target, kind: .debuff, name: "Gravebound")
-                        statusCues([status], at: impact + Double(link.depth) * style.hop, source: before[wave.source])
+                        let arrival = BrowserEffectClock.real(Double(link.depth) * style.hop)
+                        statusCues([status], at: impact + arrival, source: before[wave.source])
                         displayedStatuses.append(status)
                         chainedTargets.insert(link.target)
                     }

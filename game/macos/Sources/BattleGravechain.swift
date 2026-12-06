@@ -4,6 +4,7 @@ import Foundation
 @MainActor
 final class BattleGravechain {
     struct Style: Decodable {
+        /// Seconds of the browser's effect clock, which the shader also reads.
         let travel, hop, afterglow, chainHold, chainFade: Double
         let chainMargin, chainBottom, chainTop, minimumSpan, shackleWidth, shackleHeight: CGFloat
 
@@ -20,7 +21,8 @@ final class BattleGravechain {
         init(started: Date, links: [Moment.Gravechain.Link], style: Style) {
             self.started = started
             self.links = links
-            endsAt = started.addingTimeInterval(Double(links.map(\.depth).max() ?? 0) * style.hop + style.afterglow)
+            endsAt = started.addingTimeInterval(
+                BrowserEffectClock.real(Double(links.map(\.depth).max() ?? 0) * style.hop + style.afterglow))
         }
     }
 
@@ -74,7 +76,8 @@ final class BattleGravechain {
         }
 
         let targets: [BattlefieldAuraRenderer.Target] = meshes.compactMap { wave in
-            let elapsed = now.timeIntervalSince(wave.wave.started)
+            // GravechainVfx ages its waves on the browser's quarter-speed effect clock.
+            let elapsed = now.timeIntervalSince(wave.wave.started) * BrowserEffectClock.effectSecondsPerSecond
             var layers: [BattlefieldAuraRenderer.Layer] = []
             var parameters: [SIMD4<Float>] = []
             for (index, patch) in wave.patches.enumerated() {

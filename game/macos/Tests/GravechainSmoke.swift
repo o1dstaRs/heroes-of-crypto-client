@@ -58,8 +58,10 @@ extension SkirmishSmoke {
                 try require(abs(wave.started.timeIntervalSince(playback.started) - shot.impact) < 0.00001,
                             "Gravechain started before its arrow hit")
             }
-            try require(abs(cues[1].started.timeIntervalSince(playback.gravechains[1].started) - 2 * style.hop) < 0.00001,
-                        "the far Gravebound cue appeared before the chain arrived")
+            // The browser's hops run on its quarter-speed effect clock: two of them take 2.72 real seconds.
+            let hops = BrowserEffectClock.real(2 * style.hop)
+            try require(abs(cues[1].started.timeIntervalSince(playback.gravechains[1].started) - hops) < 0.00001 &&
+                        abs(hops - 2.72) < 0.00001, "the far Gravebound cue must appear as the chain arrives")
 
             if MTLCreateSystemDefaultDevice() != nil {
                 let projection = BattlefieldProjection(data: artwork, width: 1200, height: 850, legacySize: 850)
@@ -69,11 +71,13 @@ extension SkirmishSmoke {
                     material.frames(waves: [wave], projection: projection, now: wave.started.addingTimeInterval(time), scale: 1)
                 }
                 try require(draw(-0.01).isEmpty, "the shader rendered before arrow contact")
-                let frame = try draw(2 * style.hop + 0.05).first.unwrap("Metal did not render the Gravechain shader")
+                let frame = try draw(hops + 0.2).first.unwrap("Metal did not render the Gravechain shader")
                 let pixels = try (frame.image.dataProvider?.data).unwrap("missing Metal render pixels") as Data
                 try require(stride(from: 3, to: pixels.count, by: 4).contains { pixels[$0] > 170 },
                             "the shackle produced no visible metal")
-                try require(draw(2 * style.hop + style.afterglow + 0.01).isEmpty, "Gravechain did not expire")
+                try require(!draw(hops + BrowserEffectClock.real(style.afterglow) - 0.05).isEmpty &&
+                            draw(hops + BrowserEffectClock.real(style.afterglow) + 0.01).isEmpty,
+                            "Gravechain must hold its afterglow, then expire")
             }
             return
         }
