@@ -1745,7 +1745,8 @@ struct BattlePlayback {
             return started.addingTimeInterval(elapsed) < hatch.handoff ? 0 : 1
         }
         guard spawns.contains(stack.id) else { return 1 }
-        return min(1, max(0, (elapsed - impactTime) / 0.18))
+        // The browser's generic spawn motion is off for every level, so a summon appears at once.
+        return elapsed >= impactTime ? 1 : 0
     }
 
     func route(for stack: Stack) -> [Cell] {

@@ -164,6 +164,7 @@ struct SkirmishSmoke {
         try checkPredatoryAssimilation(setup, resources: resources)
         try checkInfestHatch(setup, resources: resources)
         try checkArmageddon(setup, resources: resources)
+        try checkSummonAppearsAtOnce(setup, resources: resources)
         try checkWaterShield(setup, resources: resources)
         try checkRangedMovement(data)
         try checkAttackAngles(data, artwork: artwork, resources: url.deletingLastPathComponent())
@@ -2686,6 +2687,38 @@ struct SkirmishSmoke {
             return
         }
         throw EngineError(message: "Armageddon never began: lap \(before.lap)")
+    }
+
+    /// The browser's generic spawn motion is off for every level, so a summoned Wolf appears at once on the cast.
+    @MainActor
+    private static func checkSummonAppearsAtOnce(_ setup: SandboxSetup, resources: URL) throws {
+        let satyr = try setup.creatures.first { $0.name == "Satyr" }.unwrap("missing Satyr")
+        let peasant = try setup.creatures.first { $0.name == "Peasant" }.unwrap("missing Peasant")
+        let battle = try setup.makeBattle(map: .normal, stacks: [
+            SandboxStack(creature: satyr.id, team: .player, amount: satyr.amount, x: 3, y: 8),
+            SandboxStack(creature: peasant.id, team: .opponent, amount: peasant.amount, x: 13, y: 8),
+        ], automated: [], resources: resources)
+        try require(battle.ready(), "could not start the Summon Wolves fixture")
+        var before = try battle.view()
+        for _ in 0..<8 {
+            guard let active = before.activeStack else { break }
+            if active.name == satyr.name,
+               let wolves = before.spells.first(where: { $0.name == "Summon Wolves" && $0.available }) {
+                try require(battle.chooseSpell(wolves.id), "Summon Wolves was refused")
+                let after = try battle.view()
+                let known = Set(before.stacks.map(\.id))
+                let summoned = after.stacks.filter { !known.contains($0.id) }
+                let playback = BattlePlayback(moments: after.moments, previous: before, next: after)
+                let at = playback.impactTime
+                try require(!summoned.isEmpty && summoned.allSatisfy {
+                    playback.spawnOpacity(for: $0, elapsed: at - 0.01) == 0 && playback.spawnOpacity(for: $0, elapsed: at) == 1
+                }, "the summoned Wolves must appear at once on the cast: \(summoned.map(\.name))")
+                return
+            }
+            try require(battle.perform(.endTurn), "could not pass \(active.name)'s turn")
+            before = try battle.view()
+        }
+        throw EngineError(message: "the Satyr never summoned Wolves")
     }
 
     /// The Wyvern's Venom Cloud poisons the Peasants it strikes. The tick lands as they activate, in the turn advance
