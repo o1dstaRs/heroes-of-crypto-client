@@ -22286,6 +22286,13 @@ export class Sandbox extends PixiScene {
         const gs = this.sc_sceneSettings.getGridSettings();
         const worldRoot = this.drawer.getUnitsContainer();
         this.currentActiveUnit?.syncVisual(worldRoot, gs);
+        // The board selection follows the turn: activation selects the new unit. Keeping the finished unit
+        // selected until then made drawGameplayVisuals paint its aura (and shot range) as a selected
+        // non-active unit. The aura flashed after an attack, until the next activation (a ranked snapshot,
+        // or a lap's end). A shift-inspected unit is a different unit and stays selected.
+        if (this.currentActiveUnit && this.selectedBoardUnit === this.currentActiveUnit) {
+            this.selectedBoardUnit = undefined;
+        }
         this.currentActiveUnit = undefined;
         this.sc_selectedAttackType = AttackVals.NO_ATTACK;
         this.setSpellBookOverlayState(false);
