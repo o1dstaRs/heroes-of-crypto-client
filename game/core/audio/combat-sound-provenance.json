@@ -51,49 +51,49 @@
             "unit": "Abomination",
             "slug": "abomination",
             "role": "hurt",
-            "source_id": "provided-55c8d9598183dad0b31d-235-1810",
+            "source_id": "provided-723097132bdb9a1e3552-85-1095",
             "source": {
                 "kind": "user-provided",
-                "filename": "wendigo-monster-fang-growth-gfx-sounds-wendigo-monster-fangs-growing-short-fang-growth-1-0m03s.mp3",
-                "title": "Wendigo monster - fang growth",
-                "author": "GFX Sounds",
-                "sha256": "55c8d9598183dad0b31d9a72c5ba5ea351db972d8768e62ef75e62a483a5e4a0",
-                "label": "Abomination hurt growl",
-                "license": "License receipt not included in the supplied file",
-                "selection": "Explicitly selected by the user for Abomination hurt",
+                "filename": "CREAMnstr-A_massive,_muscular_-Elevenlabs.mp3",
+                "title": "A massive, muscular (creature monster scream)",
+                "author": "ElevenLabs sound effect, downloaded by the user",
+                "sha256": "723097132bdb9a1e35525961dc0dc864927b762d6d5d5e5b92aab250c8789d43",
+                "label": "Abomination hurt scream",
+                "license": "License receipt and generation ID not included in the supplied file",
+                "selection": "Explicitly selected by the user for Abomination hurt (the start of the recording)",
                 "duration_limit_ms": 1600,
-                "source_site": "https://uppbeat.io/",
+                "source_site": "https://elevenlabs.io/",
                 "excerpt": {
-                    "start_ms": 235,
-                    "end_ms": 1810,
-                    "original_duration_ms": 3737,
-                    "original_path": "tmp/audio/raw/provided/55c8d9598183dad0/wendigo-monster-fang-growth-gfx-sounds-wendigo-monster-fangs-growing-short-fang-growth-1-0m03s.mp3",
-                    "sha256": "244be00feda54504cbb2a9be000f06fd82009892fa383a30a35ab4b304671383",
+                    "start_ms": 85,
+                    "end_ms": 1095,
+                    "original_duration_ms": 6000,
+                    "original_path": "tmp/audio/raw/provided/723097132bdb9a1e/CREAMnstr-A_massive,_muscular_-Elevenlabs.mp3",
+                    "sha256": "4d905b9aba13b0ba683b95bb36ae6283cd678399aff79840a10a1057de36165b",
                     "speed": 1,
                     "pitch_shift_semitones": 0,
-                    "selection": "Whole growl from its onset (no quiet lead-in) to its decay's quiet point before the next burst at 1.82 s",
-                    "fade_out_ms": 120
+                    "selection": "The first scream from its onset to the quiet dip after its decay, before the breath at 1.14 s and the second scream at 1.82 s",
+                    "fade_out_ms": 60
                 },
-                "source_id": "provided-55c8d9598183dad0b31d-235-1810"
+                "source_id": "provided-723097132bdb9a1e3552-85-1095"
             },
             "encoded": {
                 "webm": {
-                    "lufs": -20.07,
-                    "true_peak_db": -4.22,
-                    "bytes": 13270,
-                    "duration_ms": 1360,
-                    "leading_quiet_ms": 0,
+                    "lufs": -20.01,
+                    "true_peak_db": -6.98,
+                    "bytes": 7883,
+                    "duration_ms": 884,
+                    "leading_quiet_ms": 21,
                     "trailing_quiet_ms": 0,
-                    "rms_db": -19.98
+                    "rms_db": -19.76
                 },
                 "mp3": {
-                    "lufs": -20.51,
-                    "true_peak_db": -4.36,
-                    "bytes": 17036,
-                    "duration_ms": 1360,
-                    "leading_quiet_ms": 0,
+                    "lufs": -20.43,
+                    "true_peak_db": -7.33,
+                    "bytes": 11276,
+                    "duration_ms": 884,
+                    "leading_quiet_ms": 21,
                     "trailing_quiet_ms": 0,
-                    "rms_db": -20.45
+                    "rms_db": -20.18
                 }
             }
         },
@@ -706,25 +706,38 @@
             "unit": "Black Dragon",
             "slug": "black-dragon",
             "role": "hurt",
-            "generation_id": "WF83geFZK9r0C6kwf2Oi",
+            "source_id": "provided-f01f44495c5557d5aa50",
+            "source": {
+                "kind": "user-provided",
+                "filename": "CREADrgn-dragon_hurt_sound.-Elevenlabs.mp3",
+                "title": "Dragon hurt sound",
+                "author": "ElevenLabs sound effect, downloaded by the user",
+                "sha256": "f01f44495c5557d5aa50db39ec71f8066dc27b532a863193b494cae22986d1bb",
+                "label": "Black Dragon hurt roar",
+                "license": "License receipt and generation ID not included in the supplied file",
+                "selection": "Explicitly selected by the user for Black Dragon hurt",
+                "duration_limit_ms": 1600,
+                "source_site": "https://elevenlabs.io/",
+                "source_id": "provided-f01f44495c5557d5aa50"
+            },
             "encoded": {
                 "webm": {
-                    "lufs": -20.01,
-                    "true_peak_db": -10.17,
-                    "bytes": 7983,
-                    "duration_ms": 815,
+                    "lufs": -19.99,
+                    "true_peak_db": -4.88,
+                    "bytes": 9738,
+                    "duration_ms": 1065,
                     "leading_quiet_ms": 0,
-                    "trailing_quiet_ms": 5,
-                    "rms_db": -19.63
+                    "trailing_quiet_ms": 0,
+                    "rms_db": -19.51
                 },
                 "mp3": {
                     "lufs": -20.44,
-                    "true_peak_db": -10.13,
-                    "bytes": 10412,
-                    "duration_ms": 815,
+                    "true_peak_db": -5.05,
+                    "bytes": 13580,
+                    "duration_ms": 1065,
                     "leading_quiet_ms": 0,
                     "trailing_quiet_ms": 0,
-                    "rms_db": -20.07
+                    "rms_db": -19.96
                 }
             }
         },
@@ -4566,6 +4579,162 @@
                     "leading_quiet_ms": 0,
                     "trailing_quiet_ms": 0,
                     "rms_db": -20.65
+                }
+            }
+        },
+        {
+            "unit": "Arbalester",
+            "slug": "arbalester",
+            "role": "move",
+            "source_id": "provided-0b5c861a5b274e5ec88e-10466-12258",
+            "source": {
+                "kind": "user-provided",
+                "filename": "FEETHmn-Create_realistic_fir-Elevenlabs.mp3",
+                "title": "Create realistic fir\u2026 (human footsteps)",
+                "author": "ElevenLabs sound effect, downloaded by the user",
+                "sha256": "0b5c861a5b274e5ec88eb597e694d882a272a9cb007048b22b7383e1f0f160a8",
+                "label": "Arbalester footsteps loop",
+                "license": "License receipt and generation ID not included in the supplied file",
+                "selection": "Explicitly selected by the user for Arbalester move, sped up at the user's request",
+                "duration_limit_ms": 1600,
+                "source_site": "https://elevenlabs.io/",
+                "excerpt": {
+                    "start_ms": 10466,
+                    "end_ms": 12258,
+                    "original_duration_ms": 15000,
+                    "original_path": "tmp/audio/raw/provided/0b5c861a5b274e5e/FEETHmn-Create_realistic_fir-Elevenlabs.mp3",
+                    "sha256": "7db138488acef980d3fe9f93ef4a41751aa5c7ef06ee67981b16a04fe666671f",
+                    "speed": 1.2,
+                    "pitch_shift_semitones": 0,
+                    "selection": "Three steps (10.486, 11.084, 11.680 s; next at 12.278 s) cut one step period apart, each step slice played 1.2x faster with pitch preserved (atempo) and trimmed to exactly 1/1.2 of its length, so a step lands every 0.5 s like the 8-frame, 8 fps walk cycle"
+                },
+                "source_id": "provided-0b5c861a5b274e5ec88e-10466-12258",
+                "keep_edges": true
+            },
+            "encoded": {
+                "webm": {
+                    "lufs": -20.34,
+                    "true_peak_db": -3.38,
+                    "bytes": 12347,
+                    "duration_ms": 1493,
+                    "leading_quiet_ms": 1,
+                    "trailing_quiet_ms": 0,
+                    "rms_db": -20.11
+                },
+                "mp3": {
+                    "lufs": -20.74,
+                    "true_peak_db": -4.15,
+                    "bytes": 18764,
+                    "duration_ms": 1493,
+                    "leading_quiet_ms": 1,
+                    "trailing_quiet_ms": 0,
+                    "rms_db": -20.5
+                }
+            }
+        },
+        {
+            "unit": "Behemoth",
+            "slug": "behemoth",
+            "role": "move",
+            "source_id": "provided-28cb400894348c1944ea-5720-7255-x1.5",
+            "source": {
+                "kind": "user-provided",
+                "source_id": "provided-28cb400894348c1944ea-5720-7255-x1.5",
+                "filename": "FEETCrea-Fast,_heavy_footstep-Elevenlabs.mp3",
+                "title": "Fast, heavy footstep",
+                "author": "ElevenLabs sound effect, downloaded by the user",
+                "sha256": "28cb400894348c1944ea5bae0c5eb7df240f3f5a301a39e7e67adda5ca2e4a97",
+                "label": "Behemoth heavy footsteps loop",
+                "license": "License receipt and generation ID not included in the supplied file",
+                "selection": "Explicitly selected by the user for Behemoth walking, then made 20% faster at the user's request (1.25x to 1.5x)",
+                "duration_limit_ms": 1600,
+                "source_site": "https://elevenlabs.io/",
+                "playback": "Loop during board movement with 20 ms entry and 30 ms exit fades",
+                "excerpt": {
+                    "start_ms": 5720,
+                    "end_ms": 7255,
+                    "original_duration_ms": 15000,
+                    "original_path": "tmp/audio/raw/provided/28cb400894348c19/FEETCrea-Fast,_heavy_footstep-Elevenlabs.mp3",
+                    "sha256": "af1e764c63dfa7ce51cc5c7844a74dd4cfdcde7661d64631a7c39e84d017bd93",
+                    "speed": 1.5,
+                    "pitch_shift_semitones": 0,
+                    "selection": "Two heavy steps (5.745, 6.513 s) from the evenest stretch (gaps 768, 770 ms), cut from just before one step to just before the step after next (7.283 s); each step slice (5.720-6.488 and 6.488-7.255 s) played 1.5x faster with pitch preserved (atempo) and trimmed to exactly 1/1.5 of its length"
+                },
+                "keep_edges": true
+            },
+            "encoded": {
+                "webm": {
+                    "lufs": -20.15,
+                    "true_peak_db": -3.61,
+                    "bytes": 8454,
+                    "duration_ms": 1023,
+                    "leading_quiet_ms": 6,
+                    "trailing_quiet_ms": 123,
+                    "rms_db": -17.34
+                },
+                "mp3": {
+                    "lufs": -20.62,
+                    "true_peak_db": -4.44,
+                    "bytes": 13004,
+                    "duration_ms": 1023,
+                    "leading_quiet_ms": 6,
+                    "trailing_quiet_ms": 123,
+                    "rms_db": -17.8
+                }
+            }
+        },
+        {
+            "unit": "Berserker",
+            "slug": "berserker",
+            "role": "move",
+            "source_id": "provided-d139c784b8440a5c64eb-1623-2827-even",
+            "source": {
+                "kind": "user-provided",
+                "filename": "FEETHmn-footsteps_of_a_stron-Elevenlabs.mp3",
+                "title": "Footsteps of a stron\u2026 (human footsteps)",
+                "author": "ElevenLabs sound effect, downloaded by the user",
+                "sha256": "d139c784b8440a5c64eb4556e3a79afe82b0a9f69cad72be610d56a196291ad9",
+                "label": "Berserker footsteps loop",
+                "license": "License receipt and generation ID not included in the supplied file",
+                "selection": "Explicitly selected by the user for Berserker move",
+                "duration_limit_ms": 1600,
+                "source_site": "https://elevenlabs.io/",
+                "excerpt": {
+                    "start_ms": 1623,
+                    "end_ms": 2827,
+                    "original_duration_ms": 3000,
+                    "original_path": "tmp/audio/raw/provided/d139c784b8440a5c/FEETHmn-footsteps_of_a_stron-Elevenlabs.mp3",
+                    "sha256": "08a3debea9e4d73890c806b4a7ae31208a01e2266364d2fae8c83e50490cd8a7",
+                    "speed": 1,
+                    "pitch_shift_semitones": 0,
+                    "selection": "Four steps (1.643, 1.965, 2.284, 2.564 s; next at 2.847 s), the run with the most even levels. Each step is sliced from 20 ms before its onset and its near-silent tail (below -60 dB) cut or zero-padded to 301 ms with a 10 ms fade, so the natural 322/319/280/283 ms spacing becomes an even 301 ms grid without changing speed or pitch",
+                    "retime": {
+                        "pre_onset_ms": 20,
+                        "slice_ms": 301,
+                        "tail_fade_ms": 10
+                    }
+                },
+                "source_id": "provided-d139c784b8440a5c64eb-1623-2827-even",
+                "keep_edges": true
+            },
+            "encoded": {
+                "webm": {
+                    "lufs": -20.27,
+                    "true_peak_db": -3.42,
+                    "bytes": 11538,
+                    "duration_ms": 1204,
+                    "leading_quiet_ms": 6,
+                    "trailing_quiet_ms": 0,
+                    "rms_db": -19.5
+                },
+                "mp3": {
+                    "lufs": -20.66,
+                    "true_peak_db": -4.14,
+                    "bytes": 15308,
+                    "duration_ms": 1204,
+                    "leading_quiet_ms": 6,
+                    "trailing_quiet_ms": 0,
+                    "rms_db": -19.9
                 }
             }
         }

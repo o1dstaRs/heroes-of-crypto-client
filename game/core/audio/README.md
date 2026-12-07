@@ -190,7 +190,7 @@ excerpt hashes, so later mastering uses the same selected event.
 
 | Unit / role                                  | Provided recording                                                                                                                                                                                 |
 | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Abomination hurt                             | Whole growl, 0.235–1.810 s of `wendigo-monster-fang-growth-gfx-sounds-wendigo-monster-fangs-growing-short-fang-growth-1-0m03s.mp3` (onset to decay, 120 ms fade)                                   |
+| Abomination hurt                             | First scream, 0.085–1.095 s of `CREAMnstr-A_massive,_muscular_-Elevenlabs.mp3` (ElevenLabs; before its breath and second scream, 60 ms fade)                                                       |
 | Abomination attack                           | `punch-blood-crunch-betacut-1-00-01.mp3`                                                                                                                                                           |
 | Valkyrie attack                              | `crowbar-swing-attack-joshua-chivers-1-00-00.mp3`                                                                                                                                                  |
 | Tsar Cannon attack                           | `cannon-fired-gamemaster-audio-4-4-00-01.mp3`                                                                                                                                                      |
@@ -200,6 +200,7 @@ excerpt hashes, so later mastering uses the same selected event.
 | Mermaid hurt                                 | `splash-small-movement-in-water-mechanical-wave-11-00-02.mp3`                                                                                                                                      |
 | Elf attack                                   | `punch-block-hit-gfx-sounds-1-00-00.mp3`                                                                                                                                                           |
 | Black Dragon attack                          | Blast and natural fade, 0.041–1.616 s of `swoosh-dragon-breathing-fire-gregor-quendel-1-00-02.mp3`                                                                                                 |
+| Black Dragon hurt                            | `CREADrgn-dragon_hurt_sound.-Elevenlabs.mp3` (ElevenLabs; quiet tail trimmed)                                                                                                                      |
 | Wolf attack                                  | Opening snarl, 0–0.610 s of `wolf-attack-growl-gfx-sounds-2-2-00-03.mp3`                                                                                                                           |
 | Wolf hurt                                    | `dog-growl-small-aggressive-doug-organ-dog-play-growl-05-1-0m01s.mp3` (silent lead-in and tail trimmed)                                                                                            |
 | Wyvern attack                                | `gore-blood-splatter-epic-stock-media-1-00-01.mp3`                                                                                                                                                 |
@@ -239,6 +240,9 @@ excerpt hashes, so later mastering uses the same selected event.
 | Leprechaun movement                          | Three steps, 0.636–2.186 s of `footsteps-walk-on-concrete-floor-vadi-sound-4-4-00-04.mp3`, kept whole (`keep_edges`)                                                                               |
 | Mermaid movement                             | `splash-small-rock-thrown-in-water-mechanical-wave-15-00-01.mp3`                                                                                                                                   |
 | Mantis movement                              | Continuous chirping, 0–1.300 s of `insectoid-monster-chirping-gfx-sounds-2-2-00-01.mp3`                                                                                                            |
+| Behemoth movement                            | Two heavy steps, 5.720–7.255 s of `FEETCrea-Fast,_heavy_footstep-Elevenlabs.mp3` (ElevenLabs), each step 1.5× faster with pitch preserved, kept whole (`keep_edges`)                               |
+| Berserker movement                           | Four steps, 1.623–2.827 s of `FEETHmn-footsteps_of_a_stron-Elevenlabs.mp3` (ElevenLabs), each step's quiet tail trimmed or padded to an even 301 ms (`keep_edges`)                                 |
+| Arbalester movement                          | Three steps, 10.466–12.258 s of `FEETHmn-Create_realistic_fir-Elevenlabs.mp3` (ElevenLabs), each step 1.2× faster with pitch preserved to match the 0.5 s walk stride, kept whole (`keep_edges`)   |
 | Monk attack (ranged)                         | Peak and shimmer tail, 0.740–1.800 s of `whoosh-magic-shimmer-roy-s-noise-2-2-00-09.mp3` (melee uses the Battle Mage attack)                                                                       |
 | Battle Mage attack (melee)                   | `punch-body-hit-joshua-chivers-2-2-00-00.mp3`                                                                                                                                                      |
 | Battle Mage hurt                             | `combat-male-punch-groan-gfx-sounds-1-1-00-00.mp3`                                                                                                                                                 |
@@ -266,9 +270,11 @@ Elf’s hurt sound uses the opening 0–1.600 seconds of
 `death-whimper-female-smartsound-fx-short-2-00-04.mp3`, ending at the first quiet gap;
 the mastered reaction lasts 1.374 seconds. Both selections preserve speed and pitch.
 
-Abomination’s longer hurt recording is cropped to a 1.55-second event with a 40 ms tail fade.
-Black Dragon’s fire breath uses a 1.59-second event with a 20 ms tail fade. Exact crop bounds
-are recorded in provenance, and both originals stay intact.
+Abomination’s hurt is the first scream of a six-second ElevenLabs recording the user generated and
+downloaded: 0.085–1.095 s, mastered to 0.884 s. Its generation ID was not in the file, so provenance
+records the filename, both hashes and the excerpt bounds instead. Black Dragon’s fire breath uses a
+1.59-second event with a 20 ms tail fade. Exact crop bounds are recorded in provenance, and both
+originals stay intact.
 
 Each combat strike triggers its own attack cue. The Berserker regression in
 `CombatExchangePlayback.test.ts` passes the recorded two-hit plan through the actual sound player

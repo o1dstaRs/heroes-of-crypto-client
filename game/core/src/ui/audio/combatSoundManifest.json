@@ -41,6 +41,10 @@
         "hurt": {
             "durationMs": 509,
             "revision": "ffa8b7c75c"
+        },
+        "move": {
+            "durationMs": 1493,
+            "revision": "8c968d76ed"
         }
     },
     "Pikeman": {
@@ -464,8 +468,8 @@
             "revision": "c062219875"
         },
         "hurt": {
-            "durationMs": 815,
-            "revision": "4fbe3f48ba"
+            "durationMs": 1065,
+            "revision": "5146458559"
         },
         "idle": {
             "durationMs": 6269,
@@ -490,8 +494,8 @@
             "revision": "aeb74f9aa0"
         },
         "hurt": {
-            "durationMs": 1360,
-            "revision": "86ee585eba"
+            "durationMs": 884,
+            "revision": "bd4ef0e842"
         }
     },
     "Wandering Mage": {
@@ -559,6 +563,10 @@
         "hurt": {
             "durationMs": 589,
             "revision": "f8cb35625e"
+        },
+        "move": {
+            "durationMs": 1204,
+            "revision": "0335b8825d"
         }
     },
     "Centaur": {
@@ -692,6 +700,10 @@
         "idle": {
             "durationMs": 4764,
             "revision": "30ed56ab3f"
+        },
+        "move": {
+            "durationMs": 1023,
+            "revision": "c1e19e41ff"
         }
     },
     "Frenzied Boar": {
