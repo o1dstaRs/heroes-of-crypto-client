@@ -165,17 +165,24 @@ struct BattleDamageCast {
     }
 }
 
-/// The browser's poison tick: a rising green cloud at the creature's feet, with its green count, after the command.
+/// The browser's poison tick (`PoisonSplash.ts`): green venom droplets spray sideways out of the creature's body, arc
+/// and fall, with its green count and its hit, after the command.
 struct BattlePoisonCloud {
-    static let particles = 14
-    /// Seconds of the browser's effect clock.
-    static let life: TimeInterval = 0.95
-    /// The last puff can start 0.18 s late and live 1.25 lives.
-    static let duration = BrowserEffectClock.real(0.18 + life * 1.25)
+    static let droplets = 26
+    /// Seconds of the browser's effect clock: droplets leave within 80 ms and live 0.44 to 0.68 s of real time.
+    static let maxDelay: TimeInterval = 0.02
+    static let minLife: TimeInterval = 0.11
+    static let lifeSpread: TimeInterval = 0.06
+    /// Cells per effect second squared.
+    static let gravity = 96.0
+    static let duration = BrowserEffectClock.real(maxDelay + minLife + lifeSpread)
 
     let stack: Stack
     let position: CGPoint
     let start: TimeInterval
+
+    /// The spray leaves the body at this fraction of the creature's drawn height over its ground point.
+    static let bodyHeight = 0.48
 
     var ends: TimeInterval { start + Self.duration }
 }

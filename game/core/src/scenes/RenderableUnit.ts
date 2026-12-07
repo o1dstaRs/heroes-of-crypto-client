@@ -3144,6 +3144,8 @@ export class RenderableUnit extends Unit {
     private skippingThisTurnSynced = false;
     private pendingRegenerationHp = 0;
     private sprite?: Sprite;
+    /** The full-body figure's height as last drawn, world px; padding in its frames does not count. */
+    private drawnFigureHeight?: number;
     private motionBlurFilter?: BlurFilter;
     private shadow?: Graphics;
     private silhouetteShadow?: Sprite;
@@ -4193,6 +4195,9 @@ export class RenderableUnit extends Unit {
               (renderedScaleY / efreetFigureScale - renderedScaleY)
             : 0;
         const figureY = spriteY + efreetLowerFireOffsetY;
+        this.drawnFigureHeight = tallBoardModel
+            ? gs.getCellSize() * boardModelTargetHeightCells * editorFraming.scaleY * battlefieldPerspectiveScale
+            : undefined;
         if (this.sprite.x !== spriteX || this.sprite.y !== figureY) {
             this.sprite.position.set(spriteX, figureY);
         }
@@ -9118,6 +9123,16 @@ export class RenderableUnit extends Unit {
             // Drop/settle time when a unit lands on the board (seconds) — kept snappy.
             duration: 0.2,
         };
+    }
+    /**
+     * The point `fraction` of the way up the drawn figure from its ground point (world, y up), e.g. mid-body for a
+     * spray that leaves the body; the Mac measures the same figure height. Before the figure is drawn it assumes
+     * the default 1.5-cell figure.
+     */
+    public getBodyPoint(gs: GridSettings, fraction: number): HoCMath.XY {
+        const ground = this.getVisualCenter(gs);
+        const figure = this.drawnFigureHeight || gs.getCellSize() * 1.5;
+        return { x: ground.x, y: ground.y + figure * fraction };
     }
     public getVisualCenter(gs: GridSettings): HoCMath.XY {
         if (!this.useBattlefieldVisualProjection) return this.getPosition();

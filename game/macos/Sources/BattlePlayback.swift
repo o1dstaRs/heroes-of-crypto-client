@@ -1269,8 +1269,8 @@ struct BattlePlayback {
                 displayedCasualties[hit.target, default: 0] += hit.casualties
                 cursor = max(cursor, react(hit.target, at: waveTime, lethal: hit.lethal && after[hit.target] == nil))
             }
-            // As the browser's poison_ticked: once the command has played, the next creature's poison rises as a
-            // green cloud with its green count, and the creature flinches or falls. The tick lands in the turn
+            // As the browser's poison_ticked: once the command has played, the next creature's poison sprays green
+            // venom droplets out of its body with its green count, and the creature flinches or falls. The tick lands in the turn
             // advance, outside the command's health changes, so it is counted here instead of as transition damage.
             let tickTime = cursor
             for tick in moment.poisonTicks ?? [] {

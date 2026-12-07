@@ -24,6 +24,7 @@ import {
 } from "./sandbox/PetrifyingGazePops";
 import { BEHOLDER_DEBUFFS, isBeholderDebuff, beholderDebuffTextureName } from "./sandbox/BeholderDebuffPops";
 import { resetWyvernPoisonAuras } from "./WyvernPoisonAura";
+import { POISON_SPLASH_BODY_HEIGHT } from "./sandbox/PoisonSplash";
 import { resetSatyrSylvanAuras } from "./SatyrSylvanAura";
 import { shatterArmorRecipients } from "./shatterArmorFlagEffects";
 import { isBackstabImpact } from "./backstabFlagEffects";
@@ -2881,6 +2882,7 @@ export class Sandbox extends PixiScene {
         if (this.pendingEffectPops.length && !this.isStrikeInFlight()) {
             this.flushEffectPops();
         }
+        this.releasePoisonTicks();
     }
     protected selectUnitPreStart(
         _teamType: TeamType,
@@ -16955,7 +16957,7 @@ export class Sandbox extends PixiScene {
         // Turn events advance the logical actor at impact. The next AI must also wait for every
         // remaining projectile and foreground reaction, including a corpse removed from UnitsHolder.
         // Ambient auras, looping terrain and floating labels do not hold up the action queue.
-        return this.isStrikeInFlight() || this.hasPendingCombatPresentation();
+        return this.isStrikeInFlight() || this.hasPendingCombatPresentation() || !!this.pendingPoisonTicks?.length;
     }
     public override isAnimating(): boolean {
         return super.isAnimating() || !!this.narrowingPresentation;
@@ -20890,7 +20892,42 @@ export class Sandbox extends PixiScene {
         }
         return result.completed;
     }
+    /**
+     * Poison ticks as a lap begins, which is while the lap's last action is still on screen. The tick waits for
+     * that action and the poisoned creature's own animation to finish, so its hit reaction plays instead of being
+     * swallowed by the strike's (owner 2026-12-06), at most POISON_TICK_MAX_HOLD_MS. A stack the tick killed shows
+     * its number at once, alongside its death.
+     */
     protected renderPoisonTickVfx(unit: RenderableUnit, damage: number, unitsDied: number): void {
+        if (!unit.isDead() && (unit.hasUnfinishedCombatAnimation() || this.isStrikeInFlight())) {
+            (this.pendingPoisonTicks ??= []).push({ unit, damage, unitsDied, heldAt: performance.now() });
+            return;
+        }
+        this.playPoisonTick(unit, damage, unitsDied);
+    }
+    private static readonly POISON_TICK_MAX_HOLD_MS = 1500;
+    private pendingPoisonTicks?: { unit: RenderableUnit; damage: number; unitsDied: number; heldAt: number }[];
+    private releasePoisonTicks(): void {
+        const held = this.pendingPoisonTicks;
+        if (!held?.length) return;
+        if (this.isSceneDestroyed()) {
+            this.pendingPoisonTicks = [];
+            return;
+        }
+        const strikeInFlight = this.isStrikeInFlight();
+        const now = performance.now();
+        this.pendingPoisonTicks = held.filter((tick) => {
+            // A ranked hydrate can swap the creature's object; a stack that left the board has nothing to show.
+            const unit = this.unitsHolder.getAllUnits().get(tick.unit.getId()) as RenderableUnit | undefined;
+            if (!unit) return false;
+            const busy = !unit.isDead() && (strikeInFlight || unit.hasUnfinishedCombatAnimation());
+            if (busy && now - tick.heldAt < Sandbox.POISON_TICK_MAX_HOLD_MS) return true;
+            this.playPoisonTick(unit, tick.damage, tick.unitsDied);
+            return false;
+        });
+    }
+    /** The green number, venom spraying sideways out of the body, and the creature's hit reaction. */
+    private playPoisonTick(unit: RenderableUnit, damage: number, unitsDied: number): void {
         const gs = this.sc_sceneSettings.getGridSettings();
         const pos = unit.getVisualCenter(gs);
         this.combatVisuals?.showFloatingDamage(
@@ -20903,7 +20940,7 @@ export class Sandbox extends PixiScene {
             unit.getDamagePredictionAnchor(gs),
             unit,
         );
-        this.combatVisuals?.spawnPoisonCloud(pos, gs.getCellSize());
+        this.combatVisuals?.spawnPoisonSplash(unit.getBodyPoint(gs, POISON_SPLASH_BODY_HEIGHT), gs.getCellSize());
         this.reactToSecondaryDamage(unit, damage);
     }
     private angelResurrectionEvents = new WeakSet<object>();

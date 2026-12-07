@@ -121,7 +121,7 @@ export const FIGHT_EVENT_VFX: Record<GameEvent["type"], FightEventVfx> = {
     poison_ticked: {
         rendered: true,
         ranked: "journal",
-        note: "green DoT number + poison cloud; renderNewlyAppliedPoison -> renderPoisonTickVfx",
+        note: "green DoT number + venom splash + hit; renderNewlyAppliedPoison -> renderPoisonTickVfx",
     },
     narrowing_applied: {
         rendered: true,

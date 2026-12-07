@@ -127,50 +127,60 @@ for (const mode of ["gifted", "copied"] as const) {
     });
 }
 
-test("live poison ticks billow over the victim alongside green damage/casualty feedback, then expire", () => {
+test("live poison ticks spray venom sideways out of the victim's body alongside green damage/casualty feedback, then expire", () => {
     const f = fixture();
-    const random = spyOn(Math, "random").mockReturnValue(0.5);
     const textureFrom = spyOn(Texture, "from").mockReturnValue(Texture.WHITE);
     try {
         const victim = { x: 120, y: 300 };
         f.visuals.showFloatingDamage(victim, 42, undefined, 2, "#7be639", "#123d0a");
-        f.visuals.spawnPoisonCloud(victim, 80);
+        const body = { x: victim.x, y: victim.y + 50 };
+        f.visuals.spawnPoisonSplash(body, 80);
         expect(f.root.children).toHaveLength(2);
-        const [numbers, cloud] = f.root.children;
+        const [numbers, splash] = f.root.children;
         expect(numbers.destroyed).toBe(false);
         expect((numbers.children[0] as Text).text).toBe("-42");
         expect((numbers.children[0] as Text).style.fill).toBe("#7be639");
         expect((numbers.children[2] as Text).text).toBe("2");
-        expect(cloud.children.length).toBeGreaterThan(0);
-        const puffs = cloud.children as Sprite[];
-        expect(puffs.every((puff) => !puff.visible)).toBe(true);
-        f.visuals.update(0.2);
-        expect(puffs.every((puff) => puff.visible && puff.alpha > 0)).toBe(true);
-        expect(puffs.every((puff) => puff.x === victim.x && puff.y > victim.y)).toBe(true);
-        const size = puffs[0].scale.x;
-        f.visuals.update(0.2);
-        expect(puffs[0].scale.x).toBeGreaterThan(size);
+        expect(splash.position.x).toBe(body.x);
+        expect(splash.position.y).toBe(body.y);
+        const droplets = splash.children as Sprite[];
+        expect(droplets.length).toBeGreaterThan(10);
+        expect(droplets.every((drop) => !drop.visible)).toBe(true);
+        f.visuals.update(0.025);
+        const live = droplets.filter((drop) => drop.visible && drop.alpha > 0);
+        expect(live.length).toBe(droplets.length);
+        // Out of the body, to both sides.
+        expect(live.some((drop) => drop.x < -8)).toBe(true);
+        expect(live.some((drop) => drop.x > 8)).toBe(true);
+        expect(live.every((drop) => Math.abs(drop.y) < 30)).toBe(true);
+        const before = droplets.map((drop) => Math.abs(drop.x));
+        f.visuals.update(0.06);
+        // Further out, and falling below the body.
+        const stillFlying = droplets.filter((drop) => drop.visible);
+        expect(stillFlying.length).toBeGreaterThan(0);
+        expect(stillFlying.every((drop) => Math.abs(drop.x) > before[droplets.indexOf(drop)])).toBe(true);
+        expect(stillFlying.some((drop) => drop.y < -8)).toBe(true);
         f.visuals.update(1);
-        expect(cloud.destroyed).toBe(true);
-        expect(f.root.children.includes(cloud)).toBe(false);
-        // Expiry retires the particles; the scene owns the reusable texture until teardown.
+        expect(splash.destroyed).toBe(true);
+        expect(f.root.children.includes(splash)).toBe(false);
+        // Expiry retires the droplets; the scene owns the reusable texture until teardown.
         expect(f.poison.destroyed).toBe(false);
     } finally {
-        random.mockRestore();
         textureFrom.mockRestore();
         f.visuals.clear();
     }
     expect(f.poison.destroyed).toBe(true);
 });
 
-test("a live poison cloud is removed immediately when its scene is cleared", () => {
+test("a live poison splash is removed immediately when its scene is cleared", () => {
     const f = fixture();
     try {
-        f.visuals.spawnPoisonCloud({ x: 120, y: 300 }, 80);
-        const cloud = f.root.children[0];
-        f.visuals.update(0.2);
+        f.visuals.spawnPoisonSplash({ x: 120, y: 300 }, 80);
+        const splash = f.root.children[0];
+        f.visuals.update(0.05);
+        expect(splash.destroyed).toBe(false);
         f.visuals.clear();
-        expect(cloud.destroyed).toBe(true);
+        expect(splash.destroyed).toBe(true);
         expect(f.root.children).toHaveLength(0);
         expect(f.poison.destroyed).toBe(true);
     } finally {

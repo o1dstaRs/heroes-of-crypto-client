@@ -269,20 +269,36 @@ struct BattleCombatOverlay {
                              outline: BattlePalette.color(0x5c4600), in: count)
     }
 
-    private static let poisonTints: [UInt32] = [0x9be15a, 0x6fd23a, 0x4caf2e, 0xbdf06a]
-    /// The browser's 64 px poison puff: a radial gradient from pale lime to transparent green.
-    private static let poisonStops: [(location: CGFloat, red: Double, green: Double, blue: Double, alpha: Double)] = [
-        (0, 226, 255, 188, 0.95), (0.35, 126, 226, 86, 0.7), (0.7, 60, 170, 54, 0.3), (1, 28, 120, 42, 0),
-    ]
+    /// The browser's venom texture: a dark rim, a bright body and a pale glint, multiplied by a near-white tint.
+    private static let poisonTints: [UInt32] = [0xffffff, 0xeaffd8, 0xd6f5b8, 0xc8e8a8]
+    private static let poisonRim: UInt32 = 0x1f5d12
+    private static let poisonBody: UInt32 = 0x7fd63a
+    private static let poisonGlint: UInt32 = 0xebffc8
 
-    /// The browser's spawnPoisonCloud: fourteen additive, tinted puffs billow up from the creature's feet, swelling
-    /// as they rise 44 world pixels and fading over about a second of its effect clock.
+    /// A venom teardrop with a head of radius 1 at the origin and its tail along -x, as the browser traces it.
+    private static func poisonDroplet(scale r: Double) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: 0, y: -r))
+        path.addArc(center: .zero, radius: r, startAngle: .degrees(-90), endAngle: .degrees(90), clockwise: false)
+        path.addQuadCurve(to: CGPoint(x: -2.86 * r, y: 0), control: CGPoint(x: -1.2 * r, y: 0.95 * r))
+        path.addQuadCurve(to: CGPoint(x: 0, y: -r), control: CGPoint(x: -1.2 * r, y: -0.95 * r))
+        path.closeSubpath()
+        return path
+    }
+
+    /// The browser's spawnPoisonSplash: venom droplets leave the creature's body to both sides, arc under gravity and
+    /// fall, stretched along their flight and fading over about 0.75 s.
     private func drawPoisonCloud(_ cloud: BattlePoisonCloud, age realAge: TimeInterval, in canvas: GraphicsContext) {
         guard realAge >= 0, realAge < BattlePoisonCloud.duration else { return }
         let age = realAge * BrowserEffectClock.effectSecondsPerSecond
-        let ground = projection.point(x: cloud.position.x, y: cloud.position.y)
-        let world = resultScale
-        let cell = projection.screenCellWidth / max(0.001, projection.worldPointScale)
+        // Out of the body, as the browser's getBodyPoint: part of the way up the figure drawn at the tick.
+        let facing = playback.facing(for: cloud.stack, elapsed: cloud.start, reducedMotion: reduceMotion)
+        let figure = CreatureAnimation.boardPresentation(cloud.stack, position: cloud.position, projection: projection,
+                                                         facing: facing)
+        let origin = CGPoint(x: figure.ground.x, y: figure.ground.y - figure.height * BattlePoisonCloud.bodyHeight)
+        // The spray's space is round on screen, as the browser counter-stretches its container: a cell is one
+        // screen cell width along both axes.
+        let unit = projection.screenCellWidth
         var state = UInt64(truncatingIfNeeded: cloud.stack.id &* 7_919) &+ UInt64(max(0, cloud.start * 1_000).rounded())
         func random() -> Double {
             state &+= 0x9E37_79B9_7F4A_7C15
@@ -291,32 +307,45 @@ struct BattleCombatOverlay {
             z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
             return Double((z ^ (z >> 31)) >> 11) / Double(1 << 53)
         }
-        var context = canvas
-        context.blendMode = .plusLighter
-        for _ in 0..<BattlePoisonCloud.particles {
-            let spread = random()
-            let delay = random() * 0.18
-            let tint = Self.poisonTints[min(Self.poisonTints.count - 1, Int(random() * Double(Self.poisonTints.count)))]
-            let x = (random() - 0.5) * cell * 0.34
-            let y = (random() - 0.5) * cell * 0.34 * 0.5
-            let drift = (random() - 0.5) * cell * 0.3
-            let life = BattlePoisonCloud.life * (0.75 + 0.5 * spread)
-            let t = (age - delay) / life
-            guard t >= 0, t < 1 else { continue }
-            let ease = 1 - pow(1 - t, 3)
-            let rise = 44 * (0.7 + 0.7 * spread)
-            let center = CGPoint(x: ground.x + (x + drift * ease) * world.width, y: ground.y - (y + rise * ease) * world.height)
-            // The browser compensates the board's vertical stretch, so each puff stays round on screen.
-            let radius = cell * (0.34 + 0.4 * spread) * (0.5 + 1.15 * ease) / 2 * world.width
-            let tr = Double((tint >> 16) & 0xff) / 255, tg = Double((tint >> 8) & 0xff) / 255, tb = Double(tint & 0xff) / 255
-            let gradient = Gradient(stops: Self.poisonStops.map { stop in
-                .init(color: Color(.sRGB, red: stop.red / 255 * tr, green: stop.green / 255 * tg, blue: stop.blue / 255 * tb,
-                                   opacity: stop.alpha), location: stop.location)
-            })
-            var puff = context
-            puff.opacity = max(0, min(1, t < 0.12 ? t / 0.12 : 1 - (t - 0.12) / 0.88)) * 0.85
-            puff.fill(Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)),
-                      with: .radialGradient(gradient, center: center, startRadius: 0, endRadius: radius))
+        let color = { (hex: UInt32, tint: UInt32) -> Color in
+            let channel = { (shift: UInt32) in Double((hex >> shift) & 0xff) / 255 * Double((tint >> shift) & 0xff) / 255 }
+            return Color(.sRGB, red: channel(16), green: channel(8), blue: channel(0))
+        }
+        for index in 0..<BattlePoisonCloud.droplets {
+            let side: Double = index % 2 == 0 ? 1 : -1
+            let size = random()
+            let delay = random() * BattlePoisonCloud.maxDelay
+            let life = BattlePoisonCloud.minLife + BattlePoisonCloud.lifeSpread * random()
+            let vx = side * (4.8 + 4.8 * (1 - size) + 1.6 * random())
+            let vy0 = -0.8 + 5.6 * random()
+            let radius = 0.014 + 0.042 * pow(size, 1.6)
+            let tint = Self.poisonTints[min(Self.poisonTints.count - 1, Int(random() * 4))]
+            let x0 = (random() - 0.5) * 0.16
+            let y0 = (random() - 0.5) * 0.2
+            let t = age - delay
+            guard t >= 0, t < life else { continue }
+            let progress = t / life
+            let vy = vy0 - BattlePoisonCloud.gravity * t
+            let shrink = 1 - 0.35 * progress
+            let length = radius * shrink * (1 + 0.9 * min(2, hypot(vx, vy) / 8))
+            let width = radius * shrink
+            let alpha = t < 0.01 ? t / 0.01 : progress < 0.6 ? 1 : (1 - progress) / 0.4
+            // Screen y points down, so flight angles and heights flip sign.
+            let center = CGPoint(x: origin.x + (x0 + vx * t) * unit,
+                                 y: origin.y - (y0 + vy0 * t - 0.5 * BattlePoisonCloud.gravity * t * t) * unit)
+            var drop = canvas
+            drop.opacity = max(0, min(1, alpha))
+            drop.translateBy(x: center.x, y: center.y)
+            drop.rotate(by: .radians(atan2(-vy, vx)))
+            // A droplet flying left is mirrored across its flight line, so its glint stays on top.
+            drop.scaleBy(x: length * unit, y: width * unit * (vx < 0 ? -1 : 1))
+            // One layer, as the browser's single sprite: the rim must not show through a fading body.
+            drop.drawLayer { layer in
+                layer.fill(Self.poisonDroplet(scale: 1), with: .color(color(Self.poisonRim, tint)))
+                layer.fill(Self.poisonDroplet(scale: 0.8), with: .color(color(Self.poisonBody, tint)))
+                layer.fill(Path(ellipseIn: CGRect(x: 0.28 - 0.24, y: -0.32 - 0.24, width: 0.48, height: 0.48)),
+                           with: .color(color(Self.poisonGlint, tint)))
+            }
         }
     }
 

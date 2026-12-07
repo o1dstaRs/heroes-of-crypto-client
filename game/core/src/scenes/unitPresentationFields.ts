@@ -56,6 +56,7 @@ const PRESENTATION_FIELDS = [
     "digitTextures",
     "dodgeAnim",
     "dodgeBlurFilter",
+    "drawnFigureHeight",
     "dryadRangedShot",
     "duplicateIdleOrdinal",
     "effectFlashColor",

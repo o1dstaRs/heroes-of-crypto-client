@@ -29,6 +29,7 @@ function creature(id: string, center: { x: number; y: number }, busy = false) {
         getMagicResist: () => 0,
         captureDamageCasualties: () => undefined,
         isDead: () => false,
+        getBodyPoint: (_gs: unknown, fraction: number) => ({ x: center.x, y: center.y + 96 * fraction }),
         hasUnfinishedCombatAnimation: () => busy,
         applyHitReaction,
     }) as RenderableUnit;
@@ -153,12 +154,60 @@ test("Chain Lightning arcs flinch in a replay; sweep victims are left to the exc
     expect(spun.applyHitReaction).not.toHaveBeenCalled();
 });
 
-test("a poison tick plays the poisoned creature's hit reaction", () => {
+test("a poison tick sprays venom from the body and plays the poisoned creature's hit reaction", () => {
     const poisoned = creature("poisoned", { x: 400, y: 400 });
     const s = scene(new Map<string, RenderableUnit>([["poisoned", poisoned.unit]]));
-    s.combatVisuals.spawnPoisonCloud = mock(() => undefined);
+    s.isStrikeInFlight = () => false;
+    const splash = mock((_origin: unknown, _cell: number) => undefined);
+    s.combatVisuals.spawnPoisonSplash = splash;
     s.renderPoisonTickVfx(poisoned.unit, 12, 0);
     expect(poisoned.applyHitReaction).toHaveBeenCalledTimes(1);
+    expect(splash).toHaveBeenCalledTimes(1);
+    // Out of the body, 48% up its 96 px figure, not from its feet.
+    expect(splash.mock.calls[0]).toEqual([{ x: 400, y: 400 + 96 * 0.48 }, 64]);
+});
+
+// Owner 2026-12-06: poison ticks as the lap begins, while the lap's last strike still plays. The tick waits
+// for it, so the creature's hit reaction is not swallowed by the one the strike started.
+test("a poison tick waits for the creature's current animation, then splashes and reacts once", () => {
+    const poisoned = creature("poisoned", { x: 400, y: 400 }, true);
+    const s = scene(new Map<string, RenderableUnit>([["poisoned", poisoned.unit]]));
+    s.isStrikeInFlight = () => false;
+    s.hasPendingCombatPresentation = () => false;
+    s.combatVisuals.spawnPoisonSplash = mock(() => undefined);
+    s.renderPoisonTickVfx(poisoned.unit, 12, 0);
+    s.releasePoisonTicks();
+    expect(s.combatVisuals.showFloatingDamage).not.toHaveBeenCalled();
+    expect(s.combatVisuals.spawnPoisonSplash).not.toHaveBeenCalled();
+    expect(s.isAiActionPresentationBusy()).toBe(true);
+
+    poisoned.unit.hasUnfinishedCombatAnimation = () => false;
+    s.releasePoisonTicks();
+    s.releasePoisonTicks();
+    expect(s.combatVisuals.showFloatingDamage).toHaveBeenCalledTimes(1);
+    expect(s.combatVisuals.spawnPoisonSplash).toHaveBeenCalledTimes(1);
+    expect(poisoned.applyHitReaction).toHaveBeenCalledTimes(1);
+});
+
+test("a poison tick held behind a strike in flight plays when the strike ends, or after its hold limit", () => {
+    const poisoned = creature("poisoned", { x: 400, y: 400 });
+    const s = scene(new Map<string, RenderableUnit>([["poisoned", poisoned.unit]]));
+    let inFlight = true;
+    s.isStrikeInFlight = () => inFlight;
+    s.combatVisuals.spawnPoisonSplash = mock(() => undefined);
+    s.renderPoisonTickVfx(poisoned.unit, 12, 0);
+    s.releasePoisonTicks();
+    expect(poisoned.applyHitReaction).not.toHaveBeenCalled();
+    inFlight = false;
+    s.releasePoisonTicks();
+    expect(poisoned.applyHitReaction).toHaveBeenCalledTimes(1);
+
+    inFlight = true;
+    s.renderPoisonTickVfx(poisoned.unit, 7, 0);
+    s.pendingPoisonTicks[0].heldAt -= 1_600;
+    s.releasePoisonTicks();
+    expect(poisoned.applyHitReaction).toHaveBeenCalledTimes(2);
+    expect(s.pendingPoisonTicks).toHaveLength(0);
 });
 
 test("a Fire Shield burn makes the burned striker react", () => {

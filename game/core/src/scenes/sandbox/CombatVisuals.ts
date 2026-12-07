@@ -72,6 +72,17 @@ import { boardVerticalStretch } from "../../pixi/boardFit";
 import { glyphScaleX } from "../../pixi/boardMirror";
 import { projectBattlefieldPoint } from "./BattlefieldVisualGrid";
 import { ThunderbirdLightningProcedural } from "./ThunderbirdLightningProcedural";
+import {
+    POISON_DROPLET_TEXTURE,
+    POISON_SPLASH_BODY,
+    POISON_SPLASH_BODY_SCALE,
+    POISON_SPLASH_HIGHLIGHT,
+    POISON_SPLASH_RIM,
+    poisonDropletPose,
+    poisonDroplets,
+    type PoisonDroplet,
+    tracePoisonDroplet,
+} from "./PoisonSplash";
 import { WhirlpoolSprites, type WhirlpoolFootprint } from "./WhirlpoolSprites";
 import { SpellFireSprites } from "./SpellFireSprites";
 import { SpellFireParticles } from "./SpellFireParticles";
@@ -258,6 +269,13 @@ interface IFireParticle {
     spin: number;
 }
 
+interface IPoisonSplash {
+    container: Container;
+    age: number;
+    /** World px per cell. */
+    cell: number;
+    droplets: { sprite: Sprite; droplet: PoisonDroplet }[];
+}
 interface IFireSweep {
     container: Container;
     particles: IFireParticle[];
@@ -451,10 +469,6 @@ const FIRE_PARTICLE_LIFE = 0.55; // seconds each ember lives
 const FIRE_RISE = 30; // world px an ember floats up over its life
 const FIRE_Z = 1900; // above units (~1000), below the damage numbers (2000) / death shatter (4500)
 
-const POISON_PARTICLE_LIFE = 0.95; // seconds each toxic puff lingers (longer than an ember — gas hangs)
-const POISON_RISE = 44; // world px a puff floats up over its life (gas rises further than embers)
-const POISON_TINTS = [0x9be15a, 0x6fd23a, 0x4caf2e, 0xbdf06a]; // toxic lime → poison green
-
 // Tuning for the Magic Dragon's Magic Mirror rebound. Cold silver-cyan on purpose: it has to read as a
 // REFLECTION rather than another spell, so it borrows nothing from the fire (amber) or lightning (violet)
 // palettes and is unmistakably the mirror answering back.
@@ -645,7 +659,7 @@ export class CombatVisuals {
     private deathBlowByUnitId = new Map<string, { kind: DeathBlowKind; dir?: HoCMath.XY }>();
     private fireSweeps: IFireSweep[] = [];
     private fireBurns: IFireBurn[] = [];
-    private poisonClouds: IFireSweep[] = [];
+    private poisonSplashes: IPoisonSplash[] = [];
     private healBursts: IHealBurst[] = [];
     private areaImpacts: IAreaImpact[] = [];
     private lightningProcedural?: ThunderbirdLightningProcedural;
@@ -1949,10 +1963,10 @@ export class CombatVisuals {
             ablaze.container.destroy({ children: true });
         }
         this.unitAblazes.length = 0;
-        for (const cloud of this.poisonClouds) {
-            cloud.container.destroy({ children: true });
+        for (const splash of this.poisonSplashes) {
+            splash.container.destroy({ children: true });
         }
-        this.poisonClouds.length = 0;
+        this.poisonSplashes.length = 0;
         for (const burst of this.healBursts) {
             burst.graphics.destroy();
         }
@@ -2070,7 +2084,7 @@ export class CombatVisuals {
             this.fireBurns.length === 0 &&
             this.unitAblazes.length === 0 &&
             this.delayedFloatingDamage.length === 0 &&
-            this.poisonClouds.length === 0 &&
+            this.poisonSplashes.length === 0 &&
             this.healBursts.length === 0 &&
             this.areaImpacts.length === 0 &&
             !this.lastFuse.active &&
@@ -2170,7 +2184,7 @@ export class CombatVisuals {
         this.stepFireBurns(dt);
         this.stepUnitAblazes(dt);
         this.stepDelayedFloatingDamage(dt);
-        this.stepPoisonClouds(dt);
+        this.stepPoisonSplashes(dt);
         this.stepHealBursts(dt);
         this.stepAreaImpacts(dt);
         this.lastFuse.update(dt);
@@ -3138,88 +3152,85 @@ export class CombatVisuals {
         if (typeof document === "undefined") {
             return Texture.WHITE;
         }
-        const size = 64;
+        const { width, height, headX, headY, headRadius } = POISON_DROPLET_TEXTURE;
         const canvas = document.createElement("canvas");
-        canvas.width = size;
-        canvas.height = size;
+        canvas.width = width;
+        canvas.height = height;
         const ctx = canvas.getContext("2d");
         if (!ctx) {
             return Texture.WHITE;
         }
-        const grad = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-        grad.addColorStop(0.0, "rgba(226,255,188,0.95)");
-        grad.addColorStop(0.35, "rgba(126,226,86,0.7)");
-        grad.addColorStop(0.7, "rgba(60,170,54,0.3)");
-        grad.addColorStop(1.0, "rgba(28,120,42,0)");
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, size, size);
+        const hex = (color: number) => `#${color.toString(16).padStart(6, "0")}`;
+        // A venom teardrop, head to the right: dark rim, bright body, a pale glint on the head.
+        for (const [color, scale] of [
+            [POISON_SPLASH_RIM, 1],
+            [POISON_SPLASH_BODY, POISON_SPLASH_BODY_SCALE],
+        ] as const) {
+            ctx.beginPath();
+            tracePoisonDroplet(ctx, headX, headY, headRadius * scale);
+            ctx.closePath();
+            ctx.fillStyle = hex(color);
+            ctx.fill();
+        }
+        ctx.beginPath();
+        // Below the axis in canvas space: the y-up world root shows it on the droplet's upper side.
+        ctx.arc(headX + headRadius * 0.28, headY + headRadius * 0.32, headRadius * 0.24, 0, Math.PI * 2);
+        ctx.fillStyle = hex(POISON_SPLASH_HIGHLIGHT);
+        ctx.fill();
         this.poisonTexture = Texture.from(canvas);
         return this.poisonTexture;
     }
-    public spawnPoisonCloud(center: HoCMath.XY, cellSize: number): void {
+    /**
+     * A poison tick: green venom droplets spray sideways out of the creature's body at `origin` and fall away. The
+     * container counter-stretches the board so each droplet keeps its shape on screen.
+     */
+    public spawnPoisonSplash(origin: HoCMath.XY, cellSize: number): void {
         const container = new Container();
-        this.attachEffect(container, FIRE_Z);
+        const stretch = this.attachEffect(container, FIRE_Z);
+        container.position.set(origin.x, origin.y);
+        container.scale.set(1, stretch);
         const tex = this.getPoisonTexture();
-        const texW = tex.width || 64;
-        const particles: IFireParticle[] = [];
-        for (let k = 0; k < 14; k++) {
-            const rand = Math.random();
-            const jitter = cellSize * 0.34;
+        const droplets = poisonDroplets(Math.random).map((droplet) => {
             const sprite = new Sprite(tex);
-            sprite.anchor.set(0.5);
-            sprite.blendMode = "add";
-            sprite.tint = POISON_TINTS[Math.floor(Math.random() * POISON_TINTS.length)];
-            sprite.scale.set(0.001);
-            sprite.alpha = 0;
+            sprite.anchor.set(
+                POISON_DROPLET_TEXTURE.headX / POISON_DROPLET_TEXTURE.width,
+                POISON_DROPLET_TEXTURE.headY / POISON_DROPLET_TEXTURE.height,
+            );
+            sprite.tint = droplet.tint;
             sprite.visible = false;
             container.addChild(sprite);
-            particles.push({
-                sprite,
-                age: -Math.random() * 0.18, // slight stagger so the cloud billows up rather than popping at once
-                life: POISON_PARTICLE_LIFE * (0.75 + 0.5 * rand),
-                x: center.x + (Math.random() - 0.5) * jitter,
-                y: center.y + (Math.random() - 0.5) * jitter * 0.5,
-                riseY: POISON_RISE * (0.7 + 0.7 * rand),
-                driftX: (Math.random() - 0.5) * cellSize * 0.3,
-                baseScale: (cellSize * (0.34 + 0.4 * rand)) / texW,
-                rot: Math.random() * Math.PI * 2,
-                spin: (Math.random() - 0.5) * 2.4,
-            });
-        }
-        this.poisonClouds.push({ container, particles });
+            return { sprite, droplet };
+        });
+        this.poisonSplashes.push({ container, age: 0, cell: cellSize, droplets });
     }
-    private stepPoisonClouds(dt: number): void {
-        for (let i = this.poisonClouds.length - 1; i >= 0; i--) {
-            const cloud = this.poisonClouds[i];
+    private stepPoisonSplashes(dt: number): void {
+        for (let i = this.poisonSplashes.length - 1; i >= 0; i--) {
+            const splash = this.poisonSplashes[i];
+            splash.age += dt;
+            const { cell } = splash;
+            // The head radius in the texture actually used (tests substitute a plain one).
+            const textureHeight = splash.droplets[0]?.sprite.texture.height || POISON_DROPLET_TEXTURE.height;
+            const headPx = (textureHeight * POISON_DROPLET_TEXTURE.headRadius) / POISON_DROPLET_TEXTURE.height;
             let anyPending = false;
-            for (const p of cloud.particles) {
-                p.age += dt;
-                if (p.age < 0) {
-                    anyPending = true; // still staggered in
-                    continue;
-                }
-                if (p.age >= p.life) {
-                    if (p.sprite.visible) {
-                        p.sprite.visible = false;
-                    }
+            for (const { sprite, droplet } of splash.droplets) {
+                const pose = poisonDropletPose(droplet, splash.age);
+                if (!pose) {
+                    sprite.visible = false;
+                    anyPending ||= splash.age < droplet.delay;
                     continue;
                 }
                 anyPending = true;
-                const t = p.age / p.life;
-                const e = easeOutCubic(t);
-                p.sprite.visible = true;
-                p.sprite.position.set(p.x + p.driftX * e, p.y + p.riseY * e);
-                // Toxic gas SWELLS as it rises (embers shrink; poison billows out).
-                const scale = p.baseScale * (0.5 + 1.15 * e);
-                p.sprite.scale.set(scale, scale * this.boardStretchCache);
-                p.rot += p.spin * dt;
-                p.sprite.rotation = p.rot;
-                const alpha = t < 0.12 ? t / 0.12 : 1 - (t - 0.12) / 0.88;
-                p.sprite.alpha = Math.max(0, Math.min(1, alpha)) * 0.85;
+                sprite.visible = true;
+                sprite.position.set(pose.x * cell, pose.y * cell);
+                sprite.rotation = pose.angle;
+                // A droplet flying left is mirrored across its flight line, so its glint stays on top.
+                const glintUp = Math.cos(pose.angle) < 0 ? -1 : 1;
+                sprite.scale.set((pose.length * cell) / headPx, ((pose.width * cell) / headPx) * glintUp);
+                sprite.alpha = Math.max(0, Math.min(1, pose.alpha));
             }
             if (!anyPending) {
-                cloud.container.destroy({ children: true });
-                this.poisonClouds.splice(i, 1);
+                splash.container.destroy({ children: true });
+                this.poisonSplashes.splice(i, 1);
             }
         }
     }
