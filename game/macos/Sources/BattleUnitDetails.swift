@@ -13,9 +13,12 @@ struct BattleUnitDetails: View {
         VStack(alignment: .leading, spacing: 6) {
             if !compact || !stack.abilities.isEmpty {
                 section("ABILITIES")
+                let cards = UnitAbilityCards.cards(for: stack, locale: locale)
                 tiles(height: abilitySize + 8) {
                     ForEach(Array(stack.abilities.enumerated()), id: \.offset) { _, name in
-                        tile(UnitInspectionDescriptions.ability(name, locale: locale), size: abilitySize, symbol: "sparkles")
+                        tile(UnitInspectionDescriptions.ability(name, locale: locale, live: cards[name]), size: abilitySize,
+                             symbol: "sparkles",
+                             pips: UnitInspectionDescriptions.isStackPowered(name) ? stack.stackPower : 0)
                     }
                 }
             }
@@ -91,8 +94,11 @@ struct BattleUnitDetails: View {
     }
 
     private func tile(_ detail: UnitInspectionDescription, size: CGFloat, symbol: String, prefersSpell: Bool = false,
-                      badge: String? = nil) -> some View {
+                      badge: String? = nil, pips: Double = 0) -> some View {
         art(detail.title, size: size, symbol: symbol, prefersSpell: prefersSpell)
+            .overlay(alignment: .bottom) {
+                if pips > 0 { stackPowerPips(pips, size: size) }
+            }
             .overlay(alignment: .topTrailing) {
                 if let badge {
                     Text(verbatim: badge)
@@ -110,6 +116,22 @@ struct BattleUnitDetails: View {
             .accessibilityLabel(Text(LocalizedStringKey(detail.title)))
             .accessibilityValue(badge ?? "")
             .unitInspectionHover(detail, magnifies: true)
+    }
+
+    /// The browser's StackPowerOverlay on a stack-powered ability: five pips along the icon's bottom, as many lit in
+    /// the team's colour as the stack has stack power.
+    private func stackPowerPips(_ power: Double, size: CGFloat) -> some View {
+        HStack(spacing: max(1, size * 0.02)) {
+            ForEach(0..<5, id: \.self) { index in
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(Double(index) < power ? BattlePalette.cloth(stack.team) : Color(white: 34 / 255).opacity(0.7))
+                    .overlay { RoundedRectangle(cornerRadius: 2).strokeBorder(.black.opacity(0.8)) }
+            }
+        }
+        .frame(width: size * 0.85, height: max(4, size * 0.12))
+        .padding(.bottom, size * 0.05)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private func art(_ name: String, size: CGFloat, symbol: String, prefersSpell: Bool) -> some View {

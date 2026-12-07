@@ -88,6 +88,8 @@ bun scripts/bundle-status-effects.ts "$contents/Resources" "$stage/render-status
 bun scripts/bundle-fight-log.ts "$contents/Resources"
 bun build --target browser --format iife --minify --define 'process.env={}' \
     scripts/sandbox-loadouts.ts --outfile "$contents/Resources/sandbox-loadouts.js"
+bun build --target browser --format iife --minify --define 'process.env={}' \
+    scripts/ability-descriptions.ts --outfile "$contents/Resources/ability-descriptions.js"
 cp Info.plist "$contents/Info.plist"
 if [[ "$app_name" == "Heroes of Crypto AI Test.app" ]]; then
     /usr/libexec/PlistBuddy \

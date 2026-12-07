@@ -771,6 +771,8 @@ const Stack = struct {
     waiting: bool,
     skipping: bool,
     stack_power: f64,
+    /// getAdditionalAbilityPowerPerTeam: the team synergy every ability formula adds (the sidebar's live cards).
+    ability_power: f64,
     abilities: []const []const u8,
     book: []const BookEntry,
     statuses: []const Status,
@@ -1106,6 +1108,7 @@ export fn hoc_macos_view(battle: *Battle, output: ?[*]u8, capacity: usize) usize
             .waiting = unit.on_hourglass and !unit.isSkipping() and !unit.whirlpooled(),
             .skipping = unit.isSkipping(),
             .stack_power = engine.getStackPower(unit),
+            .ability_power = unit.syn_power,
             .abilities = abilities[count][0..unit.n_abilities],
             .book = books[count][0..book_count],
             .statuses = statuses[count][0..n_statuses],

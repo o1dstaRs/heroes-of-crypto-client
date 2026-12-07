@@ -91,6 +91,8 @@ struct Stack: Decodable, Equatable, Identifiable {
     let waiting: Bool
     var skipping: Bool? = nil
     let stackPower: Double
+    /// The team's synergy ability power, which every ability formula adds (the sidebar's live cards).
+    var abilityPower: Double? = nil
     let abilities: [String]
     let book: [StackSpell]
     let statuses: [StackStatus]
@@ -128,6 +130,7 @@ struct Stack: Decodable, Equatable, Identifiable {
         case damageMin = "damage_min"
         case damageMax = "damage_max"
         case stackPower = "stack_power"
+        case abilityPower = "ability_power"
         case helpingHand = "helping_hand"
     }
 }
