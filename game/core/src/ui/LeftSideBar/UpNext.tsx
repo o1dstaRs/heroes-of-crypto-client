@@ -11,7 +11,6 @@ import { images } from "../../generated/image_imports";
 import { usePixiManager } from "../../pixi/PixiGameManager";
 import { IVisibleUnit } from "../../scenes/VisibleState";
 import { getTeamFlagBackground, TeamAmountFlag } from "../TeamAmountFlag";
-import { useSynchronizedActiveTurnQueuePulse } from "../activeTurnQueuePulse";
 import { CreaturePortraitImage } from "../CreaturePortraitImage";
 import { CREATURE_PORTRAIT_ASPECT } from "../creaturePortraitVisual";
 import { clearLeftSidebarPortraitPrefetch, enqueueLeftSidebarPortraits } from "../leftSidebarPortraitWarm";
@@ -106,12 +105,11 @@ interface IQueueCardProps {
     markerPx: number;
     /** personalArmyPaintKey(): team flag colours are read from the army paint, so a repaint must re-render. */
     paintKey: string;
-    pulseRef?: React.Ref<HTMLDivElement>;
 }
 
 /**
  * One queue portrait. Memoized on its own fields: a turn switch re-renders the queue several times (the new
- * order, its enter/exit animation, the active pulse), and only the old and new active cards actually change.
+ * order and its enter/exit animation), and only the old and new active cards actually change.
  * Rendering every card's portrait layers, pips and flag each time cost ~60 ms per switch in dev (2026-11-26).
  */
 const QueueCard = React.memo(function QueueCard({
@@ -127,26 +125,33 @@ const QueueCard = React.memo(function QueueCard({
     avatarPx,
     portraitHeightPx,
     markerPx,
-    pulseRef,
 }: IQueueCardProps) {
     const creatureId = name ? UNIT_NAME_TO_ID[name.trim()] : undefined;
     return (
         <Box
-            ref={active ? pulseRef : undefined}
             aria-current={active ? "true" : undefined}
             data-active-turn-portrait={active ? "true" : undefined}
             sx={{
                 position: "relative",
                 display: "inline-block",
                 lineHeight: 0,
-                transformOrigin: "50% 50%",
-                willChange: active ? "transform, opacity, box-shadow" : "auto",
                 zIndex: active ? 1 : "auto",
-                outline: active ? "1px solid rgba(232, 194, 112, 0.9)" : "none",
-                outlineOffset: "-1px",
-                boxShadow: active
-                    ? "inset 0 0 12px rgba(225, 173, 74, 0.28), 0 0 10px rgba(225, 173, 74, 0.48)"
-                    : "none",
+                // The creature taking its turn keeps its size, framed as on the Mac's turn footer
+                // (StackPortraitButton, BattlePalette.gold 0xdcb158): a soft gold glow around the card and a thin
+                // gold border drawn over the portrait, its flag and pips. Owner request 2026-12-06, replacing the
+                // pulse that grew and shrank the card; the full turn-order overlay still pulses, as on the Mac.
+                boxShadow: active ? "0 0 10px rgba(220, 177, 88, 0.46)" : "none",
+                // An outline would sit under the composited portrait, so the border is its own top layer.
+                "&::after": active
+                    ? {
+                          content: '""',
+                          position: "absolute",
+                          inset: 0,
+                          border: "1px solid rgba(220, 177, 88, 0.93)",
+                          pointerEvents: "none",
+                          zIndex: 13,
+                      }
+                    : undefined,
             }}
         >
             {creatureId !== undefined ? (
@@ -259,7 +264,6 @@ const UpNextView: React.FC<IUpNextProps> = ({ paintKey }) => {
     // handleNextUnitActivation appends the acting unit before the queue is reversed for display, so the
     // first portrait is always the creature currently taking its turn.
     const activeUnitId = displayedUnits[0]?.id;
-    const activeTurnPulseRef = useSynchronizedActiveTurnQueuePulse(activeUnitId);
 
     const portraitPrefetchSignature = useMemo(
         () =>
@@ -470,7 +474,6 @@ const UpNextView: React.FC<IUpNextProps> = ({ paintKey }) => {
                                             portraitHeightPx={portraitHeight(metrics.avatarPx)}
                                             markerPx={markerPx}
                                             paintKey={paintKey}
-                                            pulseRef={unit.id === activeUnitId ? activeTurnPulseRef : undefined}
                                         />
                                     </motion.div>
                                 ))}

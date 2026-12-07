@@ -35,8 +35,9 @@ const pulseStartTimeFor = (activeUnitId: string): CSSNumberish => {
 };
 
 /**
- * Animates the one active queue card on the document timeline. Both surfaces reuse the start time captured
- * for that unit, so a newly opened Option overlay joins the sidebar's smooth pulse without restarting it.
+ * Animates the active card of the full turn-order overlay on the document timeline. It reuses the start time
+ * captured for that unit, so reopening the overlay mid-turn continues the pulse instead of restarting it. The
+ * sidebar queue frames its active card without a pulse, as the Mac's turn footer does.
  */
 export const useSynchronizedActiveTurnQueuePulse = (activeUnitId?: string, enabled = true) => {
     const elementRef = useRef<HTMLDivElement | null>(null);
