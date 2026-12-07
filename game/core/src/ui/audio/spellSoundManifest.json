@@ -13,5 +13,10 @@
         "slug": "spell-meteor-shower",
         "durationMs": 2074,
         "revision": "2a5fad9cce"
+    },
+    "Lightning Strike": {
+        "slug": "spell-lightning-strike",
+        "durationMs": 2405,
+        "revision": "686c9008d8"
     }
 }

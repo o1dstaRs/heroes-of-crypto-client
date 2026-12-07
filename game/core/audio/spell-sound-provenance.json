@@ -119,6 +119,57 @@
                 }
             },
             "path": "tmp/audio/raw/provided/84e1d09dcc857122/lightning-strike-with-sparks-gamemaster-audio-4-4-00-02.mp3"
+        },
+        {
+            "unit": "Lightning Strike",
+            "slug": "spell-lightning-strike",
+            "role": "cast",
+            "source_id": "provided-edc0590cf9e4c73d4f64-0-2450",
+            "source": {
+                "kind": "user-provided",
+                "source_id": "provided-edc0590cf9e4c73d4f64-0-2450",
+                "filename": "THUN-powerful_divine_ligh-Elevenlabs.mp3",
+                "title": "Powerful divine lightning (ElevenLabs)",
+                "author": "ElevenLabs sound effect, downloaded by the user",
+                "sha256": "edc0590cf9e4c73d4f64415609caf11336f3056d97fa452c2a67e939d3994911",
+                "label": "Selected Lightning Strike cast",
+                "license": "License receipt and generation ID not included in the supplied file",
+                "selection": "Explicitly selected by the user for Lightning Strike spell cast",
+                "duration_limit_ms": 2500,
+                "source_site": "https://elevenlabs.io/",
+                "excerpt": {
+                    "start_ms": 0,
+                    "end_ms": 2450,
+                    "original_duration_ms": 3080,
+                    "original_path": "tmp/audio/raw/provided/edc0590cf9e4c73d/THUN-powerful_divine_ligh-Elevenlabs.mp3",
+                    "sha256": "0e2748e230ef344edde7b7eaa2999d2c9eb2a5aea9b8f8f05a064e77c8f7d2e3",
+                    "speed": 1,
+                    "pitch_shift_semitones": 0,
+                    "selection": "The strike and its crackle from the start; the rumble is cut at 2.45 s with a 450 ms fade to fit the 2.5 s spell budget",
+                    "fade_out_ms": 450
+                }
+            },
+            "encoded": {
+                "webm": {
+                    "lufs": -20.14,
+                    "true_peak_db": -3.76,
+                    "bytes": 16804,
+                    "duration_ms": 2405,
+                    "leading_quiet_ms": 0,
+                    "trailing_quiet_ms": 0,
+                    "rms_db": -19.55
+                },
+                "mp3": {
+                    "lufs": -20.61,
+                    "true_peak_db": -4.36,
+                    "bytes": 29708,
+                    "duration_ms": 2405,
+                    "leading_quiet_ms": 0,
+                    "trailing_quiet_ms": 0,
+                    "rms_db": -20.01
+                }
+            },
+            "path": "tmp/audio/raw/provided/edc0590cf9e4c73d/excerpt-0-2450.wav"
         }
     ]
 }

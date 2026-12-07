@@ -210,7 +210,7 @@ excerpt hashes, so later mastering uses the same selected event.
 | Champion attack                              | `bullet-impacting-flesh-gamemaster-audio-5-5-00-00.mp3`                                                                                                                                            |
 | Healer attack                                | `slap-in-the-face-gamemaster-audio-1-00-00.mp3`                                                                                                                                                    |
 | Healer hurt                                  | `ouch-female-gfx-sounds-2-2-00-00.mp3`                                                                                                                                                             |
-| Champion hurt                                | `groan-painful-male-smartsound-fx-1-00-00.mp3`                                                                                                                                                     |
+| Champion hurt                                | The main cry, 0.890–2.395 s of `ANMLHors-An_extremely_realist-Elevenlabs.mp3` (ElevenLabs), without the breath before it or the snorting tail, 60 ms fade-out                                      |
 | Zena attack                                  | `whoosh-blade-throw-joshua-chivers-1-00-01.mp3`                                                                                                                                                    |
 | Angel attack                                 | `sword-impact-swing-joshua-chivers-1-00-00.mp3`                                                                                                                                                    |
 | Blacksmith attack                            | `metallic-anvil-impact-jam-fx-metal-anvil-impact-1-0m04s.mp3`                                                                                                                                      |
@@ -236,10 +236,15 @@ excerpt hashes, so later mastering uses the same selected event.
 | Battle Mage, Healer, Wandering Mage movement | Four footsteps, 0.520–2.050 s of `footsteps-walking-on-parquet-floor-hard-slippers-vadi-sound-2-2-00-02.mp3`, cut one step period apart and kept whole (`keep_edges`) so the loop keeps its rhythm |
 | Centaur movement                             | Four steps, 3.160–6.080 s of `footsteps-walking-on-concrete-boots-gfx-sounds-2-2-00-15.mp3`, played 2× faster with pitch preserved, kept whole (`keep_edges`)                                      |
 | Magic Dragon movement                        | First wing swoosh, 0–1.200 s of `swoosh-dragon-flight-gregor-quendel-1-00-03.mp3`                                                                                                                  |
+| Magic Dragon hurt                            | `CREADrgn-dragon_hurt_sound.-Elevenlabs (1).mp3` (ElevenLabs), whole cry with its quiet tail trimmed                                                                                               |
+| Fairy hurt                                   | `HMNMisc--_f_hurt1_(0.5s)_sho-Elevenlabs.mp3` (ElevenLabs), whole cry with its quiet edges trimmed                                                                                                 |
+| Goblin Knight hurt                           | `TOONStrch-Giant_caramel_monste-Elevenlabs.mp3` (ElevenLabs), whole cry with the click before it and its quiet tail trimmed                                                                        |
 | Wolf movement                                | Two leaf-crunch steps, 0.180–1.420 s of `footsteps-walking-on-wet-leaves-vadi-sound-1-00-06.mp3`, kept whole (`keep_edges`)                                                                        |
 | Leprechaun movement                          | Three steps, 0.636–2.186 s of `footsteps-walk-on-concrete-floor-vadi-sound-4-4-00-04.mp3`, kept whole (`keep_edges`)                                                                               |
 | Mermaid movement                             | `splash-small-rock-thrown-in-water-mechanical-wave-15-00-01.mp3`                                                                                                                                   |
 | Mantis movement                              | Continuous chirping, 0–1.300 s of `insectoid-monster-chirping-gfx-sounds-2-2-00-01.mp3`                                                                                                            |
+| Abomination movement                         | Three giant footfalls, one per `FEETCrea-Single_isolated_gian-Elevenlabs` take (ElevenLabs), 450 ms apart; tails wrap into a seamless 1.35 s loop (`keep_edges`)                                   |
+| Angel movement                               | Three wingbeats, 2.600–5.180 s of `WINGCrea-Premium_magical_ange-Elevenlabs.mp3` (ElevenLabs), played 1.65× faster with pitch preserved, kept whole (`keep_edges`)                                 |
 | Behemoth movement                            | Two heavy steps, 5.720–7.255 s of `FEETCrea-Fast,_heavy_footstep-Elevenlabs.mp3` (ElevenLabs), each step 1.5× faster with pitch preserved, kept whole (`keep_edges`)                               |
 | Berserker movement                           | Four steps, 1.623–2.827 s of `FEETHmn-footsteps_of_a_stron-Elevenlabs.mp3` (ElevenLabs), each step's quiet tail trimmed or padded to an even 301 ms (`keep_edges`)                                 |
 | Arbalester movement                          | Three steps, 10.466–12.258 s of `FEETHmn-Create_realistic_fir-Elevenlabs.mp3` (ElevenLabs), each step 1.2× faster with pitch preserved to match the 0.5 s walk stride, kept whole (`keep_edges`)   |
@@ -248,7 +253,7 @@ excerpt hashes, so later mastering uses the same selected event.
 | Battle Mage hurt                             | `combat-male-punch-groan-gfx-sounds-1-1-00-00.mp3`                                                                                                                                                 |
 | Behemoth attack                              | `anime-punch-cinematic-gfx-sounds-1-1-00-01.mp3`                                                                                                                                                   |
 | Behemoth hurt                                | Opening growl, 0–0.775 s of `monkey-growl-gfx-sounds-1-1-00-02.mp3` (before its brighter second phrase)                                                                                            |
-| Behemoth idle (turn loop)                    | `monkey-growling-aggressively-felix-blume-1-00-04.mp3`                                                                                                                                             |
+| Behemoth idle (turn loop)                    | Both growls, 0.650–3.650 s of `ANMLPrim-Gorilla_low_growling-Elevenlabs.mp3` (ElevenLabs), with the quiet after them kept (`keep_edges`) so each repeat breathes                                   |
 | Wolf Rider idle (turn loop)                  | `werewolf-howl-distant-dark-locran-2-2-00-07.mp3` (silent lead-in and tail trimmed), at 60% volume (`level_db` −4.44)                                                                              |
 | Black Dragon idle (turn loop)                | `t-rex-breathing-epic-stock-media-1-00-06.mp3`                                                                                                                                                     |
 
@@ -351,7 +356,9 @@ Fireball casts use
 `fire-torch-whoosh-movement-gfx-sounds-1-00-01.mp3` (0.694 seconds after trimming its quiet tail).
 Meteor Shower casts use Gamemaster Audio's `lightning-strike-with-sparks-gamemaster-audio-4-4-00-02.mp3`
 (2.074 seconds after trimming its quiet tail); Meteorite, Battle Mage's version, has no sound of its own.
-All three trim quiet edges without speed or pitch changes, use the 2.5-second spell budget,
+Lightning Strike casts use the ElevenLabs `THUN-powerful_divine_ligh-Elevenlabs.mp3`: the strike and its
+crackle from the start, with the rumble cut at 2.45 seconds behind a 450 ms fade (2.405 seconds).
+All four keep their speed and pitch, trim quiet edges, use the 2.5-second spell budget,
 and play once for an accepted cast in manual, AI/Premium, and authoritative replay paths.
 Listen to these in their spell rows on `tmp/audio/review.html`, alongside the shared summon effect.
 

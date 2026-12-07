@@ -8,6 +8,8 @@ test("movement recordings are limited to the creatures given a selected movement
             .filter((name) => resolveCombatSound(name, "move"))
             .sort(),
     ).toEqual([
+        "Abomination",
+        "Angel",
         "Arachna Queen",
         "Arachna Spider",
         "Arbalester",
@@ -30,6 +32,8 @@ test("movement recordings are limited to the creatures given a selected movement
         expect(resolveCombatSound(name, "move")?.durationMs).toBe(1530);
     expect(resolveCombatSound("Leprechaun", "move")?.durationMs).toBe(1550);
     expect(resolveCombatSound("Arbalester", "move")?.durationMs).toBe(1493);
+    expect(resolveCombatSound("Abomination", "move")?.durationMs).toBe(1350);
+    expect(resolveCombatSound("Angel", "move")?.durationMs).toBe(1571);
     expect(resolveCombatSound("Behemoth", "move")?.durationMs).toBe(1023);
     expect(resolveCombatSound("Berserker", "move")?.durationMs).toBe(1204);
     expect(resolveCombatSound("Magic Dragon", "move")?.webm).toContain("magic-dragon_move.webm");

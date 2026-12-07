@@ -560,25 +560,74 @@
             "unit": "Beholder",
             "slug": "beholder",
             "role": "hurt",
-            "generation_id": "eQ7bLmE3dw3nFhYw6Dwm",
+            "source_id": "source-de3aac5c84a96beb",
+            "source": {
+                "kind": "elevenlabs-api",
+                "model": "eleven_text_to_sound_v2",
+                "prompt": "A single 0.8-second hurt response from a floating many-eyed monster: a sudden thin, strained gurgling groan, wavering down in pitch and cutting off with a small breathy catch. Make it vocal and hollow rather than clicky or squeaky, with a clear onset and short natural decay, close and dry. No words, music, ambience, long reverb, repeats, or sub-bass rumble.",
+                "prompt_influence": 0.3,
+                "request_id": null,
+                "sha256": "de3aac5c84a96beb62d6cb5b655761b521aa3fcf0d635c8c9e0b374054d7bed6",
+                "label": "Generated take 2",
+                "duration_limit_ms": 800,
+                "prompt_direction": {
+                    "prompt": "A single 0.8-second hurt response from a floating many-eyed monster: a sudden thin, strained gurgling groan, wavering down in pitch and cutting off with a small breathy catch. Make it vocal and hollow rather than clicky or squeaky, with a clear onset and short natural decay, close and dry. No words, music, ambience, long reverb, repeats, or sub-bass rumble.",
+                    "concept": "Hollow wavering groan",
+                    "visual_basis": "A floating purple creature has a domed body covered in several eyes, one especially large amber eye, a tooth-filled mouth, and long dangling tendrils.",
+                    "reason": "Its visible mouth and unusual floating form support a brief hollow vocal flinch for a hurt cue. The wavering groan reads as a response, not a fresh attack.",
+                    "changes": "Replaces the rejected cluster of wet suction clicks and pinched nasal squeak with one sustained, strained vocal gesture that bends downward and ends in a breathy catch."
+                },
+                "prompt_context": {
+                    "game": "Heroes of Crypto \u2014 turn-based tactical fantasy battles with frequently repeated combat sounds.",
+                    "game_sound_style": "Close, dry, tactile dark-fantasy tactical combat. Single events, clean onset and short natural tail. No speech, music, ambience, long reverb, or sub-bass rumble.",
+                    "creature": {
+                        "name": "Beholder",
+                        "faction": "Chaos",
+                        "description": "",
+                        "attack_type": "RANGE",
+                        "movement_type": "FLY",
+                        "level": 2,
+                        "size": 1,
+                        "abilities": [
+                            {
+                                "name": "Spit Ball",
+                                "description": "On a ranged attack, there is a 40% chance to apply any of the following debuffs to the target: Curse, Sadness, Quagmire, Weakening Beam, Weakness, Rangebane, or Cowardice. Multiple debuffs can be applied in a single shot"
+                            }
+                        ],
+                        "spells": []
+                    },
+                    "role": "hurt",
+                    "duration_seconds": 0.8,
+                    "authored_prompt": "One eye monster's brief strained rubbery croak, close and dry, immediate onset, no words or background.",
+                    "inspected_attack_basis": "",
+                    "images": [
+                        {
+                            "kind": "battlefield",
+                            "key": "beholder_battlefield_side_right_final_v1",
+                            "sha256": "fdd19c73168004a5254183df77284b6bf3fc1d01d7059a7f3e37a138aa3601ab",
+                            "url": "/api/audio/art/beholder/hurt/beholder_battlefield_side_right_final_v1"
+                        }
+                    ]
+                }
+            },
             "encoded": {
                 "webm": {
-                    "lufs": -20.21,
-                    "true_peak_db": -3.84,
-                    "bytes": 8513,
-                    "duration_ms": 680,
+                    "lufs": -20.24,
+                    "true_peak_db": -4.07,
+                    "bytes": 5954,
+                    "duration_ms": 580,
                     "leading_quiet_ms": 0,
                     "trailing_quiet_ms": 0,
-                    "rms_db": -21.54
+                    "rms_db": -20.29
                 },
                 "mp3": {
-                    "lufs": -20.69,
-                    "true_peak_db": -4.17,
-                    "bytes": 8972,
-                    "duration_ms": 680,
+                    "lufs": -20.7,
+                    "true_peak_db": -4.45,
+                    "bytes": 7820,
+                    "duration_ms": 580,
                     "leading_quiet_ms": 0,
                     "trailing_quiet_ms": 0,
-                    "rms_db": -22.01
+                    "rms_db": -20.75
                 }
             }
         },
@@ -923,38 +972,50 @@
             "unit": "Champion",
             "slug": "champion",
             "role": "hurt",
-            "source_id": "provided-da60b68beab175564a31",
+            "source_id": "provided-7cc074364b80f815954e-890-2395",
             "source": {
                 "kind": "user-provided",
-                "filename": "groan-painful-male-smartsound-fx-1-00-00.mp3",
-                "title": "Groan - painful (Male)",
-                "author": "SmartSound FX",
-                "sha256": "da60b68beab175564a31421777b026326f3f458c43838b5af81cbcee6d5d50af",
-                "label": "Groan - painful (Male)",
-                "license": "License receipt not included in the supplied file",
-                "selection": "Explicitly selected by the user",
-                "duration_limit_ms": 800,
-                "source_site": "https://uppbeat.io/",
-                "source_id": "provided-da60b68beab175564a31"
+                "source_id": "provided-7cc074364b80f815954e-890-2395",
+                "filename": "ANMLHors-An_extremely_realist-Elevenlabs.mp3",
+                "title": "An extremely realistic horse (ElevenLabs)",
+                "author": "ElevenLabs sound effect, downloaded by the user",
+                "sha256": "7cc074364b80f815954ea33b5e1279b0397e1423c5b6971f0ad25e5ac988d253",
+                "label": "Champion hurt horse cry",
+                "license": "License receipt and generation ID not included in the supplied file",
+                "selection": "Explicitly selected by the user for Champion hurt",
+                "duration_limit_ms": 1600,
+                "source_site": "https://elevenlabs.io/",
+                "playback": "Plays at actual damage contact",
+                "excerpt": {
+                    "start_ms": 890,
+                    "end_ms": 2395,
+                    "original_duration_ms": 4280,
+                    "original_path": "tmp/audio/raw/provided/7cc074364b80f815/ANMLHors-An_extremely_realist-Elevenlabs.mp3",
+                    "sha256": "1d41213c5c72cad197458aaf91f426f14127e0a4b86aa43a8a1664af93fe30a0",
+                    "speed": 1,
+                    "pitch_shift_semitones": 0,
+                    "selection": "The loud main cry only: from the dip before it rises (0.89 s) to the quiet dip after it (2.395 s), without the soft breath before it or the snorting tail; 60 ms fade-out",
+                    "fade_out_ms": 60
+                }
             },
             "encoded": {
                 "webm": {
-                    "lufs": -20.0,
-                    "true_peak_db": -5.85,
-                    "bytes": 4647,
-                    "duration_ms": 429,
-                    "leading_quiet_ms": 1,
+                    "lufs": -20.02,
+                    "true_peak_db": -6.96,
+                    "bytes": 13583,
+                    "duration_ms": 1505,
+                    "leading_quiet_ms": 0,
                     "trailing_quiet_ms": 0,
-                    "rms_db": -20.17
+                    "rms_db": -21.5
                 },
                 "mp3": {
-                    "lufs": -20.44,
-                    "true_peak_db": -6.0,
-                    "bytes": 5804,
-                    "duration_ms": 429,
-                    "leading_quiet_ms": 1,
+                    "lufs": -20.45,
+                    "true_peak_db": -6.55,
+                    "bytes": 18764,
+                    "duration_ms": 1505,
+                    "leading_quiet_ms": 0,
                     "trailing_quiet_ms": 0,
-                    "rms_db": -20.62
+                    "rms_db": -21.94
                 }
             }
         },
@@ -1348,25 +1409,38 @@
             "unit": "Fairy",
             "slug": "fairy",
             "role": "hurt",
-            "generation_id": "2muf4nxAV1mzFPDAbuCF",
+            "source_id": "provided-e887426babc8d01457e5",
+            "source": {
+                "kind": "user-provided",
+                "source_id": "provided-e887426babc8d01457e5",
+                "filename": "HMNMisc--_f_hurt1_(0.5s)_sho-Elevenlabs.mp3",
+                "title": "Female hurt (0.5 s, short)",
+                "author": "ElevenLabs sound effect, downloaded by the user",
+                "sha256": "e887426babc8d01457e5eeb94a89518d97ebe6cf0b6ffb5a6b7afcc7c33a300a",
+                "label": "Fairy hurt cry",
+                "selection": "Explicitly selected by the user for Fairy hurt",
+                "license": "License receipt and generation ID not included in the supplied file",
+                "duration_limit_ms": 1600,
+                "source_site": "https://elevenlabs.io/"
+            },
             "encoded": {
                 "webm": {
-                    "lufs": -19.98,
-                    "true_peak_db": -9.32,
-                    "bytes": 6855,
-                    "duration_ms": 660,
-                    "leading_quiet_ms": 0,
+                    "lufs": -20.05,
+                    "true_peak_db": -5.41,
+                    "bytes": 4866,
+                    "duration_ms": 464,
+                    "leading_quiet_ms": 1,
                     "trailing_quiet_ms": 0,
-                    "rms_db": -22.7
+                    "rms_db": -20.97
                 },
                 "mp3": {
-                    "lufs": -20.39,
-                    "true_peak_db": -9.89,
-                    "bytes": 8684,
-                    "duration_ms": 660,
-                    "leading_quiet_ms": 0,
-                    "trailing_quiet_ms": 5,
-                    "rms_db": -23.12
+                    "lufs": -20.45,
+                    "true_peak_db": -5.54,
+                    "bytes": 6380,
+                    "duration_ms": 464,
+                    "leading_quiet_ms": 1,
+                    "trailing_quiet_ms": 0,
+                    "rms_db": -21.4
                 }
             }
         },
@@ -1517,25 +1591,38 @@
             "unit": "Goblin Knight",
             "slug": "goblin-knight",
             "role": "hurt",
-            "generation_id": "6EN3ltwPQx42w4KFB0C5",
+            "source_id": "provided-a451404a4dbbb6b6f93b",
+            "source": {
+                "kind": "user-provided",
+                "source_id": "provided-a451404a4dbbb6b6f93b",
+                "filename": "TOONStrch-Giant_caramel_monste-Elevenlabs.mp3",
+                "title": "Giant caramel monster",
+                "author": "ElevenLabs sound effect, downloaded by the user",
+                "sha256": "a451404a4dbbb6b6f93b9b4c98eaacb1fb5361f92d9a005143ecb0fd24f6c1de",
+                "label": "Goblin Knight hurt cry",
+                "selection": "Explicitly selected by the user for Goblin Knight hurt",
+                "license": "License receipt and generation ID not included in the supplied file",
+                "duration_limit_ms": 1600,
+                "source_site": "https://elevenlabs.io/"
+            },
             "encoded": {
                 "webm": {
-                    "lufs": -19.97,
-                    "true_peak_db": -8.62,
-                    "bytes": 6597,
-                    "duration_ms": 650,
-                    "leading_quiet_ms": 0,
+                    "lufs": -20.25,
+                    "true_peak_db": -3.48,
+                    "bytes": 4644,
+                    "duration_ms": 499,
+                    "leading_quiet_ms": 1,
                     "trailing_quiet_ms": 0,
-                    "rms_db": -21.94
+                    "rms_db": -19.55
                 },
                 "mp3": {
-                    "lufs": -20.44,
-                    "true_peak_db": -10.0,
-                    "bytes": 8684,
-                    "duration_ms": 650,
-                    "leading_quiet_ms": 0,
+                    "lufs": -20.75,
+                    "true_peak_db": -4.43,
+                    "bytes": 6668,
+                    "duration_ms": 499,
+                    "leading_quiet_ms": 1,
                     "trailing_quiet_ms": 0,
-                    "rms_db": -22.4
+                    "rms_db": -20.05
                 }
             }
         },
@@ -1966,25 +2053,38 @@
             "unit": "Magic Dragon",
             "slug": "magic-dragon",
             "role": "hurt",
-            "generation_id": "ZhbTXviTc60NKa8sv5MK",
+            "source_id": "provided-6dbf5e2f54f98b7557a0",
+            "source": {
+                "kind": "user-provided",
+                "source_id": "provided-6dbf5e2f54f98b7557a0",
+                "filename": "CREADrgn-dragon_hurt_sound.-Elevenlabs (1).mp3",
+                "title": "Dragon hurt sound",
+                "author": "ElevenLabs sound effect, downloaded by the user",
+                "sha256": "6dbf5e2f54f98b7557a00a02338dddccdf3b03bdb925002fbde6cdf2675b3d44",
+                "label": "Magic Dragon hurt cry",
+                "selection": "Explicitly selected by the user for Magic Dragon hurt",
+                "license": "License receipt and generation ID not included in the supplied file",
+                "duration_limit_ms": 1600,
+                "source_site": "https://elevenlabs.io/"
+            },
             "encoded": {
                 "webm": {
-                    "lufs": -20.01,
-                    "true_peak_db": -6.59,
-                    "bytes": 8255,
-                    "duration_ms": 825,
+                    "lufs": -20.0,
+                    "true_peak_db": -3.74,
+                    "bytes": 8573,
+                    "duration_ms": 890,
                     "leading_quiet_ms": 0,
                     "trailing_quiet_ms": 0,
-                    "rms_db": -20.6
+                    "rms_db": -20.44
                 },
                 "mp3": {
-                    "lufs": -20.43,
-                    "true_peak_db": -7.14,
-                    "bytes": 10700,
-                    "duration_ms": 825,
+                    "lufs": -20.46,
+                    "true_peak_db": -4.66,
+                    "bytes": 11564,
+                    "duration_ms": 890,
                     "leading_quiet_ms": 0,
                     "trailing_quiet_ms": 0,
-                    "rms_db": -21.02
+                    "rms_db": -20.9
                 }
             }
         },
@@ -4167,38 +4267,50 @@
             "unit": "Behemoth",
             "slug": "behemoth",
             "role": "idle",
-            "source_id": "provided-53655615701a8c4e3d49",
+            "source_id": "provided-861a39f7d3eb9490f563-650-3650",
             "source": {
                 "kind": "user-provided",
-                "source_id": "provided-53655615701a8c4e3d49",
-                "filename": "monkey-growling-aggressively-felix-blume-1-00-04.mp3",
-                "title": "Monkey growling aggressively",
-                "author": "F\u00e9lix Blume",
-                "sha256": "53655615701a8c4e3d4934bce0f962084d17992da41ad9b6fa842901f30007d5",
-                "source_site": "https://uppbeat.io/",
-                "label": "Selected Behemoth idle",
-                "selection": "Explicitly selected by the user for Behemoth idle",
-                "license": "License receipt not included in the supplied file",
-                "duration_limit_ms": 8000
+                "source_id": "provided-861a39f7d3eb9490f563-650-3650",
+                "filename": "ANMLPrim-Gorilla_low_growling-Elevenlabs.mp3",
+                "title": "Gorilla low growling",
+                "author": "ElevenLabs sound effect, downloaded by the user",
+                "sha256": "861a39f7d3eb9490f563f5704c398cebd86b4459f8cf6ebe313b8ca6a419c2cf",
+                "label": "Behemoth gorilla growl turn loop",
+                "license": "License receipt and generation ID not included in the supplied file",
+                "selection": "Explicitly selected by the user for Behemoth idle, repeated as the turn loop",
+                "duration_limit_ms": 8000,
+                "source_site": "https://elevenlabs.io/",
+                "playback": "Loops for the active creature while its turn waits for a decision",
+                "excerpt": {
+                    "start_ms": 650,
+                    "end_ms": 3650,
+                    "original_duration_ms": 4000,
+                    "original_path": "tmp/audio/raw/provided/861a39f7d3eb9490/ANMLPrim-Gorilla_low_growling-Elevenlabs.mp3",
+                    "sha256": "85cffae78801c8bd0145d2888ade8d873948a69940c8c5b7195a5a345434c110",
+                    "speed": 1,
+                    "pitch_shift_semitones": 0,
+                    "selection": "Both growls from the quiet before the first onset, plus the quiet after the second, so each repeat breathes"
+                },
+                "keep_edges": true
             },
             "encoded": {
                 "webm": {
-                    "lufs": -20.09,
-                    "true_peak_db": -3.75,
-                    "bytes": 37874,
-                    "duration_ms": 4764,
-                    "leading_quiet_ms": 0,
-                    "trailing_quiet_ms": 4,
-                    "rms_db": -21.43
+                    "lufs": -19.99,
+                    "true_peak_db": -3.82,
+                    "bytes": 22093,
+                    "duration_ms": 3000,
+                    "leading_quiet_ms": 41,
+                    "trailing_quiet_ms": 595,
+                    "rms_db": -19.97
                 },
                 "mp3": {
-                    "lufs": -20.55,
-                    "true_peak_db": -4.45,
-                    "bytes": 57932,
-                    "duration_ms": 4764,
-                    "leading_quiet_ms": 0,
-                    "trailing_quiet_ms": 4,
-                    "rms_db": -21.88
+                    "lufs": -20.49,
+                    "true_peak_db": -4.46,
+                    "bytes": 36620,
+                    "duration_ms": 3000,
+                    "leading_quiet_ms": 36,
+                    "trailing_quiet_ms": 595,
+                    "rms_db": -20.47
                 }
             }
         },
@@ -4579,6 +4691,122 @@
                     "leading_quiet_ms": 0,
                     "trailing_quiet_ms": 0,
                     "rms_db": -20.65
+                }
+            }
+        },
+        {
+            "unit": "Abomination",
+            "slug": "abomination",
+            "role": "move",
+            "source_id": "provided-66d55aec319c150575c0-loop-450",
+            "source": {
+                "kind": "user-provided",
+                "source_id": "provided-66d55aec319c150575c0-loop-450",
+                "filename": "abomination-walk-loop-450.wav",
+                "title": "Single isolated giant footstep (three takes)",
+                "author": "ElevenLabs sound effects, generated by the user",
+                "sha256": "2058a08f5a217b699f30cfe598104afc984bb289243b9509f4b8f686febe1ca2",
+                "label": "Abomination heavy footsteps loop",
+                "selection": "Explicitly provided by the user to combine into the Abomination walking sound",
+                "license": "ElevenLabs generation receipt not included in the supplied files",
+                "source_site": "https://elevenlabs.io/",
+                "duration_limit_ms": 1600,
+                "playback": "Loop during board movement with 20 ms entry and 30 ms exit fades",
+                "composite": {
+                    "method": "Each single-footfall take downmixed to mono, body loudness matched (within 0.4 dB), transient placed 20 ms into a 450 ms slot, rumble cosine-faded 450-900 ms after the transient, and the last step's tail wrapped to the loop start so repeats are seamless",
+                    "step_period_ms": 450,
+                    "takes": [
+                        {
+                            "filename": "FEETCrea-Single_isolated_gian-Elevenlabs.mp3",
+                            "original_path": "tmp/audio/raw/provided/66d55aec319c1505/FEETCrea-Single_isolated_gian-Elevenlabs.mp3",
+                            "sha256": "362a5a54d6e8a2536e3301ef892f8dc8e25d66ab4f3135db3c0ab05d46d8c414",
+                            "slot_ms": 0
+                        },
+                        {
+                            "filename": "FEETCrea-Single_isolated_gian-Elevenlabs (1).mp3",
+                            "original_path": "tmp/audio/raw/provided/66d55aec319c1505/FEETCrea-Single_isolated_gian-Elevenlabs (1).mp3",
+                            "sha256": "6eb394b310a4cc37024a826095942ab57e3ef8d8453cf0c805fc67cc88ae0cda",
+                            "slot_ms": 450
+                        },
+                        {
+                            "filename": "FEETCrea-Single_isolated_gian-Elevenlabs (2).mp3",
+                            "original_path": "tmp/audio/raw/provided/66d55aec319c1505/FEETCrea-Single_isolated_gian-Elevenlabs (2).mp3",
+                            "sha256": "1fae3f44e02ed8b91bc7a428aeabe75524261e44e1971c2eeb46b29ca20413b3",
+                            "slot_ms": 900
+                        }
+                    ]
+                },
+                "keep_edges": true
+            },
+            "encoded": {
+                "webm": {
+                    "lufs": -20.24,
+                    "true_peak_db": -3.97,
+                    "bytes": 10972,
+                    "duration_ms": 1350,
+                    "leading_quiet_ms": 0,
+                    "trailing_quiet_ms": 0,
+                    "rms_db": -17.29
+                },
+                "mp3": {
+                    "lufs": -20.72,
+                    "true_peak_db": -4.43,
+                    "bytes": 17036,
+                    "duration_ms": 1350,
+                    "leading_quiet_ms": 0,
+                    "trailing_quiet_ms": 0,
+                    "rms_db": -17.78
+                }
+            }
+        },
+        {
+            "unit": "Angel",
+            "slug": "angel",
+            "role": "move",
+            "source_id": "provided-ed90f23082511143b1c9-2600-5180-x1.65",
+            "source": {
+                "kind": "user-provided",
+                "source_id": "provided-ed90f23082511143b1c9-2600-5180-x1.65",
+                "filename": "WINGCrea-Premium_magical_ange-Elevenlabs.mp3",
+                "title": "Premium magical angel wings",
+                "author": "ElevenLabs sound effect, downloaded by the user",
+                "sha256": "ed90f23082511143b1c9292287255369ba52116d121336a68a3b0c49a684855c",
+                "label": "Angel wingbeat movement loop",
+                "license": "License receipt and generation ID not included in the supplied file",
+                "selection": "Explicitly selected by the user for Angel movement, sped up, then asked for a little slower than 2x",
+                "duration_limit_ms": 1600,
+                "source_site": "https://elevenlabs.io/",
+                "playback": "Loop during board movement with 20 ms entry and 30 ms exit fades",
+                "excerpt": {
+                    "start_ms": 2600,
+                    "end_ms": 5180,
+                    "original_duration_ms": 13800,
+                    "original_path": "tmp/audio/raw/provided/ed90f23082511143/WINGCrea-Premium_magical_ange-Elevenlabs.mp3",
+                    "sha256": "2a2c51361718790894da37a1b78962f4a809d1234171da18580aa872c7680426",
+                    "speed": 1.65,
+                    "pitch_shift_semitones": 0,
+                    "selection": "Three wingbeats (2.73, 3.59, 4.45 s; period 0.86 s) cut three periods apart from quiet to quiet, played 1.65x faster with pitch preserved (atempo)"
+                },
+                "keep_edges": true
+            },
+            "encoded": {
+                "webm": {
+                    "lufs": -20.1,
+                    "true_peak_db": -3.21,
+                    "bytes": 12946,
+                    "duration_ms": 1571,
+                    "leading_quiet_ms": 11,
+                    "trailing_quiet_ms": 0,
+                    "rms_db": -18.07
+                },
+                "mp3": {
+                    "lufs": -20.54,
+                    "true_peak_db": -4.24,
+                    "bytes": 19628,
+                    "duration_ms": 1571,
+                    "leading_quiet_ms": 11,
+                    "trailing_quiet_ms": 0,
+                    "rms_db": -18.51
                 }
             }
         },

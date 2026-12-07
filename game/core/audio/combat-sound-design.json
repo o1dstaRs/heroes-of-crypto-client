@@ -443,8 +443,12 @@
                 "duration_seconds": 1
             },
             "hurt": {
-                "prompt": "One eye monster's brief strained rubbery croak, close and dry, immediate onset, no words or background.",
+                "prompt": "A single 0.8-second hurt response from a floating many-eyed monster: a sudden thin, strained gurgling groan, wavering down in pitch and cutting off with a small breathy catch. Make it vocal and hollow rather than clicky or squeaky, with a clear onset and short natural decay, close and dry. No words, music, ambience, long reverb, repeats, or sub-bass rumble.",
                 "duration_seconds": 0.8
+            },
+            "art_reference": {
+                "battlefield_asset": "beholder_battlefield_side_right_final_v1",
+                "hurt_basis": "A floating purple creature has a domed body covered in several eyes, one especially large amber eye, a tooth-filled mouth, and long dangling tendrils."
             }
         },
         {

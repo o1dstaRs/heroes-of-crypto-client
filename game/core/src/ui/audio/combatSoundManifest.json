@@ -152,6 +152,10 @@
         "hurt": {
             "durationMs": 705,
             "revision": "b4b4a8caa0"
+        },
+        "move": {
+            "durationMs": 1571,
+            "revision": "71dd28d071"
         }
     },
     "Champion": {
@@ -161,8 +165,8 @@
             "revision": "ac5527f504"
         },
         "hurt": {
-            "durationMs": 429,
-            "revision": "49716d2ab1"
+            "durationMs": 1505,
+            "revision": "f40f70ae29"
         },
         "move": {
             "durationMs": 1470,
@@ -176,8 +180,8 @@
             "revision": "3ad38ee130"
         },
         "hurt": {
-            "durationMs": 660,
-            "revision": "87939962f9"
+            "durationMs": 464,
+            "revision": "baaa1bce53"
         }
     },
     "Dryad": {
@@ -324,8 +328,8 @@
             "revision": "5f8a36a3c8"
         },
         "hurt": {
-            "durationMs": 825,
-            "revision": "2a5d44c6cc"
+            "durationMs": 890,
+            "revision": "6203b82d79"
         },
         "move": {
             "durationMs": 1169,
@@ -435,8 +439,8 @@
             "revision": "3a0497bc60"
         },
         "hurt": {
-            "durationMs": 680,
-            "revision": "6505d2540c"
+            "durationMs": 580,
+            "revision": "edc7a82839"
         }
     },
     "Efreet": {
@@ -457,8 +461,8 @@
             "revision": "5e1a7d54ec"
         },
         "hurt": {
-            "durationMs": 650,
-            "revision": "fa5aea704f"
+            "durationMs": 499,
+            "revision": "03e3106a35"
         }
     },
     "Black Dragon": {
@@ -496,6 +500,10 @@
         "hurt": {
             "durationMs": 884,
             "revision": "bd4ef0e842"
+        },
+        "move": {
+            "durationMs": 1350,
+            "revision": "efa6e512fd"
         }
     },
     "Wandering Mage": {
@@ -698,8 +706,8 @@
             "revision": "0a46b3cb46"
         },
         "idle": {
-            "durationMs": 4764,
-            "revision": "30ed56ab3f"
+            "durationMs": 3000,
+            "revision": "ecd4323071"
         },
         "move": {
             "durationMs": 1023,
