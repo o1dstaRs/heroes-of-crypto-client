@@ -57,16 +57,15 @@ JavaScript origins. Add `http://localhost:4321` when testing the Astro site loca
 
 Most important commands to execute from the root folder (you need [bun](https://bun.com/) installed):
 
--   `bun run build` -> Full project build: runs lint fixers, lint and image-policy checks, then builds common, core, site, and MCP.
--   `bun run build:common` -> Build the shared heroes-of-crypto-common package (game/heroes-of-crypto-common).
--   `bun run build:core` -> Build the core client package (game/core).
--   `bun run build:game` -> Build the game packages via Bun workspaces (runs workspace build for @heroesofcrypto/common and @heroesofcrypto/core).
--   `bun run build:ws` -> Build common, core, site, and MCP, in that order.
--   `bun run check` -> Run lint, image-policy and path-case checks, type checking, and all workspace tests.
--   `bun run lint` -> Run the full lint suite and style checks (ESLint, Stylelint, package.json sorting, `bun fmt --check`).
--   `bun run lint:fix` -> Run all lint fixers (ESLint --fix, SCSS fixes, package.json sorting, `bun fmt`).
--   `bun run start` -> Start the game locally.
--   `bun run start:site` -> Start the marketing site locally.
+- `bun run build` -> Full project build: runs lint fixers, lint and image-policy checks, then builds common, core, site, and MCP.
+- `bun run build:common` -> Build the shared heroes-of-crypto-common package (game/heroes-of-crypto-common).
+- `bun run build:core` -> Build the core client package (game/core).
+- `bun run build:ws` -> Build common, core, site, and MCP, in that order.
+- `bun run check` -> Run lint, image-policy and path-case checks, type checking, and all workspace tests.
+- `bun run lint` -> Run the full lint suite and style checks (ESLint, Stylelint, package.json sorting, `bun fmt --check`).
+- `bun run lint:fix` -> Run all lint fixers (ESLint --fix, SCSS fixes, package.json sorting, `bun fmt`).
+- `bun run start` -> Start the game locally.
+- `bun run start:site` -> Start the marketing site locally.
 
 Release builds and coordinated test/production deployment are documented in [DEPLOYMENT.md](DEPLOYMENT.md). Start with `bun run deploy:plan`; `bun run deploy:all` deploys the shared assistant, test game/APIs/site, then production through the server's existing health checks and rollback.
 
@@ -89,10 +88,10 @@ and verification requirements. The fork workflow below is for external contribut
 
 ### Guidelines
 
--   Code Style: Please follow the existing code style. If you’re unsure, look at the existing code for examples.
--   Testing: Ensure that your changes do not break existing tests and that they pass all the tests. Add new tests for your changes where applicable.
--   Documentation: Update the documentation to reflect your changes, especially in the README.md if your changes require setup or usage instructions.
--   Commit Messages: Write clear and meaningful commit messages. Use the imperative mood in the subject line (e.g., “Fix bug” and not “Fixed bug”).
+- Code Style: Please follow the existing code style. If you’re unsure, look at the existing code for examples.
+- Testing: Ensure that your changes do not break existing tests and that they pass all the tests. Add new tests for your changes where applicable.
+- Documentation: Update the documentation to reflect your changes, especially in the README.md if your changes require setup or usage instructions.
+- Commit Messages: Write clear and meaningful commit messages. Use the imperative mood in the subject line (e.g., “Fix bug” and not “Fixed bug”).
 
 ### Reporting Issues
 

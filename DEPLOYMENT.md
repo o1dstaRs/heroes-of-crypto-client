@@ -59,7 +59,7 @@ Set `HOC_IMAGES_LOC` to the canonical local WebP directory and `HOC_ANIMATIONS_L
 
 Real deployment installs frozen dependencies locally, builds common, runs the client `check` gate, and invokes the server deployer for each phase. The deployer runs server lint, typecheck and non-DB unit tests, builds the appropriate game/site modes, installs the pinned common dependency on the host, and checks the deployed services and pages. Development-mode builds and CI stub builds cannot be released through the coordinator.
 
-For a 2,400 MiB process-tree RSS budget, set `HOC_WORKSPACE_TEST_BATCH_SIZE=1` during validation and deployment. This recycles the common test process after each file instead of the default ten-file batch. Every discovered test still runs with its normal timeout.
+For a 2,400 MiB process-tree RSS budget, set `HOC_WORKSPACE_TEST_BATCH_SIZE=1` during validation and deployment. This switches common from its parallel runner to serial processes recycled after each file. Every discovered test still runs with its normal timeout.
 
 ## Shared assistant configuration
 

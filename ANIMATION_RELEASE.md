@@ -1,6 +1,6 @@
-# Local parity release — 2026-11-07 visual update
+# Animation and art release: restore and verify
 
-This release publishes the approved creature animations, combat effects, grayscale turn presentation,
+The release of November 7, 2026 published the approved creature animations, combat effects, grayscale turn presentation,
 flag/morale pops, shadows and editor defaults for both sandbox and ranked playback. Game art stays
 outside Git. Production builds and the deploy readiness check verify all required runtime files
 against `game/core/animation-release.json` before copying assets. A stale shared Drive folder fails
@@ -201,8 +201,8 @@ building and uploading. The client submodule and server package/lockfile must pi
 commit. This handoff does not authorize a production deployment.
 
 Validation covers sandbox, draft levels 1–4, artifacts, augments, placement, server-driven human and
-AI combat, results, site pages and browser logs. Core tests run in bounded batches so isolated Pixi/React
-VMs cannot accumulate until the process exhausts workstation memory. Large game images are hashed
+AI combat, results, site pages and browser logs. Core tests run in a few long-lived sharded processes
+(`game/core/scripts/run_tests.ts`). Large game images are hashed
 and copied to the build output sequentially after bundling, preserving their bytes without retaining
 the complete art package in the bundler heap. The final real-art build peaked at about 1.43 GiB.
 
@@ -229,24 +229,6 @@ and keyed fragments around the mane across all 100 original poses. Timing, frami
 opaque inner hair and weapon materials are preserved. The 20 replacement pages are
 verified against accepted RGBA pixels and reproduced by the normal restore command.
 Archive 09 and the original masters retain the previous correction for selective rollback.
-
-## Original test deployment boundary — 2026-11-07
-
-This visual update retains the test API and its engine/AI revision
-`832a54e5b23fd8e1f47f7514ffb906291a6c5f2c`, Premium account state,
-and the independently deployed recommendations service. Publish the client and
-static site only with the guarded test deployment. See LOCAL_VISUAL_RELEASE.md.
-The source snapshot v2 on Drive also contains local experimental gameplay; it is
-a reference snapshot and must not replace the live test API.
-
-## Current coordinated engine pin
-
-Client #205 pins published main common `b61c2bfa7faa85e0141eba35a43e639edf5d8bc3`, matching the
-authoritative server main package and lockfile. This includes merged common #114, main's confirmed-resistance
-events and the current main roster. The user approved deploying the matching test API and client on
-2026-11-08; the earlier visual-only API boundary records a historical rollout. Recheck all three pins and
-fresh published revisions before upload. Keep the website and independent knowledge service outside this
-coordinated test rollout, as described in `LOCAL_VISUAL_RELEASE.md`.
 
 ## Champion aura default — 2026-11-08
 

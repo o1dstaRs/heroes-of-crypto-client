@@ -28,7 +28,6 @@
         "build:common": "bun scripts/build_common.ts",
         "build:core": "bun run --cwd game/core build",
         "build:core:test": "bun run --cwd game/core build:test",
-        "build:game": "bun workspace @heroesofcrypto/common build && bun workspace @heroesofcrypto/core build",
         "build:mcp": "bun run --cwd game/mcp build",
         "build:site": "bun run --cwd site build",
         "build:site:test": "bun run --cwd site build:test",
@@ -101,7 +100,6 @@
         "ws": "8.23.1"
     },
     "devDependencies": {
-        "@eslint/js": "10.0.1",
         "@typescript-eslint/eslint-plugin": "8.74.0",
         "@typescript-eslint/parser": "8.74.0",
         "@vitejs/plugin-react": "^6.3.1",
@@ -113,26 +111,20 @@
         "eslint-plugin-jsx-a11y": "^6.10.2",
         "eslint-plugin-react": "^7.37.5",
         "eslint-plugin-react-hooks": "^7.1.1",
-        "events": "^3.3.0",
         "globals": "^17.15.0",
         "lint-staged": "17.6.3",
         "postcss": "8.5.34",
         "postcss-scss": "^4.0.9",
-        "process": "^0.11.10",
         "rimraf": "^6.1.4",
         "sharp": "0.35.6",
         "sort-package-json": "4.1.0",
         "stylelint": "^18.2.0",
         "stylelint-scss": "7.5.0",
-        "svgo": "^4.1.0",
         "typescript": "6.0.3",
         "vite": "^8.4.1"
     },
     "packageManager": "bun@^1.4.5",
     "engines": {
         "bun": ">=1.4.5"
-    },
-    "staticFiles": {
-        "staticPath": "game/core/src/heroes/configuration"
     }
 }

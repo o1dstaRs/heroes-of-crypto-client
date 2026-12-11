@@ -14,7 +14,9 @@ heroes-of-crypto-client/
 │   │   │   ├── ui/              # React components (LeftSideBar, RightSideBar, DraggableToolbar, etc.)
 │   │   │   └── ui/index.html    # Vite entry point
 │   │   └── package.json
-│   └── heroes-of-crypto-common/ # Git submodule — shared game logic (engine, units, spells)
+│   ├── heroes-of-crypto-common/ # Git submodule — shared game logic (engine, units, spells)
+│   ├── macos/                   # Native macOS client
+│   └── mcp/                     # MCP package (built by build:ws)
 ├── site/                        # Astro marketing site (heroesofcrypto.io)
 │   ├── src/
 │   │   ├── content/blog/        # Markdown blog posts (frontmatter: title/date/tags/excerpt)
@@ -22,8 +24,9 @@ heroes-of-crypto-client/
 │   │   ├── layouts/             # BaseLayout (SEO, fonts, security headers)
 │   │   └── styles/global.css    # Dark cinematic theme
 │   └── astro.config.mjs
-├── package.json                 # Workspace root (bun)
-└── lerna.json
+├── scripts/                     # Workspace scripts (test runners, checks)
+├── docs/                        # Mostly ignored local notes; a few tracked docs
+└── package.json                 # Workspace root (bun)
 ```
 
 ## Tech stack
@@ -46,11 +49,11 @@ bun --cwd game/core start
 # Site dev server
 bun --cwd site dev
 
-# Build all (common → core → site)
+# Build all (common → core → site → mcp)
 bun run build:ws
 
 # Verify everything (run before pushing — see "Before you push")
-bun run check              # = lint + typecheck + test
+bun run check              # = lint + check:images + check:case + typecheck + test
 bun run lint:fix           # auto-fix eslint + bun fmt + scss + package order
 ```
 
@@ -321,7 +324,7 @@ so adjacent captures, logs, and source snapshots stay available.
   the same PR. Relative script paths in `SKILL.md` must resolve from the repository root for every agent.
 - AI meta cohort execution and HTML reporting already live in the common package at
   `src/simulation/measure_ai_meta_cohorts.ts` and `src/simulation/render_ai_meta_report.ts`; Codex also has
-  the user-installed `heroes-ai-meta-report` skill. Reuse these instead of adding another cohort runner or
+  the repo skill `heroes-ai-meta-report`. Reuse these instead of adding another cohort runner or
   report generator to a client PR.
 - Do not commit generated E2E screenshots, cohort results, JSONL/summary outputs, or HTML reports unless the
   task explicitly requests a versioned fixture. Keep normal run output outside Git and attach review

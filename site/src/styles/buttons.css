@@ -245,41 +245,6 @@ body.site-button-theme :is(.kb-search, .kb-ai, .match-page) {
     --action-line: #7c98a8;
     --action-surface: #1b252c;
 }
-/* Local previews share the approved shape while retaining their color choices. */
-body.site-button-theme .final-cta[data-cta-design] {
-    --action-start: #e0c28b;
-    --action-end: #b89250;
-    --action-edge: var(--cta-button-edge);
-    --action-ink: #21190e;
-    --action-text: var(--cta-ink);
-    --action-line: var(--cta-secondary-edge);
-}
-body.site-button-theme .final-cta[data-cta-design="forge"] {
-    --action-start: #e3ad7c;
-    --action-end: #ba794b;
-}
-body.site-button-theme .final-cta[data-cta-design="war-table"] {
-    --action-start: #ecdda4;
-    --action-end: #bdaa6b;
-}
-body.site-button-theme .final-cta[data-cta-design="moonsteel"] {
-    --action-start: #cbdde5;
-    --action-end: #8ca9bc;
-    --action-ink: #142334;
-}
-body.site-button-theme .final-cta[data-cta-design="royal"] {
-    --action-start: #e3c58e;
-    --action-end: #bd9657;
-}
-body.site-button-theme .final-cta[data-cta-design="parchment"] {
-    --action-start: #394236;
-    --action-end: #1e2c25;
-    --action-ink: #f5e7c5;
-}
-body.site-button-theme .final-cta[data-cta-design="parchment"] .button.primary > img {
-    filter: invert(90%) sepia(20%);
-}
-
 @media (prefers-reduced-motion: reduce) {
     body.site-button-theme
         :is(
