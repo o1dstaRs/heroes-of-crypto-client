@@ -308,6 +308,11 @@ export interface PlaySnapshot {
     players: PlayPlayerState[];
     readyPlayerIds: string[];
     journalTail: PlayJournalEntry[];
+    /**
+     * A compact live frame (play.proto 77): the server left journalTail empty because the client keeps the tail
+     * itself. `completeJournalTail` (journalTailBook.ts) fills it in before anything reads the snapshot.
+     */
+    journalTailOmitted?: boolean;
     maxLeftUnits: number;
     maxRightUnits: number;
     narrowingLayers: number;
@@ -1091,6 +1096,8 @@ export const decodePlaySnapshot = (bytes: Uint8Array): PlaySnapshot => {
         } else if (field === 76) {
             snapshot.artifactBarrelsCount = Math.max(0, reader.varintNumber() - 1);
             snapshot.artifactBarrels ??= [];
+        } else if (field === 77) {
+            snapshot.journalTailOmitted = reader.bool();
         } else {
             reader.skip(wireType);
         }

@@ -61,6 +61,7 @@ import {
     sendRankedPlayAim,
     toAuthoritativeGameSnapshot,
 } from "../api/ranked_play_client";
+import { JournalTailBook } from "../api/journalTailBook";
 import {
     PlayActionType,
     PlayEventKind,
@@ -377,6 +378,9 @@ export const RankedGameView: React.FC<Props> = ({
     const abortRef = useRef<AbortController | null>(null);
     const latestSequenceRef = useRef(0);
     const snapshotRef = useRef<PlaySnapshot | null>(null);
+    // Rebuilds the journal tail the compact event stream omits from live frames (journalTailBook.ts). It outlives
+    // reconnects, whose resumed frames need the entries already received, and resets itself for another game.
+    const [journalBook] = useState(() => new JournalTailBook());
     const aimSenderRef = useRef<LiveAimSender | undefined>(undefined);
     const synergyGameIdRef = useRef<string | undefined>(undefined);
     const actionQueueRef = useRef(new RankedActionQueue());
@@ -597,6 +601,7 @@ export const RankedGameView: React.FC<Props> = ({
         ) => {
             // An attached action can arrive ahead of its predecessors. Queue it with the missing
             // journal entries so a lap transition cannot run before the action that ended the lap.
+            journalBook.rememberSnapshot(nextSnapshot);
             await waitForAuthoritativePlayback();
             if (nextSnapshot.gameId !== gameId || isOlderRankedSnapshot(nextSnapshot, snapshotRef.current)) return;
             const presented = await playMissingRankedSnapshotRecords(
@@ -611,7 +616,14 @@ export const RankedGameView: React.FC<Props> = ({
             await waitForAuthoritativePlayback();
             applySnapshot(nextSnapshot, { forceBoardRebuild: options?.forceBoardRebuild, skipBoardRebuild: presented });
         },
-        [applySnapshot, gameId, playAuthoritativeRecord, rememberAuthoritativeRecord, waitForAuthoritativePlayback],
+        [
+            applySnapshot,
+            gameId,
+            journalBook,
+            playAuthoritativeRecord,
+            rememberAuthoritativeRecord,
+            waitForAuthoritativePlayback,
+        ],
     );
     const refreshSnapshot = useCallback(async () => {
         const nextSnapshot = await fetchRankedPlaySnapshot(gameId);
@@ -797,8 +809,10 @@ export const RankedGameView: React.FC<Props> = ({
                     const frames = buffer.split("\n\n");
                     buffer = frames.pop() ?? "";
                     for (const frame of frames) {
-                        const event = parseRankedPlaySseFrame(frame);
-                        if (!event) continue;
+                        const parsed = parseRankedPlaySseFrame(frame);
+                        if (!parsed) continue;
+                        // Frames arrive in sequence order, so every entry a compact frame's tail needs is known.
+                        const event = journalBook.complete(parsed);
                         if (event.serverTimeMs > 0)
                             serverClockOffset = Math.min(serverClockOffset, Date.now() - event.serverTimeMs);
 
@@ -871,6 +885,7 @@ export const RankedGameView: React.FC<Props> = ({
         };
     }, [
         gameId,
+        journalBook,
         manager,
         playAuthoritativeRecord,
         rememberAuthoritativeRecord,

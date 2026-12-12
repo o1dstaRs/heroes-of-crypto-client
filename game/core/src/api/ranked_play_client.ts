@@ -99,9 +99,14 @@ const playSnapshotUrl = (gameId: string): string =>
 const playReplayUrl = (gameId: string): string => appendEncodedPath(endpoints.game.playReplay, gameId);
 const playActionUrl = (gameId: string): string => appendEncodedPath(endpoints.game.playAction, gameId);
 
+/**
+ * The fight's event stream. `journal=compact` asks for live frames without the snapshot's journal tail (most of each
+ * frame) and, on a fresh connect, the current snapshot instead of the retained backlog; the fight view rebuilds the
+ * tail with a JournalTailBook.
+ */
 export const playEventsUrl = (gameId: string, afterSequence: number): string => {
     const base = appendEncodedPath(buildApiUrl(HOST_GAME_API, endpoints.game.playEvents), gameId);
-    return withViewerPlayerId(`${base}?after=${encodeURIComponent(String(afterSequence))}`);
+    return withViewerPlayerId(`${base}?after=${encodeURIComponent(String(afterSequence))}&journal=compact`);
 };
 
 export const toBytes = (data: unknown): Uint8Array => {
