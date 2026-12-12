@@ -145,7 +145,7 @@ import {
     type RankedRecordPlayback,
 } from "./rankedSnapshotSync";
 import { eventStreamRetryDelayMs } from "./eventStreamRetry";
-import { shouldPollSnapshot } from "./snapshotPollPolicy";
+import { shouldPollSnapshot, STREAM_STALL_MS } from "./snapshotPollPolicy";
 import { RankedActionQueue, submitRankedHeartbeat } from "./rankedActionQueue";
 import { dragObserverPanelOffset, type PanelOffset } from "./observerPanelDrag";
 import { SpectatorContext, ViewerTeamContext } from "./context/ViewerTeamContext";
@@ -600,11 +600,16 @@ export const RankedGameView: React.FC<Props> = ({
     const reconcileLiveSnapshot = useCallback(
         async (
             nextSnapshot: PlaySnapshot,
-            options?: { journalEntry?: PlaySnapshot["journalTail"][number]; forceBoardRebuild?: boolean },
+            options?: {
+                journalEntry?: PlaySnapshot["journalTail"][number];
+                forceBoardRebuild?: boolean;
+                /** Redacted for another seat (a local model's action response): kept out of the view's journal. */
+                otherViewer?: boolean;
+            },
         ) => {
             // An attached action can arrive ahead of its predecessors. Queue it with the missing
             // journal entries so a lap transition cannot run before the action that ended the lap.
-            journalBook.rememberSnapshot(nextSnapshot);
+            if (!options?.otherViewer) journalBook.rememberSnapshot(nextSnapshot);
             await waitForAuthoritativePlayback();
             if (nextSnapshot.gameId !== gameId || isOlderRankedSnapshot(nextSnapshot, snapshotRef.current)) return;
             const presented = await playMissingRankedSnapshotRecords(
@@ -783,9 +788,21 @@ export const RankedGameView: React.FC<Props> = ({
             abortRef.current = controller;
 
             let failedStatus = 0;
+            // The server sends a heartbeat every second. A stream that stays silent for longer than STREAM_STALL_MS
+            // stalled without closing (a proxy or network hiccup); reconnect rather than rely on the fallback poll.
+            let lastDataAt = Date.now();
+            let stalled = false;
+            // Paused in hidden tabs; on return it checks at once, so a stream suspended with the page reconnects.
+            const stopWatchdog = startVisibleInterval(() => {
+                if (Date.now() - lastDataAt < STREAM_STALL_MS) return;
+                stalled = true;
+                controller.abort();
+            }, 5_000);
             try {
                 setStatus("Connecting");
-                const response = await fetch(playEventsUrl(gameId, latestSequenceRef.current), {
+                // Resume where the view's journal is complete, not at its latest sequence: a heartbeat can move that
+                // past events the stream never delivered, and their entries would be missing from compact frames.
+                const response = await fetch(playEventsUrl(gameId, journalBook.coveredThrough()), {
                     cache: "no-cache",
                     headers: rankedEventHeaders(),
                     mode: "cors",
@@ -812,7 +829,8 @@ export const RankedGameView: React.FC<Props> = ({
                 while (!closed) {
                     const { done, value } = await reader.read();
                     if (done) throw new Error("Event stream disconnected");
-                    streamDataAtRef.current = Date.now();
+                    lastDataAt = Date.now();
+                    streamDataAtRef.current = lastDataAt;
 
                     buffer += decoder.decode(value, { stream: true });
                     const frames = buffer.split("\n\n");
@@ -876,11 +894,13 @@ export const RankedGameView: React.FC<Props> = ({
                 manager.SetOpponentAim(undefined);
                 aimReceiver.reset();
                 aimSenderRef.current?.reset();
-                if (!closed && (err as Error).name !== "AbortError") {
+                if (!closed && (stalled || (err as Error).name !== "AbortError")) {
                     setStatus("Reconnecting");
-                    setError((err as Error).message || "Event stream disconnected");
-                    retryTimer = window.setTimeout(connect, eventStreamRetryDelayMs(failedStatus));
+                    setError(stalled ? "Event stream stalled" : (err as Error).message || "Event stream disconnected");
+                    retryTimer = window.setTimeout(connect, stalled ? 0 : eventStreamRetryDelayMs(failedStatus));
                 }
+            } finally {
+                stopWatchdog();
             }
         };
 
@@ -1108,7 +1128,18 @@ export const RankedGameView: React.FC<Props> = ({
                         : payload,
                     readinessIntent,
                     {
-                        send: (action) => sendRankedPlayAction(gameId, action, options),
+                        send: async (action) => {
+                            // The view's own actions ask only for the journal entries it lacks (journalTailBook.ts).
+                            // A local model's responses are redacted for its own seat: full tails, kept out of the book.
+                            if (isModelSubmission) return sendRankedPlayAction(gameId, action, options);
+                            const journalAfter = journalBook.coveredThrough();
+                            const response = await sendRankedPlayAction(
+                                gameId,
+                                journalAfter > 0 ? { ...action, journalAfter } : action,
+                                options,
+                            );
+                            return journalBook.completeResponse(response);
+                        },
                         refresh: async () => {
                             const fresh = await fetchRankedPlaySnapshot(gameId);
                             if (fresh) await reconcileLiveSnapshot(fresh);
@@ -1154,6 +1185,7 @@ export const RankedGameView: React.FC<Props> = ({
                     await reconcileLiveSnapshot(responseSnapshot, {
                         journalEntry: result.event?.journalEntry,
                         forceBoardRebuild: rejected,
+                        otherViewer: isModelSubmission,
                     });
                 } else {
                     if (!(await playAuthoritativeRecord(result.event?.journalEntry, responseSnapshot))) {
@@ -1295,6 +1327,7 @@ export const RankedGameView: React.FC<Props> = ({
             isObserver,
             effectiveLocalModelConfig.enabled,
             effectiveLocalModelConfig.modelTeam,
+            journalBook,
             playAuthoritativeRecord,
             reconcileLiveSnapshot,
             rememberAuthoritativeRecord,

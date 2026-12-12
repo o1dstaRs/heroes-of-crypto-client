@@ -313,6 +313,11 @@ export interface PlaySnapshot {
      * itself. `completeJournalTail` (journalTailBook.ts) fills it in before anything reads the snapshot.
      */
     journalTailOmitted?: boolean;
+    /**
+     * An action response to a request with `journalAfter` (play.proto 78): journalTail holds only the entries after
+     * this sequence. `JournalTailBook.completeResponse` merges them with the entries the view already has.
+     */
+    journalTailAfter?: number;
     maxLeftUnits: number;
     maxRightUnits: number;
     narrowingLayers: number;
@@ -448,6 +453,8 @@ export interface PlayAction {
     aimKind?: number;
     intentSequence?: number;
     aimCell?: PlayCell;
+    /** The view has every journal entry it can see up to this sequence: the response then carries only newer ones. */
+    journalAfter?: number;
 }
 
 export interface PlayIntent {
@@ -755,6 +762,7 @@ export const encodePlayAction = (action: PlayAction): Uint8Array => {
     writer.uint64(27, action.intentSequence);
     writer.int32(28, action.aimDirection);
     if (action.aimCell) writer.message(29, encodeCell(action.aimCell));
+    writer.uint64(30, action.journalAfter);
     return writer.finish();
 };
 
@@ -1098,6 +1106,8 @@ export const decodePlaySnapshot = (bytes: Uint8Array): PlaySnapshot => {
             snapshot.artifactBarrels ??= [];
         } else if (field === 77) {
             snapshot.journalTailOmitted = reader.bool();
+        } else if (field === 78) {
+            snapshot.journalTailAfter = reader.varintNumber();
         } else {
             reader.skip(wireType);
         }

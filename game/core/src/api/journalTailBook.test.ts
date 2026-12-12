@@ -64,6 +64,51 @@ describe("JournalTailBook", () => {
         );
     });
 
+    test("an action response trimmed after the book's coverage merges to the exact tail and extends the coverage", () => {
+        const book = new JournalTailBook();
+        book.complete(event(100, false));
+        for (let sequence = 101; sequence <= 130; sequence += 1) book.complete(event(sequence, true));
+        expect(book.coveredThrough()).toBe(130);
+        // The opponent acted (131-139) before the stream delivered it; the response carries everything after 130.
+        const trimmed = {
+            accepted: true,
+            event: {
+                ...event(140, false),
+                snapshot: { ...event(140, false).snapshot!, journalTail: tail(140).slice(-10), journalTailAfter: 130 },
+            },
+        };
+        const completed = book.completeResponse(trimmed);
+        expect(completed.event?.snapshot?.journalTail).toEqual(tail(140));
+        expect(completed.event?.snapshot?.journalTailAfter).toBe(0);
+        expect(book.coveredThrough()).toBe(140);
+        // The stream then catches up; its frames still rebuild exactly.
+        for (let sequence = 131; sequence <= 145; sequence += 1)
+            expect(book.complete(event(sequence, true)).snapshot?.journalTail).toEqual(tail(sequence));
+    });
+
+    test("a full action response is learned and returned unchanged; a response without an event passes through", () => {
+        const book = new JournalTailBook();
+        book.complete(event(10, false));
+        const full = { accepted: true, event: event(20, false) };
+        expect(book.completeResponse(full)).toBe(full);
+        expect(book.coveredThrough()).toBe(20);
+        const pong: { accepted: boolean; event?: PlayEvent } = { accepted: true };
+        expect(book.completeResponse(pong)).toBe(pong);
+    });
+
+    test("coverage only grows from what the book received, so a resume never skips entries", () => {
+        const book = new JournalTailBook();
+        expect(book.coveredThrough()).toBe(0);
+        book.complete(event(50, false));
+        book.complete(event(51, true));
+        expect(book.coveredThrough()).toBe(51);
+        book.rememberSnapshot(event(40, false).snapshot);
+        expect(book.coveredThrough()).toBe(51);
+        // A trimmed snapshot teaches nothing on its own: only completeResponse can merge it.
+        book.rememberSnapshot({ ...event(60, false).snapshot!, journalTail: [], journalTailAfter: 51 });
+        expect(book.coveredThrough()).toBe(51);
+    });
+
     test("a late full snapshot from an action response or poll only adds entries", () => {
         const book = new JournalTailBook();
         book.complete(event(5, false));

@@ -1,5 +1,7 @@
 /** The event stream counts as live while it has delivered something (a frame or the 1s heartbeat) this recently. */
 export const LIVE_STREAM_SILENCE_MS = 5_000;
+/** A stream silent this long (15 heartbeats) has stalled without closing: the fight view reconnects it. */
+export const STREAM_STALL_MS = 15_000;
 /** How often the fallback snapshot poll still runs while the event stream is live. */
 export const LIVE_STREAM_RESYNC_MS = 30_000;
 
