@@ -34,7 +34,6 @@ export const PickBanEventProvider: React.FC<{
     reclaimConnection?: boolean;
 }> = ({ children, url, userTeam, onConnectionConflict, reclaimConnection }) => {
     const [isConnected, setIsConnected] = useState(false);
-    const [events, setEvents] = useState<IPickPhaseEventData[]>([]);
     const [banned, setBanned] = useState<number[]>([]);
     const [picked, setPicked] = useState<number[]>([]);
     const [opponentPicked, setOpponentPicked] = useState<number[]>([]);
@@ -100,7 +99,6 @@ export const PickBanEventProvider: React.FC<{
         };
 
         const onMessage = (event: IPickPhaseEventData) => {
-            setEvents((prevEvents) => [...prevEvents, event]);
             setIsConnected(true);
             setBanned(event.b);
             setPicked(event.p);
@@ -159,7 +157,6 @@ export const PickBanEventProvider: React.FC<{
     const contextValue = useMemo(
         () => ({
             isConnected,
-            events,
             error,
             banned,
             picked,
@@ -183,7 +180,6 @@ export const PickBanEventProvider: React.FC<{
         }),
         [
             isConnected,
-            events,
             error,
             banned,
             picked,

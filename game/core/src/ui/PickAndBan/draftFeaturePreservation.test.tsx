@@ -52,7 +52,6 @@ const { default: StainedGlassWindow, OpponentDraftBar } = await import("./runtim
 
 const draft: PickBanContextType = {
     isConnected: true,
-    events: [],
     error: null,
     banned: [],
     picked: [],

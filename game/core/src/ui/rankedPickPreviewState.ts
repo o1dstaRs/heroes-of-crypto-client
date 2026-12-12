@@ -61,7 +61,6 @@ export const rankedPickPreviewView = (state: IPickSimState): PickBanContextType 
     }
     return {
         isConnected: true,
-        events: [],
         error: null,
         banned: view.creaturesBanned,
         picked: view.creaturesPicked,

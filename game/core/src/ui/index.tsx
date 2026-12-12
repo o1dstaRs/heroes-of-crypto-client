@@ -472,7 +472,6 @@ export { PickBanEventProvider, usePickBanEvents };
 
 const BUNDLE_PREVIEW_STATE: PickBanContextType = {
     isConnected: true,
-    events: [],
     error: null,
     banned: [],
     picked: [],
@@ -751,7 +750,6 @@ const LocalPlayableDraft: React.FC = () => {
     const pickBanValue: PickBanContextType = useMemo(
         () => ({
             isConnected: true,
-            events: [],
             error: null,
             banned: view.creaturesBanned,
             picked: view.creaturesPicked,

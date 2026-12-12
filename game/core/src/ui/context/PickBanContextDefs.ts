@@ -67,7 +67,6 @@ export const pickPhaseIdentity = ({ ps, pp, a, lv }: PickPhaseIdentityInput): st
 // Context for SSE and pick/ban state
 export interface PickBanContextType {
     isConnected: boolean;
-    events: IPickPhaseEventData[];
     error: string | null;
     banned: number[];
     picked: number[];
@@ -104,7 +103,6 @@ export interface PickBanContextType {
 
 export const PickBanContext = createContext<PickBanContextType>({
     isConnected: false,
-    events: [],
     error: null,
     banned: [],
     picked: [],
