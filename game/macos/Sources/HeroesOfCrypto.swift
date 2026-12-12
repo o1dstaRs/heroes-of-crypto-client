@@ -69,7 +69,7 @@ struct HeroesOfCrypto: App {
                     localRankedTest?.web.syncPreferences()
                 }
                 .onChange(of: account.account) { _, profile in
-                    if profile?.verified != true { ranked.reset() }
+                    if profile?.verified != true { ranked.signedOut() }
                 }
                 .onChange(of: account.verifiedSession?.token) { _, token in
                     premium.updateAccount(account.verifiedSession)

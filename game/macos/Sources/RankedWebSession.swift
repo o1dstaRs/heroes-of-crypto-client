@@ -45,6 +45,16 @@ final class RankedWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
     @ObservationIgnored private var authorizationCheck: Task<Void, Never>?
     @ObservationIgnored private var tokenRefresh: Task<Void, Never>?
     @ObservationIgnored private var handedOffCoopGames: Set<String> = []
+    /// Bumped whenever the session is reset, so a fresh store that finishes clearing after a newer open is dropped.
+    @ObservationIgnored private var openGeneration = 0
+
+    /// The ranked web view's own persistent store. It keeps only the HTTP caches between launches, so the web client
+    /// and its art (hashed, immutable files) load from disk the way a browser's do instead of downloading again on
+    /// every launch. Everything else (local and session storage, cookies, databases) is cleared before each fresh
+    /// open, so every sign-in starts as clean as the non-persistent store it replaces.
+    private static let storeIdentifier = UUID(uuidString: "5C1B3E4A-7D2F-4B8E-9A61-0F3D2C8B7E45")!
+    static let clearedDataTypes = WKWebsiteDataStore.allWebsiteDataTypes()
+        .subtracting([WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeFetchCache])
 
     init(entry: URL = RankedWebSession.entryURL, preferences: OnlinePreferences, audio: GameAudioSettings) {
         self.entry = entry
@@ -90,10 +100,24 @@ final class RankedWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
              notifications: notifications)
     }
 
+    /// Opens `url` in a new web view. Without `dataStore` (a fresh sign-in) it uses the ranked store once its sign-in
+    /// data is cleared; reconnects and the co-op handoff pass their current store to keep the page's state.
     private func open(_ url: URL, destination: RankedDestination, session: NativeAccountSession,
                       account: NativeAccountController,
                       fullscreen: Bool, notifications: RankedNotifications?,
-                      dataStore: WKWebsiteDataStore = .nonPersistent()) {
+                      dataStore: WKWebsiteDataStore? = nil) {
+        guard let dataStore else {
+            reset()
+            loading = true
+            let generation = openGeneration
+            let store = WKWebsiteDataStore(forIdentifier: Self.storeIdentifier)
+            store.removeData(ofTypes: Self.clearedDataTypes, modifiedSince: .distantPast) { [weak self, weak account] in
+                guard let self, let account, generation == openGeneration else { return }
+                open(url, destination: destination, session: session, account: account, fullscreen: fullscreen,
+                     notifications: notifications, dataStore: store)
+            }
+            return
+        }
         reset()
         self.destination = destination
         self.account = account
@@ -157,6 +181,7 @@ final class RankedWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func reset() {
+        openGeneration += 1
         authorizationCheck?.cancel()
         authorizationCheck = nil
         tokenRefresh?.cancel()
@@ -180,6 +205,14 @@ final class RankedWebSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         notifications = nil
         loading = false
         problem = nil
+    }
+
+    /// The player signed out or lost verification: close the page and clear its sign-in data from the ranked store,
+    /// keeping only the HTTP caches.
+    func signedOut() {
+        reset()
+        WKWebsiteDataStore(forIdentifier: Self.storeIdentifier)
+            .removeData(ofTypes: Self.clearedDataTypes, modifiedSince: .distantPast) {}
     }
 
     func retry() {
