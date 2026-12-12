@@ -90,7 +90,7 @@
         "@emotion/styled": "11.14.1",
         "@hono/node-server": "^2.1.11",
         "@typescript-eslint/eslint-plugin": "8.74.0",
-        "@typescript-eslint/parser": "8.74.0",
+        "@typescript-eslint/parser": "8.75.0",
         "adm-zip": "0.6.1",
         "esbuild": "^0.28.1",
         "react": "19.3.1",
@@ -101,7 +101,7 @@
     },
     "devDependencies": {
         "@typescript-eslint/eslint-plugin": "8.74.0",
-        "@typescript-eslint/parser": "8.74.0",
+        "@typescript-eslint/parser": "8.75.0",
         "@vitejs/plugin-react": "^6.3.1",
         "buffer": "^6.0.3",
         "bun-types": "^1.4.5",
