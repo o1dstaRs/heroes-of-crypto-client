@@ -145,6 +145,7 @@ import {
     type RankedRecordPlayback,
 } from "./rankedSnapshotSync";
 import { eventStreamRetryDelayMs } from "./eventStreamRetry";
+import { shouldPollSnapshot } from "./snapshotPollPolicy";
 import { RankedActionQueue, submitRankedHeartbeat } from "./rankedActionQueue";
 import { dragObserverPanelOffset, type PanelOffset } from "./observerPanelDrag";
 import { SpectatorContext, ViewerTeamContext } from "./context/ViewerTeamContext";
@@ -377,6 +378,8 @@ export const RankedGameView: React.FC<Props> = ({
     const [pixiReady, setPixiReady] = useState(!manager.isLoading);
     const abortRef = useRef<AbortController | null>(null);
     const latestSequenceRef = useRef(0);
+    // When the event stream last delivered anything (the server sends a heartbeat every second); 0 = not connected.
+    const streamDataAtRef = useRef(0);
     const snapshotRef = useRef<PlaySnapshot | null>(null);
     // Rebuilds the journal tail the compact event stream omits from live frames (journalTailBook.ts). It outlives
     // reconnects, whose resumed frames need the entries already received, and resets itself for another game.
@@ -725,12 +728,17 @@ export const RankedGameView: React.FC<Props> = ({
         }
         let cancelled = false;
         let firstPoll = true;
+        let lastPollAt = 0;
 
         // Periodic snapshot refresh as a fallback — keeps the board in sync even if SSE
         // drops or lags. It is fully disarmed while the tab is hidden, then catches up immediately
         // when the player returns instead of waking every four seconds just to branch out.
+        // While the event stream is live the poll only resyncs every 30s (snapshotPollPolicy.ts).
         const pollSnapshot = () => {
             if (cancelled) return;
+            const now = Date.now();
+            if (!shouldPollSnapshot({ now, streamDataAt: streamDataAtRef.current, lastPollAt, matchFinished })) return;
+            lastPollAt = now;
             const initial = firstPoll;
             firstPoll = false;
             refreshSnapshot()
@@ -804,6 +812,7 @@ export const RankedGameView: React.FC<Props> = ({
                 while (!closed) {
                     const { done, value } = await reader.read();
                     if (done) throw new Error("Event stream disconnected");
+                    streamDataAtRef.current = Date.now();
 
                     buffer += decoder.decode(value, { stream: true });
                     const frames = buffer.split("\n\n");
@@ -863,6 +872,7 @@ export const RankedGameView: React.FC<Props> = ({
                     }
                 }
             } catch (err: unknown) {
+                streamDataAtRef.current = 0;
                 manager.SetOpponentAim(undefined);
                 aimReceiver.reset();
                 aimSenderRef.current?.reset();
@@ -878,6 +888,7 @@ export const RankedGameView: React.FC<Props> = ({
 
         return () => {
             closed = true;
+            streamDataAtRef.current = 0;
             if (retryTimer) {
                 window.clearTimeout(retryTimer);
             }
