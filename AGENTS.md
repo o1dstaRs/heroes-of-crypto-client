@@ -229,7 +229,7 @@ places, and splits, its units well. Read the server's
 [AI pre-fight goals and scorecard](../heroes-of-crypto-server/docs/ai_prefight_scorecard.md). Every draft, ban,
 artifact, upgrade or placement change names the goals it advances and reports the scorecard metric before and after.
 
-The status doc is the only place that names the current default profile (v57 on December 11, 2026). New experiments
+The status doc is the only place that names the current default profile (v58 on December 12, 2026). New experiments
 compare against that default; frozen studies keep their registered comparator. Registered results, including failed
 gates, are never waived, re-run or relabelled. Labels for screens and confirmations must be new: grep the server and
 common docs before naming one. The adoptions of profiles v10 to v40, with the owner's words and every failed gate, are
