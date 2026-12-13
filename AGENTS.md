@@ -211,6 +211,11 @@ server README's **Matchmaking handoff** section documents the invariant and regr
   reset the stack inside a valid nested render, or return stale/popped filter textures still leased by Text.
   Changes to Pixi versions, filters, texture lifetime, or render entry points must pass
   `recoverInterruptedFilters.test.ts` and `PixiApp.lifecycle.test.ts`; both run in the existing core CI suite.
+- **Shaders compile ahead of first use from a recorded list.** `pixi/shaderWarmupManifest.json` holds the exact text
+  of every program the game links; `ShaderWarmer` compiles it in the background so a first aura, attack or spell does
+  not stall 50-100 ms, and `stableShaderNames.ts` keeps that text independent of creation order. After adding or
+  editing a shader, run `node game/core/scripts/record_shader_warmup.mjs` with the dev server up, then `bun fmt` the
+  manifest. A missing entry only compiles on first draw, as before.
 - The `@heroesofcrypto/common` submodule tracks `main`. Run `git submodule update --remote` to pull latest.
 - **No two tracked paths may differ only by letter case** (`ui/liveMatchBanner.ts` next to `ui/LiveMatchBanner.tsx`).
   macOS and Windows see one path, so bun and Vite resolve whichever they find first and Vite caches it until

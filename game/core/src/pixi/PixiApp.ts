@@ -3,22 +3,29 @@ import { UPDATE_PRIORITY } from "pixi.js";
 // Side-effect import: patches PIXI's renderer to use eval-free polyfills for shader/UBO
 // codegen, so it works under a CSP without 'unsafe-eval'. MUST run before Application.init().
 import "pixi.js/unsafe-eval";
+// Before any effect builds a program: shader text must not depend on the order effects first appear.
+import "./stableShaderNames";
 import { Application, Container, Ticker } from "pixi.js";
 import { releaseIdlePixiTextures } from "./releaseIdlePixiTextures";
 
 import { boardFitVerticalShift } from "./boardFit";
 import { FramePacer, paceTicker } from "./framePacer";
+import { ShaderWarmer } from "./shaderWarmup";
 import { isBoardMirrored, subscribeBoardMirror } from "./boardMirror";
 import { renderWithFilterRecovery } from "./recoverInterruptedFilters";
 import { renderResolutionForViewport, renderTexturePoolBucket, shouldUseRenderAntialias } from "./renderResolution";
 import { ensureCanvasContextUsable, recordContextAboutToBeLost } from "./webglContextGuard";
 import { MAX_FPS } from "../statics";
 
+/** The warm-up waits for the game's own start-up downloads and first draws. */
+const SHADER_WARMUP_DELAY_MS = 1500;
+
 export class PixiApp {
     private app!: Application;
     private stage!: Container;
     private ticker!: Ticker;
     private readonly framePacer = new FramePacer(MAX_FPS);
+    private shaderWarmer?: ShaderWarmer;
     private camera!: Container;
     private worldRoot!: Container;
     private cursorOverlayRoot!: Container;
@@ -105,10 +112,32 @@ export class PixiApp {
         // The pacer draws one frame per simulation step; Pixi's own maxFPS limiter drops refreshes.
         paceTicker(this.ticker, this.framePacer);
         this.installGuardedRender();
+        this.startShaderWarmup();
 
         // Default camera: center world and fit bounds once caller sets zoom
         this.setupRendering(width, height);
     }
+    /**
+     * Compiles the game's recorded shaders in the background, so a creature's first aura or attack and the first
+     * spell do not stall on the driver (src/pixi/shaderWarmup.ts). The list loads after the game has started.
+     */
+    private startShaderWarmup(): void {
+        const warmer = ShaderWarmer.create((this.app.renderer as { gl?: WebGL2RenderingContext }).gl);
+        if (!warmer) return;
+        this.shaderWarmer = warmer;
+        this.ticker.add(this.stepShaderWarmup, undefined, UPDATE_PRIORITY.UTILITY);
+        setTimeout(() => {
+            if (this.shaderWarmer !== warmer) return;
+            import("./shaderWarmupManifest.json").then(
+                ({ default: manifest }) => {
+                    if (this.shaderWarmer === warmer) warmer.enqueue(manifest.programs);
+                },
+                // An old tab after a deploy may not find the chunk; its shaders compile on first use as before.
+                () => undefined,
+            );
+        }, SHADER_WARMUP_DELAY_MS);
+    }
+    private readonly stepShaderWarmup = (): void => this.shaderWarmer?.step();
     private setupRendering(width: number, height: number): void {
         const c = this.app.canvas as HTMLCanvasElement;
         c.style.position = "absolute";
@@ -192,6 +221,8 @@ export class PixiApp {
         this.unsubscribeBoardMirror?.();
         this.unsubscribeBoardMirror = undefined;
         this.ticker?.stop();
+        this.shaderWarmer?.dispose();
+        this.shaderWarmer = undefined;
         // Filter render targets live in Pixi's process-wide pool, outside Application ownership. Clear
         // the idle pool before losing this renderer so a later game mount cannot retain buffers from the
         // previous WebGL context (including a former fullscreen bucket).
