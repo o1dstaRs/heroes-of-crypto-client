@@ -6,6 +6,11 @@ const unavailable = (): never => {
     throw new Error("node:fs is not available in the browser");
 };
 
+/** Draft weights read from a file only when a research setting names one (common's ai/setup/draft_ship.ts). */
+export function readFileSync(): never {
+    return unavailable();
+}
+
 export function appendFileSync(): never {
     return unavailable();
 }

@@ -51,6 +51,7 @@ import { LiveAimSender, OpponentAimReceiver } from "../api/live_aim";
 import { createPlayActionFromGameAction } from "../api/game_action_play_codec";
 import { isPreviewPlayGame } from "../api/previewPlaySession";
 import { createVsAiGame } from "../api/vs_ai_client";
+import { useBrowserBotBrain } from "../botBrain/useBrowserBotBrain";
 import {
     fetchRankedPlayReplay,
     fetchRankedPlaySnapshot,
@@ -1019,6 +1020,17 @@ export const RankedGameView: React.FC<Props> = ({
     const exitStanding = useMemo<IExitStanding | undefined>(
         () => (snapshot && myPlayer && !isObserver ? exitStandingFromSnapshot(snapshot, myPlayer.playerId) : undefined),
         [isObserver, myPlayer, snapshot],
+    );
+    // This player's own vs-AI fight: the bot's turns are searched in this browser while the server agrees
+    // (src/botBrain); the server's workers take any turn the page cannot answer. Placement counts, so the page is
+    // ready before the bot's first turn.
+    useBrowserBotBrain(
+        gameId,
+        isVsAiMatch &&
+            !isObserver &&
+            !sandboxCoop &&
+            !matchFinished &&
+            (snapshot?.phase === PlayPhase.PLACEMENT || snapshot?.phase === PlayPhase.PLAY),
     );
     // Closing the tab mid-match is leaving too: in ranked the browser asks first. Friend sandboxes leave freely.
     useLeaveGuard(

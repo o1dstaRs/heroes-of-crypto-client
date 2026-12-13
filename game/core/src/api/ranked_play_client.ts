@@ -1,4 +1,5 @@
 import { TeamVals, type IDamageStatistic, type TeamType } from "@heroesofcrypto/common";
+import type { IBotSeatBrainSeed } from "@heroesofcrypto/common/src/simulation/bot_seat/brain";
 import { v4 as uuidv4 } from "uuid";
 
 import type { AuthoritativeGameSnapshot } from "../game_action_transport";
@@ -282,6 +283,70 @@ export const sendRankedPlayAction = async (
         }
         throw err;
     }
+};
+
+/** A bot turn the server hands this browser to search (the server's client_brain.ts). */
+export interface IBrowserBrainClaim {
+    readonly ticket: string;
+    readonly team: number;
+    readonly state: string;
+    /** The fight's brain seed: with the first turn, and again after this browser lost its brain. */
+    readonly seed?: IBotSeatBrainSeed;
+}
+
+export type BrowserBrainClaimResponse =
+    | { readonly kind: "turn"; readonly claim: IBrowserBrainClaim }
+    | { readonly kind: "none" }
+    | { readonly kind: "refused"; readonly reason: string };
+
+export interface IBrowserBrainClaimBody {
+    readonly protocol: number;
+    readonly commonPin: string;
+    readonly turnsPerMs: number;
+    readonly seeded: boolean;
+    readonly waitMs: number;
+}
+
+const browserBrainHeaders = (): Record<string, string> => ({
+    ...authHeaders(),
+    "Content-Type": "application/json",
+});
+
+/**
+ * Asks for the casual fight's next bot turn, waiting up to `body.waitMs` on the server: the turn, "none" (ask again),
+ * or a refusal that holds for the rest of the fight.
+ */
+export const claimBrowserBrainTurn = async (
+    gameId: string,
+    body: IBrowserBrainClaimBody,
+    signal?: AbortSignal,
+): Promise<BrowserBrainClaimResponse> => {
+    const response = await axiosGameInstance.post(
+        withViewerPlayerId(appendEncodedPath(endpoints.game.playBrainClaim, gameId)),
+        body,
+        {
+            headers: browserBrainHeaders(),
+            signal,
+            timeout: body.waitMs + 15_000,
+            validateStatus: (status) => status === 200 || status === 204 || status === 409,
+        },
+    );
+    if (response.status === 204) return { kind: "none" };
+    if (response.status === 409) {
+        const reason = (response.data as { reason?: unknown } | undefined)?.reason;
+        return { kind: "refused", reason: typeof reason === "string" ? reason : "refused" };
+    }
+    return { kind: "turn", claim: response.data as IBrowserBrainClaim };
+};
+
+/** Posts this browser's answer for a bot turn it claimed; the server's workers take the turn on any other answer. */
+export const answerBrowserBrainTurn = async (gameId: string, body: object): Promise<string> => {
+    const response = await axiosGameInstance.post(
+        withViewerPlayerId(appendEncodedPath(endpoints.game.playBrainAnswer, gameId)),
+        body,
+        { headers: browserBrainHeaders(), timeout: 15_000 },
+    );
+    return String((response.data as { result?: unknown } | undefined)?.result ?? "");
 };
 
 export const parseRankedPlaySseFrame = (frame: string): PlayEvent | null => {

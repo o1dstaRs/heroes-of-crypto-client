@@ -8,6 +8,7 @@ import { pickCardOrderProfilePlugin, resolvePickOrderDirectory } from "./scripts
 import { pickStatOrderProfilePlugin } from "./scripts/pick_stat_order_profile";
 import fs from "node:fs/promises";
 import { realpathSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import path from "path";
 import { fileURLToPath } from "node:url";
 
@@ -180,6 +181,16 @@ export default defineConfig(({ mode }) => {
     const commonSourceDir = process.env.HOC_COMMON_SRC
         ? path.resolve(process.env.HOC_COMMON_SRC)
         : path.resolve(__dirname, "../heroes-of-crypto-common/src");
+    // The common commit this bundle's TypeScript comes from: the browser's bot brain refuses an engine
+    // (src/generated/hocsim.wasm) built from another, and tells the server which one it runs.
+    let commonCommit = "";
+    try {
+        commonCommit = execFileSync("git", ["-C", path.dirname(commonSourceDir), "rev-parse", "HEAD"], {
+            encoding: "utf8",
+        }).trim();
+    } catch {
+        // no git checkout: the browser brain stays off
+    }
 
     return {
         // Make sure Vite reads env files from the core package
@@ -218,6 +229,8 @@ export default defineConfig(({ mode }) => {
             alias: {
                 buffer: "buffer",
                 "@": path.resolve(__dirname, "src"),
+                // common's browser engine bindings (zig/ffi) live beside its src; keep this entry above the next one
+                "@heroesofcrypto/common/zig": path.resolve(commonSourceDir, "../zig"),
                 // point to source of the workspace for live HMR
                 "@heroesofcrypto/common": commonSourceDir,
                 // A19's optional dataset/audit helpers are also imported by browser Premium advice.
@@ -236,10 +249,14 @@ export default defineConfig(({ mode }) => {
             include: ["buffer", "pixi.js", "pixi.js/unsafe-eval"],
         },
 
-        // Some third-party code still checks process.env; prevent “process is not defined”
+        // Common's AI scopes its switches in process.env (withScopedAIEnvironment): a search profile sets them, the
+        // policies read them. Every reference therefore resolves to one shared object, created on first use, as
+        // Node's process.env is; a fresh {} per reference silently dropped each write in a production build (dev
+        // already shared one through Vite's env module). Browser code should still read import.meta.env.
         define: {
-            "process.env": {}, // safe no-op object; your app should use import.meta.env in browser code
+            "process.env": "(globalThis.__HOC_PROCESS_ENV__ ??= {})",
             __PROD__: JSON.stringify(isProd),
+            __HOC_COMMON_SHA__: JSON.stringify(commonCommit),
         },
 
         css: {

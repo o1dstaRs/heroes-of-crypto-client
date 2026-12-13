@@ -40,6 +40,16 @@ verifyLevelOneBuildAssets();
 const { checkPlacementRendering } = await import("./check_placement_rendering.ts");
 checkPlacementRendering();
 
+// The browser's bot brain engine (src/botBrain): every release ships hocsim.wasm from the pinned common, so a casual
+// vs-AI fight's bot turns can search in the player's browser. A build without it would quietly leave them on the server.
+const { spawnSync } = await import("node:child_process");
+const wasm = spawnSync("bun", [new URL("./build_hocsim_wasm.ts", import.meta.url).pathname, "--required"], {
+    stdio: "inherit",
+});
+if (wasm.status !== 0) {
+    throw new Error("hocsim.wasm did not build (scripts/build_hocsim_wasm.ts)");
+}
+
 const { build } = await import("vite");
 
 await build({ mode });

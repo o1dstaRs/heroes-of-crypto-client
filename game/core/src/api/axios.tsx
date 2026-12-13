@@ -281,6 +281,9 @@ export const endpoints = {
         playReplay: IS_PROD ? "/v1/play-replay" : "/v1/game/play-replay",
         playSnapshot: IS_PROD ? "/v1/play-snapshot" : "/v1/game/play-snapshot",
         playAction: IS_PROD ? "/v1/play-action" : "/v1/game/play-action",
+        // A casual vs-AI fight's bot turns, searched in this browser (src/botBrain).
+        playBrainClaim: IS_PROD ? "/v1/play-brain-claim" : "/v1/game/play-brain-claim",
+        playBrainAnswer: IS_PROD ? "/v1/play-brain-answer" : "/v1/game/play-brain-answer",
         // Friend co-op sandbox: open one and invite a friend / resolve your seat from the invite link.
         sandboxCreate: IS_PROD ? "/v1/sandbox-create" : "/v1/game/sandbox-create",
         sandboxJoin: IS_PROD ? "/v1/sandbox-join" : "/v1/game/sandbox-join",
