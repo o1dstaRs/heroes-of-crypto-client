@@ -1,5 +1,5 @@
 import { Snackbar } from "@mui/joy";
-import WarningRoundedIcon from "@mui/icons-material/WarningRounded";
+import { WarningRounded as WarningRoundedIcon } from "../icons";
 import React, { useEffect, useRef, useState } from "react";
 
 import { t, tf, useTranslation } from "../../i18n/i18n";

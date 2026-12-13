@@ -1,9 +1,11 @@
 import { CustomEventSource } from "@heroesofcrypto/common";
-import ArrowForwardRoundedIcon from "@mui/icons-material/ArrowForwardRounded";
-import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
-import GroupsRoundedIcon from "@mui/icons-material/GroupsRounded";
-import ShieldRoundedIcon from "@mui/icons-material/ShieldRounded";
-import TimerRoundedIcon from "@mui/icons-material/TimerRounded";
+import {
+    ArrowForwardRounded as ArrowForwardRoundedIcon,
+    CheckCircleRounded as CheckCircleRoundedIcon,
+    GroupsRounded as GroupsRoundedIcon,
+    ShieldRounded as ShieldRoundedIcon,
+    TimerRounded as TimerRoundedIcon,
+} from "./icons";
 import { Alert, Box, Button, Modal, ModalClose, ModalDialog, Sheet, Stack, Tooltip, Typography } from "@mui/joy";
 import { CssVarsProvider } from "@mui/joy/styles";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";

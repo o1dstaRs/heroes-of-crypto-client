@@ -1,4 +1,4 @@
-import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
+import { KeyboardArrowDown as KeyboardArrowDownIcon } from "../icons";
 import { Box, Stack, Switch, Typography } from "@mui/joy";
 import React, { useId, useState } from "react";
 

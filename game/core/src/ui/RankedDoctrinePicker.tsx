@@ -1,5 +1,5 @@
 import { Doctrine } from "@heroesofcrypto/common";
-import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
+import { CheckCircleRounded as CheckCircleRoundedIcon } from "./icons";
 import { Box, Sheet, Tooltip, Typography } from "@mui/joy";
 import React, { useId } from "react";
 

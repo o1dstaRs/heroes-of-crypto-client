@@ -1,6 +1,8 @@
-import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
-import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
-import RestartAltRoundedIcon from "@mui/icons-material/RestartAltRounded";
+import {
+    CloseRounded as CloseRoundedIcon,
+    ContentCopyRounded as ContentCopyRoundedIcon,
+    RestartAltRounded as RestartAltRoundedIcon,
+} from "./icons";
 import Box from "@mui/joy/Box";
 import Button from "@mui/joy/Button";
 import IconButton from "@mui/joy/IconButton";

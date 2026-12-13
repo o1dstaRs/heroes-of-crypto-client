@@ -1,10 +1,12 @@
-import ChatBubbleRoundedIcon from "@mui/icons-material/ChatBubbleRounded";
-import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
-import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
-import FlagOutlinedIcon from "@mui/icons-material/FlagOutlined";
-import ReplyRoundedIcon from "@mui/icons-material/ReplyRounded";
-import SendRoundedIcon from "@mui/icons-material/SendRounded";
-import ThumbUpOutlinedIcon from "@mui/icons-material/ThumbUpOutlined";
+import {
+    ChatBubbleRounded as ChatBubbleRoundedIcon,
+    CloseRounded as CloseRoundedIcon,
+    ExpandMoreRounded as ExpandMoreRoundedIcon,
+    FlagOutlined as FlagOutlinedIcon,
+    ReplyRounded as ReplyRoundedIcon,
+    SendRounded as SendRoundedIcon,
+    ThumbUpOutlined as ThumbUpOutlinedIcon,
+} from "./icons";
 import { Box, IconButton, Input, Sheet, Stack, Typography } from "@mui/joy";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 

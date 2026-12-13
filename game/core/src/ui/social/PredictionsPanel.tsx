@@ -1,4 +1,4 @@
-import CasinoRoundedIcon from "@mui/icons-material/CasinoRounded";
+import { CasinoRounded as CasinoRoundedIcon } from "../icons";
 import { Button, Input, Sheet, Stack, Tab, TabList, TabPanel, Tabs, Typography } from "@mui/joy";
 import React, { useCallback, useEffect, useState } from "react";
 

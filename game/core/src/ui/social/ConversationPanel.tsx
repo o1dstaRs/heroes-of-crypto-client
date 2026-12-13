@@ -1,7 +1,9 @@
-import ChatBubbleRoundedIcon from "@mui/icons-material/ChatBubbleRounded";
-import NotificationsActiveRoundedIcon from "@mui/icons-material/NotificationsActiveRounded";
-import NotificationsOffRoundedIcon from "@mui/icons-material/NotificationsOffRounded";
-import SendRoundedIcon from "@mui/icons-material/SendRounded";
+import {
+    ChatBubbleRounded as ChatBubbleRoundedIcon,
+    NotificationsActiveRounded as NotificationsActiveRoundedIcon,
+    NotificationsOffRounded as NotificationsOffRoundedIcon,
+    SendRounded as SendRoundedIcon,
+} from "../icons";
 import { Alert, Box, Button, CircularProgress, IconButton, Stack, Textarea, Typography } from "@mui/joy";
 import { DockPanelHeader, DockPanelShell } from "./DockPanelShell";
 import React, { useCallback, useEffect, useRef, useState } from "react";

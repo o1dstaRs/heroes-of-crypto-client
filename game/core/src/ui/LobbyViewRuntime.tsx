@@ -1,6 +1,5 @@
 import { LobbyStatus, type LobbyObject, type LobbyPlayerObject } from "@heroesofcrypto/common";
-import CampaignRoundedIcon from "@mui/icons-material/CampaignRounded";
-import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
+import { CampaignRounded as CampaignRoundedIcon, ContentCopyRounded as ContentCopyRoundedIcon } from "./icons";
 import { Alert, Box, Button, Chip, CircularProgress, Input, Sheet, Stack, Typography } from "@mui/joy";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";

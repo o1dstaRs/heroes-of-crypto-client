@@ -1,12 +1,14 @@
 import { Artifact, Doctrine, SynergyKeysToPower, TeamVals } from "@heroesofcrypto/common";
-import AccessTimeRoundedIcon from "@mui/icons-material/AccessTimeRounded";
-import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
-import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
-import ExploreRoundedIcon from "@mui/icons-material/ExploreRounded";
-import LoopRoundedIcon from "@mui/icons-material/LoopRounded";
-import MilitaryTechRoundedIcon from "@mui/icons-material/MilitaryTechRounded";
-import ReplayRoundedIcon from "@mui/icons-material/ReplayRounded";
-import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
+import {
+    AccessTimeRounded as AccessTimeRoundedIcon,
+    AutoAwesomeRounded as AutoAwesomeRoundedIcon,
+    ExpandMoreRounded as ExpandMoreRoundedIcon,
+    ExploreRounded as ExploreRoundedIcon,
+    LoopRounded as LoopRoundedIcon,
+    MilitaryTechRounded as MilitaryTechRoundedIcon,
+    ReplayRounded as ReplayRoundedIcon,
+    SearchRounded as SearchRoundedIcon,
+} from "../icons";
 import { Alert, Box, Button, IconButton, Stack, Tooltip, Typography } from "@mui/joy";
 import React, { useId, useState } from "react";
 

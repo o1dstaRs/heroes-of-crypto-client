@@ -1,4 +1,4 @@
-import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
+import { CheckCircleRounded as CheckCircleRoundedIcon } from "../icons";
 import { Box, CircularProgress, Sheet, Stack, Typography } from "@mui/joy";
 import React from "react";
 

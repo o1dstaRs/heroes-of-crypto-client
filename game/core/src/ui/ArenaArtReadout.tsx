@@ -9,7 +9,7 @@
  * -----------------------------------------------------------------------------
  */
 
-import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
+import { CheckCircleRounded as CheckCircleRoundedIcon } from "./icons";
 import { CircularProgress, Stack, Tooltip, Typography } from "@mui/joy";
 import React from "react";
 

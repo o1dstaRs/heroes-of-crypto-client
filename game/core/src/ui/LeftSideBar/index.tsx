@@ -1,8 +1,10 @@
 import { UnitProperties, FactionType, FactionVals } from "@heroesofcrypto/common";
-import DiceIcon from "@mui/icons-material/Casino";
-import DashboardRoundedIcon from "@mui/icons-material/DashboardRounded";
-import FactoryRoundedIcon from "@mui/icons-material/FactoryRounded";
-import TerrainRoundedIcon from "@mui/icons-material/TerrainRounded";
+import {
+    Casino as DiceIcon,
+    DashboardRounded as DashboardRoundedIcon,
+    FactoryRounded as FactoryRoundedIcon,
+    TerrainRounded as TerrainRoundedIcon,
+} from "../icons";
 import Box from "@mui/joy/Box";
 import List from "@mui/joy/List";
 import ListItem from "@mui/joy/ListItem";

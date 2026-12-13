@@ -21,7 +21,7 @@ import {
     SynergyKeysToPower,
     isGroundedByDebuffNames,
 } from "@heroesofcrypto/common";
-import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
+import { KeyboardArrowDown as KeyboardArrowDownIcon } from "../icons";
 import { Box } from "@mui/joy";
 import Avatar from "@mui/joy/Avatar";
 import List from "@mui/joy/List";

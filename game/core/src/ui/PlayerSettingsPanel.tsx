@@ -9,8 +9,7 @@
  * -----------------------------------------------------------------------------
  */
 
-import VolumeOffRoundedIcon from "@mui/icons-material/VolumeOffRounded";
-import VolumeUpRoundedIcon from "@mui/icons-material/VolumeUpRounded";
+import { VolumeOffRounded as VolumeOffRoundedIcon, VolumeUpRounded as VolumeUpRoundedIcon } from "./icons";
 import {
     Box,
     Divider,

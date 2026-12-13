@@ -1,4 +1,4 @@
-import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
+import { CloseRounded as CloseRoundedIcon } from "../icons";
 import { Box, IconButton, Sheet, Stack, Typography } from "@mui/joy";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import React from "react";

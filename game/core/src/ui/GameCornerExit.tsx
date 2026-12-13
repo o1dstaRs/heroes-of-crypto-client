@@ -1,12 +1,12 @@
 import Box from "@mui/joy/Box";
 import IconButton from "@mui/joy/IconButton";
 import Tooltip from "@mui/joy/Tooltip";
-import SvgIcon from "@mui/material/SvgIcon";
 import React from "react";
 import { createPortal } from "react-dom";
 
 import { pickExitCloseButtonSx } from "./exitFightButtonSx";
 import { gameCornerStartOverArt } from "./gameCornerStartOverArt";
+import { SvgIcon } from "./icons";
 import { t } from "../i18n/i18n";
 
 export const GAME_CORNER_SLOT_INSET = "1rem";

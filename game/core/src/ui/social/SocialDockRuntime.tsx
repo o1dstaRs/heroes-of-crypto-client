@@ -1,9 +1,11 @@
-import ArrowForwardRoundedIcon from "@mui/icons-material/ArrowForwardRounded";
-import ChatBubbleRoundedIcon from "@mui/icons-material/ChatBubbleRounded";
-import GroupsRoundedIcon from "@mui/icons-material/GroupsRounded";
-import MoreHorizRoundedIcon from "@mui/icons-material/MoreHorizRounded";
-import NotificationsRoundedIcon from "@mui/icons-material/NotificationsRounded";
-import PersonAddAlt1RoundedIcon from "@mui/icons-material/PersonAddAlt1Rounded";
+import {
+    ArrowForwardRounded as ArrowForwardRoundedIcon,
+    ChatBubbleRounded as ChatBubbleRoundedIcon,
+    GroupsRounded as GroupsRoundedIcon,
+    MoreHorizRounded as MoreHorizRoundedIcon,
+    NotificationsRounded as NotificationsRoundedIcon,
+    PersonAddAlt1Rounded as PersonAddAlt1RoundedIcon,
+} from "../icons";
 import {
     Alert,
     Box,

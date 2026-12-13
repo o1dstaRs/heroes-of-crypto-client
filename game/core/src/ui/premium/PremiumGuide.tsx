@@ -1,6 +1,6 @@
-import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
+import { CloseRounded as CloseRoundedIcon } from "../icons";
 import { Box, IconButton, Typography } from "@mui/joy";
-import Popper from "@mui/material/Popper";
+import { Popper } from "@mui/base/Popper";
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation } from "react-router";
@@ -324,7 +324,7 @@ export const PremiumGuide: React.FC<{
                     { name: "offset", options: { offset: [0, 12] } },
                     { name: "preventOverflow", options: { padding: 12 } },
                 ]}
-                sx={{ zIndex: 1410 }}
+                style={{ zIndex: 1410 }}
             >
                 <Box
                     ref={panelRef}

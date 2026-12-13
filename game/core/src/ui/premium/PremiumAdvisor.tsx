@@ -1,4 +1,4 @@
-import ExpandMoreRounded from "@mui/icons-material/ExpandMoreRounded";
+import { ExpandMoreRounded } from "../icons";
 import { Box, CircularProgress, Sheet, Tooltip, Typography } from "@mui/joy";
 import React, {
     createContext,

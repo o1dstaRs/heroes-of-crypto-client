@@ -1,6 +1,5 @@
 import { Artifact } from "@heroesofcrypto/common";
-import ExpandMoreRounded from "@mui/icons-material/ExpandMoreRounded";
-import RestartAltRounded from "@mui/icons-material/RestartAltRounded";
+import { ExpandMoreRounded, RestartAltRounded } from "../icons";
 import { Box, IconButton, Tooltip, Typography } from "@mui/joy";
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";

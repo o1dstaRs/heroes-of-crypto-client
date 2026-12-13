@@ -1,9 +1,11 @@
 import { PlayerPlaystyleView } from "../PlayerPlaystyle/PlayerPlaystyle";
 import { usePlayerMetrics } from "../PlayerPlaystyle/usePlayerMetrics";
-import ArrowForwardRoundedIcon from "@mui/icons-material/ArrowForwardRounded";
-import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
-import HistoryRoundedIcon from "@mui/icons-material/HistoryRounded";
-import ReplayRoundedIcon from "@mui/icons-material/ReplayRounded";
+import {
+    ArrowForwardRounded as ArrowForwardRoundedIcon,
+    ChevronRightRounded as ChevronRightRoundedIcon,
+    HistoryRounded as HistoryRoundedIcon,
+    ReplayRounded as ReplayRoundedIcon,
+} from "../icons";
 import { Box, Button, IconButton, Sheet, Skeleton, Stack, Tooltip, Typography } from "@mui/joy";
 import React from "react";
 import { useNavigate } from "react-router";

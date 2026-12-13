@@ -1,5 +1,6 @@
-import { createSvgIcon } from "@mui/material/utils";
 import React from "react";
+
+import { createIcon } from "../icons";
 
 const iconStroke = {
     fill: "none",
@@ -9,7 +10,7 @@ const iconStroke = {
     strokeWidth: 1.5,
 };
 
-export const RankedNavIcon = createSvgIcon(
+export const RankedNavIcon = createIcon(
     <>
         <path
             d="M7.15 7.3h9.7c2.03 0 3.78 1.45 4.15 3.45l1.02 5.42c.28 1.48-.86 2.83-2.37 2.83-.75 0-1.46-.35-1.91-.95l-1.18-1.57H7.44l-1.18 1.57c-.45.6-1.16.95-1.91.95-1.51 0-2.65-1.35-2.37-2.83L3 10.75A4.22 4.22 0 0 1 7.15 7.3Z"
@@ -27,7 +28,7 @@ export const RankedNavIcon = createSvgIcon(
     "RankedNav",
 );
 
-export const LobbyNavIcon = createSvgIcon(
+export const LobbyNavIcon = createIcon(
     <>
         <path d="M5 20.5V10.25a7 7 0 0 1 14 0V20.5H5Z" fill="currentColor" opacity="0.12" />
         <path d="M5 20.5V10.25a7 7 0 0 1 14 0V20.5M3.5 20.5h17" {...iconStroke} />
@@ -38,7 +39,7 @@ export const LobbyNavIcon = createSvgIcon(
     "LobbyNav",
 );
 
-export const SandboxNavIcon = createSvgIcon(
+export const SandboxNavIcon = createIcon(
     <>
         <path
             d="M4 4h16v16H4V4Zm0 0h4v4H4V4Zm8 0h4v4h-4V4Zm4 4h4v4h-4V8Zm-8 0h4v4H8V8Zm-4 4h4v4H4v-4Zm8 0h4v4h-4v-4Zm4 4h4v4h-4v-4Zm-8 0h4v4H8v-4Z"
@@ -52,7 +53,7 @@ export const SandboxNavIcon = createSvgIcon(
     "SandboxNav",
 );
 
-export const ProfileNavIcon = createSvgIcon(
+export const ProfileNavIcon = createIcon(
     <>
         <path d="M6.2 20.25c.78-3.42 2.75-5.25 5.8-5.25s5.02 1.83 5.8 5.25H6.2Z" fill="currentColor" opacity="0.2" />
         <path
@@ -65,7 +66,7 @@ export const ProfileNavIcon = createSvgIcon(
     "ProfileNav",
 );
 
-export const StatsPanelIcon = createSvgIcon(
+export const StatsPanelIcon = createIcon(
     <>
         <path d="M14.25 4h5.25a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-5.25V4Z" fill="currentColor" opacity="0.2" />
         <path
@@ -77,7 +78,7 @@ export const StatsPanelIcon = createSvgIcon(
     "StatsPanel",
 );
 
-export const RankedSearchIcon = createSvgIcon(
+export const RankedSearchIcon = createIcon(
     <>
         <path
             d="M10.5 2.75 16.5 5v4.15c0 4.15-2.1 7.45-6 9.65-3.9-2.2-6-5.5-6-9.65V5l6-2.25Z"
@@ -96,7 +97,7 @@ export const RankedSearchIcon = createSvgIcon(
     "RankedSearch",
 );
 
-export const PracticeAiIcon = createSvgIcon(
+export const PracticeAiIcon = createIcon(
     <>
         <path d="m7 7 2.3-2 2.7 2 2.7-2L17 7l2 2v8l-2 2H7l-2-2V9l2-2Z" fill="currentColor" opacity="0.18" />
         <path d="m7 7 2.3-2 2.7 2 2.7-2L17 7l2 2v8l-2 2H7l-2-2V9l2-2ZM12 5V2.8" {...iconStroke} />
@@ -108,7 +109,7 @@ export const PracticeAiIcon = createSvgIcon(
     "PracticeAi",
 );
 
-export const LanguageNavIcon = createSvgIcon(
+export const LanguageNavIcon = createIcon(
     <>
         <circle cx="12" cy="12" r="8.5" fill="currentColor" opacity="0.12" />
         <circle cx="12" cy="12" r="8.5" {...iconStroke} />
@@ -120,7 +121,7 @@ export const LanguageNavIcon = createSvgIcon(
     "LanguageNav",
 );
 
-export const RefreshNavIcon = createSvgIcon(
+export const RefreshNavIcon = createIcon(
     <>
         <path
             d="M18.7 8.2A7.6 7.6 0 0 0 5.15 7.05L3.5 9.3M5.3 15.8a7.6 7.6 0 0 0 13.55 1.15l1.65-2.25"
@@ -137,7 +138,7 @@ export const RefreshNavIcon = createSvgIcon(
     "RefreshNav",
 );
 
-export const ExitNavIcon = createSvgIcon(
+export const ExitNavIcon = createIcon(
     <>
         <path d="M5 6a1.5 1.5 0 0 1 1.5-1.5H13v15H6.5A1.5 1.5 0 0 1 5 18V6Z" fill="currentColor" opacity="0.16" />
         <path d="M13 4.5H6.5A1.5 1.5 0 0 0 5 6v12a1.5 1.5 0 0 0 1.5 1.5H13" {...iconStroke} />
@@ -146,7 +147,7 @@ export const ExitNavIcon = createSvgIcon(
     "ExitNav",
 );
 
-export const SettingsNavIcon = createSvgIcon(
+export const SettingsNavIcon = createIcon(
     <>
         <path d="M4 7h6M14 7h6M4 12h10M18 12h2M4 17h3M11 17h9" {...iconStroke} />
         <path

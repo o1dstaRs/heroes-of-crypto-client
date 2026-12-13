@@ -1,4 +1,4 @@
-import VisibilityRoundedIcon from "@mui/icons-material/VisibilityRounded";
+import { VisibilityRounded as VisibilityRoundedIcon } from "../icons";
 import { Box, Button, Input, Sheet, Stack, Typography } from "@mui/joy";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 

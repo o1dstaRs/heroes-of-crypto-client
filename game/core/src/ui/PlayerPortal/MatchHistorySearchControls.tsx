@@ -1,5 +1,4 @@
-import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
-import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
+import { AutoAwesomeRounded as AutoAwesomeRoundedIcon, SearchRounded as SearchRoundedIcon } from "../icons";
 import {
     Autocomplete,
     AutocompleteOption,

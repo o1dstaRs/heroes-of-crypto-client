@@ -1,7 +1,9 @@
 import { TeamVals, type TeamType } from "@heroesofcrypto/common";
-import RefreshRoundedIcon from "@mui/icons-material/RefreshRounded";
-import TimelapseRoundedIcon from "@mui/icons-material/TimelapseRounded";
-import ZoomInMapIcon from "@mui/icons-material/ZoomInMap";
+import {
+    RefreshRounded as RefreshRoundedIcon,
+    TimelapseRounded as TimelapseRoundedIcon,
+    ZoomInMap as ZoomInMapIcon,
+} from "../icons";
 import Button from "@mui/joy/Button";
 import Checkbox from "@mui/joy/Checkbox";
 import Tooltip from "@mui/joy/Tooltip";
