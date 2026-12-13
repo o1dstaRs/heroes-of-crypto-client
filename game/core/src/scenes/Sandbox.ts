@@ -23566,6 +23566,12 @@ export class Sandbox extends PixiScene {
             const frame = unit.prewarmCombatAtlasFrame?.(this.prewarmedAtlasSources);
             if (frame) return frame;
         }
+        // Then the next ring's painting and lava glow, so the collapse swaps textures already on the GPU.
+        for (const texture of this.dungeonVisuals?.upcomingNarrowingTextures() ?? []) {
+            const source = texture.source;
+            if (texture.destroyed || !source || source.destroyed || source.width <= 0) continue;
+            if (!this.prewarmedAtlasSources.has(source)) return texture;
+        }
         return undefined;
     }
     private uploadAtlasFrame(frame: Texture): boolean {

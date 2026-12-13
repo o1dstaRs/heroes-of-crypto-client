@@ -111,3 +111,24 @@ test("a newly discovered atlas leaves the quiet backoff while asynchronous prepa
     expect(f.upload).toHaveBeenCalledTimes(2);
     f.texture.destroy(true);
 });
+
+test("after the creatures' atlases, the next ring's textures are prepared before the collapse", () => {
+    const f = fixture();
+    const painting = new Texture({
+        source: new BufferImageSource({ resource: new Uint8Array(4), width: 1, height: 1 }),
+    });
+    const glow = new Texture({
+        source: new BufferImageSource({ resource: new Uint8Array(4), width: 1, height: 1 }),
+    });
+    Object.assign(f.scene, { dungeonVisuals: { upcomingNarrowingTextures: () => [painting, glow] } });
+    const uploaded: Texture[] = [];
+    f.upload.mockImplementation(((frame: Texture) => {
+        frame.source._gpuData[17] = { destroy: () => undefined } as never;
+        uploaded.push(frame);
+        return true;
+    }) as never);
+    for (let frame = 0; frame < 5; frame++) f.scene.stepAtlasPrewarm();
+    // The acting creature's sheet goes first; the stage textures follow one per quiet frame, then nothing.
+    expect(uploaded).toEqual([f.texture, painting, glow]);
+    for (const texture of [f.texture, painting, glow]) texture.destroy(true);
+});

@@ -280,6 +280,12 @@ void main(void) {
 }
 `;
 
+/** The lava glow atlas is sampled scaled down across the floor: mipmapped, linear. */
+const prepareChasmGlowAtlas = (atlas: Texture): void => {
+    atlas.source.autoGenerateMipmaps = true;
+    atlas.source.scaleMode = "linear";
+};
+
 /** The one and only logical perimeter removed by a narrowing step. */
 export const narrowingRingCells = (
     cellCountX: number,
@@ -1656,6 +1662,29 @@ export class DungeonVisuals {
         this.scatteredMountainMode = scatteredMode ?? mountains.length > 0;
         this.scatteredMountains = mountains.map((m) => ({ ...m }));
         this.rebuildScatteredMountainSprites();
+    }
+    /**
+     * What the next narrowing stage will draw: its background painting and lava glow atlas, requested now so
+     * their downloads start during the lap. The scene uploads them in a quiet frame; left to the collapse, both
+     * decoded and uploaded in the frame it landed (about 45-50 ms). Empty while a test or legacy background is
+     * showing and once the last baked stage is down.
+     */
+    public upcomingNarrowingTextures(): Texture[] {
+        if (this.useTestBackground || this.useLegacyBackground) return [];
+        const next = this.narrowingLayers + 1;
+        if (next > DungeonVisuals.BAKED_NARROWING_LEVELS) return [];
+        const backgroundKey = DungeonVisuals.narrowingBackgroundKey(next);
+        const textures: Texture[] = [];
+        const background = this.context.texAny(backgroundKey);
+        if (background) textures.push(background);
+        const glowKey = lavaChasmGlowAtlasKeyForBackground(backgroundKey);
+        const glow = glowKey ? this.context.texAny(glowKey) : undefined;
+        if (glow) {
+            // Upload with the sampling it is drawn with, or the early upload would lack its mipmaps.
+            prepareChasmGlowAtlas(glow);
+            textures.push(glow);
+        }
+        return textures;
     }
     public setNarrowingLayers(layers: number): void {
         this.narrowingLayers = Math.max(0, layers);
@@ -3271,8 +3300,7 @@ export class DungeonVisuals {
                 if (this.chasmGlowSprite) this.chasmGlowSprite.visible = false;
                 return;
             }
-            atlas.source.autoGenerateMipmaps = true;
-            atlas.source.scaleMode = "linear";
+            prepareChasmGlowAtlas(atlas);
             frames = Array.from(
                 { length: LAVA_CHASM_GLOW_FRAME_COUNT },
                 (_, index) =>
