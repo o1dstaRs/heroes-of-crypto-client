@@ -509,12 +509,15 @@ const UpNextView: React.FC<IUpNextProps> = ({ paintKey }) => {
                                 }}
                             >
                                 <Box
+                                    // Follows every scroll frame: inline styles, not a new emotion class per position.
+                                    style={{
+                                        left: `${queueScroll.progress * (1 - queueScroll.thumbFraction) * 100}%`,
+                                        width: `${queueScroll.thumbFraction * 100}%`,
+                                    }}
                                     sx={{
                                         position: "absolute",
                                         top: 0,
                                         bottom: 0,
-                                        left: `${queueScroll.progress * (1 - queueScroll.thumbFraction) * 100}%`,
-                                        width: `${queueScroll.thumbFraction * 100}%`,
                                         minWidth: "18px",
                                         borderRadius: "inherit",
                                         background: "rgba(202,162,79,0.72)",

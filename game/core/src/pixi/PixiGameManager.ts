@@ -619,6 +619,10 @@ export class PixiGameManager {
     public getApplication(): Application {
         return this._pixiApp.getApplication();
     }
+    /** The clock `SimulationLoop` runs on: the drawn frame's display time, moved in whole simulation steps. */
+    public getFrameClockMs(): number {
+        return this._pixiApp.getFrameClockMs();
+    }
     public getTerrainContainer(): Container {
         return this._pixiApp.getTerrainContainer();
     }
@@ -1411,6 +1415,7 @@ export class PixiGameManager {
     private static readonly SIM_DT = 1 / PixiGameManager.SIM_HZ;
     private static readonly SIM_STEP = 1 / 240;
     private static readonly MAX_SIM_STEPS = 5;
+    private static readonly SIM_DT_TOLERANCE = 1e-6;
     private publishBattleLog(): void {
         const scene = this.m_scene;
         if (scene?.sc_sceneLog.hasBeenUpdated() && scene.canPublishBattleLog()) {
@@ -1440,9 +1445,14 @@ export class PixiGameManager {
         // Fixed-timestep simulation. Advance the sim in constant SIM_DT real-time slices, as many
         // as fit this frame, so game/animation speed is independent of frame rate and hardware.
         // The step cap (plus the dt clamp above) prevents a "spiral of death" on very slow frames.
+        // The frame clock moves in whole steps; the tolerance keeps float rounding from turning one step
+        // into none followed by two.
         this.simAccumulator += dt;
         let simSteps = 0;
-        while (this.simAccumulator >= PixiGameManager.SIM_DT && simSteps < PixiGameManager.MAX_SIM_STEPS) {
+        while (
+            this.simAccumulator >= PixiGameManager.SIM_DT - PixiGameManager.SIM_DT_TOLERANCE &&
+            simSteps < PixiGameManager.MAX_SIM_STEPS
+        ) {
             this.m_scene?.RunStep(PixiGameManager.SIM_STEP);
             this.simAccumulator -= PixiGameManager.SIM_DT;
             simSteps++;

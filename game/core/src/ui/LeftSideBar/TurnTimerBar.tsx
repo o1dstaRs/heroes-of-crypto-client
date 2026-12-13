@@ -148,10 +148,11 @@ export const TurnTimerBar: React.FC<TurnTimerBarProps> = ({
                     }}
                 >
                     <Box
+                        // The width changes on every 500 ms tick: an inline style, not a new emotion class per value.
+                        style={{ width: `${remainingPct}%` }}
                         sx={{
                             position: "relative",
                             height: "100%",
-                            width: `${remainingPct}%`,
                             borderRadius: "7px",
                             transition: TICK_TRANSITION,
                             background: fill,

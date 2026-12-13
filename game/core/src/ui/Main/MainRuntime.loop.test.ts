@@ -21,6 +21,9 @@ describe("battle render loop", () => {
         expect(runtime).toContain("ticker.remove(loop)");
         // A second browser loop beside Pixi's would run the simulation twice per frame.
         expect(runtime).not.toMatch(/requestAnimationFrame\(|setInterval\(/);
-        expect(code("../../pixi/PixiApp.ts")).toContain("this.ticker.maxFPS = MAX_FPS");
+        // Pixi's maxFPS limiter drops refreshes; the frame pacer gates the ticker and supplies the clock.
+        expect(code("../../pixi/PixiApp.ts")).toContain("paceTicker(this.ticker, this.framePacer)");
+        expect(code("../../pixi/PixiApp.ts")).toContain("new FramePacer(MAX_FPS)");
+        expect(runtime).toContain("manager.SimulationLoop(manager.getFrameClockMs())");
     });
 });

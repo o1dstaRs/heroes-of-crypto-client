@@ -7,6 +7,7 @@ import { Application, Container, Ticker } from "pixi.js";
 import { releaseIdlePixiTextures } from "./releaseIdlePixiTextures";
 
 import { boardFitVerticalShift } from "./boardFit";
+import { FramePacer, paceTicker } from "./framePacer";
 import { isBoardMirrored, subscribeBoardMirror } from "./boardMirror";
 import { renderWithFilterRecovery } from "./recoverInterruptedFilters";
 import { renderResolutionForViewport, renderTexturePoolBucket, shouldUseRenderAntialias } from "./renderResolution";
@@ -17,6 +18,7 @@ export class PixiApp {
     private app!: Application;
     private stage!: Container;
     private ticker!: Ticker;
+    private readonly framePacer = new FramePacer(MAX_FPS);
     private camera!: Container;
     private worldRoot!: Container;
     private cursorOverlayRoot!: Container;
@@ -100,7 +102,8 @@ export class PixiApp {
         this.ticker = this.app.ticker;
         // The simulation advances at MAX_FPS too. ProMotion/high-refresh displays otherwise make Pixi
         // draw the same state two or more times and run every filter again for no visible game update.
-        this.ticker.maxFPS = MAX_FPS;
+        // The pacer draws one frame per simulation step; Pixi's own maxFPS limiter drops refreshes.
+        paceTicker(this.ticker, this.framePacer);
         this.installGuardedRender();
 
         // Default camera: center world and fit bounds once caller sets zoom
@@ -118,6 +121,10 @@ export class PixiApp {
     }
     public getStage(): Container {
         return this.stage;
+    }
+    /** The game clock in milliseconds: the drawn frame's display time, moved in whole simulation steps. */
+    public getFrameClockMs(): number {
+        return this.framePacer.clock;
     }
     public getTicker(): Ticker {
         return this.ticker;

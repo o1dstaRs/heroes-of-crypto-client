@@ -150,10 +150,11 @@ export const ImageScrollbar = ({
                 onPointerMove={handleThumbPointerMove}
                 onPointerUp={stopThumbDrag}
                 onPointerCancel={stopThumbDrag}
+                // Follows every scroll frame: an inline style, not a new emotion class per position.
+                style={{ left: `${thumbCenterPercent}%` }}
                 sx={{
                     position: "absolute",
                     top: `${metrics.thumbTop}px`,
-                    left: `${thumbCenterPercent}%`,
                     width: `${thumbWidthPx}px`,
                     height: `${metrics.thumbHeight}px`,
                     transform: "translateX(-50%)",

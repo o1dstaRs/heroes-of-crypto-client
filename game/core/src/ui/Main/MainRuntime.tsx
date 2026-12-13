@@ -78,7 +78,7 @@ const GameScreen: React.FC<SceneComponentProps> = ({ entry: { name, SceneClass }
                     return;
                 }
                 try {
-                    manager.SimulationLoop(performance.now());
+                    manager.SimulationLoop(manager.getFrameClockMs());
                 } catch (e) {
                     // A transient error in one frame must NOT kill the loop — otherwise the game
                     // freezes for good ("no units selected / not playable"). Log and keep going;
