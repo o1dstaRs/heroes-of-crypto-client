@@ -2,7 +2,8 @@ import { describe, expect, mock, test } from "bun:test";
 
 import { PixiGameManager } from "./PixiGameManager";
 import type { PixiScene } from "./PixiScene";
-import type { TouchBoardInput } from "./TouchBoardInput";
+import type { TouchBoardInput, TouchBoardView } from "./TouchBoardInput";
+import { touchViewStageTransform } from "./touchView";
 import { GAME_VIEWPORT_CHANGED, resolveGameViewport } from "../viewport/gameViewport";
 
 describe("touch action confirmations", () => {
@@ -87,12 +88,7 @@ function touchFixture(zoom: number, label: string | null, physical = TABLET) {
         width: viewport.width,
         height: viewport.height,
         style: {},
-        getBoundingClientRect: () => ({
-            left: (physical.width * (1 - zoom)) / 2,
-            top: (physical.height * (1 - zoom)) / 2,
-            width: physical.width * zoom,
-            height: physical.height * zoom,
-        }),
+        getBoundingClientRect: () => bodyRect,
     });
     const wrapper = Object.assign(new EventTarget(), {
         clientWidth: viewport.width,
@@ -113,14 +109,22 @@ function touchFixture(zoom: number, label: string | null, physical = TABLET) {
         deleteObject: mock(() => {}),
         cloneObject: mock((_amount: number) => false),
     };
+    // The renderer carries the touch zoom: the world point under a finger undoes the stage transform.
+    let view: TouchBoardView = { zoom: 1, x: 0, y: 0 };
+    const pixiApp = {
+        setTouchView: (next: TouchBoardView) => {
+            view = next;
+        },
+        screenToWorld: (x: number, y: number) => {
+            const stage = touchViewStageTransform(view, viewport.width, viewport.height);
+            return { x: (x - stage.x) / stage.scale, y: (y - stage.y) / stage.scale };
+        },
+    };
     const manager = new PixiGameManager();
-    Object.assign(manager, {
-        m_scene: scene,
-        screenToWorld: (x: number, y: number) => ({ x, y }),
-        UpdateHoverInfo: () => {},
-    });
-    Reflect.get(manager, "installTouchBoardInput").call(manager, canvas, canvas, wrapper);
+    Object.assign(manager, { m_scene: scene, pixiApp, UpdateHoverInfo: () => {} });
+    Reflect.get(manager, "installTouchBoardInput").call(manager, canvas, wrapper);
     const input = Reflect.get(manager, "touchBoardInput") as TouchBoardInput;
+    if (zoom !== 1) Reflect.get(input, "setView").call(input, { zoom, x: 0, y: 0 });
     const anchor = { x: viewport.width * 0.7, y: viewport.height * 0.4 };
     return {
         manager,
@@ -129,7 +133,7 @@ function touchFixture(zoom: number, label: string | null, physical = TABLET) {
         anchor,
         viewport,
         window,
-        canvas,
+        view: () => view,
         tap: () => {
             input.down(1, anchor, 0);
             input.up(1, 50);
@@ -210,7 +214,7 @@ test("a finger dragging a placed stack carries it to the drop cell without panni
         expect(f.scene.MouseMove.mock.calls.at(-1)![0]).toEqual(end);
         expect(f.scene.MouseDown).not.toHaveBeenCalled();
         expect(f.manager.GetTouchActionPreview()).toBeNull();
-        expect((f.canvas.style as { transform?: string }).transform ?? "").toBe("");
+        expect(f.view()).toEqual({ zoom: 1, x: 0, y: 0 });
     } finally {
         f.restore();
     }

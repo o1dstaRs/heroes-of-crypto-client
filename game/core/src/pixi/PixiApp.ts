@@ -16,6 +16,8 @@ import { renderWithFilterRecovery } from "./recoverInterruptedFilters";
 import { renderResolutionForViewport, renderTexturePoolBucket, shouldUseRenderAntialias } from "./renderResolution";
 import { ensureCanvasContextUsable, recordContextAboutToBeLost } from "./webglContextGuard";
 import { MAX_FPS } from "../statics";
+import type { TouchBoardView } from "./TouchBoardInput";
+import { touchViewStageTransform } from "./touchView";
 
 /** The warm-up waits for the game's own start-up downloads and first draws. */
 const SHADER_WARMUP_DELAY_MS = 1500;
@@ -210,6 +212,8 @@ export class PixiApp {
         const c = this.app.canvas as HTMLCanvasElement;
         c.style.width = `${width}px`;
         c.style.height = `${height}px`;
+        // A touch zoom is centred on the canvas, whose centre just moved.
+        this.applyTouchView();
         // A mirrored board turns about the centre of the screen, which just moved.
         this.applyBoardMirror();
     }
@@ -304,7 +308,24 @@ export class PixiApp {
         // listener firing across an HMR reload); the sibling camera methods guard the same way.
         return this.camera?.scale.x || 1;
     }
-    public screenToWorld(sx: number, sy: number) {
+    /** The touch pinch/pan, drawn by the renderer so a zoomed board stays sharp (pixi/touchView.ts). */
+    public setTouchView(view: TouchBoardView): void {
+        this.touchView = { zoom: view.zoom, x: view.x, y: view.y };
+        this.applyTouchView();
+    }
+    private touchView: TouchBoardView = { zoom: 1, x: 0, y: 0 };
+    private applyTouchView(): void {
+        if (!this.app?.renderer || !this.stage) return;
+        const { width, height } = this.app.renderer.screen;
+        const { scale, x, y } = touchViewStageTransform(this.touchView, width, height);
+        this.stage.scale.set(scale);
+        this.stage.position.set(x, y);
+    }
+    public screenToWorld(screenX: number, screenY: number) {
+        // Undo the touch zoom first: the stage carries it, and every layer below sees stage coordinates.
+        const stageScale = this.stage?.scale.x || 1;
+        const sx = this.stage ? (screenX - this.stage.x) / stageScale : screenX;
+        const sy = this.stage ? (screenY - this.stage.y) / stageScale : screenY;
         if (!this.camera) {
             return { x: sx, y: sy };
         }
@@ -325,9 +346,12 @@ export class PixiApp {
         const zoomX = this.camera.scale.x || 1;
         const zoomY = this.camera.scale.y || 1;
         const boardX = this.camera.position.x + wx * zoomX;
+        const stageX = this.boardRoot ? this.boardRoot.x + this.boardRoot.scale.x * boardX : boardX;
+        const stageY = this.camera.position.y - wy * zoomY; // note the minus
+        const stageScale = this.stage?.scale.x || 1;
         return {
-            x: this.boardRoot ? this.boardRoot.x + this.boardRoot.scale.x * boardX : boardX,
-            y: this.camera.position.y - wy * zoomY, // note the minus
+            x: (this.stage?.x ?? 0) + stageScale * stageX,
+            y: (this.stage?.y ?? 0) + stageScale * stageY,
         };
     }
     public render(): void {

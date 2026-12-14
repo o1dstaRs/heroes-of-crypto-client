@@ -603,7 +603,7 @@ export class PixiGameManager {
         this.isInitialized = true;
         // Keep the handler ready for a later coarse-pointer layout without recreating the live Pixi
         // renderer. Each contact below still checks the current layout before owning a touch event.
-        this.installTouchBoardInput(glCanvas, debugCanvas, wrapper);
+        this.installTouchBoardInput(debugCanvas, wrapper);
         // Signal readiness only after LoadGame() has created m_scene. Ranked routes apply the
         // authoritative snapshot as soon as this flips; emitting earlier can drop the first PLAY
         // snapshot and leave a direct fight link with an empty board until another SSE event arrives.
@@ -787,11 +787,7 @@ export class PixiGameManager {
         this.RequestTouchConfirmation(label, run);
         return true;
     }
-    private installTouchBoardInput(
-        glCanvas: HTMLCanvasElement,
-        canvas: HTMLCanvasElement,
-        wrapper: HTMLDivElement,
-    ): void {
+    private installTouchBoardInput(canvas: HTMLCanvasElement, wrapper: HTMLDivElement): void {
         const canvasPoint = (clientX: number, clientY: number) =>
             pointInGameElement(clientX, clientY, canvas.getBoundingClientRect(), canvas.width, canvas.height);
         const input = new TouchBoardInput({
@@ -810,12 +806,8 @@ export class PixiGameManager {
                 this.updateBattlefieldPointer();
                 this.m_scene?.clearLocalAimTarget();
             },
-            onView: ({ zoom, x, y }) => {
-                for (const surface of [glCanvas, canvas]) {
-                    surface.style.transformOrigin = "center";
-                    surface.style.transform = zoom === 1 ? "" : `translate(${x}px, ${y}px) scale(${zoom})`;
-                }
-            },
+            // The renderer draws the zoom (sharp at any scale); the canvases stay where they are.
+            onView: (view) => this.pixiApp?.setTouchView(view),
             onScroll: (client, delta) => {
                 const point = canvasPoint(client.x, client.y);
                 const overlay = !this.started ? getUnitsOverlayFromScene(this.m_scene) : undefined;
