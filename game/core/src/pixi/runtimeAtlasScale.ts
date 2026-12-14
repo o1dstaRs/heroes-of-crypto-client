@@ -1,6 +1,8 @@
 import { animationAtlases } from "../generated/animation_atlases";
 import { images } from "../imageAssets";
+import { isTouchGameActive, readGameViewport } from "../viewport/gameViewport";
 import halfBodyAtlases from "./halfBodyAtlases.json";
+import { renderResolutionForViewport } from "./renderResolution";
 
 /**
  * Creature animation atlases authored with large frames are decoded at half size before GPU upload.
@@ -81,6 +83,64 @@ for (const [unit, states] of Object.entries(animationAtlases as Record<string, R
     }
 }
 
+/**
+ * Motion clips a phone decodes at a further half. Idle stays at the shipped resolution: it is the pose a player studies,
+ * pinch-zoomed up to 3.5x, where half the texels show as a softer face. A walk, attack, hit, death or cast plays for
+ * well under a second, and these clips held 502 MB of a measured 603 MB of creature textures.
+ */
+const COMPACT_STATES = /^(walk|flight_walk|hit|death|cast|(melee_)?attack(_up|_down)?)$/;
+
+/**
+ * Board motion atlases (`<unit>_<state>_atlas` and its `_half` tier, every frame size) by served path: the files a
+ * phone decodes at a further half. Idle, quarter tiers (also the roster chips' art), paged sheets, effect sheets and
+ * the fixed-pixel creatures are left out.
+ */
+const compactPaths = new Set<string>();
+for (const [unit, states] of Object.entries(animationAtlases as Record<string, Record<string, unknown>>)) {
+    for (const state of Object.keys(states)) {
+        if (!COMPACT_STATES.test(state)) continue;
+        const key = `${unit.toLowerCase().replace(/ /g, "_")}_${state}_atlas`;
+        if (!isAnyBodyAtlasKey(key) || isFixedPixelAtlasKey(key)) continue;
+        for (const variant of [key, `${key}_half`]) {
+            const url = (images as Record<string, unknown>)[variant];
+            if (typeof url === "string") compactPaths.add(assetPath(url));
+        }
+    }
+}
+
+/**
+ * Render height (device pixels) at or below which motion atlases decode at a further half: phones.
+ *
+ * Measured 2026-12-14 on an 844x390 phone (3x screen, render capped at 2x): a fight with 9 creatures held about 1 GB
+ * of WebGL textures. A creature there is drawn about 100-250 render px tall from 384-768 px frames, so a halved frame
+ * still has about two texels per pixel at board scale. A tablet or desktop board renders 1,400+ px tall and keeps the
+ * shipped resolution.
+ */
+export const COMPACT_ATLAS_MAX_RENDER_HEIGHT_PX = 1000;
+
+/** A touch game whose board renders at most COMPACT_ATLAS_MAX_RENDER_HEIGHT_PX tall (game size in CSS px). */
+export const compactAtlasViewport = (
+    touch: boolean,
+    width: number,
+    height: number,
+    devicePixelRatio: number,
+): boolean =>
+    touch &&
+    Math.min(width, height) * renderResolutionForViewport(width, height, devicePixelRatio) <=
+        COMPACT_ATLAS_MAX_RENDER_HEIGHT_PX;
+
+const isCompactAtlasViewport = (): boolean => {
+    if (typeof window === "undefined") return false;
+    const { width, height } = readGameViewport();
+    return compactAtlasViewport(isTouchGameActive(), width, height, window.devicePixelRatio || 1);
+};
+
+/** Decode this motion atlas at a further half (a phone's board, see COMPACT_ATLAS_MAX_RENDER_HEIGHT_PX)? */
+export const isCompactAtlasUrl = (url: string): boolean => isCompactAtlasPath(url) && isCompactAtlasViewport();
+
+/** A motion atlas a phone's board would decode at a further half, whatever the current viewport. */
+export const isCompactAtlasPath = (url: string): boolean => compactPaths.has(assetPath(url));
+
 /** Halved in the browser after download: the release still ships this atlas at full size. */
 export const isRuntimeHalvedAtlasKey = (key: string): boolean => halvedKeys.has(key);
 export const isRuntimeHalvedAtlasUrl = (url: string): boolean => halvedPaths.has(assetPath(url));
@@ -114,6 +174,7 @@ export const isHalfSizeAtlasKey = (key: string): boolean => candidateKeys.has(ke
 export const runtimeAtlasDivider = (
     imageKey: string,
     meta: { atlasWidth?: number },
+    /** The source's layout width (`source.width`): a phone's further half (resolution 0.5) does not change it. */
     decodedWidth: number | undefined,
 ): number => {
     const suffixDivider = imageKey.endsWith("_half") ? 2 : imageKey.endsWith("_quarter") ? 4 : 1;

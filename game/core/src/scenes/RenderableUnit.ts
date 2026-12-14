@@ -2686,7 +2686,9 @@ function buildAtlasFrames(meta: AtlasMeta, imageSrc: string, imageKey: string, r
     // Detect the actually loaded atlas variant. Dedicated static battlefield sprites are one complete
     // frame and carry neither suffix, so only explicit quarter/half atlas keys may be divided. Large-frame
     // atlases decoded at half size are measured instead (runtimeAtlasScale.ts).
-    const divider = runtimeAtlasDivider(imageKey, meta, source.pixelWidth);
+    // Layout width: a phone's compact decode (resolution 0.5) keeps the frame rectangles and every authored-pixel
+    // offset of the uncompacted sheet.
+    const divider = runtimeAtlasDivider(imageKey, meta, source.width);
     const frameWidth = meta.frameWidth / divider;
     const frameHeight = meta.frameHeight / divider;
     const cols = meta.layout?.cols ?? 1;

@@ -275,3 +275,41 @@ test("a restore that cannot resample at all goes to the last-resort loader inste
     expect(platform.fallback).toHaveBeenCalledTimes(1);
     expect(texture).toBe(Texture.WHITE);
 });
+
+test("a phone decodes a board atlas at half the pixels with the uncompacted layout, unless the resample fails", async () => {
+    const make = (resize: (bitmap: ImageBitmap, width: number, height: number) => Promise<ImageBitmap>) => {
+        const platform = {
+            fetchBlob: mock(async () => new Blob(["atlas"])),
+            decode: mock(async () => pixels() as unknown as ImageBitmap),
+            resize: mock(resize),
+            supported: () => true,
+            fallback: mock(async () => Texture.WHITE),
+        };
+        const parser = createDecodedSceneTextureParser(
+            ["/assets/body.webp", "/assets/halved.webp", "/assets/effect.webp"],
+            platform,
+            (url) => url.includes("halved"),
+            undefined,
+            (url) => !url.includes("effect"),
+        );
+        const loader = new Loader();
+        const load = (url: string) => parser.load!(url, { src: url }, loader) as Promise<Texture>;
+        return { platform, load };
+    };
+    const reduced = (_bitmap: ImageBitmap, width: number, height: number) =>
+        Promise.resolve({ width, height, close: mock(() => undefined) } as unknown as ImageBitmap);
+    const sizes = (texture: Texture) => ({
+        layout: [texture.width, texture.height],
+        pixels: [texture.source.pixelWidth, texture.source.pixelHeight],
+    });
+    const { platform, load } = make(reduced);
+    // Frame rectangles and authored-pixel offsets see the shipped sheet; the GPU holds a quarter of the pixels.
+    expect(sizes(await load("/assets/body.webp"))).toEqual({ layout: [3072, 1536], pixels: [1536, 768] });
+    // Halved by the desktop rule and again for the phone in one resample: the desktop's layout, a quarter's pixels.
+    expect(sizes(await load("/assets/halved.webp"))).toEqual({ layout: [1536, 768], pixels: [768, 384] });
+    expect(platform.resize).toHaveBeenCalledTimes(2);
+    expect(sizes(await load("/assets/effect.webp"))).toEqual({ layout: [3072, 1536], pixels: [3072, 1536] });
+    // A resample that fails keeps the shipped pixels at their own resolution.
+    const failing = make(() => Promise.reject(new Error("no resize")));
+    expect(sizes(await failing.load("/assets/body.webp"))).toEqual({ layout: [3072, 1536], pixels: [3072, 1536] });
+});

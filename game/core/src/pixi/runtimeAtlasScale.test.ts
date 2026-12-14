@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test";
 
-import { halvedAtlasCandidateKeys, isHalfSizeAtlasKey, runtimeAtlasDivider } from "./runtimeAtlasScale";
+import {
+    compactAtlasViewport,
+    halvedAtlasCandidateKeys,
+    isHalfSizeAtlasKey,
+    runtimeAtlasDivider,
+} from "./runtimeAtlasScale";
 
 test("large-frame creature body clips are halved; effect, portrait and fixed-pixel sheets are not", () => {
     // Halved by the release (halfBodyAtlases.json) or, below its quality floor, by the browser.
@@ -29,6 +34,18 @@ test("the divider measures halved atlases and keeps suffix variants and fallback
     expect(runtimeAtlasDivider("static_battlefield_sprite", { atlasWidth: 768 }, 512)).toBe(1);
     // Only an exact half counts; a sheet of any other size keeps the authored frame rectangles.
     expect(runtimeAtlasDivider("griffin_lab_idle_atlas", meta, 4096)).toBe(1);
+});
+
+test("only a touch board that renders at most 1,000 px tall decodes motion atlases at a further half", () => {
+    // iPhone 844x390 and 932x430, and an upright page turned to the same game size, at 3x (rendered at 2x).
+    expect(compactAtlasViewport(true, 844, 390, 3)).toBe(true);
+    expect(compactAtlasViewport(true, 932, 430, 3)).toBe(true);
+    // A small Android phone at 2.6x.
+    expect(compactAtlasViewport(true, 800, 360, 2.625)).toBe(true);
+    // iPad landscape and desktop boards keep the shipped atlases.
+    expect(compactAtlasViewport(true, 1024, 768, 2)).toBe(false);
+    expect(compactAtlasViewport(true, 1366, 1024, 2)).toBe(false);
+    expect(compactAtlasViewport(false, 844, 390, 3)).toBe(false);
 });
 
 test("an atlas the release ships at half size is sliced at half and never halved again", async () => {
@@ -90,4 +107,17 @@ test("only the release's halved file is restored; an authored master under the s
         checked++;
     }
     expect(checked).toBe([...scale.halfTransportCandidateKeys()].filter((key) => scale.isHalfSizeAtlasKey(key)).length);
+});
+
+test("a phone halves motion clips only: idle, quarter, effect and fixed-pixel sheets keep the shipped pixels", async () => {
+    const { images } = await import("../imageAssets");
+    const scale = await import("./runtimeAtlasScale");
+    const url = (key: string) => (images as Record<string, string>)[key];
+    const compact = (key: string) => scale.isCompactAtlasPath(url(key));
+    expect(compact("angel_lab_walk_atlas")).toBe(true);
+    expect(compact("wolf_attack_atlas_half")).toBe(true);
+    expect(compact("griffin_lab_idle_atlas")).toBe(false);
+    expect(compact("wolf_idle_atlas_half")).toBe(false);
+    expect(compact("griffin_walk_atlas_quarter")).toBe(false);
+    expect(compact("troll_attack_atlas")).toBe(false);
 });

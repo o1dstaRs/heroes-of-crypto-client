@@ -162,6 +162,11 @@ export function createDecodedSceneTextureParser(
      * (from its WebP header, when readable) so an authored full-size file is never doubled.
      */
     restoreFullSize: (url: string, shippedWidth?: number) => boolean = () => false,
+    /**
+     * Atlases a phone decodes at a further half. The source then has resolution 0.5: its layout size, frame
+     * rectangles and texture sizes stay those of the uncompacted sheet, and only the GPU holds fewer pixels.
+     */
+    compact: (url: string) => boolean = () => false,
 ): LoaderParser<Texture> {
     const paths = new Set(urls.map(assetPath));
     let decodeTail = Promise.resolve();
@@ -183,9 +188,12 @@ export function createDecodedSceneTextureParser(
                     premultiplyAlpha: asset.data?.alphaMode === "premultiplied-alpha" ? "none" : "premultiply",
                 };
                 const restore = !halve(url) && restoreFullSize(url) && restoreFullSize(url, await webpWidth(blob));
+                const compactScale = !restore && compact(url) ? 0.5 : 1;
+                // Whether the requested factor was applied; a failed reduction keeps the shipped pixels.
+                let scaledAsRequested = true;
                 bitmap = await previous
                     .then(async () => {
-                        const factor = halve(url) ? 0.5 : restore ? 2 : 1;
+                        const factor = (halve(url) ? 0.5 : restore ? 2 : 1) * compactScale;
                         if (factor !== 1 && platform.decodeScaled) {
                             try {
                                 return await platform.decodeScaled(blob, decodeOptions, factor);
@@ -194,7 +202,11 @@ export function createDecodedSceneTextureParser(
                             }
                         }
                         const decoded = await platform.decode(blob, decodeOptions);
-                        if (factor === 1 || !platform.resize || decoded.width < 2 || decoded.height < 2) return decoded;
+                        if (factor === 1) return decoded;
+                        if (!platform.resize || decoded.width < 2 || decoded.height < 2) {
+                            scaledAsRequested = false;
+                            return decoded;
+                        }
                         // Resize inside the serial decode slot so only one large copy is ever alive. A failed
                         // halving keeps the full-size pixels, which slicing measures; a failed restore keeps
                         // the half-size pixels, which only a size-measuring slicer could use, so fall back.
@@ -210,6 +222,7 @@ export function createDecodedSceneTextureParser(
                                 decoded.close();
                                 throw error;
                             }
+                            scaledAsRequested = false;
                             return decoded;
                         }
                         decoded.close();
@@ -220,6 +233,10 @@ export function createDecodedSceneTextureParser(
                     resource: bitmap,
                     alphaMode: "premultiply-alpha-on-upload",
                     ...asset.data,
+                    // A failed reduction keeps the shipped pixels at their own resolution.
+                    ...(compactScale !== 1 && scaledAsRequested
+                        ? { resolution: (asset.data?.resolution ?? 1) * compactScale }
+                        : {}),
                 });
                 const pixels = bitmap;
                 source.once("destroy", () => pixels.close());
