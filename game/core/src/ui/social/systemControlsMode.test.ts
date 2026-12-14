@@ -2,6 +2,8 @@ import { describe, expect, it } from "bun:test";
 
 import { GAME_SYSTEM_CONTROL_SIZE_PX, GAME_SYSTEM_CONTROLS_STACK_GAP_PX } from "../GameSystemControls";
 import {
+    isHoverPointer,
+    isKeyboardFocus,
     shouldShowSystemMenuLabel,
     SYSTEM_DOCK_ARTWORK_BACKGROUND_SIZE,
     SYSTEM_DOCK_BUTTON_SIZE_PX,
@@ -19,6 +21,20 @@ describe("system controls label visibility", () => {
     it("keeps child-button hints available while the fan is open", () => {
         expect(shouldShowSystemMenuLabel(true, "Friends")).toBe(true);
         expect(shouldShowSystemMenuLabel(true, undefined)).toBe(false);
+    });
+});
+
+describe("system controls on touch", () => {
+    it("opens on hover and shows hints only for a mouse", () => {
+        expect(isHoverPointer("mouse")).toBe(true);
+        // A tap that reveals a hint is taken by iPhone Safari as a hover, and the tap's click never arrives.
+        expect(isHoverPointer("touch")).toBe(false);
+        expect(isHoverPointer("pen")).toBe(false);
+    });
+
+    it("treats a focus that is not from the keyboard as no reason to open", () => {
+        expect(isKeyboardFocus(null)).toBe(false);
+        expect(isKeyboardFocus({} as EventTarget)).toBe(false);
     });
 });
 

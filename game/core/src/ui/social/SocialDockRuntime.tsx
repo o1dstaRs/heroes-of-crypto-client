@@ -54,6 +54,8 @@ import { useSmoothedDockImages } from "./useSmoothedDockImages";
 import {
     getBattleSystemControlsActive,
     getBattleSystemControlsServerSnapshot,
+    isHoverPointer,
+    isKeyboardFocus,
     shouldShowSystemMenuLabel,
     subscribeBattleSystemControls,
     SYSTEM_DOCK_ARTWORK_BACKGROUND_SIZE,
@@ -1318,6 +1320,30 @@ export const SocialDock: React.FC = () => {
 
     useEffect(() => cancelSystemMenuClose, [cancelSystemMenuClose]);
 
+    const closeSystemMenu = useCallback(() => {
+        cancelSystemMenuClose();
+        setSystemMenuOpen(false);
+        setSystemMenuLabel(null);
+    }, [cancelSystemMenuClose]);
+
+    const showSystemMenuLabel = useCallback((text: string, element: Element) => {
+        const bounds = element.getBoundingClientRect();
+        setSystemMenuLabel({ text, top: bounds.top + bounds.height / 2, left: bounds.left - 6 });
+    }, []);
+
+    // With no hover to end it, a fan opened by a tap closes on a tap anywhere else.
+    useEffect(() => {
+        if (!systemMenuOpen) return undefined;
+        const onPointerDown = (event: PointerEvent): void => {
+            if (isHoverPointer(event.pointerType)) return;
+            const target = event.target instanceof Element ? event.target : null;
+            if (target?.closest('[data-battle-system-dock="menu"]')) return;
+            closeSystemMenu();
+        };
+        document.addEventListener("pointerdown", onPointerDown, true);
+        return () => document.removeEventListener("pointerdown", onPointerDown, true);
+    }, [systemMenuOpen, closeSystemMenu]);
+
     const inGame = location.pathname.startsWith("/game/");
 
     /** Keep music beside the three social controls both while floating and in the fight sidebar. */
@@ -1632,10 +1658,18 @@ export const SocialDock: React.FC = () => {
             <Box
                 data-social-dock-button="true"
                 data-battle-system-dock="menu"
-                onMouseEnter={showSystemMenu}
-                onMouseLeave={scheduleSystemMenuClose}
-                onFocus={showSystemMenu}
-                onBlur={scheduleSystemMenuClose}
+                onPointerEnter={(event) => {
+                    if (isHoverPointer(event.pointerType)) showSystemMenu();
+                }}
+                onPointerLeave={(event) => {
+                    if (isHoverPointer(event.pointerType)) scheduleSystemMenuClose();
+                }}
+                onFocus={(event) => {
+                    if (isKeyboardFocus(event.target)) showSystemMenu();
+                }}
+                onBlur={(event) => {
+                    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) scheduleSystemMenuClose();
+                }}
                 sx={{
                     // Anchored to the viewport as one more corner control: the same square as sound and
                     // fullscreen, sitting on the fullscreen button's own line one gap to its left. The fan
@@ -1674,21 +1708,11 @@ export const SocialDock: React.FC = () => {
                     <Box
                         key={item.key}
                         onPointerEnter={(event) => {
-                            const bounds = event.currentTarget.getBoundingClientRect();
-                            setSystemMenuLabel({
-                                text: item.label,
-                                top: bounds.top + bounds.height / 2,
-                                left: bounds.left - 6,
-                            });
+                            if (isHoverPointer(event.pointerType)) showSystemMenuLabel(item.label, event.currentTarget);
                         }}
                         onPointerLeave={() => setSystemMenuLabel(null)}
                         onFocus={(event) => {
-                            const bounds = event.currentTarget.getBoundingClientRect();
-                            setSystemMenuLabel({
-                                text: item.label,
-                                top: bounds.top + bounds.height / 2,
-                                left: bounds.left - 6,
-                            });
+                            if (isKeyboardFocus(event.target)) showSystemMenuLabel(item.label, event.currentTarget);
                         }}
                         onBlur={() => setSystemMenuLabel(null)}
                         sx={{
@@ -1772,21 +1796,12 @@ export const SocialDock: React.FC = () => {
 
                 <Box
                     onPointerEnter={(event) => {
-                        const bounds = event.currentTarget.getBoundingClientRect();
-                        setSystemMenuLabel({
-                            text: "System controls",
-                            top: bounds.top + bounds.height / 2,
-                            left: bounds.left - 6,
-                        });
+                        if (isHoverPointer(event.pointerType))
+                            showSystemMenuLabel("System controls", event.currentTarget);
                     }}
                     onPointerLeave={() => setSystemMenuLabel(null)}
                     onFocus={(event) => {
-                        const bounds = event.currentTarget.getBoundingClientRect();
-                        setSystemMenuLabel({
-                            text: "System controls",
-                            top: bounds.top + bounds.height / 2,
-                            left: bounds.left - 6,
-                        });
+                        if (isKeyboardFocus(event.target)) showSystemMenuLabel("System controls", event.currentTarget);
                     }}
                     onBlur={() => setSystemMenuLabel(null)}
                     sx={{

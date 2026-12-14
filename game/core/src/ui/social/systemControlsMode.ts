@@ -74,6 +74,22 @@ export const subscribeBattleSystemControls = (listener: Listener): (() => void) 
     return () => listeners.delete(listener);
 };
 
+/**
+ * Hovering opens the fan and shows its hints only for a mouse. iPhone Safari takes a tap that reveals new content as
+ * a hover and never delivers that tap's click, so on a phone a hint shown on touch swallowed every fan button, and
+ * a fan opened on the tap's emulated mouseenter was closed again by its click elsewhere.
+ */
+export const isHoverPointer = (pointerType: string): boolean => pointerType === "mouse";
+
+/** Focus opens the fan and shows a hint only when it came from the keyboard: a tap on Android focuses its button. */
+export const isKeyboardFocus = (target: EventTarget | null): boolean => {
+    try {
+        return typeof Element !== "undefined" && target instanceof Element && target.matches(":focus-visible");
+    } catch {
+        return false;
+    }
+};
+
 /** The master hint must disappear as soon as its fan opens, while child-button hints remain visible. */
 export const shouldShowSystemMenuLabel = (menuOpen: boolean, label: string | undefined): boolean =>
     !!label && (!menuOpen || label !== "System controls");
