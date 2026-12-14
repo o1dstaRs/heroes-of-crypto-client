@@ -64,9 +64,11 @@ describe("touch action confirmations", () => {
     });
 });
 
-function touchFixture(rotated: boolean, zoom: number, label: string | null) {
+const TABLET = { width: 1180, height: 820 };
+const PHONE = { width: 844, height: 390 };
+
+function touchFixture(zoom: number, label: string | null, physical = TABLET) {
     const prior = ["window", "document"].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
-    const physical = rotated ? { width: 390, height: 844 } : { width: 1180, height: 820 };
     const viewport = resolveGameViewport(physical.width, physical.height, true, true);
     const bodyRect = { left: 0, top: 0, ...physical };
     const window = Object.assign(new EventTarget(), {
@@ -115,7 +117,6 @@ function touchFixture(rotated: boolean, zoom: number, label: string | null) {
     Reflect.get(manager, "installTouchBoardInput").call(manager, canvas, canvas, wrapper);
     const input = Reflect.get(manager, "touchBoardInput") as TouchBoardInput;
     const anchor = { x: viewport.width * 0.7, y: viewport.height * 0.4 };
-    const client = rotated ? { x: physical.width - anchor.y, y: anchor.x } : anchor;
     return {
         manager,
         scene,
@@ -124,7 +125,7 @@ function touchFixture(rotated: boolean, zoom: number, label: string | null) {
         viewport,
         window,
         tap: () => {
-            input.down(1, client, 0);
+            input.down(1, anchor, 0);
             input.up(1, 50);
         },
         restore: () => {
@@ -137,7 +138,7 @@ function touchFixture(rotated: boolean, zoom: number, label: string | null) {
 }
 
 test("a touch placement tap executes immediately once without creating a confirmation", () => {
-    const f = touchFixture(false, 1, null);
+    const f = touchFixture(1, null);
     try {
         f.tap();
         expect(f.scene.MouseDown).toHaveBeenCalledTimes(1);
@@ -148,30 +149,30 @@ test("a touch placement tap executes immediately once without creating a confirm
     }
 });
 
-test.each([false, true])(
-    "zoomed combat anchors to the page while executing the exact canvas target (rotated: %s)",
-    (rotated) => {
-        const f = touchFixture(rotated, 2, "Confirm action");
-        try {
-            f.tap();
-            expect(f.scene.MouseDown).not.toHaveBeenCalled();
-            expect(f.manager.GetTouchActionPreview()!.anchor!.x).toBeCloseTo(f.anchor.x);
-            expect(f.manager.GetTouchActionPreview()!.anchor!.y).toBeCloseTo(f.anchor.y);
-            f.manager.ConfirmTouchAction();
-            const point = f.scene.MouseDown.mock.calls[0][0] as { x: number; y: number };
-            expect(point.x).toBeCloseTo(f.viewport.width / 2 + (f.anchor.x - f.viewport.width / 2) / 2);
-            expect(point.y).toBeCloseTo(f.viewport.height / 2 + (f.anchor.y - f.viewport.height / 2) / 2);
-            expect(f.scene.MouseDown).toHaveBeenCalledTimes(1);
-        } finally {
-            f.restore();
-        }
-    },
-);
+test.each([
+    ["tablet", TABLET],
+    ["phone", PHONE],
+])("zoomed combat anchors to the page while executing the exact canvas target (%s)", (_device, physical) => {
+    const f = touchFixture(2, "Confirm action", physical);
+    try {
+        f.tap();
+        expect(f.scene.MouseDown).not.toHaveBeenCalled();
+        expect(f.manager.GetTouchActionPreview()!.anchor!.x).toBeCloseTo(f.anchor.x);
+        expect(f.manager.GetTouchActionPreview()!.anchor!.y).toBeCloseTo(f.anchor.y);
+        f.manager.ConfirmTouchAction();
+        const point = f.scene.MouseDown.mock.calls[0][0] as { x: number; y: number };
+        expect(point.x).toBeCloseTo(f.viewport.width / 2 + (f.anchor.x - f.viewport.width / 2) / 2);
+        expect(point.y).toBeCloseTo(f.viewport.height / 2 + (f.anchor.y - f.viewport.height / 2) / 2);
+        expect(f.scene.MouseDown).toHaveBeenCalledTimes(1);
+    } finally {
+        f.restore();
+    }
+});
 
 test.each(["zoom", "resize", "orientation"])(
     "%s discards a board preview instead of confirming an obsolete location",
     (change) => {
-        const f = touchFixture(false, 1, "Cast spell");
+        const f = touchFixture(1, "Cast spell");
         try {
             f.tap();
             if (change === "zoom") f.input.zoomBy(2);

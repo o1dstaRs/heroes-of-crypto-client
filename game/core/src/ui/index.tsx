@@ -426,7 +426,10 @@ const Heroes: React.FC<{ windowSize: IWindowSize; gameActionTransport?: SceneGam
                             rankedFooter={
                                 // Setup only; combat has its own Premium chat and suggested-moves controls.
                                 !replayPlaybackActive && !started ? (
-                                    <div style={{ display: "grid", gap: 6, width: "100%", justifyItems: "center" }}>
+                                    <div
+                                        className="hoc-sandbox-footer-badges"
+                                        style={{ display: "grid", gap: 6, width: "100%", justifyItems: "center" }}
+                                    >
                                         <PlayRankedBadge />
                                         {canInviteFriend && <InviteFriendBadge />}
                                     </div>

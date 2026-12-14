@@ -536,7 +536,6 @@ export class PixiGameManager {
                     canvas.getBoundingClientRect(),
                     canvas.width,
                     canvas.height,
-                    readGameViewport().rotated,
                 );
                 const gx = point.x;
                 const gy = point.y;
@@ -564,7 +563,6 @@ export class PixiGameManager {
                     debugCanvas.getBoundingClientRect(),
                     debugCanvas.width,
                     debugCanvas.height,
-                    readGameViewport().rotated,
                 );
             };
             this.addInitEventListener(
@@ -795,14 +793,7 @@ export class PixiGameManager {
         wrapper: HTMLDivElement,
     ): void {
         const canvasPoint = (clientX: number, clientY: number) =>
-            pointInGameElement(
-                clientX,
-                clientY,
-                canvas.getBoundingClientRect(),
-                canvas.width,
-                canvas.height,
-                readGameViewport().rotated,
-            );
+            pointInGameElement(clientX, clientY, canvas.getBoundingClientRect(), canvas.width, canvas.height);
         const input = new TouchBoardInput({
             size: () => ({ width: wrapper.clientWidth, height: wrapper.clientHeight }),
             zoomAnchor: () => {
@@ -812,14 +803,7 @@ export class PixiGameManager {
                 return { x: width / 2, y: height - boardBottomInset() - boardFitHeight(width, height) / 2 };
             },
             toPoint: ({ x, y }) =>
-                pointInGameElement(
-                    x,
-                    y,
-                    wrapper.getBoundingClientRect(),
-                    wrapper.clientWidth,
-                    wrapper.clientHeight,
-                    readGameViewport().rotated,
-                ),
+                pointInGameElement(x, y, wrapper.getBoundingClientRect(), wrapper.clientWidth, wrapper.clientHeight),
             onGesture: () => {
                 this.CancelTouchAction();
                 this.m_hoveringCanvas = false;
@@ -876,7 +860,6 @@ export class PixiGameManager {
                         document.body.getBoundingClientRect(),
                         viewport.width,
                         viewport.height,
-                        viewport.rotated,
                     );
                     this.RequestTouchConfirmation(label, run, anchor);
                 } else run();

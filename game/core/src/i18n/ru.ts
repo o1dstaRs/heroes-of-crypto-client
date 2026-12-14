@@ -21,6 +21,13 @@ export const RU_TRANSLATIONS: Record<string, string> = {
     "Zoom in": "Увеличить",
     "Fit battlefield": "Всё поле",
     Fit: "Поле",
+    "Turn your device sideways": "Поверните устройство горизонтально",
+    "The battlefield is played in landscape.": "Поле боя открывается только в альбомной ориентации.",
+    "Play in landscape": "Играть горизонтально",
+    "Screen not turning? Open Control Centre and switch off Portrait Orientation Lock.":
+        "Экран не поворачивается? Откройте Пункт управления и выключите блокировку книжной ориентации.",
+    "Screen not turning? Switch on Auto-rotate in your quick settings.":
+        "Экран не поворачивается? Включите автоповорот в быстрых настройках.",
     "Confirm battle action": "Подтверждение действия",
     "Turn actions": "Действия хода",
     "End turn": "Конец хода",

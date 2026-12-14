@@ -118,16 +118,6 @@ body[data-hoc-touch-game="true"] {
         }
     }
 
-    &[data-hoc-game-rotated="true"] {
-        --hoc-safe-top: env(safe-area-inset-right, 0px);
-        --hoc-safe-right: env(safe-area-inset-bottom, 0px);
-        --hoc-safe-bottom: env(safe-area-inset-left, 0px);
-        --hoc-safe-left: env(safe-area-inset-top, 0px);
-
-        transform: translateX(var(--hoc-physical-width)) rotate(90deg);
-        transform-origin: top left;
-    }
-
     .MuiModal-root {
         width: var(--hoc-game-width);
         height: var(--hoc-game-height);
@@ -332,7 +322,10 @@ body[data-hoc-touch-game="true"] {
         display: flex;
         flex: 1 1 auto;
         flex-direction: column;
+        justify-content: center;
         min-width: 0;
+        // As tall as the buttons beside it.
+        min-height: 44px;
         padding: 6px;
 
         strong,
@@ -389,6 +382,18 @@ body[data-hoc-touch-game="true"] {
             display: flex;
             align-items: center;
             gap: 4px;
+
+            // Sidebar-sized controls (Play Ranked, Ready, Premium: 35-36px) share the bar's 44px row.
+            :is(button, a, [role="button"]) {
+                height: 44px;
+                min-height: 44px;
+            }
+
+            // The sandbox stacks Play Ranked over Invite in the sidebar; the bar has room for one row.
+            .hoc-sandbox-footer-badges {
+                display: flex !important;
+                gap: 4px !important;
+            }
         }
 
         > :is(.hoc-touch-combat-action, .hoc-touch-icon-action):not([data-action="Next"]) {
@@ -702,7 +707,10 @@ body[data-hoc-touch-game="true"] {
     }
 
     &:has(.hoc-touch-nav) [data-game-corner-slot] {
-        top: calc(4px + var(--hoc-safe-top) + var(--hoc-touch-top-clearance)) !important;
+        // Centred in the action bar's band, level with the 44px buttons beside it.
+        top: calc(
+            4px + var(--hoc-safe-top) + var(--hoc-touch-top-clearance) + (var(--hoc-touch-actionbar-height) - 48px) / 2
+        ) !important;
     }
 
     &:has(.hoc-touch-nav) {

@@ -40,7 +40,6 @@ export const ScreenBloodOverlay: React.FC = () => {
                 bounds,
                 canvas.clientWidth,
                 canvas.clientHeight,
-                readGameViewport().rotated,
             );
             blood.wipe(point.x, point.y);
         };

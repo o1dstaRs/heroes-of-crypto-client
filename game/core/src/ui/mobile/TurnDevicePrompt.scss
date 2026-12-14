@@ -1,0 +1,110 @@
+@use "../primitives/tokens" as *;
+
+// Covers a touch game held upright; see TurnDevicePrompt.
+.hoc-turn-device {
+    position: fixed;
+    inset: 0;
+    z-index: 20000;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    padding: calc(24px + env(safe-area-inset-top, 0px)) calc(28px + env(safe-area-inset-right, 0px))
+        calc(24px + env(safe-area-inset-bottom, 0px)) calc(28px + env(safe-area-inset-left, 0px));
+    font-family: "HoC Forge", Georgia, "Times New Roman", serif;
+    color: $hoc-parchment;
+    text-align: center;
+    background:
+        radial-gradient(circle at 50% 38%, rgb(74 50 20 / 55%), transparent 62%),
+        linear-gradient(rgb(17 11 7), rgb(7 5 4));
+    touch-action: none;
+
+    h2 {
+        margin: 6px 0 0;
+        font-size: 22px;
+        font-weight: 700;
+        line-height: 1.2;
+        color: $hoc-gold;
+        letter-spacing: 0.04em;
+    }
+
+    p {
+        max-width: 300px;
+        margin: 0;
+        font-size: 15px;
+        line-height: 1.4;
+    }
+
+    button {
+        min-height: 44px;
+        margin-top: 6px;
+        padding: 0 22px;
+        font: inherit;
+        font-size: 15px;
+        font-weight: 700;
+        color: #ffe2ad;
+        background: linear-gradient(#57391f, #2e1c11);
+        border: 1px solid #bc8451;
+        border-radius: 8px;
+        box-shadow: 0 2px 6px rgb(0 0 0 / 55%);
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: transparent;
+
+        &:active {
+            background: #3b2618;
+        }
+
+        &:focus-visible {
+            outline: 2px solid $hoc-gold;
+            outline-offset: 2px;
+        }
+    }
+}
+
+.hoc-turn-device__hint {
+    margin-top: 10px !important;
+    font-size: 13px !important;
+    color: #d4b385;
+}
+
+.hoc-turn-device__phone {
+    width: 96px;
+    height: 96px;
+    overflow: visible;
+    fill: none;
+    stroke: $hoc-gold;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 2.5;
+}
+
+.hoc-turn-device__device {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: hoc-turn-device 2.4s ease-in-out infinite;
+
+    @media (prefers-reduced-motion: reduce) {
+        animation: none;
+        transform: rotate(-90deg);
+    }
+}
+
+.hoc-turn-device__arrow {
+    stroke: $hoc-parchment;
+    stroke-width: 2;
+    opacity: 0.75;
+}
+
+@keyframes hoc-turn-device {
+    0%,
+    20% {
+        transform: rotate(0deg);
+    }
+
+    55%,
+    100% {
+        transform: rotate(-90deg);
+    }
+}

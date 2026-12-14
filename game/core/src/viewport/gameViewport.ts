@@ -1,10 +1,10 @@
 export interface GameViewport {
     width: number;
     height: number;
-    physicalWidth: number;
-    physicalHeight: number;
     touch: boolean;
-    rotated: boolean;
+    /** A touch game held upright. The game is only drawn in landscape: the player is asked to turn the device
+     *  (TurnDevicePrompt) instead of the page being rotated, which left the browser's bars along the board. */
+    portrait: boolean;
 }
 
 // Overlay dimensions shared by the HUD and touch confirmation placement.
@@ -39,21 +39,13 @@ export const resolveGameViewport = (
     gameplay: boolean,
 ): GameViewport => {
     const touch = gameplay && coarsePointer && Math.min(width, height) <= 1100;
-    const rotated = touch && height > width;
-    return {
-        width: rotated ? height : width,
-        height: rotated ? width : height,
-        physicalWidth: width,
-        physicalHeight: height,
-        touch,
-        rotated,
-    };
+    return { width, height, touch, portrait: touch && height > width };
 };
 
 export const readGameViewport = (): GameViewport => {
     if (typeof window === "undefined") return resolveGameViewport(1366, 768, false, false);
     const coarse = window.matchMedia?.("(pointer: coarse)").matches ?? false;
-    // Mobile innerWidth can include the unrotated surface's overflow. The layout viewport stays stable.
+    // Mobile innerWidth can include overflow past the layout viewport, which stays stable.
     const width = coarse
         ? Math.min(window.innerWidth, document.documentElement.clientWidth || window.innerWidth)
         : window.innerWidth;
@@ -63,15 +55,14 @@ export const readGameViewport = (): GameViewport => {
     return resolveGameViewport(width, height, coarse, isGameplayPath(window.location?.pathname ?? ""));
 };
 
-/** Input coordinates must undo the landscape rotation as well as any board zoom. */
+/** Input coordinates in an element's own pixels, undoing any board zoom (CSS scale) on it. */
 export const pointInGameElement = (
     clientX: number,
     clientY: number,
     rect: Pick<DOMRect, "left" | "top" | "width" | "height">,
     width: number,
     height: number,
-    rotated: boolean,
-): { x: number; y: number } =>
-    rotated
-        ? { x: ((clientY - rect.top) / rect.height) * width, y: (1 - (clientX - rect.left) / rect.width) * height }
-        : { x: ((clientX - rect.left) / rect.width) * width, y: ((clientY - rect.top) / rect.height) * height };
+): { x: number; y: number } => ({
+    x: ((clientX - rect.left) / rect.width) * width,
+    y: ((clientY - rect.top) / rect.height) * height,
+});
