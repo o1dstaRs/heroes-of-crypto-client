@@ -1,7 +1,6 @@
 /** Simplified Chinese interface text: English source string -> Chinese. Keys match the literals passed to t(). */
 export const ZH_TRANSLATIONS: Record<string, string> = {
     "Start a new battle?": "开始新的战斗？",
-    "Use Luck Shield and end turn?": "使用幸运护盾并结束回合？",
     "Split amount": "拆分数量",
     "Decrease split amount": "减少拆分数量",
     "Increase split amount": "增加拆分数量",
@@ -36,10 +35,7 @@ export const ZH_TRANSLATIONS: Record<string, string> = {
     "Confirm action": "确认操作",
     "Cast spell": "施放法术",
     "Place here": "放置于此",
-    "End turn?": "结束回合？",
-    "Wait this turn?": "本回合等待？",
     "Defend this turn?": "本回合防御？",
-    "Switch automatic play?": "切换自动战斗？",
     "Ready placement?": "确认布阵完毕？",
     "Auto: on": "自动：开",
     "Auto: off": "自动：关",

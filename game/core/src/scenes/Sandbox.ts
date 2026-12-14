@@ -9875,13 +9875,65 @@ export class Sandbox extends PixiScene {
             // console.log("Shift+Click Shifted Unit:", unit.getName());
         }
     }
-    public override getTouchConfirmationLabel(_point: HoCMath.XY): string | null {
+    public override getTouchConfirmationLabel(point: HoCMath.XY): string | null {
         if (this.sc_renderSpellBookOverlay) return null;
-        if (FightStateManager.getInstance().getFightProperties().hasFightStarted()) {
-            return this.currentActiveSpell ? "Cast spell" : "Confirm action";
-        }
         // Placement drops commit immediately; combat alone previews a board action before confirmation.
-        return null;
+        if (!FightStateManager.getInstance().getFightProperties().hasFightStarted()) return null;
+        // Only a tap that would act asks. One the click path ignores (outside the unit's reach, its own cell, an
+        // ally) or answers without acting (a hint, a cancelled spell) runs at once, as the mouse click does.
+        if (!this.touchTapWouldAct(point)) return null;
+        return this.currentActiveSpell ? "Cast spell" : "Confirm action";
+    }
+    // Mirrors MouseDown's fight branch, read-only. It errs towards asking: any surface that could act counts.
+    private touchTapWouldAct(point: HoCMath.XY): boolean {
+        const unit = this.currentActiveUnit;
+        if (!unit || this.isBoardInputLockedByAI()) return false;
+        const p = this.getLogicalBattlefieldPoint(point);
+        const gs = this.sc_sceneSettings.getGridSettings();
+        const cell = GridMath.getCellForPosition(gs, p);
+        const spell = this.currentActiveSpell;
+        if (spell) {
+            const targetType = spell.getSpellTargetType();
+            if (targetType === SpellTargetType.ALLIES_AREA || targetType === SpellTargetType.FREE_CELL) {
+                return !!cell && GridMath.isCellWithinGrid(gs, cell);
+            }
+            const target = this.getUnitAtPosition(p);
+            return !!target && !target.isDead();
+        }
+        if (this.resolveObstacleAttack(p) || this.getAreaThrowCells(p)) return true;
+        if (this.isFreeThroughShotAiming() && GridMath.isPositionWithinGrid(gs, p)) return true;
+        if (this.hoverRangeAttackObstacle && this.resolveObstacleAttack(this.hoverRangeAttackObstacle.position)) {
+            return true;
+        }
+        if (this.resolveUnitMeleeAttack(p)) return true;
+        const pointerTarget = this.getUnitAtPosition(p);
+        if (
+            pointerTarget &&
+            pointerTarget.getTeam() !== unit.getTeam() &&
+            this.isStaticRangeAttackPreferred(unit, pointerTarget)
+        ) {
+            return true;
+        }
+        if (!cell) return false;
+        const occupantId = this.grid.getOccupantUnitId(cell);
+        const occupant = occupantId ? this.unitsHolder.getAllUnits().get(occupantId) : undefined;
+        if (this.hoverManager.hoverAttackFromCell && occupant && occupant.getTeam() !== unit.getTeam()) return true;
+        if (!this.currentActiveKnownPaths || this.sc_moveBlocked) return false;
+        const position = unit.getPosition();
+        const moves = (target: HoCMath.XY) =>
+            Math.abs(position.x - target.x) >= 0.1 || Math.abs(position.y - target.y) >= 0.1;
+        if (!unit.isSmallSize()) {
+            const candidate = this.hoverManager.findLargeUnitMoveCandidate(cell);
+            const anchor = candidate ? GridMath.getFootprintAnchorForCells(candidate) : undefined;
+            return !!anchor && moves(this.footprintCenterForAnchor(unit, anchor));
+        }
+        if (!this.hoverManager.isCellReachableForActiveUnit(cell) || !GridMath.isCellWithinGrid(gs, cell)) return false;
+        const route = this.currentActiveKnownPaths.get((cell.x << 4) | cell.y)?.[0]?.route;
+        if (!route) return false;
+        const destination = route.length
+            ? GridMath.getPositionForCell(route[route.length - 1], gs.getMinX(), gs.getStep(), gs.getHalfStep())
+            : undefined;
+        return !destination || moves(destination);
     }
     public override beginTouchDrag(point: HoCMath.XY): boolean {
         if (this.sc_renderSpellBookOverlay || this.splitDragActive || this.pendingBarrelPlacement) return false;

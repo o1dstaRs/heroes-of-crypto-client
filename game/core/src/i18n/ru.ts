@@ -5,7 +5,6 @@
  */
 export const RU_TRANSLATIONS: Record<string, string> = {
     "Start a new battle?": "Начать новый бой?",
-    "Use Luck Shield and end turn?": "Применить Щит удачи и завершить ход?",
     "Split amount": "Размер отделяемого отряда",
     "Decrease split amount": "Уменьшить отделяемый отряд",
     "Increase split amount": "Увеличить отделяемый отряд",
@@ -41,10 +40,7 @@ export const RU_TRANSLATIONS: Record<string, string> = {
     "Confirm action": "Подтвердить действие",
     "Cast spell": "Применить заклинание",
     "Place here": "Разместить здесь",
-    "End turn?": "Завершить ход?",
-    "Wait this turn?": "Подождать в этом ходу?",
     "Defend this turn?": "Защищаться в этом ходу?",
-    "Switch automatic play?": "Переключить автобой?",
     "Ready placement?": "Завершить расстановку?",
     "Auto: on": "Авто: вкл.",
     "Auto: off": "Авто: выкл.",

@@ -105,13 +105,19 @@ body[data-hoc-touch-game="true"] {
 
         .hoc-touch-turn {
             flex: 0 0 auto;
-            padding: 6px 2px;
+            // A slimmer frame leaves the 72px rail's plaque room for "Placement" on one line.
+            padding: 5px 0;
+            border-width: 4px;
+            border-image-width: 4px;
             text-align: center;
 
             strong {
                 display: -webkit-box;
+                font-size: 12px;
+                letter-spacing: 0.01em;
                 overflow-wrap: anywhere;
                 white-space: normal;
+                hyphens: auto;
                 -webkit-box-orient: vertical;
                 -webkit-line-clamp: 2;
             }
@@ -220,22 +226,14 @@ body[data-hoc-touch-game="true"] {
             min-width: 44px;
             min-height: 44px;
             padding: 0 5px;
-            border: 1px solid transparent;
-            border-radius: 6px;
+            border: 0;
+            border-radius: 0;
             background: transparent;
             color: #e4cca8;
             font: inherit;
             font-size: 12px;
             touch-action: manipulation;
             -webkit-tap-highlight-color: transparent;
-
-            &:active:not(:disabled),
-            &[aria-pressed="true"],
-            &[aria-expanded="true"] {
-                border-color: #9d713e;
-                background: #3b2618;
-                color: #ffe2b4;
-            }
 
             &:disabled {
                 opacity: 0.55;
@@ -259,14 +257,49 @@ body[data-hoc-touch-game="true"] {
             }
         }
 
+        // Every labelled control wears the game's copper-trimmed stone plate (the L1-L4 tabs and the desktop
+        // sidebar's plate). Medallions are already whole bronze artwork and keep a bare tap target.
+        :is(.hoc-touch-tool-row, .hoc-touch-confirm) > button:not(.hoc-touch-medallion),
+        > button:not(.hoc-touch-medallion) {
+            @include touch-plate;
+
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0 6px;
+            color: #e3c18d;
+            font-size: 13px;
+            font-weight: 600;
+            letter-spacing: 0.05em;
+            text-shadow:
+                0 1px 0 #000,
+                0 0 6px rgb(0 0 0 / 85%);
+            box-shadow: 0 3px 8px rgb(0 0 0 / 55%);
+            -webkit-tap-highlight-color: transparent;
+
+            &:active:not(:disabled),
+            &[aria-pressed="true"],
+            &[aria-expanded="true"] {
+                color: #ffe6b8;
+                filter: brightness(1.2);
+                box-shadow:
+                    inset 0 0 14px rgb(222 120 40 / 38%),
+                    0 0 10px rgb(222 120 40 / 30%),
+                    0 3px 8px rgb(0 0 0 / 55%);
+            }
+        }
+
+        // The forward actions (End turn, Start battle, Confirm) burn like embers on the same plate.
         > .hoc-touch-primary,
         .hoc-touch-confirm > .hoc-touch-primary,
         > [data-action="Next"] {
             padding-inline: 10px;
-            border-color: #bc8451;
-            background: linear-gradient(#57391f, #2e1c11);
             color: #ffe2ad;
             font-weight: 800;
+            box-shadow:
+                inset 0 0 16px rgb(214 104 32 / 45%),
+                0 0 12px rgb(214 104 32 / 32%),
+                0 3px 8px rgb(0 0 0 / 55%);
         }
 
         :is(.hoc-touch-medallion, .hoc-touch-combat-action, .hoc-touch-icon-action) img {
@@ -286,12 +319,6 @@ body[data-hoc-touch-game="true"] {
         .hoc-touch-confirm > button,
         .hoc-touch-primary-content :is(button, a, [role="button"]) {
             pointer-events: auto;
-        }
-
-        > button:where(:not(.hoc-touch-primary, [data-action="Next"])) {
-            border-color: rgb(195 137 81 / 50%);
-            background: rgb(26 16 10 / 88%);
-            box-shadow: 0 2px 5px rgb(0 0 0 / 45%);
         }
     }
 
@@ -317,7 +344,7 @@ body[data-hoc-touch-game="true"] {
     }
 
     .hoc-touch-turn {
-        @include touch-overlay-surface;
+        @include touch-frame;
 
         display: flex;
         flex: 1 1 auto;
@@ -336,8 +363,10 @@ body[data-hoc-touch-game="true"] {
         }
 
         strong {
+            color: #eccb91;
             font-size: 13px;
             line-height: 1.2;
+            text-shadow: 0 1px 1px #000;
         }
 
         span {
@@ -405,6 +434,7 @@ body[data-hoc-touch-game="true"] {
                 max-width: 100%;
                 overflow: hidden;
                 font-size: 10px;
+                letter-spacing: 0;
                 line-height: 12px;
                 text-overflow: ellipsis;
                 white-space: nowrap;
@@ -537,7 +567,7 @@ body[data-hoc-touch-game="true"] {
     }
 
     .hoc-touch-tools {
-        @include touch-overlay-surface;
+        @include touch-frame;
 
         z-index: 45;
         top: calc(4px + var(--hoc-safe-top) + var(--hoc-touch-top-clearance));
@@ -1112,7 +1142,32 @@ body[data-hoc-touch-game="true"] {
         touch-action: manipulation;
     }
 
+    // Picking a creature owns the right side: Exit / start-over, the system menu and the placement actions step
+    // aside and the roster runs the full height, so at least three rows of portraits show at once (owner, 2026-12-14).
+    &:has([data-touch-panel="army"][data-touch-panel-open="true"] .hoc-touch-roster) {
+        [data-game-corner-slot],
+        [data-battle-system-dock],
+        [data-social-dock-panel],
+        .hoc-touch-actionbar {
+            display: none !important;
+        }
+
+        [data-touch-panel="army"] {
+            top: calc(6px + var(--hoc-safe-top) + var(--hoc-touch-top-clearance)) !important;
+            bottom: calc(6px + var(--hoc-safe-bottom)) !important;
+            padding-block: 6px !important;
+        }
+    }
+
     .hoc-touch-roster {
+        // Room the grid has once the picker runs the full height: the panel's insets and padding, the list's
+        // padding, this section's padding and the level tabs.
+        --hoc-touch-roster-space: calc(
+            var(--hoc-game-height) - var(--hoc-safe-top) - var(--hoc-safe-bottom) - var(--hoc-touch-top-clearance) -
+                12px - 12px - 8px - 12px - 50px - 6px
+        );
+        --hoc-touch-roster-row: clamp(64px, calc((var(--hoc-touch-roster-space) - 12px) / 3), 112px);
+
         flex: 0 0 auto;
         padding: 6px;
 
@@ -1137,22 +1192,43 @@ body[data-hoc-touch-game="true"] {
     .hoc-touch-roster-grid {
         display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-auto-rows: var(--hoc-touch-roster-row);
         gap: 6px;
-        max-height: max(150px, calc(var(--hoc-game-height) - 220px));
+        max-height: max(calc(3 * var(--hoc-touch-roster-row) + 12px), var(--hoc-touch-roster-space));
         overflow: auto;
         overscroll-behavior: contain;
 
         button {
             @include touch-frame;
 
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            gap: 4px;
-            padding: 4px 2px;
-            color: #d8c29c;
+            position: relative;
+            display: block;
+            overflow: hidden;
+            padding: 0;
+            border-width: 4px;
+            border-image-width: 4px;
+            color: #ecd3a6;
             font-size: 12px;
             letter-spacing: 0;
+
+            // The portrait fills the card; the name sits on a smoked band across its foot.
+            > .hoc-touch-roster-name {
+                position: absolute;
+                z-index: 4;
+                right: 0;
+                bottom: 0;
+                left: 0;
+                display: -webkit-box;
+                overflow: hidden;
+                padding: 12px 2px 2px;
+                background: linear-gradient(rgb(10 7 5 / 0%), rgb(10 7 5 / 82%) 45%, rgb(10 7 5 / 92%));
+                line-height: 1.1;
+                text-align: center;
+                text-shadow: 0 1px 1px #000;
+                // "Наездник на волках" takes two lines rather than an ellipsis.
+                -webkit-box-orient: vertical;
+                -webkit-line-clamp: 2;
+            }
         }
     }
 }

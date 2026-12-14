@@ -168,7 +168,6 @@ export class PixiGameManager {
     private initEventCleanups: Array<() => void> = [];
     private touchBoardInput?: TouchBoardInput;
     private touchAction?: TouchActionPreview & { scene: PixiScene; key: string; run: () => void };
-    private confirmingTouchAction = false;
     private touchSnapshotKey = "";
     public readonly onTouchActionChanged = new Signal<(label: string | null) => void>();
     public readonly onTouchInspection = new Signal<() => void>();
@@ -775,17 +774,7 @@ export class PixiGameManager {
         const pending = this.touchAction;
         this.CancelTouchAction();
         if (!pending || pending.scene !== this.m_scene || pending.key !== this.m_scene.getTouchInteractionKey()) return;
-        this.confirmingTouchAction = true;
-        try {
-            pending.run();
-        } finally {
-            this.confirmingTouchAction = false;
-        }
-    }
-    private deferTouchAction(label: string, run: () => void): boolean {
-        if (!readGameViewport().touch || this.confirmingTouchAction) return false;
-        this.RequestTouchConfirmation(label, run);
-        return true;
+        pending.run();
     }
     private installTouchBoardInput(canvas: HTMLCanvasElement, wrapper: HTMLDivElement): void {
         const canvasPoint = (clientX: number, clientY: number) =>
@@ -1218,19 +1207,8 @@ export class PixiGameManager {
         return this.m_scene?.sc_visibleButtonGroup ?? [];
     }
     public PropagateButtonClicked(buttonName: string, buttonState: VisibleButtonState): void {
-        const labels: Record<string, string> = {
-            Next: "End turn?",
-            Hourglass: "Wait this turn?",
-            TimeDenial: "Wait this turn?",
-            LuckShield: "Use Luck Shield and end turn?",
-            AI: "Switch automatic play?",
-        };
-        if (
-            labels[buttonName] &&
-            !(buttonName === "AI" && buttonState === VisibleButtonState.SECOND) &&
-            this.deferTouchAction(labels[buttonName], () => this.PropagateButtonClicked(buttonName, buttonState))
-        )
-            return;
+        // Turn buttons (End turn, Wait, Luck Shield, automatic play) act on the first tap on touch too (owner,
+        // 2026-12-14); only a board action previews before its confirmation.
         this.CancelTouchAction();
         this.m_scene?.propagateButtonClicked(buttonName, buttonState);
     }

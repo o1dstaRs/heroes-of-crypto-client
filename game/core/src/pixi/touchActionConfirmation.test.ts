@@ -4,6 +4,7 @@ import { PixiGameManager } from "./PixiGameManager";
 import type { PixiScene } from "./PixiScene";
 import type { TouchBoardInput, TouchBoardView } from "./TouchBoardInput";
 import { touchViewStageTransform } from "./touchView";
+import { VisibleButtonState } from "../scenes/VisibleState";
 import { GAME_VIEWPORT_CHANGED, resolveGameViewport } from "../viewport/gameViewport";
 
 describe("touch action confirmations", () => {
@@ -24,7 +25,7 @@ describe("touch action confirmations", () => {
         let key = "turn-1";
         manager.m_scene = { getTouchInteractionKey: () => key } as unknown as PixiScene;
         const run = mock(() => {});
-        manager.RequestTouchConfirmation("End turn?", run);
+        manager.RequestTouchConfirmation("Ready placement?", run);
         key = "turn-2";
         manager.ConfirmTouchAction();
         manager.RequestTouchConfirmation("Split selected stack?", run);
@@ -58,8 +59,8 @@ describe("touch action confirmations", () => {
         expect(manager.GetTouchActionPreview()!.anchor).toEqual({ x: 500, y: 300 });
         manager.RequestTouchConfirmation("Attack", () => {}, { x: 700, y: 200 });
         expect(manager.GetTouchActionPreview()!.anchor).toEqual({ x: 700, y: 200 });
-        manager.RequestTouchConfirmation("End turn?", () => {});
-        expect(manager.GetTouchActionPreview()).toEqual({ label: "End turn?" });
+        manager.RequestTouchConfirmation("Ready placement?", () => {});
+        expect(manager.GetTouchActionPreview()).toEqual({ label: "Ready placement?" });
         manager.CancelTouchAction();
         expect(manager.GetTouchActionPreview()).toBeNull();
     });
@@ -187,6 +188,27 @@ test.each(["zoom", "resize", "orientation"])(
             f.tap();
             if (change === "zoom") f.input.zoomBy(2);
             else f.window.dispatchEvent(new Event(change === "resize" ? "resize" : GAME_VIEWPORT_CHANGED));
+            expect(f.manager.GetTouchActionPreview()).toBeNull();
+            f.manager.ConfirmTouchAction();
+            expect(f.scene.MouseDown).not.toHaveBeenCalled();
+        } finally {
+            f.restore();
+        }
+    },
+);
+
+test.each(["Next", "Hourglass", "TimeDenial", "LuckShield", "AI"])(
+    "the %s turn button acts on the first touch tap and drops a pending board preview",
+    (button) => {
+        const f = touchFixture(1, "Confirm action", PHONE);
+        try {
+            const propagate = mock((_name: string, _state: VisibleButtonState) => {});
+            Object.assign(f.scene, { propagateButtonClicked: propagate });
+            f.tap();
+            expect(f.manager.GetTouchActionPreview()?.label).toBe("Confirm action");
+            f.manager.PropagateButtonClicked(button, VisibleButtonState.FIRST);
+            expect(propagate).toHaveBeenCalledTimes(1);
+            expect(propagate).toHaveBeenCalledWith(button, VisibleButtonState.FIRST);
             expect(f.manager.GetTouchActionPreview()).toBeNull();
             f.manager.ConfirmTouchAction();
             expect(f.scene.MouseDown).not.toHaveBeenCalled();

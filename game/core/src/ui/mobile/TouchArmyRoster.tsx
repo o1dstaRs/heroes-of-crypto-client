@@ -32,9 +32,15 @@ export default function TouchArmyRoster() {
                         >
                             <CreaturePortraitImage
                                 creatureId={creature.creatureId}
-                                sx={{ width: "100%", height: 76, flex: "none", pointerEvents: "none" }}
+                                sx={{
+                                    position: "absolute",
+                                    inset: 0,
+                                    width: "100%",
+                                    height: "100%",
+                                    pointerEvents: "none",
+                                }}
                             />
-                            <span>{t(creature.name)}</span>
+                            <span className="hoc-touch-roster-name">{t(creature.name)}</span>
                         </button>
                     ))}
             </div>
