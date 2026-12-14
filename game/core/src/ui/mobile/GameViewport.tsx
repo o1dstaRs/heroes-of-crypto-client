@@ -14,6 +14,7 @@ import {
     TOUCH_TOPBAR_HEIGHT,
     TOUCH_ACTIONBAR_HEIGHT,
     TOUCH_SIDE_DOCK_WIDTH,
+    TOUCH_RIGHT_COLUMN_WIDTH,
     type GameViewport as Viewport,
 } from "../../viewport/gameViewport";
 
@@ -86,7 +87,7 @@ export const GameViewport: React.FC<{ children: (size: Viewport) => React.ReactN
             body.style.setProperty("--hoc-touch-action-columns", String(actionColumns));
             body.style.setProperty(
                 "--hoc-touch-action-width",
-                `${Math.min(actionWidth, actionColumns === 1 ? 64 : 116)}px`,
+                `${Math.min(actionWidth, actionColumns === 1 ? 64 : TOUCH_RIGHT_COLUMN_WIDTH)}px`,
             );
         }
         // A pointer/orientation change can keep the same canvas dimensions. Notify Pixi after the

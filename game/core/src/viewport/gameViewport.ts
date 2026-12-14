@@ -18,6 +18,8 @@ export interface GameViewport {
 export const TOUCH_TOPBAR_HEIGHT = 52;
 export const TOUCH_ACTIONBAR_HEIGHT = 52;
 export const TOUCH_SIDE_DOCK_WIDTH = 72;
+/** A landscape phone's right column: the two 44px corner plates and their gap, which the turn actions match. */
+export const TOUCH_RIGHT_COLUMN_WIDTH = 96;
 export const GAME_VIEWPORT_CHANGED = "hoc-game-viewport-changed";
 
 /** Wide landscape views have room for the viewing tools beside the painted battlefield. */

@@ -908,6 +908,100 @@ body[data-hoc-touch-game="true"] {
         font-size: 12px !important;
     }
 
+    // A landscape phone's right gutter is one column mirroring the left rail (owner, 2026-12-14: the right side
+    // read as chaotic). Top to bottom: the two corner plates, the system medallion as the close plate's own square
+    // beneath it, and the turn actions at the foot, all the plates' width and on the rail's 7px edge. The loading
+    // screen's fullscreen plate and medallion stand on the same spots.
+    &[data-hoc-touch-side-dock="true"][data-hoc-touch-action-columns="2"]:has(
+            .hoc-touch-nav,
+            [data-touch-loading-controls]
+        ) {
+        --hoc-touch-column-edge: 7px;
+        --hoc-touch-column-gap: 4px;
+        --hoc-touch-plate-size: 44px;
+
+        [data-game-corner-slot] {
+            top: calc(var(--hoc-touch-column-edge) + var(--hoc-safe-top)) !important;
+            right: calc(var(--hoc-touch-column-edge) + var(--hoc-safe-right)) !important;
+        }
+
+        [data-battle-system-dock="menu"] {
+            top: calc(
+                var(--hoc-touch-column-edge) + var(--hoc-touch-plate-size) + var(--hoc-touch-column-gap) +
+                    var(--hoc-safe-top)
+            ) !important;
+            right: calc(var(--hoc-touch-column-edge) + var(--hoc-safe-right)) !important;
+            bottom: auto !important;
+            // The desktop medallion is 32px; here it is a plate's 44px square, and its fan grows with it.
+            transform: scale(calc(44 / 32));
+            transform-origin: top right;
+        }
+
+        [data-battle-system-dock="guide"] {
+            top: calc(
+                var(--hoc-touch-column-edge) + var(--hoc-touch-plate-size) + var(--hoc-touch-column-gap) +
+                    var(--hoc-safe-top)
+            ) !important;
+            right: calc(
+                var(--hoc-touch-column-edge) + var(--hoc-touch-plate-size) + 8px + var(--hoc-safe-right)
+            ) !important;
+            bottom: auto !important;
+        }
+
+        [data-ai-control-notice] {
+            right: calc(var(--hoc-touch-column-edge) + var(--hoc-touch-plate-size) + 8px + var(--hoc-safe-right));
+        }
+
+        .hoc-touch-actionbar {
+            right: calc(var(--hoc-touch-column-edge) + var(--hoc-safe-right));
+            bottom: calc(var(--hoc-touch-column-edge) + var(--hoc-safe-bottom));
+            gap: var(--hoc-touch-column-gap);
+
+            &:not(:has(.hoc-touch-confirm)) {
+                // Plates sharing a row are one height, even when one label takes two lines.
+                align-items: stretch;
+            }
+
+            // Placement's Deselect, and a combat Deselect left alone on its row, span the column with the icon
+            // beside the label, like the rail's plates. In combat the hidden primary slot is the first child, so an
+            // even place means an even number of actions came before it.
+            &:not([data-combat="true"]) > .hoc-touch-icon-action,
+            &[data-combat="true"] > [data-action="Deselect"]:nth-child(even) {
+                grid-column: 1 / -1;
+                flex-direction: row;
+                gap: 4px;
+                height: var(--hoc-touch-plate-size);
+
+                img {
+                    width: 24px;
+                    height: 24px;
+                }
+
+                span {
+                    font-size: 12px;
+                    letter-spacing: 0.03em;
+                }
+            }
+        }
+
+        // Panels open beside the column, the full height of the screen, instead of over its plates.
+        [data-social-dock-panel] {
+            top: calc(var(--hoc-touch-column-edge) + var(--hoc-safe-top)) !important;
+            right: calc(
+                var(--hoc-touch-column-edge) + var(--hoc-touch-action-width) + 8px + var(--hoc-safe-right)
+            ) !important;
+            bottom: auto !important;
+            max-height: calc(
+                var(--hoc-game-height) - 2 * var(--hoc-touch-column-edge) - var(--hoc-safe-top) - var(--hoc-safe-bottom)
+            ) !important;
+            transform-origin: top right !important;
+
+            &::after {
+                display: none;
+            }
+        }
+    }
+
     &:has([data-next-lap-hazard]) .hoc-touch-inspect-hint {
         top: calc(46px + var(--hoc-safe-top) + var(--hoc-touch-top-clearance) + var(--hoc-touch-top-actions-clearance));
     }

@@ -71,9 +71,18 @@ const buttonImage = (button: IVisibleButton): string | undefined => {
 
 const ONE_LINE_MIN_FONT_PX = 9;
 
-/** The rail plaque's phase or creature name. A single word ("Placement", «Расстановка») shrinks to fit one line rather
- *  than breaking mid-word; a name with spaces that still overflows wraps at its spaces (owner, 2026-12-14). */
-function OneLineLabel({ text, layoutKey }: { text: string; layoutKey: string }) {
+/** The rail plaque's phase or creature name, or a turn action's label. A single word ("Placement", «Расстановка»,
+ *  "Deselect") shrinks to fit one line rather than breaking mid-word; a name with spaces that still overflows wraps
+ *  at its spaces (owner, 2026-12-14). */
+function OneLineLabel({
+    text,
+    layoutKey,
+    as: Tag = "strong",
+}: {
+    text: string;
+    layoutKey: string;
+    as?: "strong" | "span";
+}) {
     const ref = useRef<HTMLElement>(null);
     useLayoutEffect(() => {
         const element = ref.current;
@@ -98,7 +107,7 @@ function OneLineLabel({ text, layoutKey }: { text: string; layoutKey: string }) 
             live = false;
         };
     }, [text, layoutKey]);
-    return <strong ref={ref}>{text}</strong>;
+    return <Tag ref={ref}>{text}</Tag>;
 }
 
 export default function TouchBattleHud() {
@@ -201,7 +210,7 @@ export default function TouchBattleHud() {
                 ) : (
                     icon
                 )}
-                <span>{label}</span>
+                <OneLineLabel as="span" text={label} layoutKey={`${gameWidth}x${gameHeight}`} />
             </button>
         );
     };
@@ -374,13 +383,14 @@ export default function TouchBattleHud() {
                         )}
                         <button
                             className="hoc-touch-icon-action"
+                            data-action="Deselect"
                             onClick={() => {
                                 manager.HandleEscapeKey(true);
                                 changeInspect(false);
                             }}
                         >
                             <img src={images.ui_control_close_oxblood_bronze_v2} alt="" draggable={false} />
-                            <span>{t("Deselect")}</span>
+                            <OneLineLabel as="span" text={t("Deselect")} layoutKey={`${gameWidth}x${gameHeight}`} />
                         </button>
                         {endTurn && renderCombatButton(endTurn)}
                     </>
