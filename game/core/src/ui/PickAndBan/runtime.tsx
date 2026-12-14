@@ -80,6 +80,7 @@ import {
     GameSystemControls,
 } from "../GameSystemControls";
 import { VOLUME_SLOT_PRIORITY } from "../audio/volumeSlot";
+import { TouchFullscreenPlate, useVolumeSlotRef } from "../LoadingFullscreenToggle";
 import {
     applyPickPreviewOrder,
     isCreatureOrderPreview,
@@ -901,6 +902,23 @@ export const draftStepperBottom = (draftScale: number): string =>
         (DRAFT_STEPPER_ROW_HEIGHT_PX / 2) * draftScale
     }px))`;
 
+/**
+ * A phone's draft wears the battle's right column (owner, 2026-12-14: "Draft stage is completely unplayable
+ * unoptimized for mobile"): the fullscreen plate beside the exit plate, and the speaker beside the system medallion.
+ * The touch stylesheet places them, the progress plaque and the commit plate in that column.
+ */
+const TouchDraftCorner: React.FC = () => {
+    const speakerRef = useVolumeSlotRef(VOLUME_SLOT_PRIORITY.draftControls);
+    return (
+        <>
+            <div data-touch-draft-fullscreen>
+                <TouchFullscreenPlate />
+            </div>
+            <div ref={speakerRef} data-touch-draft-speaker />
+        </>
+    );
+};
+
 /** Fixed draft footer shared by every phase, including the separate augment screen. */
 export const DraftBottomControls: React.FC<{
     step: number;
@@ -912,15 +930,21 @@ export const DraftBottomControls: React.FC<{
     return (
         <>
             {touch ? (
-                <div
-                    className="hoc-touch-draft-progress"
-                    role="progressbar"
-                    aria-valuemin={0}
-                    aria-valuemax={STEP_LABELS.length}
-                    aria-valuenow={step + 1}
-                >
-                    {t("Draft")} {step + 1} / {STEP_LABELS.length} · {t(STEP_LABELS[step] ?? "Placement")}
-                </div>
+                <>
+                    <div
+                        className="hoc-touch-draft-progress"
+                        role="progressbar"
+                        aria-valuemin={0}
+                        aria-valuemax={STEP_LABELS.length}
+                        aria-valuenow={step + 1}
+                    >
+                        <span>
+                            {t("Draft")} {step + 1} / {STEP_LABELS.length}
+                        </span>{" "}
+                        <span>{t(STEP_LABELS[step] ?? "Placement")}</span>
+                    </div>
+                    <TouchDraftCorner />
+                </>
             ) : (
                 <Box
                     sx={{
@@ -941,12 +965,14 @@ export const DraftBottomControls: React.FC<{
                     <DraftStepper step={step} userTeam={userTeam} />
                 </Box>
             )}
-            <GameSystemControls
-                center={centerControl}
-                priority={VOLUME_SLOT_PRIORITY.draftControls}
-                zIndex={1400}
-                rightStack
-            />
+            {!touch && (
+                <GameSystemControls
+                    center={centerControl}
+                    priority={VOLUME_SLOT_PRIORITY.draftControls}
+                    zIndex={1400}
+                    rightStack
+                />
+            )}
         </>
     );
 };
@@ -1153,6 +1179,7 @@ const CreaturePortrait: React.FC<{
             )}
             {caption && (
                 <Box
+                    data-draft-caption
                     sx={{
                         position: "absolute",
                         left: 0,
@@ -1248,6 +1275,7 @@ const CreaturePortrait: React.FC<{
                 width: evenlySpaced ? "auto" : "100%",
                 height: "100%",
                 aspectRatio: evenlySpaced ? "190 / 256" : undefined,
+                justifySelf: evenlySpaced ? "center" : undefined,
                 containerType: fill ? "size" : undefined,
                 maxWidth: fill ? "none" : size,
                 justifyContent: fill ? "center" : undefined,
@@ -1511,6 +1539,7 @@ export const PickCommitButton: React.FC<{
                 />
                 <Box
                     component="span"
+                    data-commit-field="label"
                     sx={{
                         flex: "1 1 auto",
                         display: "grid",
@@ -1527,6 +1556,7 @@ export const PickCommitButton: React.FC<{
                 {extra !== undefined && (
                     <Box
                         component="span"
+                        data-commit-field="extra"
                         sx={{
                             position: "relative",
                             width: "18.5%",
@@ -1564,6 +1594,7 @@ export const PickCommitButton: React.FC<{
                 {seconds >= 0 && (
                     <Box
                         component="span"
+                        data-commit-field="timer"
                         sx={{
                             position: "relative",
                             width: "21.5%",
@@ -1680,195 +1711,209 @@ const BundlePanel: React.FC<{
     onInspect?: (creatureId: number) => void;
     onArtifactInspect?: (artifact: Artifact.ArtifactProperties) => void;
     onInspectEnd?: () => void;
-}> = ({ bundles, disabled, locked, selected, onSelect, onInspect, onArtifactInspect, onInspectEnd }) => (
-    <PhasePanel>
-        <Box
-            sx={{
-                width: "100%",
-                display: "grid",
-                gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-                gap: "18px",
-                height: "100%",
-                overflow: "visible",
-                alignItems: "stretch",
-                position: "relative",
-            }}
-        >
-            {bundles.map((bundle, index) => {
-                const [l1, l2, artifactId] = bundle;
-                const artifact = Artifact.getTier1ArtifactProperties(artifactId as Artifact.Tier1Artifact);
-                const artifactImg = images[artifact.imageKey];
-                const isSelected = selected === index;
-                const isInactive = locked && !isSelected;
-                return (
-                    <Card
-                        key={index}
-                        data-touch-draft-choice
-                        variant="outlined"
-                        color="neutral"
-                        onClick={disabled ? undefined : () => onSelect(index)}
-                        sx={{
-                            position: "relative",
-                            width: "100%",
-                            height: "100%",
-                            overflow: "hidden",
-                            cursor: disabled || locked ? "default" : "pointer",
-                            bgcolor: "transparent",
-                            border: isSelected ? "2px solid rgba(205,151,82,.96)" : "2px solid rgba(145,104,67,.82)",
-                            borderRadius: "14px",
-                            opacity: isInactive ? 0.48 : 1,
-                            filter: isInactive ? "grayscale(.58) brightness(.68)" : "none",
-                            boxShadow: isSelected
-                                ? "inset 0 0 0 1px rgba(17,11,6,.98), inset 0 0 0 3px rgba(134,91,49,.42), inset 0 0 24px rgba(221,166,75,.14), 0 0 0 1px rgba(222,176,91,.2), 0 0 13px rgba(222,176,91,.42), 0 3px 8px rgba(0,0,0,.58)"
-                                : "inset 0 0 0 1px rgba(12,9,7,.95), inset 0 0 0 3px rgba(79,68,58,.32), 0 3px 8px rgba(0,0,0,.58)",
-                            pointerEvents: isInactive ? "none" : "auto",
-                            transition:
-                                "box-shadow 160ms ease, border-color 160ms ease, opacity 160ms ease, filter 160ms ease",
-                            "&:hover":
-                                disabled || locked || (selected >= 0 && !isSelected)
-                                    ? undefined
-                                    : {
-                                          zIndex: isSelected ? 5 : 1,
-                                          borderColor: "rgba(205,151,82,.96)",
-                                          boxShadow:
-                                              "inset 0 0 0 1px rgba(17,11,6,.98), inset 0 0 0 3px rgba(134,91,49,.42), inset 0 0 18px rgba(221,166,75,.14), 0 0 0 1px rgba(222,176,91,.18), 0 0 12px rgba(205,151,82,.36), 0 3px 8px rgba(0,0,0,.58)",
-                                      },
-                            "&::before": {
-                                content: '\"\"',
-                                position: "absolute",
-                                inset: "4px",
-                                zIndex: 0,
-                                pointerEvents: "none",
-                                // Match the warm near-black well inside the fight-results frame instead of
-                                // letting the brighter draft backdrop show through the bundle.
-                                background:
-                                    "linear-gradient(rgba(0,0,0,.25), rgba(0,0,0,.25)), linear-gradient(160deg, rgba(30,18,7,.64) 0%, rgba(9,6,2,.70) 100%)",
-                                borderRadius: "10px",
-                            },
-                            "&::after": {
-                                content: '\"\"',
-                                position: "absolute",
-                                inset: "3px",
-                                zIndex: 3,
-                                pointerEvents: "none",
-                                boxSizing: "border-box",
-                                border: "1px solid rgba(52,44,38,.92)",
-                                borderRadius: "11px",
-                            },
-                        }}
-                    >
-                        <CardContent
+}> = ({ bundles, disabled, locked, selected, onSelect, onInspect, onArtifactInspect, onInspectEnd }) => {
+    // A phone's bundle shares the card's width among its two creatures and its artifact instead of laying out
+    // fixed desktop cards (190, 190 and 160px) that ran off both edges of a 360px card.
+    const { touch } = useGameLayout();
+    return (
+        <PhasePanel>
+            <Box
+                sx={{
+                    width: "100%",
+                    display: "grid",
+                    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                    gap: touch ? "8px" : "18px",
+                    height: "100%",
+                    overflow: "visible",
+                    alignItems: "stretch",
+                    position: "relative",
+                }}
+            >
+                {bundles.map((bundle, index) => {
+                    const [l1, l2, artifactId] = bundle;
+                    const artifact = Artifact.getTier1ArtifactProperties(artifactId as Artifact.Tier1Artifact);
+                    const artifactImg = images[artifact.imageKey];
+                    const isSelected = selected === index;
+                    const isInactive = locked && !isSelected;
+                    return (
+                        <Card
+                            key={index}
+                            data-touch-draft-choice
+                            variant="outlined"
+                            color="neutral"
+                            onClick={disabled ? undefined : () => onSelect(index)}
                             sx={{
-                                display: "grid",
-                                // One spacing token controls the two outer gutters and both inner gaps.
-                                gridTemplateColumns: "190px 190px 160px",
-                                alignItems: "center",
-                                justifyContent: "center",
-                                columnGap: "20px",
-                                px: "20px",
-                                py: "8px",
-                                flex: "1 1 auto",
-                                minHeight: 0,
                                 position: "relative",
-                                zIndex: 1,
+                                width: "100%",
+                                height: "100%",
+                                overflow: "hidden",
+                                cursor: disabled || locked ? "default" : "pointer",
+                                bgcolor: "transparent",
+                                border: isSelected
+                                    ? "2px solid rgba(205,151,82,.96)"
+                                    : "2px solid rgba(145,104,67,.82)",
+                                borderRadius: "14px",
+                                opacity: isInactive ? 0.48 : 1,
+                                filter: isInactive ? "grayscale(.58) brightness(.68)" : "none",
+                                boxShadow: isSelected
+                                    ? "inset 0 0 0 1px rgba(17,11,6,.98), inset 0 0 0 3px rgba(134,91,49,.42), inset 0 0 24px rgba(221,166,75,.14), 0 0 0 1px rgba(222,176,91,.2), 0 0 13px rgba(222,176,91,.42), 0 3px 8px rgba(0,0,0,.58)"
+                                    : "inset 0 0 0 1px rgba(12,9,7,.95), inset 0 0 0 3px rgba(79,68,58,.32), 0 3px 8px rgba(0,0,0,.58)",
+                                pointerEvents: isInactive ? "none" : "auto",
+                                transition:
+                                    "box-shadow 160ms ease, border-color 160ms ease, opacity 160ms ease, filter 160ms ease",
+                                "&:hover":
+                                    disabled || locked || (selected >= 0 && !isSelected)
+                                        ? undefined
+                                        : {
+                                              zIndex: isSelected ? 5 : 1,
+                                              borderColor: "rgba(205,151,82,.96)",
+                                              boxShadow:
+                                                  "inset 0 0 0 1px rgba(17,11,6,.98), inset 0 0 0 3px rgba(134,91,49,.42), inset 0 0 18px rgba(221,166,75,.14), 0 0 0 1px rgba(222,176,91,.18), 0 0 12px rgba(205,151,82,.36), 0 3px 8px rgba(0,0,0,.58)",
+                                          },
+                                "&::before": {
+                                    content: '\"\"',
+                                    position: "absolute",
+                                    inset: "4px",
+                                    zIndex: 0,
+                                    pointerEvents: "none",
+                                    // Match the warm near-black well inside the fight-results frame instead of
+                                    // letting the brighter draft backdrop show through the bundle.
+                                    background:
+                                        "linear-gradient(rgba(0,0,0,.25), rgba(0,0,0,.25)), linear-gradient(160deg, rgba(30,18,7,.64) 0%, rgba(9,6,2,.70) 100%)",
+                                    borderRadius: "10px",
+                                },
+                                "&::after": {
+                                    content: '\"\"',
+                                    position: "absolute",
+                                    inset: "3px",
+                                    zIndex: 3,
+                                    pointerEvents: "none",
+                                    boxSizing: "border-box",
+                                    border: "1px solid rgba(52,44,38,.92)",
+                                    borderRadius: "11px",
+                                },
                             }}
                         >
-                            {[
-                                { id: l1, level: 1 },
-                                { id: l2, level: 2 },
-                            ].map(({ id, level }) => (
-                                <Box
-                                    key={level}
-                                    sx={{
-                                        display: "flex",
-                                        alignItems: "center",
-                                        justifyContent: "center",
-                                        minWidth: 0,
-                                        minHeight: 0,
-                                        overflow: "hidden",
-                                    }}
-                                    onMouseEnter={() => onInspect?.(id)}
-                                    onMouseLeave={() => onInspectEnd?.()}
-                                >
-                                    <CreaturePortrait
-                                        creatureId={id}
-                                        state="available"
-                                        size={190}
-                                        portraitHeight={256}
-                                        caption
-                                        onInspect={onInspect}
-                                        onInspectEnd={onInspectEnd}
-                                    />
-                                </Box>
-                            ))}
-                            <Box
-                                onMouseEnter={() => onArtifactInspect?.(artifact)}
-                                onMouseLeave={() => onInspectEnd?.()}
+                            <CardContent
                                 sx={{
-                                    display: "flex",
-                                    flexDirection: "column",
-                                    alignItems: "center",
+                                    display: "grid",
+                                    // One spacing token controls the two outer gutters and both inner gaps.
+                                    gridTemplateColumns: touch ? "repeat(2, minmax(0, 1fr))" : "190px 190px 160px",
+                                    // The two creatures share the card side by side; the artifact is a strip beneath.
+                                    gridTemplateRows: touch ? "minmax(0, 1fr) auto" : undefined,
+                                    alignItems: touch ? "stretch" : "center",
                                     justifyContent: "center",
-                                    gap: 1,
-                                    width: "100%",
-                                    height: "207.39px",
-                                    maxHeight: "calc(100% - 4px)",
-                                    alignSelf: "center",
-                                    // Creature captions now overlay the portraits, so both card types share
-                                    // the same natural vertical centre without a compensating translation.
-                                    minWidth: 0,
+                                    columnGap: touch ? "6px" : "20px",
+                                    rowGap: touch ? "6px" : undefined,
+                                    px: touch ? "8px" : "20px",
+                                    py: "8px",
+                                    flex: "1 1 auto",
                                     minHeight: 0,
-                                    p: 1.25,
-                                    borderRadius: "9px",
-                                    background: "linear-gradient(180deg, rgba(30,28,24,.78), rgba(13,12,10,.9))",
-                                    border: "1px solid rgba(151,103,52,.7)",
-                                    boxShadow: "inset 0 0 0 1px rgba(10,8,5,.88), 0 2px 5px rgba(0,0,0,.55)",
                                     position: "relative",
+                                    zIndex: 1,
                                 }}
                             >
-                                {artifactImg && (
-                                    <img
-                                        src={artifactImg}
-                                        alt={t(artifact.name)}
-                                        style={{
-                                            width: "120px",
-                                            height: "120px",
-                                            objectFit: "contain",
-                                            flex: "0 0 auto",
-                                        }}
-                                    />
-                                )}
-                                <Box sx={{ minWidth: 0, textAlign: "center" }}>
-                                    <Typography
+                                {[
+                                    { id: l1, level: 1 },
+                                    { id: l2, level: 2 },
+                                ].map(({ id, level }) => (
+                                    <Box
+                                        key={level}
                                         sx={{
-                                            fontSize: 15,
-                                            fontWeight: 700,
-                                            color: "#dcb158",
-                                            textTransform: "uppercase",
+                                            display: "flex",
+                                            alignItems: "center",
+                                            justifyContent: "center",
+                                            minWidth: 0,
+                                            minHeight: 0,
+                                            overflow: "hidden",
                                         }}
+                                        onMouseEnter={() => onInspect?.(id)}
+                                        onMouseLeave={() => onInspectEnd?.()}
                                     >
-                                        {t(artifact.name)}
-                                    </Typography>
-                                    <Typography
-                                        sx={{
-                                            fontSize: 12,
-                                            letterSpacing: "0.1em",
-                                            textTransform: "uppercase",
-                                            color: "#7c8290",
-                                        }}
-                                    >
-                                        {t("Tier-1 artifact")}
-                                    </Typography>
+                                        <CreaturePortrait
+                                            creatureId={id}
+                                            state="available"
+                                            size={190}
+                                            portraitHeight={256}
+                                            fill={touch}
+                                            caption
+                                            onInspect={onInspect}
+                                            onInspectEnd={onInspectEnd}
+                                        />
+                                    </Box>
+                                ))}
+                                <Box
+                                    onMouseEnter={() => onArtifactInspect?.(artifact)}
+                                    onMouseLeave={() => onInspectEnd?.()}
+                                    sx={{
+                                        display: "flex",
+                                        flexDirection: touch ? "row" : "column",
+                                        alignItems: "center",
+                                        justifyContent: "center",
+                                        gap: 1,
+                                        gridColumn: touch ? "1 / -1" : undefined,
+                                        width: "100%",
+                                        height: touch ? "auto" : "207.39px",
+                                        maxHeight: "calc(100% - 4px)",
+                                        alignSelf: "center",
+                                        // Creature captions now overlay the portraits, so both card types share
+                                        // the same natural vertical centre without a compensating translation.
+                                        minWidth: 0,
+                                        minHeight: 0,
+                                        p: touch ? 0.5 : 1.25,
+                                        borderRadius: "9px",
+                                        background: "linear-gradient(180deg, rgba(30,28,24,.78), rgba(13,12,10,.9))",
+                                        border: "1px solid rgba(151,103,52,.7)",
+                                        boxShadow: "inset 0 0 0 1px rgba(10,8,5,.88), 0 2px 5px rgba(0,0,0,.55)",
+                                        position: "relative",
+                                    }}
+                                >
+                                    {artifactImg && (
+                                        <img
+                                            src={artifactImg}
+                                            alt={t(artifact.name)}
+                                            style={{
+                                                width: touch ? "44px" : "120px",
+                                                height: touch ? "44px" : "120px",
+                                                objectFit: "contain",
+                                                flex: "0 0 auto",
+                                            }}
+                                        />
+                                    )}
+                                    <Box sx={{ minWidth: 0, textAlign: touch ? "left" : "center" }}>
+                                        <Typography
+                                            sx={{
+                                                fontSize: touch ? 13 : 15,
+                                                lineHeight: touch ? 1.2 : undefined,
+                                                fontWeight: 700,
+                                                color: "#dcb158",
+                                                textTransform: "uppercase",
+                                                overflowWrap: "anywhere",
+                                            }}
+                                        >
+                                            {t(artifact.name)}
+                                        </Typography>
+                                        <Typography
+                                            sx={{
+                                                fontSize: touch ? 10 : 12,
+                                                letterSpacing: touch ? "0.04em" : "0.1em",
+                                                textTransform: "uppercase",
+                                                color: "#7c8290",
+                                            }}
+                                        >
+                                            {t("Tier-1 artifact")}
+                                        </Typography>
+                                    </Box>
                                 </Box>
-                            </Box>
-                        </CardContent>
-                        <PremiumMark kind="bundle" value={index} />
-                    </Card>
-                );
-            })}
-        </Box>
-    </PhasePanel>
-);
+                            </CardContent>
+                            <PremiumMark kind="bundle" value={index} />
+                        </Card>
+                    );
+                })}
+            </Box>
+        </PhasePanel>
+    );
+};
 const MemoizedBundlePanel = React.memo(BundlePanel);
 
 // The frame every phase's choices sit in: same width, padding and border, so switching phases only swaps
@@ -1933,6 +1978,10 @@ const PickPanel = React.memo<{
     );
     const orderedCreatures = applyPickPreviewOrder(defaultCreatures, orderEditor.orders[level]);
     const columns = Math.max(1, Math.ceil(orderedCreatures.length / 2));
+    // WebKit sizes a max-content track holding an aspect-ratio tile of percentage height at 0px, so a phone (Safari)
+    // lays the three-per-faction levels on equal tracks instead and centres each tile on its own.
+    const { touch } = useGameLayout();
+    const evenTracks = level >= 3 && !touch;
 
     return (
         <PhasePanel>
@@ -1945,8 +1994,9 @@ const PickPanel = React.memo<{
                     left: "-1%",
                     width: "102%",
                     display: "grid",
-                    gridTemplateColumns:
-                        level >= 3 ? `repeat(${columns}, max-content)` : `repeat(${columns}, minmax(0, 1fr))`,
+                    gridTemplateColumns: evenTracks
+                        ? `repeat(${columns}, max-content)`
+                        : `repeat(${columns}, minmax(0, 1fr))`,
                     gridTemplateRows: "repeat(2, minmax(0, 1fr))",
                     gridAutoFlow: "row",
                     columnGap: level >= 3 ? 0 : "0.214%",
@@ -3737,6 +3787,7 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
                         rel="noopener noreferrer"
                         level="body-sm"
                         aria-label={t("Rules")}
+                        data-draft-rules-link
                         sx={{
                             position: "fixed",
                             top: GAME_CORNER_SLOT_TOP,

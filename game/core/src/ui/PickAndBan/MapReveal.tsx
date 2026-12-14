@@ -3,6 +3,7 @@ import React, { useEffect, useState } from "react";
 
 import { images as rawImages } from "../../generated/image_imports";
 import { t, tf, useTranslation } from "../../i18n/i18n";
+import { useGameLayout } from "../mobile/GameViewport";
 import { getMapDisplay, type IMapDisplay } from "./mapDisplay";
 
 const images = rawImages as Record<string, string>;
@@ -117,6 +118,7 @@ export const StartingMapPreview: React.FC<{ mapType: number }> = ({ mapType }) =
 // after a few seconds; the acting player can dismiss instantly with Continue and pick straight away.
 export const MapRevealModal: React.FC<{ mapType: number }> = ({ mapType }) => {
     useTranslation();
+    const { touch } = useGameLayout();
     const [open, setOpen] = useState(false);
     // The map value we've already announced — so the modal fires exactly once per reveal (and not again on
     // every subsequent SSE frame, which keeps re-sending the same map type).
@@ -137,6 +139,60 @@ export const MapRevealModal: React.FC<{ mapType: number }> = ({ mapType }) => {
         return null;
     }
 
+    const label = (
+        <Typography level="body-xs" sx={{ textTransform: "uppercase", letterSpacing: 4, opacity: 0.55, mb: 1.5 }}>
+            {t("Map type")}
+        </Typography>
+    );
+    const thumb = (
+        <Box
+            sx={{
+                borderRadius: "14px",
+                boxShadow: `0 0 30px ${display.accent}66`,
+                animation: "hocMapRevealPop 0.55s ease-out",
+                lineHeight: 0,
+                flex: "0 0 auto",
+            }}
+        >
+            <MapThumb display={display} size={touch ? 148 : 176} radius={12} />
+        </Box>
+    );
+    const details = (
+        <>
+            <Typography
+                sx={{
+                    mt: touch ? 0 : 2,
+                    fontSize: touch ? "2.1rem" : "2.6rem",
+                    fontWeight: 800,
+                    lineHeight: 1.05,
+                    color: display.accent,
+                    textShadow: `0 0 18px ${display.accent}66`,
+                    animation: "hocMapRevealPop 0.55s ease-out",
+                }}
+            >
+                {t(display.name)}
+            </Typography>
+            <Typography level="body-sm" sx={{ mt: 1, opacity: 0.75, maxWidth: 320 }}>
+                {t(display.blurb)}
+            </Typography>
+            <Button
+                variant="solid"
+                onClick={() => setOpen(false)}
+                sx={{
+                    mt: touch ? 2 : 2.5,
+                    px: 4,
+                    minHeight: touch ? 44 : undefined,
+                    bgcolor: display.accent,
+                    color: "#0b0d16",
+                    fontWeight: 700,
+                    "&:hover": { bgcolor: display.accent, filter: "brightness(1.1)" },
+                }}
+            >
+                {t("Continue")}
+            </Button>
+        </>
+    );
+
     return (
         <Modal open={open} onClose={() => setOpen(false)}>
             <ModalDialog
@@ -151,55 +207,35 @@ export const MapRevealModal: React.FC<{ mapType: number }> = ({ mapType }) => {
                     alignItems: "center",
                     py: 3,
                     boxShadow: `0 0 46px ${display.accent}33`,
+                    // A phone is too short for the stacked card: the map sits beside its name and Continue, and
+                    // the card stays clear of the draft's right-hand control column.
+                    ...(touch && {
+                        flexDirection: "row",
+                        gap: 3,
+                        width: "auto",
+                        maxWidth: "min(560px, calc(var(--hoc-game-width) - 240px)) !important",
+                        textAlign: "left",
+                        py: 2.5,
+                        px: 3,
+                    }),
                 }}
             >
                 <style>{REVEAL_KEYFRAMES}</style>
-                <Typography
-                    level="body-xs"
-                    sx={{ textTransform: "uppercase", letterSpacing: 4, opacity: 0.55, mb: 1.5 }}
-                >
-                    {t("Map type")}
-                </Typography>
-                <Box
-                    sx={{
-                        borderRadius: "14px",
-                        boxShadow: `0 0 30px ${display.accent}66`,
-                        animation: "hocMapRevealPop 0.55s ease-out",
-                        lineHeight: 0,
-                    }}
-                >
-                    <MapThumb display={display} size={176} radius={12} />
-                </Box>
-                <Typography
-                    sx={{
-                        mt: 2,
-                        fontSize: "2.6rem",
-                        fontWeight: 800,
-                        lineHeight: 1.05,
-                        color: display.accent,
-                        textShadow: `0 0 18px ${display.accent}66`,
-                        animation: "hocMapRevealPop 0.55s ease-out",
-                    }}
-                >
-                    {t(display.name)}
-                </Typography>
-                <Typography level="body-sm" sx={{ mt: 1, opacity: 0.75, maxWidth: 320 }}>
-                    {t(display.blurb)}
-                </Typography>
-                <Button
-                    variant="solid"
-                    onClick={() => setOpen(false)}
-                    sx={{
-                        mt: 2.5,
-                        px: 4,
-                        bgcolor: display.accent,
-                        color: "#0b0d16",
-                        fontWeight: 700,
-                        "&:hover": { bgcolor: display.accent, filter: "brightness(1.1)" },
-                    }}
-                >
-                    {t("Continue")}
-                </Button>
+                {touch ? (
+                    <>
+                        {thumb}
+                        <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-start", minWidth: 0 }}>
+                            {label}
+                            {details}
+                        </Box>
+                    </>
+                ) : (
+                    <>
+                        {label}
+                        {thumb}
+                        {details}
+                    </>
+                )}
             </ModalDialog>
         </Modal>
     );

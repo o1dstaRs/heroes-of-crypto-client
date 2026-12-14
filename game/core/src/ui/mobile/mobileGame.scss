@@ -1447,4 +1447,221 @@ body[data-hoc-touch-game="true"] {
         color: #dcb158;
         font-size: 12px;
     }
+
+    // A phone's draft takes the battle's right column (owner, 2026-12-14: "Draft stage is completely unplayable
+    // unoptimized for mobile"). From the top: fullscreen and exit plates, the speaker and the system medallion, the
+    // rules book, Armies and the draft progress, each on a fixed row. The commit plate (its label over its count and
+    // clock) stands alone at the foot where the thumb rests, and grows upward when a label needs more lines, so
+    // nothing above it moves. The choices own everything to the left of the column.
+    &:has([data-touch-draft-board]) {
+        --hoc-touch-column-edge: 7px;
+        --hoc-touch-column-gap: 4px;
+        --hoc-touch-plate-size: 44px;
+        --hoc-touch-column-width: 96px;
+        --hoc-touch-column-inner: calc(
+            var(--hoc-touch-column-edge) + var(--hoc-touch-plate-size) + 8px + var(--hoc-safe-right)
+        );
+        --hoc-touch-column-row-2: calc(
+            var(--hoc-touch-column-edge) + var(--hoc-touch-plate-size) + var(--hoc-touch-column-gap) +
+                var(--hoc-safe-top)
+        );
+
+        [data-game-corner-slot] {
+            top: calc(var(--hoc-touch-column-edge) + var(--hoc-safe-top)) !important;
+            right: calc(var(--hoc-touch-column-edge) + var(--hoc-safe-right)) !important;
+        }
+
+        [data-touch-draft-fullscreen] {
+            position: fixed;
+            z-index: 1450;
+            top: calc(var(--hoc-touch-column-edge) + var(--hoc-safe-top));
+            right: var(--hoc-touch-column-inner);
+        }
+
+        [data-battle-system-dock="menu"] {
+            top: var(--hoc-touch-column-row-2) !important;
+            right: calc(var(--hoc-touch-column-edge) + var(--hoc-safe-right)) !important;
+            bottom: auto !important;
+            transform: scale(calc(44 / 32));
+            transform-origin: top right;
+        }
+
+        [data-touch-draft-speaker] {
+            position: fixed;
+            z-index: 1400;
+            top: var(--hoc-touch-column-row-2);
+            right: var(--hoc-touch-column-inner);
+            display: grid;
+            width: var(--hoc-touch-plate-size);
+            height: var(--hoc-touch-plate-size);
+            place-items: center;
+        }
+
+        // The speaker is the battle's 44px plate. Up here its volume panel opens down and inward, not off the top.
+        [data-touch-draft-speaker] {
+            .hoc-audio-control,
+            .hoc-audio-control > button {
+                width: var(--hoc-touch-plate-size) !important;
+                height: var(--hoc-touch-plate-size) !important;
+            }
+
+            .hoc-audio-control > button {
+                background-size: 32px !important;
+            }
+
+            .hoc-audio-popup {
+                top: calc(100% + 4px) !important;
+                right: 0 !important;
+                bottom: auto !important;
+                max-height: calc(var(--hoc-game-height) - var(--hoc-touch-column-row-2) - 56px);
+                overflow-y: auto;
+            }
+        }
+
+        [data-touch-draft-fullscreen] button {
+            width: var(--hoc-touch-plate-size);
+            height: var(--hoc-touch-plate-size);
+        }
+
+        // A narrow tile keeps the creature's whole name: its type icons drop beneath it rather than clip it.
+        [data-draft-caption] {
+            flex-wrap: wrap;
+            column-gap: 3px;
+            row-gap: 0;
+            padding: 1px 3px 3px;
+
+            > :first-child {
+                flex: 0 0 auto;
+                max-width: 100%;
+                font-size: 12px;
+                line-height: 15px;
+                letter-spacing: 0.02em;
+            }
+        }
+
+        [data-draft-rules-link] {
+            top: calc(
+                var(--hoc-touch-column-row-2) + var(--hoc-touch-plate-size) + var(--hoc-touch-column-gap)
+            ) !important;
+            right: var(--hoc-touch-column-inner) !important;
+            left: auto !important;
+            width: var(--hoc-touch-plate-size) !important;
+            height: var(--hoc-touch-plate-size) !important;
+            font-size: 30px !important;
+        }
+
+        [data-touch-draft-board] {
+            top: calc(var(--hoc-touch-column-edge) + var(--hoc-safe-top));
+            left: calc(var(--hoc-touch-column-edge) + var(--hoc-safe-left));
+            width: calc(
+                var(--hoc-game-width) - 2 * var(--hoc-touch-column-edge) - var(--hoc-touch-column-width) -
+                    8px - var(--hoc-safe-left) - var(--hoc-safe-right)
+            ) !important;
+            height: calc(
+                var(--hoc-game-height) - 2 * var(--hoc-touch-column-edge) - var(--hoc-safe-top) - var(--hoc-safe-bottom)
+            ) !important;
+            padding: 0 !important;
+            gap: 4px !important;
+
+            [data-testid="draft-header-zone"] {
+                height: 30px !important;
+                min-height: 30px !important;
+                max-height: 30px !important;
+                padding-right: 0;
+
+                :is([data-draft-title], h1, h2, h3) {
+                    font-size: 17px !important;
+                }
+            }
+
+            [data-premium-draft-advice] {
+                padding-right: 8px !important;
+            }
+
+            [data-testid="draft-armies-zone"] {
+                top: 34px;
+                right: 0;
+                left: 0;
+            }
+
+            [data-testid="draft-ban-summary"] {
+                top: 106px;
+            }
+
+            [data-touch-draft-commit] {
+                position: fixed;
+                z-index: 50;
+                right: calc(var(--hoc-touch-column-edge) + var(--hoc-safe-right));
+                bottom: calc(var(--hoc-touch-column-edge) + var(--hoc-safe-bottom));
+                display: block !important;
+                width: var(--hoc-touch-column-width);
+
+                button {
+                    display: grid !important;
+                    grid-template-columns: repeat(2, minmax(0, 1fr));
+                    width: 100% !important;
+                    min-width: 0 !important;
+                    height: auto !important;
+                    min-height: 64px !important;
+                    max-height: none !important;
+                    font-size: 12px !important;
+                    letter-spacing: 0.04em !important;
+                }
+
+                [data-commit-field] {
+                    width: auto !important;
+                    min-width: 0;
+                    box-sizing: border-box;
+                    padding: 3px 4px !important;
+                    line-height: 1.15;
+                    white-space: normal !important;
+                    overflow-wrap: anywhere;
+
+                    &::before {
+                        display: none;
+                    }
+                }
+
+                // The label spans the plate; the augment count and the clock share the row beneath it.
+                [data-commit-field="label"],
+                button:not(:has([data-commit-field="extra"])) [data-commit-field="timer"] {
+                    grid-column: 1 / -1;
+                }
+
+                :is([data-commit-field="timer"], [data-commit-field="extra"]) {
+                    border-top: 1px solid rgb(190 184 171 / 28%);
+                    font-size: 15px;
+                }
+
+                [data-commit-field="extra"] + [data-commit-field="timer"] {
+                    border-left: 1px solid rgb(190 184 171 / 28%);
+                }
+            }
+        }
+
+        .hoc-touch-draft-army-toggle {
+            position: fixed;
+            top: calc(var(--hoc-touch-column-row-2) + 2 * (var(--hoc-touch-plate-size) + var(--hoc-touch-column-gap)));
+            right: calc(var(--hoc-touch-column-edge) + var(--hoc-safe-right));
+            bottom: auto;
+            width: var(--hoc-touch-column-width);
+            height: var(--hoc-touch-plate-size);
+        }
+
+        .hoc-touch-draft-progress {
+            top: calc(var(--hoc-touch-column-row-2) + 3 * (var(--hoc-touch-plate-size) + var(--hoc-touch-column-gap)));
+            right: calc(var(--hoc-touch-column-edge) + var(--hoc-safe-right));
+            bottom: auto;
+            left: auto;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            box-sizing: border-box;
+            width: var(--hoc-touch-column-width);
+            padding: 5px 4px;
+            font-size: 11px;
+            line-height: 1.25;
+            text-align: center;
+        }
+    }
 }

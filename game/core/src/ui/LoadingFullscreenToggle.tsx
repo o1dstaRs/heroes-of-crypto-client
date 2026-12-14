@@ -10,37 +10,21 @@ import { useGameLayout } from "./mobile/GameViewport";
 import { registerBattleSystemControls } from "./social/systemControlsMode";
 import { useFullscreenActive } from "./useFullscreenActive";
 
-/**
- * A phone's loading screen wears the touch HUD's corner, not the desktop footer: the fullscreen plate where the
- * battle's corner plates stand, and the system medallion beneath it (owner, 2026-12-14). There is no way back
- * from here, and sound waits in More as it does in the battle: its control renders into a hidden slot instead of
- * falling back to a loose corner button.
- */
-export const TouchLoadingControls: React.FC = () => {
+/** The touch HUD's fullscreen plate. Where the browser has no fullscreen (iPhone Safari) a tap explains why. */
+export const TouchFullscreenPlate: React.FC = () => {
     useTranslation();
     const fullscreen = useFullscreenActive(true);
     const [unavailable, setUnavailable] = useState(false);
-    const releaseVolumeSlot = useRef<() => void>(() => {});
-    const volumeSlotRef = useCallback((element: HTMLDivElement | null) => {
-        releaseVolumeSlot.current();
-        releaseVolumeSlot.current = element ? registerVolumeSlot(element, VOLUME_SLOT_PRIORITY.gameControls) : () => {};
-    }, []);
-    // The medallion takes its compact battle form from this registration, as it does under the game footer.
-    useLayoutEffect(() => registerBattleSystemControls(), []);
-
     return (
         <>
-            <div ref={volumeSlotRef} data-touch-loading-controls hidden />
-            <GameCornerSlot>
-                <GameCornerFullscreenButton
-                    fullscreen={fullscreen}
-                    onClick={() => {
-                        void toggleFullscreen({ landscape: true }).then((result) =>
-                            setUnavailable(result === "unavailable" || result === "denied"),
-                        );
-                    }}
-                />
-            </GameCornerSlot>
+            <GameCornerFullscreenButton
+                fullscreen={fullscreen}
+                onClick={() => {
+                    void toggleFullscreen({ landscape: true }).then((result) =>
+                        setUnavailable(result === "unavailable" || result === "denied"),
+                    );
+                }}
+            />
             {unavailable && (
                 <div className="hoc-touch-notice" role="status">
                     <span>{t("Fullscreen is unavailable here. Use Add to Home Screen for an app view.")}</span>
@@ -53,6 +37,39 @@ export const TouchLoadingControls: React.FC = () => {
                     </button>
                 </div>
             )}
+        </>
+    );
+};
+
+/** Registers `element` as the speaker's home while it is mounted; `null` releases it. */
+export const useVolumeSlotRef = (priority: number) => {
+    const release = useRef<() => void>(() => {});
+    return useCallback(
+        (element: HTMLDivElement | null) => {
+            release.current();
+            release.current = element ? registerVolumeSlot(element, priority) : () => {};
+        },
+        [priority],
+    );
+};
+
+/**
+ * A phone's loading screen wears the touch HUD's corner, not the desktop footer: the fullscreen plate where the
+ * battle's corner plates stand, and the system medallion beneath it (owner, 2026-12-14). There is no way back
+ * from here, and sound waits in More as it does in the battle: its control renders into a hidden slot instead of
+ * falling back to a loose corner button.
+ */
+export const TouchLoadingControls: React.FC = () => {
+    const volumeSlotRef = useVolumeSlotRef(VOLUME_SLOT_PRIORITY.gameControls);
+    // The medallion takes its compact battle form from this registration, as it does under the game footer.
+    useLayoutEffect(() => registerBattleSystemControls(), []);
+
+    return (
+        <>
+            <div ref={volumeSlotRef} data-touch-loading-controls hidden />
+            <GameCornerSlot>
+                <TouchFullscreenPlate />
+            </GameCornerSlot>
         </>
     );
 };

@@ -462,7 +462,23 @@ export const PremiumDraftGuide: React.FC<{
                 >
                     <Box sx={{ display: "flex", alignItems: "center", flex: 1, minWidth: 0, gap: 0.9, py: 0.45 }}>
                         <PremiumIcon size={17} style={{ flexShrink: 0 }} />
-                        <Typography component="span" sx={{ fontSize: 14, fontWeight: 700, color: orange, minWidth: 0 }}>
+                        <Typography
+                            component="span"
+                            sx={{
+                                fontSize: 14,
+                                fontWeight: 700,
+                                color: orange,
+                                minWidth: 0,
+                                // A phone keeps the strip to one row so the choices below keep their height.
+                                ...(touch && {
+                                    flexShrink: 0,
+                                    maxWidth: "60%",
+                                    overflow: "hidden",
+                                    whiteSpace: "nowrap",
+                                    textOverflow: "ellipsis",
+                                }),
+                            }}
+                        >
                             {choice ? tf("Premium suggests {choice}", { choice: t(choice.label) }) : t("Premium")}
                         </Typography>
                         {reason && (
