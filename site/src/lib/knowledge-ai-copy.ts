@@ -1,9 +1,9 @@
 import type { KnowledgeAiLanguage } from "./knowledge-ai-client";
 
 /**
- * Labels of the Knowledge Base AI answer panel, in both languages. The panel speaks the language of the
+ * Labels of the Knowledge Base AI answer panel, in every site language. The panel speaks the language of the
  * answer, not of the page: a Russian question asked on the English page gets a Russian answer, and its
- * status line, source list, disclaimer and errors switch to Russian with it.
+ * status line, source list, disclaimer and errors switch to Russian with it (a Chinese question, to Chinese).
  */
 export interface KnowledgeAiPanelCopy {
     title: string;
@@ -72,5 +72,26 @@ export const KNOWLEDGE_AI_PANEL_COPY: Readonly<Record<KnowledgeAiLanguage, Knowl
         errorBusy: "ИИ-помощник занят другими вопросами. Попробуйте через несколько секунд.",
         errorBudget: "Дневной лимит вопросов к ИИ исчерпан. Обычный поиск ниже работает.",
         errorLong: "Вопрос слишком длинный. Сократите его до нескольких предложений.",
+    },
+    zh: {
+        title: "AI 回答",
+        stop: "停止",
+        sources: "来源",
+        disclaimer: "本回答由 AI 根据游戏规则和数据生成，仍可能出错，请点击链接核实。",
+        thinking: "正在检索知识库……",
+        slow: "仍在处理，可能还需要几秒钟……",
+        verySlow: "AI 助手当前较忙，回答仍在路上。",
+        searching: "正在搜索",
+        reading: "正在阅读",
+        listing: "正在整理列表",
+        answering: "正在回答……",
+        done: "完成",
+        cached: "完成 · 来自缓存",
+        stopped: "已停止",
+        errorGeneric: "AI 助手暂时无法使用。下方的常规搜索仍可正常使用。",
+        errorRate: "提问过于频繁，请在{seconds}秒后重试。",
+        errorBusy: "AI 助手正忙于回答其他问题，请几秒后重试。",
+        errorBudget: "AI 助手今日的提问次数已用完。下方的常规搜索仍可正常使用。",
+        errorLong: "问题太长了，请控制在几句话以内。",
     },
 };

@@ -1,20 +1,23 @@
 ---
-import type { Language } from "../lib/site-data";
+import { byLanguage, htmlLang } from "../lib/localization";
+import { languagePrefix, type Language } from "../lib/site-data";
 
 interface Props {
     lang: Language;
 }
 
 const { lang } = Astro.props;
-const destination = `${lang === "ru" ? "/ru" : ""}/knowledge-base/#units`;
-const copy =
-    lang === "ru"
-        ? { title: "Перенаправление в базу знаний", link: "Открыть каталог юнитов" }
-        : { title: "Redirecting to the Knowledge Base", link: "Open the unit catalog" };
+const knowledgeBase = `${languagePrefix(lang)}/knowledge-base/`;
+const destination = `${knowledgeBase}#units`;
+const copy = byLanguage(lang, {
+    en: { title: "Redirecting to the Knowledge Base", link: "Open the unit catalog" },
+    ru: { title: "Переход в базу знаний", link: "Открыть каталог существ" },
+    zh: { title: "正在跳转到知识库", link: "打开单位图鉴" },
+});
 ---
 
 <!doctype html>
-<html lang={lang}>
+<html lang={htmlLang(lang)} data-knowledge-base={knowledgeBase}>
     <head>
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -26,7 +29,7 @@ const copy =
     <body>
         <p><a href={destination}>{copy.link}</a></p>
         <script>
-            const base = document.documentElement.lang === "ru" ? "/ru/knowledge-base/" : "/knowledge-base/";
+            const base = document.documentElement.dataset.knowledgeBase || "/knowledge-base/";
             const destination = new URL(base, window.location.origin);
             const faction = new URLSearchParams(window.location.search).get("faction")?.trim();
             if (faction) destination.searchParams.set("faction", faction);

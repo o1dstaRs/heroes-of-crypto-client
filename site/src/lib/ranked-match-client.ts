@@ -8,6 +8,7 @@ import {
 } from "./ranked-exit";
 import { isPublicRankedPlayerId } from "./ranked-profile-client";
 import { normalizeSeasonCurrency, type SeasonCurrency } from "./season-currency";
+import type { Language } from "./site-data";
 
 export type RankedMatchSide = "left" | "right";
 
@@ -274,8 +275,8 @@ export async function fetchPublicRankedMatch(gameId: string): Promise<PublicRank
     return match;
 }
 
-export function buildRankedMatchPagePath(gameId: string, playerId: string, language: "en" | "ru"): string {
+export function buildRankedMatchPagePath(gameId: string, playerId: string, language: Language): string {
     const params = new URLSearchParams({ gameId });
     if (isPublicRankedPlayerId(playerId)) params.set("playerId", playerId);
-    return `${language === "ru" ? "/ru" : ""}/match/?${params.toString()}`;
+    return `${language === "en" ? "" : `/${language}`}/match/?${params.toString()}`;
 }

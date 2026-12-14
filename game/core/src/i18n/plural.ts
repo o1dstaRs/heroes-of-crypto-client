@@ -16,3 +16,9 @@ export const applyPlurals = (text: string): string =>
         /([0-9]+(?:[.,][0-9]+)?)(\s*)\{([^|{}]*)\|([^|{}]*)\|([^|{}]*)\}/g,
         (_, value, space, one, few, many) => `${value}${space}${pluralRu(value, one, few, many)}`,
     );
+
+/**
+ * Russian writes a decimal comma: "на 0,7", "1,5 шага", "+2,1". Changes only a value that is a number ("0.7", "+2.1",
+ * "33.75%"); names, versions and other text pass through.
+ */
+export const russianDecimal = (value: string): string => value.replace(/^([+-]?[0-9]+)\.([0-9]+%?)$/, "$1,$2");

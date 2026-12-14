@@ -4,6 +4,8 @@ import { SynergyKeysToPower } from "@heroesofcrypto/common/src/synergies/synergy
 import { describe, expect, test } from "bun:test";
 
 import { buildKnowledgeGraph, slugify } from "./graph-builder";
+import { RU_NAMES } from "./names-ru";
+import { ZH_NAMES } from "./names-zh";
 import { artifacts } from "../artifacts-data";
 import { spells } from "../spells-data";
 import { abilities, allUnits } from "../units-data";
@@ -11,8 +13,8 @@ import { abilities, allUnits } from "../units-data";
 const rulesHtml = {
     en: `<section id="rule-mechanics"><p class="eyebrow">Fight</p><h3>Turns and attacks</h3><p>Fire Strike ignores armor; Hydra responds to every attack. Use the Hourglass to wait.</p></section>
 <section id="rule-morale"><p class="eyebrow">Tempo</p><h3>Morale, luck, and stack power</h3><p>Morale is capped at ±20.</p></section>`,
-    ru: `<section id="rule-mechanics"><p class="eyebrow">Бой</p><h3>Ходы и атаки</h3><p>Fire Strike игнорирует броню.</p></section>
-<section id="rule-morale"><p class="eyebrow">Темп</p><h3>Мораль, удача и сила стека</h3><p>Мораль ограничена ±20.</p></section>`,
+    ru: `<section id="rule-mechanics"><p class="eyebrow">Бой</p><h3>Ходы и атаки</h3><p>«Огненный удар» игнорирует броню.</p></section>
+<section id="rule-morale"><p class="eyebrow">Темп</p><h3>Мораль, удача и сила отряда</h3><p>Мораль ограничена ±20.</p></section>`,
 };
 
 describe("knowledge graph builder", () => {
@@ -104,16 +106,16 @@ describe("knowledge graph builder", () => {
         const tome = byId.get("artifact:tome-of-amplification");
         expect(tome?.text).toContain("by 35%");
         expect(tome?.text).toContain("Mass Riot 25 → 33.75%");
-        expect(tome?.textRu).toContain("Mass Riot 25 → 33,75%");
+        expect(tome?.textRu).toContain("«Массовое буйство» 25 → 33,75%");
         const combos = byId.get("formula:combos-and-anti-synergies");
         expect(combos?.text).toContain("Riot 30 → 40.5%");
         expect(combos?.text).toContain("Mass Magic Mirror 32 → 43%");
         expect(combos?.text).toContain("flyers +5.4 armor but still −4 movement");
         expect(combos?.text).toContain("27% with Tome");
-        expect(combos?.textRu).toContain("Riot 30 → 40,5%");
+        expect(combos?.textRu).toContain("«Буйство» 30 → 40,5%");
         expect(combos?.textRu).toContain("летающим +5,4 к броне");
         expect(byId.get("spell:mass-magic-mirror")?.text).toContain("Tome of Amplification makes it 43%");
-        expect(byId.get("spell:mass-magic-mirror")?.textRu).toContain("с Tome of Amplification — 43%");
+        expect(byId.get("spell:mass-magic-mirror")?.textRu).toContain("с «Томом усиления» — 43%");
     });
 
     test("luck and combo guidance agree with the current army-wide Leprechaun blessing", () => {
@@ -124,14 +126,14 @@ describe("knowledge graph builder", () => {
         for (const id of ["formula:luck", "formula:combos-and-anti-synergies"]) {
             const node = byId.get(id)!;
             expect(node.text).toContain("Luck Blessing");
-            expect(node.textRu).toContain("Luck Blessing");
+            expect(node.textRu).toContain("«Благословение удачи»");
             expect(node.text).not.toContain("Luck Aura");
-            expect(node.textRu).not.toContain("Luck Aura");
+            expect(node.textRu).not.toContain("Аура удачи");
         }
         const combos = byId.get("formula:combos-and-anti-synergies")!;
         expect(combos.text).toContain("without standing next to their carriers");
         expect(combos.text).not.toContain("Wandering Mages 164");
-        expect(combos.textRu).not.toContain("Wandering Mage 164");
+        expect(combos.textRu).not.toMatch(/Странствующ\S* маг\S* 164/);
     });
 
     test("status effects link back from the abilities that apply them", () => {
@@ -170,7 +172,7 @@ describe("knowledge graph builder", () => {
         expect(fuse?.text).toContain("recalculated minimum damage");
         expect(fuse?.text).toContain("resurrects does not explode");
         expect(fuse?.text).toContain("Armor, magic resistance and hit rolls do not reduce");
-        expect(fuse?.textRu).toContain("Water Shield");
+        expect(fuse?.textRu).toContain("«Водный щит»");
         expect(byId.has("spell:last-fuse")).toBe(false);
         expect(byId.has("artifact:pyre-oath")).toBe(false);
     });
@@ -209,19 +211,19 @@ describe("knowledge graph builder", () => {
         expect(byId.get("doctrine:scout")?.text).toContain("all draft bans in advance");
         expect(byId.get("doctrine:spymaster")?.text).toContain("all draft bans in advance");
         expect(byId.get("doctrine:spymaster")?.text).toContain("Know the map from the starting bundle choice");
-        expect(byId.get("doctrine:spymaster")?.textRu).toContain("Карта известна уже при выборе стартового бандла");
+        expect(byId.get("doctrine:spymaster")?.textRu).toContain("Карта известна уже при выборе стартового набора");
         expect(byId.get("doctrine:battle-trance")?.summary).toContain("no draft-ban summary");
         expect(byId.get("doctrine:battle-trance")?.text).toContain(
             "Banned choices become unavailable only when their level opens",
         );
-        expect(byId.get("doctrine:battle-trance")?.textRu).toContain("сводки банов нет");
+        expect(byId.get("doctrine:battle-trance")?.textRu).toContain("сводки запретов нет");
         const bans = graph.nodes.find((node) => node.name === "Draft bans");
         expect(bans?.text).toContain("Only Scout and Spymaster see the complete draft-ban summary");
         expect(bans?.text).toContain("Battle Trance has no ban strip");
-        expect(bans?.textRu).toContain("У Battle Trance нет полосы банов");
+        expect(bans?.textRu).toContain("У «Боевого транса» нет полосы запретов");
         expect(bans?.text).toContain("Public observers always receive only bans for levels already opened");
         expect(bans?.text).toContain("hidden bans are omitted by the server");
-        expect(bans?.textRu).toContain("скрытые баны сервер не отправляет");
+        expect(bans?.textRu).toContain("скрытые запреты сервер не отправляет");
     });
 
     test("everything the game names in English has a Russian name, and the Russian text uses it", () => {
@@ -250,6 +252,49 @@ describe("knowledge graph builder", () => {
         expect(byId.get("ability:petrifying-gaze")?.textRu).toContain("Пассивная · Разум");
         // The English graph is untouched.
         for (const node of gameNamed) expect(node.text).not.toMatch(/[а-яё]/i);
+    });
+
+    test("Russian text uses the game's Russian names and terms, never the English ones", () => {
+        // Names the game shows in English but that are not in the name tables (map names, actions, phases).
+        const extraEnglish = ["Armageddon", "Barrels", "FIRE PIT", "Hourglass", "Luck Shield", "Setup", "Unranked"];
+        // Abbreviations both languages keep (the brand "Heroes of Crypto" is dropped from the text below).
+        const kept = new Set(["AI", "HP", "MMR", "ID", "XP"]);
+        const english = [...new Set([...Object.keys(RU_NAMES), ...Object.keys(ZH_NAMES), ...extraEnglish])]
+            .filter((name) => name.length >= 3 && !kept.has(name))
+            .sort((a, b) => b.length - a.length)
+            .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+        const pattern = new RegExp(`(?<![\\p{L}\\p{N}])(?:${english.join("|")})(?![\\p{L}\\p{N}])`, "gu");
+        // ruLabel deliberately prints "Медуза (Medusa)" so an answer can quote the in-game English name; that pair
+        // is the only place an English game name may stand in Russian text.
+        const withoutLabels = (text: string): string =>
+            Object.entries(RU_NAMES)
+                .reduce((result, [en, ru]) => result.split(`${ru} (${en}`).join(`${ru} (`), text)
+                .replace(/Heroes of Crypto/g, "");
+        const englishLeft: string[] = [];
+        const oldTerms: string[] = [];
+        for (const node of graph.nodes) {
+            for (const field of ["nameRu", "summaryRu", "textRu"] as const) {
+                const text = node[field];
+                if (!text) continue;
+                const names = [...new Set([...withoutLabels(text).matchAll(pattern)].map((match) => match[0]))];
+                if (names.length) englishLeft.push(`${node.id} ${field}: ${names.join(", ")}`);
+                // The game's word for a stack or unit is «отряд» (or «существо»), never «стек» or «юнит».
+                const terms = [...text.matchAll(/(?<![\p{L}])(?:юнит|стек)\p{L}*/giu)].map((match) => match[0]);
+                if (terms.length) oldTerms.push(`${node.id} ${field}: ${[...new Set(terms)].join(", ")}`);
+            }
+        }
+        expect(englishLeft).toEqual([]);
+        expect(oldTerms).toEqual([]);
+
+        // The augments' labels as the game's Russian interface prints them, and Might as the game names it.
+        expect(byId.get("augment:empower-augment")?.textRu).toContain("подписано «Усиление чар»");
+        expect(byId.get("augment:might-augment")?.textRu).toContain("подписано «Мощь»");
+        expect(byId.get("faction:might")?.nameRu).toBe("Мощь");
+        expect(byId.get("synergy:might-aura-range-synergy")?.nameRu).toBe("Синергия Мощи «Радиус аур»");
+        expect(byId.get("artifact:keen-blade")?.textRu).toContain(
+            "артефакт 1-го уровня приходит с набором, который вы берёте, а артефакт 2-го уровня — один из трёх, предложенных после выбора 3-го уровня",
+        );
+        expect(byId.get("synergy:life-supply-synergy")?.textRu).toContain("Крестьянин: 200 → ");
     });
 
     test("augments, doctrines and synergies are derived from the engine tables", () => {
@@ -282,7 +327,7 @@ describe("knowledge graph builder", () => {
         expect(mechanics?.name).toBe("Turns and attacks");
         expect(mechanics?.nameRu).toBe("Ходы и атаки");
         expect(mechanics?.text).toContain("Hydra responds to every attack");
-        expect(mechanics?.textRu).toContain("Fire Strike игнорирует броню");
+        expect(mechanics?.textRu).toContain("«Огненный удар» игнорирует броню");
         expect(mechanics?.href).toBe("/knowledge-base/?entry=rules-mechanics#rule-mechanics");
         const mentions = graph.edges
             .filter((edge) => edge.from === "rule:rule-mechanics" && edge.rel === "MENTIONS")

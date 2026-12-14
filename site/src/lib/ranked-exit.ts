@@ -4,6 +4,8 @@
  * shared by the match page, the profile history and the rules page.
  */
 
+import type { Language } from "./site-data";
+
 export const RANKED_MATCH_REASONS = [
     "normal",
     "concede",
@@ -123,7 +125,9 @@ const describeExit = (exit: RankedMatchExit, label: LabelLookup): string => {
             : exit.cause === "afk" || exit.cause === "draft_afk"
               ? label("exitCauseAfk")
               : "";
-    return cause ? `${base} (${cause})` : base;
+    if (!cause) return base;
+    // Chinese text brackets an aside with full-width parentheses and no space: "中途放弃（未操作）".
+    return /\p{Script=Han}/u.test(base) ? `${base}（${cause}）` : `${base} (${cause})`;
 };
 
 /**
@@ -141,7 +145,8 @@ export function rankedExitPreviewLabel(exit: RankedMatchExit | null, label: Labe
     return fill(label("exitPreview"), { label: describeExit(exit, label) });
 }
 
-export const leavingRulesPath = (language: "en" | "ru"): string => `${language === "ru" ? "/ru" : ""}/rules/leaving/`;
+export const leavingRulesPath = (language: Language): string =>
+    `${language === "en" ? "" : `/${language}`}/rules/leaving/`;
 
 // ~~~ The published rules' numbers (GET ranked-exit-rules) ~~~
 
@@ -223,14 +228,16 @@ export type RankedRuleToken = "threshold" | "absence" | "grace" | "cooldown";
 
 const RULE_TOKENS: readonly RankedRuleToken[] = ["threshold", "absence", "grace", "cooldown"];
 
-/** Durations as a clock ("5:00") or seconds ("10 s"), so no sentence depends on a noun's plural form. */
-export const formatRuleDuration = (ms: number, language: "en" | "ru"): string => {
+const SECONDS_SUFFIX: Readonly<Record<Language, string>> = { en: " s", ru: " с", zh: "秒" };
+
+/** Durations as a clock ("5:00") or seconds ("10 s", "10 с", "10秒"), so no sentence depends on a noun's plural form. */
+export const formatRuleDuration = (ms: number, language: Language): string => {
     const totalSeconds = Math.max(0, Math.round(ms / 1000));
-    if (totalSeconds < 60) return `${totalSeconds} ${language === "ru" ? "с" : "s"}`;
+    if (totalSeconds < 60) return `${totalSeconds}${SECONDS_SUFFIX[language]}`;
     return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, "0")}`;
 };
 
-export function ruleTokenValue(token: RankedRuleToken, rules: RankedExitRules, language: "en" | "ru"): string {
+export function ruleTokenValue(token: RankedRuleToken, rules: RankedExitRules, language: Language): string {
     if (token === "threshold") return `${Math.round(rules.concedeThresholdBp / 100)}%`;
     if (token === "absence") return formatRuleDuration(rules.absenceBudgetMs, language);
     if (token === "grace") return formatRuleDuration(rules.disconnectGraceMs, language);
@@ -293,7 +300,10 @@ export function buildRankedExitRulesUrl(options: RankedExitRulesUrlOptions = {})
 }
 
 export async function fetchRankedExitRules(): Promise<RankedExitRules> {
-    const response = await fetch(buildRankedExitRulesUrl(), { cache: "no-store", headers: { Accept: "application/json" } });
+    const response = await fetch(buildRankedExitRulesUrl(), {
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+    });
     if (!response.ok) throw new Error(`Ranked exit rules request failed with status ${response.status}`);
     const rules = normalizeRankedExitRules(await response.json());
     if (!rules) throw new Error("Ranked exit rules response was malformed");

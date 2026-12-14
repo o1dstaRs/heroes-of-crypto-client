@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 import { onMacPreferenceChange } from "../settings/macPreferences";
-import { applyPlurals, hasTranslationIn, localeTag, translateTo } from "./translate";
+import { applyPlurals, hasTranslationIn, localeTag, russianDecimal, translateTo } from "./translate";
 
 export { translateTo } from "./translate";
 
@@ -53,8 +53,9 @@ export const getLanguage = (): string => currentLanguage;
 /** Intl locale for dates and numbers in the picked (or given) language. */
 export const intlLocale = (language: string = currentLanguage): string => localeTag(language);
 
-/** The marketing site has English and Russian pages; other languages open the English ones. */
-export const siteLanguagePrefix = (language: string = currentLanguage): string => (language === "ru" ? "/ru" : "");
+/** The marketing site's page prefix: English pages have none, Russian and Chinese live under /ru/ and /zh/. */
+export const siteLanguagePrefix = (language: string = currentLanguage): string =>
+    language === "ru" || language === "zh" ? `/${language}` : "";
 
 const updateDocumentLanguage = (): void => {
     const root = globalThis.document?.documentElement;
@@ -115,10 +116,13 @@ export const hasTranslation = (english: string, language: string = currentLangua
  * needs "партий: {count}" where English says "{count} games". Unfilled slots render verbatim so a typo
  * in a key shows up as `{count}` on screen instead of silently vanishing.
  */
-export const tf = (english: string, params: Record<string, string | number>): string =>
-    applyPlurals(
-        t(english).replace(/\{(\w+)\}/g, (slot, name: string) => (name in params ? String(params[name]) : slot)),
+export const tf = (english: string, params: Record<string, string | number>): string => {
+    // A number fills in the language's own notation: Russian writes "1,5", not "1.5".
+    const fill = (value: string | number) => (currentLanguage === "ru" ? russianDecimal(String(value)) : String(value));
+    return applyPlurals(
+        t(english).replace(/\{(\w+)\}/g, (slot, name: string) => (name in params ? fill(params[name]) : slot)),
     );
+};
 
 /** React binding: re-renders the caller when the language changes and returns the live `t`. */
 export const useTranslation = (): { t: (english: string) => string; language: string } => {

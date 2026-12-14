@@ -4,6 +4,7 @@
  */
 
 import { catalogIconUrl } from "./catalog-icon";
+import type { KnowledgeAiLanguage } from "./knowledge-ai-client";
 
 const VISUAL_SOURCE_TYPES = new Set(["unit", "faction", "ability", "artifact", "spell"]);
 const FACTION_SLUGS = new Set(["life", "chaos", "might", "nature"]);
@@ -29,10 +30,25 @@ export const knowledgeSourceTarget = (source: { id: string; href: string }): str
     return "";
 };
 
-/** The in-game English name, pulled out of a Russian label that keeps it in brackets. */
+/** The in-game English name, pulled out of a Russian or Chinese label that keeps it in brackets. */
 export const englishNameInSource = (name: string): string => {
-    const match = name.match(/\(([^)]+)\)\s*$/);
+    const match = name.match(/[(（]([^()（）]+)[)）]\s*$/);
     return (match?.[1] ?? name).trim();
+};
+
+/**
+ * A site link in an answer, on the answer language's pages. The service links a Chinese answer to the English
+ * pages (its knowledge graph has English and Russian paths only), so a Chinese reader is sent to the same page
+ * under /zh/, which mirrors every English and Russian page.
+ */
+export const localizedKnowledgeHref = (href: string, language: KnowledgeAiLanguage): string => {
+    const path = href.replace(/[?#].*$/, "");
+    const isPage =
+        href.startsWith("/") && !href.startsWith("//") && !/^\/(?:assets|api|ai)\//.test(path) && !/\.\w+$/.test(path);
+    if (language !== "zh" || !isPage || /^\/zh(?:\/|$)/.test(path)) {
+        return href;
+    }
+    return /^\/ru(?:\/|$)/.test(path) ? `/zh${href.slice("/ru".length)}` : `/zh${href}`;
 };
 
 /**
@@ -40,7 +56,7 @@ export const englishNameInSource = (name: string): string => {
  * label as plain text, or the spell icon appears beside a cost that spell does not apply.
  */
 export const isDownsideQualifier = (textAfterName: string): boolean =>
-    /^\s*\(\s*(?:downside|недостаток)(?![\p{L}\p{N}])/iu.test(textAfterName);
+    /^\s*[(（]\s*(?:(?:downside|недостаток)(?![\p{L}\p{N}])|代价)/iu.test(textAfterName);
 
 /** Faction crest, or undefined when the source is not one of the four factions. */
 export const factionImagePath = (source: { id: string; name: string }): string | undefined => {

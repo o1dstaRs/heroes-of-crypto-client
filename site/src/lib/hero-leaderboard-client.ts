@@ -9,6 +9,8 @@ import { displayedGold } from "./gold-display";
 import { rankedArenaCopy } from "./ranked-arena-copy";
 import { leagueEmblemPath } from "./league-emblems";
 import { LEGACY_SEASON_CURRENCY, seasonCurrencyIconUrl, type SeasonCurrency } from "./season-currency";
+import { intlLocale } from "./localization";
+import type { Language } from "./site-data";
 
 export interface HeroLeaderboardUpdate {
     top?: RankedTopResponse;
@@ -115,11 +117,12 @@ export function initHeroLeaderboard(): HeroLeaderboardController | null {
     const ladderLink = root.querySelector<HTMLAnchorElement>(".hero-ranked__ladder-link");
     if (!frame || !viewport || !controls || !previous || !next || !pageDots || !range) return null;
 
-    const lang: "en" | "ru" = root.dataset.language === "ru" ? "ru" : "en";
+    const requested = root.dataset.language;
+    const lang: Language = requested === "ru" || requested === "zh" ? requested : "en";
     const copy = rankedArenaCopy[lang];
-    const numberFormatter = new Intl.NumberFormat(lang);
+    const numberFormatter = new Intl.NumberFormat(intlLocale(lang));
     const topN = Math.max(1, Number.parseInt(root.dataset.topN ?? "10", 10) || 10);
-    const profileRoot = lang === "ru" ? "/ru/profile/" : "/profile/";
+    const profileRoot = lang === "en" ? "/profile/" : `/${lang}/profile/`;
     const pageSize = 4;
     let currentPage = 0;
     let pageCount = 0;
@@ -129,14 +132,15 @@ export function initHeroLeaderboard(): HeroLeaderboardController | null {
 
     const leagueLabel = (league: number): string => copy.leagueNames[league - 1] ?? copy.unranked;
     // The gold third they sit in inside that league: adjectives lead ("Ragged Aspirant"), the top
-    // tier is a noun and trails ("Demigod Whale").
+    // tier is a noun and trails ("Demigod Whale"). Chinese writes the two words together: 落魄新秀, 半神巨鲸.
+    const standingGap = lang === "zh" ? "" : " ";
     const standingLabel = (player: RankedPlayer): string => {
         const league = leagueLabel(player.league);
         const tier = player.league > 0 ? (copy.wealthNames[player.wealth - 1] ?? "") : "";
         if (!tier) {
             return league;
         }
-        return player.wealth === TOP_WEALTH ? `${league} ${tier}` : `${tier} ${league}`;
+        return player.wealth === TOP_WEALTH ? `${league}${standingGap}${tier}` : `${tier}${standingGap}${league}`;
     };
 
     const rankFor = (player: RankedPlayer, fallback: number): number =>

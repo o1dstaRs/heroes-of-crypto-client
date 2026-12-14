@@ -1,22 +1,24 @@
 ---
 // The engine-checked "How it works" note under a codex card (lib/mechanics). Collapsed by default so the
 // grid stays scannable; the text is in the page either way, for readers, search engines and the AI search.
+import { byLanguage } from "../lib/localization";
 import type { Language } from "../lib/site-data";
 
 interface Props {
     lang: Language;
     note?: string;
-    /** The label over the note; "How it works" by default. */
-    summary?: { en: string; ru: string };
+    /** The label over the note, in every language; "How it works" by default. */
+    summary?: Readonly<Record<Language, string>>;
 }
 
 const { lang, note, summary } = Astro.props;
+const heading = byLanguage(lang, summary ?? { en: "How it works", ru: "Как это работает", zh: "机制说明" });
 ---
 
 {
     note && (
         <details class="mechanics-note">
-            <summary>{summary ? summary[lang === "ru" ? "ru" : "en"] : lang === "ru" ? "Как это работает" : "How it works"}</summary>
+            <summary>{heading}</summary>
             <p>{note}</p>
         </details>
     )

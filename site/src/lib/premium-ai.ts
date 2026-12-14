@@ -4,6 +4,7 @@ import {
     type PremiumSearchMessage,
 } from "../../../game/core/src/api/premium_search_stream";
 import { knowledgeAiAskUrl } from "./knowledge-ai-client";
+import type { Language } from "./site-data";
 
 export interface PremiumAiSelection {
     snapshotId: string;
@@ -16,7 +17,7 @@ export type { PremiumSearchMessage };
 
 export function premiumAiBody(
     question: string,
-    lang: "en" | "ru",
+    lang: Language,
     library: PremiumAiSelection | undefined,
     history: PremiumSearchMessage[],
 ) {

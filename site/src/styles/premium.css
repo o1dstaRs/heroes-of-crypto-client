@@ -3354,3 +3354,334 @@ body:has(.premium-page) .site-header {
 .premium-crew-small-sample {
     color: #c3976c;
 }
+
+/* Phones. The section list becomes a sticky tab bar that follows the reader, the crew roster shows the chosen
+   slot's level first, and long cards fold their numbers onto one line. Touch screens get finger-sized targets. */
+.premium-crew-roster-levels,
+.premium-phone-more {
+    display: none;
+}
+.premium-section-nav > a[aria-current="true"] {
+    color: var(--premium-bright);
+}
+@media (max-width: 780px) {
+    .premium-section-nav {
+        position: sticky;
+        top: 0;
+        z-index: 40;
+        gap: 2px;
+        margin: 0 -20px 18px;
+        padding: 0 12px;
+        background: rgb(7 5 4 / 94%);
+        -webkit-backdrop-filter: blur(10px);
+        backdrop-filter: blur(10px);
+        border-bottom: 1px solid var(--premium-line);
+        scrollbar-width: none;
+        overscroll-behavior-x: contain;
+    }
+    .premium-section-nav::-webkit-scrollbar {
+        display: none;
+    }
+    .premium-section-nav > a {
+        position: relative;
+        flex: none;
+        padding: 0 8px;
+        font-size: 13px;
+    }
+    .premium-section-nav > a[aria-current="true"]::after {
+        content: "";
+        position: absolute;
+        right: 8px;
+        bottom: 0;
+        left: 8px;
+        height: 2px;
+        border-radius: 2px;
+        background: var(--premium);
+    }
+    .premium-section,
+    .premium-ai {
+        scroll-margin-top: 62px;
+    }
+    .premium-crew-roster-heading {
+        scroll-margin-top: 62px;
+    }
+}
+@media (max-width: 480px) {
+    .premium-section-nav {
+        margin-inline: -16px;
+        padding-inline: 8px;
+    }
+}
+
+@media (max-width: 760px) {
+    /* Roster: only the chosen slot's level unless the player asks for every level. */
+    .premium-crew-roster-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 16px 12px;
+    }
+    .premium-crew-roster-grid[data-level-only] .premium-crew-roster-other-level {
+        display: none;
+    }
+    .premium-crew-roster-unit > strong {
+        font-size: 11px;
+    }
+    .premium-crew-roster-percent {
+        font-size: 13px;
+    }
+    .premium-crew-roster-sample {
+        font-size: 9px;
+    }
+    .premium-crew-roster-levels {
+        display: inline-flex;
+    }
+
+    /* Best next picks: a short list instead of a sideways carousel. */
+    .premium-picks-results,
+    .premium-picks-results.premium-picks-artifacts {
+        grid-auto-flow: row;
+        grid-template-columns: 1fr;
+        grid-auto-columns: auto;
+        overflow: visible;
+        gap: 0;
+        padding: 0;
+    }
+    .premium-pick {
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        column-gap: 12px;
+        row-gap: 2px;
+        padding: 12px 0;
+        border-bottom: 1px solid var(--premium-line);
+    }
+    .premium-pick-icons {
+        grid-column: 1;
+        grid-row: 1 / span 3;
+        align-self: center;
+    }
+    .premium-pick-portrait {
+        flex-basis: 44px;
+        width: 44px;
+    }
+    .premium-pick-name,
+    .premium-pick > p,
+    .premium-pick > small,
+    .premium-pick > button,
+    .premium-pick-active {
+        grid-column: 2;
+    }
+    .premium-pick-score {
+        grid-column: 3;
+        grid-row: 1 / span 3;
+        align-self: center;
+    }
+    .premium-pick > button {
+        min-height: 32px;
+    }
+
+    /* Artifacts: score, sample and interval on one line. */
+    .premium-artifact-grid {
+        gap: 0;
+    }
+    .premium-artifact-card {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        align-items: center;
+        column-gap: 12px;
+        padding: 14px 0;
+    }
+    .premium-artifact-title,
+    .premium-artifact-card > p {
+        grid-column: 1 / -1;
+    }
+    .premium-artifact-title {
+        margin-bottom: 8px;
+    }
+    .premium-artifact-title img {
+        width: 44px;
+        height: 44px;
+    }
+    .premium-artifact-title h3 {
+        font-size: 17px;
+    }
+    .premium-artifact-card > p {
+        margin-bottom: 8px;
+        line-height: 1.6;
+    }
+    .premium-artifact-evidence {
+        display: contents;
+    }
+    .premium-artifact-evidence strong {
+        grid-column: 1;
+        font-size: 20px;
+    }
+    .premium-artifact-evidence span {
+        grid-column: 3;
+        grid-row: 3;
+        text-align: right;
+    }
+    .premium-artifact-card .premium-interval {
+        grid-column: 2;
+        grid-row: 3;
+        margin: 0;
+        width: 100%;
+    }
+
+    /* Upgrade plans: the six axes in two columns. */
+    .premium-plan-grid {
+        gap: 0;
+    }
+    .premium-plan {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        column-gap: 18px;
+        padding: 14px 0;
+    }
+    .premium-plan > header {
+        grid-column: 1 / -1;
+    }
+    .premium-plan > .premium-interval {
+        grid-column: 1;
+        align-self: center;
+    }
+    .premium-plan > small {
+        grid-column: 2;
+        align-self: center;
+        margin-top: 8px;
+        text-align: right;
+    }
+    .premium-plan header {
+        margin-bottom: 8px;
+    }
+    .premium-plan-axis {
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 3px 8px;
+        margin: 4px 0;
+    }
+    .premium-plan-axis > span {
+        grid-column: 1 / -1;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .premium-plan > .premium-interval {
+        margin-top: 8px;
+    }
+
+    /* Synergy table: the bonus column stays in view while the levels scroll. */
+    .premium-synergy-table {
+        width: max-content;
+        min-width: 100%;
+    }
+    .premium-synergy-table th,
+    .premium-synergy-table td {
+        padding: 11px 10px;
+    }
+    .premium-synergy-table th:first-child,
+    .premium-synergy-table td:first-child {
+        position: sticky;
+        left: 0;
+        z-index: 1;
+        width: 112px;
+        min-width: 112px;
+        max-width: 112px;
+        padding-left: 0;
+        background: rgb(10 8 6);
+        box-shadow: 8px 0 10px -8px rgb(0 0 0 / 80%);
+    }
+    .premium-synergy-table strong {
+        font-size: 15px;
+    }
+
+    /* Doctrines: one compact row each. */
+    .premium-doctrines {
+        grid-template-columns: 1fr;
+        gap: 0;
+    }
+    .premium-doctrines article {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        column-gap: 12px;
+        padding: 12px 0;
+    }
+    .premium-doctrines article > small:first-child {
+        display: none;
+    }
+    .premium-doctrines h3 {
+        margin: 0;
+        font-size: 18px;
+    }
+    .premium-doctrines p {
+        grid-column: 1;
+    }
+    .premium-doctrines strong {
+        grid-column: 2;
+        grid-row: 1 / span 2;
+        margin: 0;
+        font-size: 22px;
+    }
+    .premium-doctrines .premium-interval {
+        grid-column: 1;
+        max-width: 220px;
+        margin-top: 6px;
+    }
+    .premium-doctrines article > small:last-child {
+        grid-column: 2;
+        align-self: end;
+        text-align: right;
+    }
+}
+
+@media (max-width: 760px) {
+    /* Disclosure rows and inline actions get a finger-sized row. */
+    .premium-workspace details > summary {
+        padding-block: 11px;
+    }
+    .premium-crew-synergy-choice .premium-text-button.premium-crew-faction-pick {
+        padding-block: 10px;
+    }
+}
+@media (pointer: coarse) {
+    .premium-crew-upgrade-dots {
+        width: 120px;
+    }
+    .premium-crew-upgrades .premium-crew-upgrade-dots button {
+        width: 40px;
+        height: 40px;
+    }
+    .premium-crew-upgrade-dots button::before {
+        inset: 13px;
+    }
+    .premium-crew-upgrade-dots button.ai::after {
+        inset: 10px;
+    }
+    .premium-crew-remove::after {
+        content: "";
+        position: absolute;
+        inset: -8px;
+    }
+}
+
+@media (max-width: 760px) {
+    /* Long lists show their first rows; "Show all" opens the rest (premium-mobile.ts keeps the state). */
+    [data-phone-fold]:not([data-phone-open]) > :nth-child(n + 9),
+    [data-phone-fold][data-phone-fold-size="4"]:not([data-phone-open]) > :nth-child(n + 5) {
+        display: none;
+    }
+    [data-phone-fold]:has(> :nth-child(9)) + .premium-phone-more,
+    [data-phone-fold][data-phone-fold-size="4"]:has(> :nth-child(5)) + .premium-phone-more {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        margin-top: 6px;
+    }
+    .premium-phone-more[aria-expanded="true"] .premium-phone-more-closed,
+    .premium-phone-more[aria-expanded="false"] .premium-phone-more-open {
+        display: none;
+    }
+}
+/* Wide unit-ranking containers show the table, which is never folded. */
+@container premium-unit-rankings (width >= 680px) {
+    .premium-unit-list + .premium-phone-more {
+        display: none !important;
+    }
+}

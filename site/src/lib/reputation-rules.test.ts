@@ -134,28 +134,31 @@ describe("reputation rules routes", () => {
     test("links the page in each language", () => {
         expect(reputationRulesPath("en")).toBe("/rules/reputation/");
         expect(reputationRulesPath("ru")).toBe("/ru/rules/reputation/");
+        expect(reputationRulesPath("zh")).toBe("/zh/rules/reputation/");
     });
 });
 
 describe("reputation rules copy", () => {
-    test("both languages publish the same sections, each with content", () => {
+    test("every language publishes the same sections, each with content", () => {
         const english = content.en.reputationRules;
-        const russian = content.ru.reputationRules;
         expect(english.sections.length).toBe(8);
-        expect(russian.sections.length).toBe(english.sections.length);
-        for (const [index, section] of english.sections.entries()) {
-            const translated = russian.sections[index];
-            expect(translated.body.length).toBe(section.body.length);
-            expect(translated.items.length).toBe(section.items.length);
-            for (const page of [section, translated]) {
-                expect(page.title.length).toBeGreaterThan(0);
-                expect(page.body.length + page.items.length).toBeGreaterThan(0);
+        for (const language of ["ru", "zh"] as const) {
+            const translation = content[language].reputationRules;
+            expect(translation.sections.length).toBe(english.sections.length);
+            for (const [index, section] of english.sections.entries()) {
+                const translated = translation.sections[index];
+                expect(translated.body.length).toBe(section.body.length);
+                expect(translated.items.length).toBe(section.items.length);
+                for (const page of [section, translated]) {
+                    expect(page.title.length).toBeGreaterThan(0);
+                    expect(page.body.length + page.items.length).toBeGreaterThan(0);
+                }
             }
         }
     });
 
-    test("both languages have every status line, with a date only in the scheduled one", () => {
-        for (const language of ["en", "ru"] as const) {
+    test("every language has every status line, with a date only in the scheduled one", () => {
+        for (const language of ["en", "ru", "zh"] as const) {
             const page = content[language].reputationRules;
             expect(page.statusPending.length).toBeGreaterThan(0);
             expect(page.statusEnforced.length).toBeGreaterThan(0);
@@ -172,7 +175,7 @@ describe("reputation rules copy", () => {
     });
 
     test("the published numbers match the defaults the page mirrors", () => {
-        const text = (language: "en" | "ru") =>
+        const text = (language: "en" | "ru" | "zh") =>
             content[language].reputationRules.sections
                 .flatMap((section) => [...section.body, ...section.items])
                 .join("\n");
@@ -182,8 +185,13 @@ describe("reputation rules copy", () => {
         expect(english).toContain(`Honorable, ${rules.bands.honorable}–100`);
         expect(english).toContain(`Restricted, 0–${rules.bands.probation - 1}`);
         expect(english).toContain(`first ${rules.newUntilScored} ranked matches`);
-        // No template tokens: every number is plain text in both languages.
-        expect(`${english}\n${text("ru")}`).not.toMatch(/\{\w+\}/);
+        // The scale's numbers are the same in Chinese, and no language uses template tokens.
+        const chinese = text("zh");
+        expect(chinese).toContain(`${rules.start}`);
+        expect(chinese).toContain(`${rules.bands.honorable}–100`);
+        expect(chinese).toContain(`0–${rules.bands.probation - 1}`);
+        expect(chinese).toContain(`前${rules.newUntilScored}场排位对局`);
+        expect(`${english}\n${text("ru")}\n${chinese}`).not.toMatch(/\{\w+\}/);
     });
 
     /**
@@ -191,8 +199,8 @@ describe("reputation rules copy", () => {
      * the thresholds a player has to know (60% of their turns, 3 reports in 30 days); it
      * may not print what any event is worth, so no line carries a signed number.
      */
-    test("neither language prints what an event is worth", () => {
-        for (const language of ["en", "ru"] as const) {
+    test("no language prints what an event is worth", () => {
+        for (const language of ["en", "ru", "zh"] as const) {
             for (const section of content[language].reputationRules.sections) {
                 for (const line of [...section.body, ...section.items]) {
                     expect(line).not.toMatch(/[+−-]\s?\d/);

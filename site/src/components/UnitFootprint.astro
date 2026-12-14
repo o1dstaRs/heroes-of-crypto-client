@@ -1,4 +1,5 @@
 ---
+import { byLanguage } from "../lib/localization";
 import type { Language } from "../lib/site-data";
 
 interface Props {
@@ -9,7 +10,11 @@ interface Props {
 
 const { width, height, lang } = Astro.props;
 const dimensions = `${width}×${height}`;
-const label = lang === "ru" ? `Размер юнита: ${dimensions} кл.` : `Unit size: ${dimensions} cells`;
+const label = byLanguage(lang, {
+    en: `Unit size: ${dimensions} cells`,
+    ru: `Размер на поле: ${dimensions} кл.`,
+    zh: `占地大小：${dimensions}格`,
+});
 ---
 
 <span class="unit-footprint" data-unit-footprint role="img" aria-label={label} title={label}>

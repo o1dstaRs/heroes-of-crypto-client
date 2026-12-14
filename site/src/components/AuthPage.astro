@@ -1,6 +1,7 @@
 ---
 import BaseLayout from "../layouts/BaseLayout.astro";
-import { content, languageSwitchPath, links, localPath, type Language } from "../lib/site-data";
+import { htmlLang } from "../lib/localization";
+import { content, languageSwitchPath, links, localPath, supportedLanguages, type Language } from "../lib/site-data";
 import "../../../game/core/src/ui/auth/authExperience.css";
 
 export type AuthMode = "login" | "register" | "verify" | "forgot-password" | "reset-password" | "new-password";
@@ -53,7 +54,12 @@ const passwordFields = action === "login" || newPassword
 const authPath = `${localPath(lang, "home")}auth/`;
 const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim() ?? "";
 const supportsGoogle = Boolean(googleClientId) && (action === "login" || action === "register");
-const otherLanguage = lang === "en" ? "ru" : "en";
+// Each language names itself, so a reader who can't read this page still finds their own.
+const languageNames: Record<Language, string> = { en: "English", ru: "Русский", zh: "简体中文" };
+const otherLanguages = supportedLanguages.filter((language) => language !== lang);
+// Chinese sets the two links straight against the sentence and ends it with a full stop of its own.
+const termsGap = lang === "zh" ? "" : " ";
+const termsEnd = lang === "zh" ? "。" : ".";
 ---
 
 <BaseLayout lang={lang} title={titles[action]} description={descriptions[action]} authPage>
@@ -202,8 +208,7 @@ const otherLanguage = lang === "en" ? "ru" : "en";
                 {
                     action === "register" && (
                         <p class="hoc-auth-note">
-                            {auth.termsPrefix} <a href={localPath(lang, "terms-of-service")}>{copy.nav.terms}</a> {auth.termsAnd}{" "}
-                            <a href={localPath(lang, "privacy-policy")}>{copy.nav.privacy}</a>.
+                            {auth.termsPrefix}{termsGap}<a href={localPath(lang, "terms-of-service")}>{copy.nav.terms}</a>{termsGap}{auth.termsAnd}{termsGap}<a href={localPath(lang, "privacy-policy")}>{copy.nav.privacy}</a>{termsEnd}
                         </p>
                     )
                 }
@@ -211,9 +216,13 @@ const otherLanguage = lang === "en" ? "ru" : "en";
             </form>
             <div class="hoc-auth-nav">
                 <a href={languageSwitchPath(links.play, lang)}><span aria-hidden="true">←</span>{auth.continueToGame}</a>
-                <a href={languageSwitchPath(Astro.url.pathname, otherLanguage)} lang={otherLanguage} hreflang={otherLanguage} data-auth-language>
-                    {otherLanguage === "ru" ? "Русский" : "English"}
-                </a>
+                <span class="hoc-auth-languages">
+                    {otherLanguages.map((language) => (
+                        <a href={languageSwitchPath(Astro.url.pathname, language)} lang={htmlLang(language)} hreflang={htmlLang(language)} data-auth-language>
+                            {languageNames[language]}
+                        </a>
+                    ))}
+                </span>
             </div>
         </div>
     </section>

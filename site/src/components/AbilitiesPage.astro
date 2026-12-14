@@ -2,10 +2,11 @@
 import CreaturePortrait from "./CreaturePortrait.astro";
 import MechanicsNote from "./MechanicsNote.astro";
 import { content, type Language } from "../lib/site-data";
-import { localizedFactionName } from "../lib/localization";
+import { byLanguage, localizedFactionName } from "../lib/localization";
 import { knowledgeEntryId, knowledgePath } from "../lib/knowledge-base";
+import { gameName, gameNameVariants } from "../lib/knowledge/names-zh";
 import { abilityNote } from "../lib/mechanics";
-import { abilities, abilitiesCount, factionColors } from "../lib/units-data";
+import { abilities, abilitiesCount, cardDescription, factionColors } from "../lib/units-data";
 
 interface Props {
     lang: Language;
@@ -16,44 +17,62 @@ const { lang, embedded = false } = Astro.props;
 const copy = content[lang];
 const page = copy.pages.abilities;
 
-const labels =
-    lang === "ru"
-        ? {
-              eyebrow: "Справочник способностей",
-              search: "Поиск способностей",
-              searchPlaceholder: "Название, описание, юнит...",
-              empty: "Способности не найдены.",
-              usedBy: "Носители",
-              grantedBy: "Даётся",
-              all: "Все",
-              passive: "Пассивные",
-              aura: "Аура",
-              active: "Активные",
-              stack: "От силы стека",
-              summonedOnly: "Только призыв",
-              abilities: "Способностей",
-              auras: "Аур",
-              actives: "Активных",
-              filter: "Фильтр по типу",
-          }
-        : {
-              eyebrow: "Ability codex",
-              search: "Search abilities",
-              searchPlaceholder: "Name, description, unit...",
-              empty: "No abilities found.",
-              usedBy: "Used by",
-              grantedBy: "Granted by",
-              all: "All",
-              passive: "Passive",
-              aura: "Aura",
-              active: "Active",
-              stack: "Stack-powered",
-              summonedOnly: "Summoned-only",
-              abilities: "Abilities",
-              auras: "Auras",
-              actives: "Active",
-              filter: "Filter by type",
-          };
+const labels = byLanguage(lang, {
+    en: {
+        eyebrow: "Ability codex",
+        search: "Search abilities",
+        searchPlaceholder: "Name, description, unit...",
+        empty: "No abilities found.",
+        usedBy: "Used by",
+        grantedBy: "Granted by",
+        all: "All",
+        passive: "Passive",
+        aura: "Aura",
+        active: "Active",
+        stack: "Stack-powered",
+        summonedOnly: "Summoned-only",
+        abilities: "Abilities",
+        auras: "Auras",
+        actives: "Active",
+        filter: "Filter by type",
+    },
+    ru: {
+        eyebrow: "Справочник способностей",
+        search: "Поиск способностей",
+        searchPlaceholder: "Название, описание, существо...",
+        empty: "Способности не найдены.",
+        usedBy: "Носители",
+        grantedBy: "Даётся",
+        all: "Все",
+        passive: "Пассивные",
+        aura: "Аура",
+        active: "Активные",
+        stack: "От силы отряда",
+        summonedOnly: "Только призыв",
+        abilities: "Способностей",
+        auras: "Аур",
+        actives: "Активных",
+        filter: "Фильтр по типу",
+    },
+    zh: {
+        eyebrow: "技能图鉴",
+        search: "搜索技能",
+        searchPlaceholder: "名称、描述、单位……",
+        empty: "没有找到技能。",
+        usedBy: "拥有者",
+        grantedBy: "获得途径",
+        all: "全部",
+        passive: "被动",
+        aura: "光环",
+        active: "主动",
+        stack: "受部队强度影响",
+        summonedOnly: "仅限召唤",
+        abilities: "技能",
+        auras: "光环",
+        actives: "主动技能",
+        filter: "按类型筛选",
+    },
+});
 
 const kindLabel = (kind: string) =>
     kind === "aura" ? labels.aura : kind === "active" ? labels.active : labels.passive;
@@ -74,16 +93,19 @@ const kinds = [
     { key: "active", label: labels.active },
 ];
 
+// An ability and its carriers are found by their English, Russian and Chinese names alike.
 const searchText = (ability: (typeof abilities)[number]) =>
     [
-        ability.name,
-        lang === "ru" ? ability.descriptionRu : ability.description,
+        gameNameVariants(ability.name).join(" "),
+        cardDescription(lang, ability),
         kindLabel(ability.kind),
         ability.isStackPowered ? labels.stack : "",
-        ability.units.map((u) => `${u.name} ${u.faction} ${localizedFactionName(lang, u.faction)}`).join(" "),
+        ability.units
+            .map((u) => `${gameNameVariants(u.name).join(" ")} ${u.faction} ${localizedFactionName(lang, u.faction)}`)
+            .join(" "),
         // Granted abilities have no unit roster to match on, so searching for what forges them (e.g. "Craft")
         // would otherwise miss them entirely.
-        ability.grantedBy ?? "",
+        ability.grantedBy ? gameNameVariants(ability.grantedBy).join(" ") : "",
     ]
         .join(" ")
         .toLowerCase();
@@ -157,7 +179,7 @@ const searchText = (ability: (typeof abilities)[number]) =>
                                 onerror="this.onerror=null;this.style.visibility='hidden'"
                             />
                             <div class="ability-card-title">
-                                {embedded ? <h3>{ability.name}</h3> : <h2>{ability.name}</h2>}
+                                {embedded ? <h3>{gameName(lang, ability.name)}</h3> : <h2>{gameName(lang, ability.name)}</h2>}
                                 <div class="ability-badges">
                                     <span class={`ability-kind ${ability.kind}`}>{kindLabel(ability.kind)}</span>
                                     {ability.isStackPowered && <span class="ability-stack">{labels.stack}</span>}
@@ -165,7 +187,7 @@ const searchText = (ability: (typeof abilities)[number]) =>
                             </div>
                         </header>
                         <p class="ability-card-desc">
-                            {lang === "ru" ? ability.descriptionRu : ability.description}
+                            {cardDescription(lang, ability)}
                         </p>
                         <MechanicsNote lang={lang} note={abilityNote(ability.name, lang)} />
                         <div class="ability-card-units">
@@ -173,7 +195,7 @@ const searchText = (ability: (typeof abilities)[number]) =>
                                 {/* An ability nothing is born with (Craft forges it mid-fight) has no roster
                                     to count — say what grants it instead of showing "used by · 0". */}
                                 {ability.grantedBy
-                                    ? `${labels.grantedBy} · ${ability.grantedBy}`
+                                    ? `${labels.grantedBy} · ${gameName(lang, ability.grantedBy)}`
                                     : `${labels.usedBy} · ${ability.units.length}`}
                             </span>
                             <div class="ability-unit-chips">
@@ -186,10 +208,10 @@ const searchText = (ability: (typeof abilities)[number]) =>
                                             faction: u.faction,
                                         })}
                                         style={`--faction: ${factionColors[u.faction]}`}
-                                        title={`${u.name} · ${localizedFactionName(lang, u.faction)}${u.summonedOnly ? ` · ${labels.summonedOnly}` : ""}`}
+                                        title={`${gameName(lang, u.name)} · ${localizedFactionName(lang, u.faction)}${u.summonedOnly ? ` · ${labels.summonedOnly}` : ""}`}
                                     >
                                         <CreaturePortrait slug={u.slug} name="" />
-                                        <span>{u.name}</span>
+                                        <span>{gameName(lang, u.name)}</span>
                                         {u.summonedOnly && <em>{labels.summonedOnly}</em>}
                                     </a>
                                 ))}

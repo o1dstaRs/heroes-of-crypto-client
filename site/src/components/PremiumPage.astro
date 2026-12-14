@@ -3,12 +3,13 @@ import PremiumSearch from "./PremiumSearch.astro";
 import PremiumIcon from "./PremiumIcon.astro";
 import { premiumCatalog } from "../lib/premium-catalog";
 import { premiumSections } from "../lib/premium-copy";
-import { type Language } from "../lib/site-data";
+import { byLanguage } from "../lib/localization";
+import { languagePrefix, type Language } from "../lib/site-data";
 import "../styles/premium.css";
 interface Props { lang: Language }
 const { lang } = Astro.props;
-const t = (en: string, ru: string) => lang === "ru" ? ru : en;
-const home = lang === "ru" ? "/ru" : "";
+const t = (en: string, ru: string, zh: string) => byLanguage(lang, { en, ru, zh });
+const home = languagePrefix(lang);
 const catalog = premiumCatalog(lang);
 const loginHref = `${home}/auth/login/?redirect=${encodeURIComponent(`${home}/premium/`)}`;
 ---
@@ -18,61 +19,67 @@ const loginHref = `${home}/auth/login/?redirect=${encodeURIComponent(`${home}/pr
         <div class="premium-hero-grid" aria-hidden="true"></div>
         <div class="premium-hero-copy">
             <p class="premium-eyebrow">HEROES OF CRYPTO</p>
-            <h1>Premium</h1>
-            <p class="premium-intro">{t("Compare units, artifacts, and army builds using results from simulated battles. Get advice during draft, setup, and combat.", "Сравнивайте юнитов, артефакты и составы армий по результатам симуляций. Получайте подсказки во время драфта, расстановки и боя.")}</p>
-            <a class="premium-button premium-hero-login" data-premium-login href={loginHref} hidden>{t("Sign in to check access", "Войти и проверить доступ")} <span aria-hidden="true">→</span></a>
+            <h1>{t("Premium", "Премиум", "高级版")}</h1>
+            <p class="premium-intro">{t("Compare units, artifacts, and army builds using results from simulated battles. Get advice during draft, setup, and combat.", "Сравнивайте отряды, артефакты и составы армий по результатам симуляций боёв. Получайте подсказки во время драфта, расстановки и боя.", "借助模拟战斗的结果比较单位、神器与军队搭配，并在征召、布阵和战斗中获得建议。")}</p>
+            <a class="premium-button premium-hero-login" data-premium-login href={loginHref} hidden>{t("Sign in to check access", "Войти и проверить доступ", "登录以查看权限")} <span aria-hidden="true">→</span></a>
         </div>
         <div class="premium-emblem" aria-hidden="true"><PremiumIcon size="216px" /></div>
     </section>
 
-    <div class="premium-status" role="status" aria-live="polite"><span class="premium-status-dot"></span><span data-premium-status>{t("Checking your access…", "Проверяем доступ…")}</span><button class="premium-text-button" type="button" data-premium-retry hidden>{t("Try again", "Повторить")}</button></div>
+    <div class="premium-status" role="status" aria-live="polite"><span class="premium-status-dot"></span><span data-premium-status>{t("Checking your access…", "Проверяем доступ…", "正在检查你的权限…")}</span><button class="premium-text-button" type="button" data-premium-retry hidden>{t("Try again", "Повторить", "重试")}</button></div>
 
     <section class="premium-gate" data-premium-gate hidden aria-labelledby="premium-gate-title">
-        <h2 id="premium-gate-title">{t("What’s included", "Что входит в Premium")}</h2>
+        <h2 id="premium-gate-title">{t("What’s included", "Что входит в Премиум", "包含内容")}</h2>
         <div class="premium-feature-grid">
             {[
-                ["01", "Unit rankings", "Рейтинги юнитов", "Compare results by draft level and army type. Each ranking shows sample sizes and confidence intervals.", "Сравнивайте результаты по уровню драфта и типу армии. В рейтингах указаны объём выборки и доверительные интервалы."],
-                ["02", "Unit combinations", "Комбинации юнитов", "See how armies performed with specific unit pairs, trios, and active faction synergies.", "Смотрите результаты армий с конкретными парами, тройками юнитов и активными синергиями фракций."],
-                ["03", "Artifacts and upgrades", "Артефакты и усиления", "Compare both artifact tiers, doctrines, and complete upgrade plans for the same army type and battlefield.", "Сравнивайте оба уровня артефактов, доктрины и планы усилений для одного типа армии и поля боя."],
-                ["04", "Ask Premium AI", "Вопросы к Premium AI", "Ask about game rules, strategy, or the results in the selected dataset.", "Задавайте вопросы о правилах игры, стратегии и результатах выбранной выборки."],
-            ].map(([number, en, ru, desc, descRu]) => <article class="premium-feature"><span aria-hidden="true">{number}</span><h3>{t(en, ru)}</h3><p>{t(desc, descRu)}</p></article>)}
+                ["01", "Unit rankings", "Рейтинг отрядов", "单位排行", "Compare results by draft level and army type. Each ranking shows sample sizes and confidence intervals.", "Сравнивайте результаты по уровню драфта и типу армии. В рейтингах указаны объём выборки и доверительные интервалы.", "按征召等级和军队类型比较战绩。每个排行都标明样本量和置信区间。"],
+                ["02", "Unit combinations", "Комбинации отрядов", "单位组合", "See how armies performed with specific unit pairs, trios, and active faction synergies.", "Смотрите результаты армий с конкретными парами и тройками отрядов и активными синергиями фракций.", "查看包含特定两单位、三单位组合及已激活阵营羁绊的军队表现。"],
+                ["03", "Artifacts and upgrades", "Артефакты и усиления", "神器与强化", "Compare both artifact tiers, doctrines, and complete upgrade plans for the same army type and battlefield.", "Сравнивайте артефакты обоих уровней, перки и полные планы усилений для одного типа армии и поля боя.", "在相同军队类型和战场下，比较两阶神器、战略以及完整的强化方案。"],
+                ["04", "Ask Premium AI", "Вопросы к ИИ Премиума", "询问高级版 AI", "Ask about game rules, strategy, or the results in the selected dataset.", "Задавайте вопросы о правилах игры, стратегии и результатах выбранной выборки.", "就游戏规则、策略或所选数据集中的结果提问。"],
+            ].map(([number, en, ru, zh, desc, descRu, descZh]) => <article class="premium-feature"><span aria-hidden="true">{number}</span><h3>{t(en, ru, zh)}</h3><p>{t(desc, descRu, descZh)}</p></article>)}
         </div>
         <div class="premium-access-panel" id="premium-access">
-            <h2>{t("Premium access", "Доступ к Premium")}</h2>
-            <p>{t("Premium is included during initial calibration and recalibration. After calibration, access requires an active Premium account.", "Premium доступен во время первой и повторной калибровки. После неё доступ сохраняется у аккаунтов с активным Premium.")}</p>
-            <p class="premium-fine">{t("Premium subscriptions are coming soon.", "Подписка Premium скоро появится.")}</p>
+            <h2>{t("Premium access", "Доступ к Премиуму", "高级版权限")}</h2>
+            <p>{t("Premium is included during initial calibration and recalibration. After calibration, access requires an active Premium account.", "Премиум доступен во время первой и повторной калибровки. После неё доступ остаётся у аккаунтов с активным Премиумом.", "首次定级赛和重新定级期间可免费使用高级版。定级结束后，需要已开通高级版的账号才能使用。")}</p>
+            <p class="premium-fine">{t("Premium subscriptions are coming soon.", "Подписка на Премиум скоро появится.", "高级版订阅即将推出。")}</p>
         </div>
     </section>
 
     <section class="premium-workspace" data-premium-workspace hidden>
-        <nav class="premium-section-nav" aria-label={t("Premium sections", "Разделы Premium")}>
-            <a class="premium-nav-ai" href="#premium-search">{t("Ask Premium AI", "Спросить AI")}</a>
-            {premiumSections.map(([id, en, ru], index) => <a data-premium-library-nav href={`#premium-${id}`}><small>{String(index + 1).padStart(2, "0")}</small>{t(en, ru)}</a>)}
-            <a class="premium-nav-play" href={`${home}/play/`}>{t("Play", "Перейти к игре")} ↗</a>
+        <nav class="premium-section-nav" aria-label={t("Premium sections", "Разделы Премиума", "高级版栏目")}>
+            <a class="premium-nav-ai" href="#premium-search">{t("Ask Premium AI", "Спросить ИИ", "询问 AI")}</a>
+            {premiumSections.map(([id, en, ru, zh], index) => <a data-premium-library-nav href={`#premium-${id}`}><small>{String(index + 1).padStart(2, "0")}</small>{t(en, ru, zh)}</a>)}
+            <a class="premium-nav-play" href={`${home}/play/`}>{t("Play", "Перейти к игре", "开始游戏")} ↗</a>
         </nav>
         <div class="premium-main">
             <section class="premium-section" aria-labelledby="premium-recent-ranked">
-                <h2 id="premium-recent-ranked">{t("Recent ranked activity", "Последние рейтинговые игры")}</h2>
-                <p class="premium-meta-source" data-premium-ranked-status role="status">{t("Loading ranked results…", "Загружаем рейтинговые результаты…")}</p>
+                <h2 id="premium-recent-ranked">{t("Recent ranked activity", "Последние рейтинговые игры", "近期排位动态")}</h2>
+                <p class="premium-meta-source" data-premium-ranked-status role="status">{t("Loading ranked results…", "Загружаем рейтинговые результаты…", "正在加载排位结果…")}</p>
                 <ul data-premium-ranked-units hidden></ul>
             </section>
             <form class="premium-filters" data-premium-filters>
-                <label>{t("Battle data", "Данные боёв")}<select name="snapshot" aria-label={t("Battle data", "Данные боёв")}></select></label>
-                <label>{t("Army type", "Тип армии")}<select name="cohort"><option value="ranked-draft">{t("Ranked draft", "Рейтинговый драфт")}</option><option value="uniform-mixed">{t("Mixed armies", "Смешанные армии")}</option><option value="ranged-heavy">{t("Ranged heavy", "Стрелковые")}</option><option value="ground-melee">{t("Ground melee", "Наземный ближний бой")}</option><option value="flyer-heavy">{t("Flyer heavy", "Летающие")}</option><option value="caster-support">{t("Caster & support", "Магия и поддержка")}</option><option value="cross-archetype">{t("Cross-archetype", "Разные архетипы")}</option></select></label>
-                <label>{t("Battlefield", "Поле боя")}<select name="map"><option value="all">{t("All live maps", "Все активные карты")}</option><option value="1">{t("Normal", "Обычная")}</option><option value="3">{t("Lava Center", "Лава в центре")}</option><option value="4">{t("Block Center", "Блок в центре")}</option></select></label>
-                <label>{t("Min. battle pairs", "Мин. пар боёв")}<select name="minimum"><option value="50">50+</option><option value="20">20+</option><option value="1">1+</option></select></label>
+                <label>{t("Battle data", "Данные боёв", "战斗数据")}<select name="snapshot" aria-label={t("Battle data", "Данные боёв", "战斗数据")}></select></label>
+                <label>{t("Army type", "Тип армии", "军队类型")}<select name="cohort"><option value="ranked-draft">{t("Ranked draft", "Рейтинговый драфт", "排位征召")}</option><option value="uniform-mixed">{t("Mixed armies", "Смешанные армии", "混合军队")}</option><option value="ranged-heavy">{t("Ranged heavy", "Стрелковые", "远程为主")}</option><option value="ground-melee">{t("Ground melee", "Наземный ближний бой", "地面近战")}</option><option value="flyer-heavy">{t("Flyer heavy", "Летающие", "飞行为主")}</option><option value="caster-support">{t("Caster & support", "Магия и поддержка", "法师与辅助")}</option><option value="cross-archetype">{t("Cross-archetype", "Разные архетипы", "跨类型对抗")}</option></select></label>
+                <label>{t("Battlefield", "Поле боя", "战场")}<select name="map"><option value="all">{t("All live maps", "Все активные карты", "全部现行地图")}</option><option value="1">{t("Normal", "Обычная", "普通")}</option><option value="3">{t("Lava Center", "Огненная яма", "火坑")}</option><option value="4">{t("Block Center", "Бочки", "木桶")}</option></select></label>
+                <label>{t("Min. battle pairs", "Мин. пар боёв", "最少对战组数")}<select name="minimum"><option value="50">50+</option><option value="20">20+</option><option value="1">1+</option></select></label>
             </form>
             <div class="premium-refresh" data-premium-refresh hidden>
                 <p data-premium-refresh-status role="status" aria-atomic="true"></p>
-                <button class="premium-text-button" type="button" data-premium-refresh-retry hidden>{t("Try again", "Повторить")}</button>
+                <button class="premium-text-button" type="button" data-premium-refresh-retry hidden>{t("Try again", "Повторить", "重试")}</button>
             </div>
             <div data-premium-content aria-busy="false"></div>
             <PremiumSearch lang={lang} />
         </div>
     </section>
-    <noscript><p class="premium-status">{t("Enable JavaScript to check Premium access and load the battle statistics.", "Включите JavaScript для проверки доступа к Premium и загрузки графиков.")}</p></noscript>
+    <noscript><p class="premium-status">{t("Enable JavaScript to check Premium access and load the battle statistics.", "Включите JavaScript, чтобы проверить доступ к Премиуму и загрузить статистику боёв.", "请启用 JavaScript，以检查高级版权限并加载战斗统计。")}</p></noscript>
 </div>
 <script>
     import { initPremiumPage } from "../lib/premium-page";
+    import { initPremiumPhoneFolds, initPremiumSectionTracking } from "../lib/premium-mobile";
     initPremiumPage();
+    const premiumRoot = document.querySelector<HTMLElement>("[data-premium-page]");
+    if (premiumRoot) {
+        initPremiumSectionTracking(premiumRoot);
+        initPremiumPhoneFolds(premiumRoot);
+    }
 </script>

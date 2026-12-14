@@ -15,6 +15,8 @@ import {
     type KnowledgeCatalogSection,
     type KnowledgeSection,
 } from "../lib/knowledge-base";
+import { gameNameVariants } from "../lib/knowledge/names-zh";
+import { byLanguage, htmlLang } from "../lib/localization";
 import { spellsCount } from "../lib/spells-data";
 import type { Language } from "../lib/site-data";
 import { abilitiesCount, unitCount } from "../lib/units-data";
@@ -24,110 +26,158 @@ interface Props {
 }
 
 const { lang } = Astro.props;
-const isRu = lang === "ru";
 const entries = buildKnowledgeEntries(lang);
 const rulesCount = entries.filter((entry) => entry.section === "rules").length;
 const totalCount = entries.length;
 
-const copy = isRu
-    ? {
-          eyebrow: "Единый справочник игрока",
-          title: "База знаний",
-          searchLabel: "Поиск по базе знаний",
-          searchPlaceholder: "Например: мораль, огонь, дракон, воскрешение...",
-          searchHint: "Нажмите /, чтобы начать поиск. Можно вводить несколько слов в любом порядке.",
-          aiSearch: "AI-поиск",
-          aiSearchDescription: "Понимает смысл запроса и близкие игровые термины",
-          aiAsk: "Спросить ИИ",
-          aiPromptLead: "Спросить ИИ:",
-          aiHintOn: "Нажмите Enter, чтобы задать вопрос ИИ. Обычные результаты остаются ниже.",
-          clear: "Очистить поиск",
-          overview: "Обзор",
-          rules: "Правила",
-          units: "Юниты",
-          abilities: "Способности",
-          spells: "Заклинания",
-          artifacts: "Артефакты",
-          browseTitle: "Выберите раздел",
-          browseBody:
-              "Начните с полного руководства или откройте каталог. Внутри каждого каталога есть дополнительные фильтры и подробные карточки.",
-          searchResults: "Результаты поиска",
-          searchResultsBody: "Найдите точное правило или объект, затем перейдите прямо к его описанию.",
-          noResults: "Ничего не найдено. Попробуйте другое название, эффект, фракцию или механику.",
-          result: "результат",
-          results: "результатов",
-          type: "Раздел",
-          name: "Название",
-          summary: "Описание",
-          details: "Метки",
-          action: "Открыть",
-          open: "Перейти",
-          sectionNav: "Разделы базы знаний",
-          returnToOverview: "Вернуться к обзору",
-          categoryDescriptions: {
-              rules: "Полный цикл матча: драфт, расстановка, бой, мораль, удача, карты и Армагеддон.",
-              units: "Характеристики, роли, движение, способности и заклинания всего боевого ростера.",
-              abilities: "Пассивные эффекты, ауры и активные умения с указанием всех носителей.",
-              spells: "Школы, источники, цели, длительность, урон, баффы и дебаффы.",
-              artifacts: "Артефакты 1-го и 2-го уровней, проклятые варианты и точные эффекты армии.",
-          },
-          sectionEyebrows: {
-              rules: "Руководство",
-              units: "Боевой ростер",
-              abilities: "Справочник умений",
-              spells: "Справочник магии",
-              artifacts: "Арсенал армии",
-          },
-      }
-    : {
-          eyebrow: "Unified player reference",
-          title: "Knowledge Base",
-          searchLabel: "Search the Knowledge Base",
-          searchPlaceholder: "Try morale, fire, dragon, resurrection...",
-          searchHint: "Press / to search. Use several words in any order to narrow the results.",
-          aiSearch: "AI Search",
-          aiSearchDescription: "Understands intent and related game terms",
-          aiAsk: "Ask AI",
-          aiPromptLead: "Ask the AI:",
-          aiHintOn: "Press Enter to ask the AI a question. The regular results stay below.",
-          clear: "Clear search",
-          overview: "Overview",
-          rules: "Rules",
-          units: "Units",
-          abilities: "Abilities",
-          spells: "Spells",
-          artifacts: "Artifacts",
-          browseTitle: "Choose a section",
-          browseBody:
-              "Start with the complete guide or open a catalog. Each catalog adds focused filters and descriptive detail cards.",
-          searchResults: "Search results",
-          searchResultsBody: "Find a rule or game object, then jump directly to its full description.",
-          noResults: "No matches. Try another name, effect, faction, or game mechanic.",
-          result: "result",
-          results: "results",
-          type: "Section",
-          name: "Name",
-          summary: "Summary",
-          details: "Tags",
-          action: "Open",
-          open: "View",
-          sectionNav: "Knowledge Base sections",
-          returnToOverview: "Return to overview",
-          categoryDescriptions: {
-              rules: "The complete match loop: draft, placement, combat, morale, luck, maps, and Armageddon.",
-              units: "Stats, roles, movement, abilities, and spells for the entire combat roster.",
-              abilities: "Passive effects, auras, and active skills with every carrier clearly identified.",
-              spells: "Schools, sources, targets, duration, damage, buffs, and debuffs.",
-              artifacts: "Tier 1 and Tier 2 artifacts, cursed options, and exact army-wide effects.",
-          },
-          sectionEyebrows: {
-              rules: "Game guide",
-              units: "Combat roster",
-              abilities: "Skill reference",
-              spells: "Magic reference",
-              artifacts: "Army arsenal",
-          },
-      };
+const copy = byLanguage(lang, {
+    en: {
+        eyebrow: "Unified player reference",
+        title: "Knowledge Base",
+        searchLabel: "Search the Knowledge Base",
+        searchPlaceholder: "Try morale, fire, dragon, resurrection...",
+        searchHint: "Press / to search. Use several words in any order to narrow the results.",
+        aiSearch: "AI Search",
+        aiSearchDescription: "Understands intent and related game terms",
+        aiAsk: "Ask AI",
+        aiPromptLead: "Ask the AI:",
+        aiHintOn: "Press Enter to ask the AI a question. The regular results stay below.",
+        clear: "Clear search",
+        overview: "Overview",
+        rules: "Rules",
+        units: "Units",
+        abilities: "Abilities",
+        spells: "Spells",
+        artifacts: "Artifacts",
+        browseTitle: "Choose a section",
+        browseBody:
+            "Start with the complete guide or open a catalog. Each catalog adds focused filters and descriptive detail cards.",
+        searchResults: "Search results",
+        searchResultsBody: "Find a rule or game object, then jump directly to its full description.",
+        noResults: "No matches. Try another name, effect, faction, or game mechanic.",
+        result: "result",
+        results: "results",
+        type: "Section",
+        name: "Name",
+        summary: "Summary",
+        details: "Tags",
+        action: "Open",
+        open: "View",
+        sectionNav: "Knowledge Base sections",
+        returnToOverview: "Return to overview",
+        categoryDescriptions: {
+            rules: "The complete match loop: draft, placement, combat, morale, luck, maps, and Armageddon.",
+            units: "Stats, roles, movement, abilities, and spells for the entire combat roster.",
+            abilities: "Passive effects, auras, and active skills with every carrier clearly identified.",
+            spells: "Schools, sources, targets, duration, damage, buffs, and debuffs.",
+            artifacts: "Tier 1 and Tier 2 artifacts, cursed options, and exact army-wide effects.",
+        },
+        sectionEyebrows: {
+            rules: "Game guide",
+            units: "Combat roster",
+            abilities: "Skill reference",
+            spells: "Magic reference",
+            artifacts: "Army arsenal",
+        },
+    },
+    ru: {
+        eyebrow: "Единый справочник игрока",
+        title: "База знаний",
+        searchLabel: "Поиск по базе знаний",
+        searchPlaceholder: "Например: мораль, огонь, дракон, воскрешение...",
+        searchHint: "Нажмите /, чтобы начать поиск. Можно вводить несколько слов в любом порядке.",
+        aiSearch: "ИИ-поиск",
+        aiSearchDescription: "Понимает смысл запроса и близкие игровые термины",
+        aiAsk: "Спросить ИИ",
+        aiPromptLead: "Спросить ИИ:",
+        aiHintOn: "Нажмите Enter, чтобы задать вопрос ИИ. Обычные результаты остаются ниже.",
+        clear: "Очистить поиск",
+        overview: "Обзор",
+        rules: "Правила",
+        units: "Существа",
+        abilities: "Способности",
+        spells: "Заклинания",
+        artifacts: "Артефакты",
+        browseTitle: "Выберите раздел",
+        browseBody:
+            "Начните с полного руководства или откройте каталог. Внутри каждого каталога есть дополнительные фильтры и подробные карточки.",
+        searchResults: "Результаты поиска",
+        searchResultsBody: "Найдите точное правило или объект, затем перейдите прямо к его описанию.",
+        noResults: "Ничего не найдено. Попробуйте другое название, эффект, фракцию или механику.",
+        result: "результат",
+        results: "результатов",
+        type: "Раздел",
+        name: "Название",
+        summary: "Описание",
+        details: "Метки",
+        action: "Открыть",
+        open: "Перейти",
+        sectionNav: "Разделы базы знаний",
+        returnToOverview: "Вернуться к обзору",
+        categoryDescriptions: {
+            rules: "Полный цикл матча: выбор армии, расстановка, бой, мораль, удача, карты и Армагеддон.",
+            units: "Характеристики, роли, передвижение, способности и заклинания всех боевых существ.",
+            abilities: "Пассивные эффекты, ауры и активные умения с указанием всех носителей.",
+            spells: "Школы, источники, цели, длительность, урон, положительные и отрицательные эффекты.",
+            artifacts: "Артефакты 1-го и 2-го уровней, проклятые варианты и точные эффекты армии.",
+        },
+        sectionEyebrows: {
+            rules: "Руководство",
+            units: "Боевые существа",
+            abilities: "Справочник умений",
+            spells: "Справочник магии",
+            artifacts: "Арсенал армии",
+        },
+    },
+    zh: {
+        eyebrow: "一站式玩家指南",
+        title: "知识库",
+        searchLabel: "搜索知识库",
+        searchPlaceholder: "试试：士气、火焰、龙、复活……",
+        searchHint: "按 / 开始搜索。输入多个关键词（顺序不限）可缩小结果范围。",
+        aiSearch: "AI 搜索",
+        aiSearchDescription: "理解提问意图和相关游戏术语",
+        aiAsk: "问 AI",
+        aiPromptLead: "向 AI 提问：",
+        aiHintOn: "按 Enter 向 AI 提问。常规搜索结果仍显示在下方。",
+        clear: "清除搜索",
+        overview: "总览",
+        rules: "规则",
+        units: "单位",
+        abilities: "技能",
+        spells: "法术",
+        artifacts: "神器",
+        browseTitle: "选择栏目",
+        browseBody: "从完整指南开始，或直接打开某个图鉴。每个图鉴都有专属筛选和详细卡片。",
+        searchResults: "搜索结果",
+        searchResultsBody: "找到具体的规则或游戏对象，然后直接跳转到完整说明。",
+        noResults: "没有找到结果。换个名称、效果、阵营或游戏机制试试。",
+        result: "个结果",
+        results: "个结果",
+        type: "栏目",
+        name: "名称",
+        summary: "简介",
+        details: "标签",
+        action: "打开",
+        open: "查看",
+        sectionNav: "知识库栏目",
+        returnToOverview: "返回总览",
+        categoryDescriptions: {
+            rules: "完整的对局流程：征召、布阵、战斗、士气、幸运、地图和末日审判。",
+            units: "全部参战单位的属性、定位、移动方式、技能和法术。",
+            abilities: "被动效果、光环和主动技能，并标明每个拥有者。",
+            spells: "法术流派、来源、目标、持续时间、伤害、增益与减益。",
+            artifacts: "一阶和二阶神器、受诅咒的选择，以及作用于全军的精确效果。",
+        },
+        sectionEyebrows: {
+            rules: "游戏指南",
+            units: "参战阵容",
+            abilities: "技能图鉴",
+            spells: "法术图鉴",
+            artifacts: "军队宝库",
+        },
+    },
+});
 
 const categoryCounts: Record<KnowledgeCatalogSection, number> = {
     rules: rulesCount,
@@ -221,7 +271,7 @@ const panelCopy = KNOWLEDGE_AI_PANEL_COPY[lang];
             class="kb-ai-panel"
             data-kb-ai-panel
             data-kb-ai-copy={JSON.stringify(aiCopy)}
-            lang={lang}
+            lang={htmlLang(lang)}
             aria-labelledby="kb-ai-title"
             hidden
         >
@@ -303,6 +353,10 @@ const panelCopy = KNOWLEDGE_AI_PANEL_COPY[lang];
                                         data-kb-result
                                         data-section={entry.section}
                                         data-name={entry.name}
+                                        data-name-en={entry.englishName}
+                                        data-figure-names={
+                                            entry.section === "rules" ? undefined : gameNameVariants(entry.englishName).join("|")
+                                        }
                                         data-search={`${entry.name} ${entry.description} ${entry.meta} ${entry.searchText}`}
                                     >
                                         <td data-label={copy.name}>
@@ -328,7 +382,7 @@ const panelCopy = KNOWLEDGE_AI_PANEL_COPY[lang];
                                                 data-kb-result-link
                                                 data-section={entry.section}
                                                 data-target={knowledgeEntryId(entry.section, entry.target)}
-                                                aria-label={`${copy.open}: ${entry.name}`}
+                                                aria-label={`${copy.open}${byLanguage(lang, { en: ": ", ru: ": ", zh: "：" })}${entry.name}`}
                                             >
                                                 {copy.open}<span aria-hidden="true"> →</span>
                                             </a>
@@ -514,8 +568,14 @@ const panelCopy = KNOWLEDGE_AI_PANEL_COPY[lang];
         knowledgeSearchRank,
         type KnowledgeSection,
     } from "../lib/knowledge-search";
-    import { factionImagePath, isDownsideQualifier, isVisualKnowledgeSource } from "../lib/knowledge-ai-figures";
-    import { RU_NAMES } from "../lib/knowledge/names-ru";
+    import {
+        factionImagePath,
+        isDownsideQualifier,
+        isVisualKnowledgeSource,
+        localizedKnowledgeHref,
+    } from "../lib/knowledge-ai-figures";
+    import { knowledgePath } from "../lib/knowledge-search";
+    import { documentLanguage, factionDisplayNames, htmlLang } from "../lib/localization";
     import { renderMarkdown } from "../lib/markdown-lite";
 
     const roots = document.querySelectorAll<HTMLElement>("[data-knowledge-base]");
@@ -569,15 +629,16 @@ const panelCopy = KNOWLEDGE_AI_PANEL_COPY[lang];
         } catch {
             // The panel still works with empty labels.
         }
-        const aiLang: KnowledgeAiLanguage = document.documentElement.lang.toLowerCase().startsWith("ru") ? "ru" : "en";
+        const aiLang: KnowledgeAiLanguage = documentLanguage();
         // The panel speaks the language of the answer, which follows the question: a Russian question on the
-        // English page gets a Russian answer, and a Russian status line, source list and errors with it.
+        // English page gets a Russian answer, and a Russian status line, source list and errors with it (Chinese
+        // the same way).
         let panelLang: KnowledgeAiLanguage = aiLang;
         const panelCopy = () => KNOWLEDGE_AI_PANEL_COPY[panelLang];
         const setPanelLanguage = (language: KnowledgeAiLanguage) => {
             panelLang = language;
             const labels = KNOWLEDGE_AI_PANEL_COPY[language];
-            if (aiPanel) aiPanel.lang = language;
+            if (aiPanel) aiPanel.lang = htmlLang(language);
             if (aiTitle) aiTitle.textContent = labels.title;
             if (aiSourcesLabel) aiSourcesLabel.textContent = labels.sources;
             if (aiDisclaimer) aiDisclaimer.textContent = labels.disclaimer;
@@ -618,10 +679,20 @@ const panelCopy = KNOWLEDGE_AI_PANEL_COPY[lang];
                 });
         };
 
+        // The service links a Chinese answer to the English pages; the reader goes to the Chinese ones.
+        const localizeAnswerLinks = (answer: HTMLElement) => {
+            answer.querySelectorAll<HTMLAnchorElement>("a[href]").forEach((link) => {
+                const href = link.getAttribute("href") ?? "";
+                const localized = localizedKnowledgeHref(href, panelLang);
+                if (localized !== href) link.setAttribute("href", localized);
+            });
+        };
+
         const renderAiAnswer = () => {
             aiRenderQueued = false;
             if (aiAnswer) {
                 aiAnswer.innerHTML = renderMarkdown(aiMarkdown);
+                localizeAnswerLinks(aiAnswer);
                 decorateAiAnswer(aiAnswer);
             }
             typesetAnswerMath();
@@ -659,26 +730,23 @@ const panelCopy = KNOWLEDGE_AI_PANEL_COPY[lang];
             for (const label of figure.labels) figuresByName.set(normalizeFigureName(label), figure);
             if (prose) proseFigures.push(figure);
         };
+        // An answer names a creature, ability, spell or artifact in its own language, which may not be the page's:
+        // every row lists the English, Russian and Chinese names it may appear under.
         for (const row of resultRows) {
             const kind = sectionKind[row.dataset.section ?? ""];
-            const name = row.dataset.name ?? "";
+            const labels = (row.dataset.figureNames ?? "").split("|").filter(Boolean);
             const art = row.querySelector<HTMLElement>(".kb-result-name .portrait, .kb-result-name img");
             const href = row.querySelector<HTMLAnchorElement>("[data-kb-result-link]")?.href ?? "";
-            if (!kind || !name || !art || !href) continue;
-            const russian = RU_NAMES[name];
-            rememberFigure({ kind, href, art, labels: russian && russian !== name ? [name, russian] : [name] }, true);
+            if (!kind || labels.length === 0 || !art || !href) continue;
+            rememberFigure({ kind, href, art, labels }, true);
         }
-        const unitsPage = document.documentElement.lang === "ru" ? "/ru/knowledge-base/#units" : "/knowledge-base/#units";
-        for (const faction of [
-            { en: "Life", ru: "Жизнь", slug: "life" },
-            { en: "Chaos", ru: "Хаос", slug: "chaos" },
-            { en: "Might", ru: "Сила", slug: "might" },
-            { en: "Nature", ru: "Природа", slug: "nature" },
-        ]) {
+        const unitsPage = knowledgePath(aiLang, { section: "units" });
+        for (const faction of ["Life", "Chaos", "Might", "Nature"]) {
             const image = document.createElement("img");
-            image.src = factionImagePath({ id: `faction:${faction.slug}`, name: faction.en }) ?? "";
+            image.src = factionImagePath({ id: `faction:${faction.toLowerCase()}`, name: faction }) ?? "";
             image.alt = "";
-            rememberFigure({ kind: "faction", href: unitsPage, art: image, labels: [faction.en, faction.ru] }, false);
+            const labels = [...new Set([faction, factionDisplayNames.ru[faction], factionDisplayNames.zh[faction]])];
+            rememberFigure({ kind: "faction", href: unitsPage, art: image, labels }, false);
         }
         proseFigures.sort(
             (a, b) =>
@@ -731,6 +799,27 @@ const panelCopy = KNOWLEDGE_AI_PANEL_COPY[lang];
 
         const escapeName = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+        // Chinese has no spaces between words, so a Chinese name is found inside the sentence, not between word
+        // boundaries; a match that is only part of a longer known name ("狼" inside "狼骑兵") is not that name.
+        const HAN = /\p{Script=Han}/u;
+        const hanLabels = proseFigures
+            .flatMap((figure) => figure.labels)
+            .filter((label) => HAN.test(label))
+            .sort((a, b) => b.length - a.length);
+        const labelPattern = (label: string): RegExp =>
+            HAN.test(label)
+                ? new RegExp(escapeName(label), "gu")
+                : new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeName(label)}(?![\\p{L}\\p{N}])`, "giu");
+        const insideLongerName = (value: string, index: number, label: string): boolean =>
+            HAN.test(label) &&
+            hanLabels.some((longer) => {
+                if (longer.length <= label.length) return false;
+                for (let at = longer.indexOf(label); at >= 0; at = longer.indexOf(label, at + 1)) {
+                    if (value.startsWith(longer, index - at)) return true;
+                }
+                return false;
+            });
+
         const decorateAiAnswer = (answer: HTMLElement) => {
             // A block-level table cannot scroll sideways without giving up its columns. The wrapper scrolls.
             answer.querySelectorAll("table").forEach((table) => {
@@ -766,13 +855,11 @@ const panelCopy = KNOWLEDGE_AI_PANEL_COPY[lang];
                     for (const figure of proseFigures) {
                         if (seen.has(figure)) continue;
                         for (const label of figure.labels) {
-                            const pattern = new RegExp(
-                                `(?:^|[^\\p{L}\\p{N}])${escapeName(label)}(?![\\p{L}\\p{N}])`,
-                                "giu",
-                            );
+                            const pattern = labelPattern(label);
                             let found: RegExpExecArray | null;
                             while ((found = pattern.exec(value))) {
                                 const index = found.index + found[0].length - label.length;
+                                if (insideLongerName(value, index, label)) continue;
                                 const after = value.slice(index + label.length);
                                 // The penalty label sits in this text node, or just after it when a link
                                 // already ends on the name.
@@ -824,7 +911,7 @@ const panelCopy = KNOWLEDGE_AI_PANEL_COPY[lang];
                 if (aiSourceList.childElementCount >= 8) break;
                 const li = document.createElement("li");
                 const link = document.createElement("a");
-                link.href = item.href;
+                link.href = localizedKnowledgeHref(item.href, panelLang);
                 link.textContent = item.name;
                 link.dataset.kbAiSource = item.type;
                 li.append(link);
@@ -916,7 +1003,11 @@ const panelCopy = KNOWLEDGE_AI_PANEL_COPY[lang];
                                     : event.phase === "answering"
                                       ? labels.answering
                                       : labels.thinking;
-                        const detail = event.detail && event.phase !== "answering" && event.phase !== "thinking" ? `: ${event.detail}` : "";
+                        const colon = panelLang === "zh" ? "：" : ": ";
+                        const detail =
+                            event.detail && event.phase !== "answering" && event.phase !== "thinking"
+                                ? `${colon}${event.detail}`
+                                : "";
                         setAiStatus(`${label}${detail}`, true);
                     } else if (event.type === "sources") {
                         renderAiSources(event.items);
@@ -1046,14 +1137,16 @@ const panelCopy = KNOWLEDGE_AI_PANEL_COPY[lang];
 
             const rankedRows: Array<{ row: HTMLTableRowElement; rank: number }> = [];
             for (const row of resultRows) {
-                const name = row.dataset.name ?? "";
+                // A Russian or Chinese page shows the localized name; a player may still type the English one.
+                const names = [...new Set([row.dataset.name ?? "", row.dataset.nameEn ?? row.dataset.name ?? ""])];
                 const text = row.dataset.search ?? "";
+                const rankBy = (rankFor: (name: string) => number): number => Math.min(...names.map(rankFor));
                 const rank = !searching
                     ? Infinity
                     : aiSearchEnabled
-                      ? knowledgeAiSearchRank(name, text, query)
+                      ? rankBy((name) => knowledgeAiSearchRank(name, text, query))
                       : knowledgeEntryMatches(text, query)
-                        ? knowledgeSearchRank(name, text, query)
+                        ? rankBy((name) => knowledgeSearchRank(name, text, query))
                         : Infinity;
                 const shown = Number.isFinite(rank);
                 if (row.hidden === shown) row.hidden = !shown;
@@ -1084,8 +1177,10 @@ const panelCopy = KNOWLEDGE_AI_PANEL_COPY[lang];
             if (count) count.textContent = String(visible);
             if (empty) empty.hidden = !searching || visible > 0;
             if (status) {
-                const resultWord = visible === 1 ? root.dataset.resultSingular : root.dataset.resultPlural;
-                status.textContent = searching ? `${visible} ${resultWord ?? "results"}` : "";
+                const resultWord = (visible === 1 ? root.dataset.resultSingular : root.dataset.resultPlural) ?? "results";
+                // "12 results", but "12个结果": Chinese puts no space between a number and its measure word.
+                const spacer = /^\p{Script=Han}/u.test(resultWord) ? "" : " ";
+                status.textContent = searching ? `${visible}${spacer}${resultWord}` : "";
             }
 
             if (syncUrl) {

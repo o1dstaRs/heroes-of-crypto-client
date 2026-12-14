@@ -1,0 +1,14 @@
+---
+import MatchPage from "../../components/MatchPage.astro";
+import BaseLayout from "../../layouts/BaseLayout.astro";
+
+const lang = "zh";
+---
+
+<BaseLayout
+    lang={lang}
+    title="对局统计 · Heroes of Crypto"
+    description="排位赛的完整统计：双方布阵准备、伤害、积分变化与回放。"
+>
+    <MatchPage lang={lang} />
+</BaseLayout>

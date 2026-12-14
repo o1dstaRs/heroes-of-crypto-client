@@ -90,6 +90,7 @@ const statusCopy = {
 </section>
 
 <script>
+    import { documentLanguage, intlLocale } from "../lib/localization";
     import {
         fetchRankedExitRules,
         isRankedRuleToken,
@@ -103,10 +104,13 @@ const statusCopy = {
 
     if (root && copyElement) {
         const copy = JSON.parse(copyElement.textContent || "{}") as Record<string, string>;
-        const language = root.dataset.lang === "ru" ? "ru" : "en";
+        const language = documentLanguage();
         const status = root.querySelector<HTMLElement>("[data-leaving-rules-status]");
         const version = root.querySelector<HTMLElement>("[data-leaving-rules-version]");
-        const dateFormatter = new Intl.DateTimeFormat(language === "ru" ? "ru-RU" : "en-GB", { dateStyle: "long" });
+        // English keeps its day-month-year date ("13 December 2026").
+        const dateFormatter = new Intl.DateTimeFormat(language === "en" ? "en-GB" : intlLocale(language), {
+            dateStyle: "long",
+        });
 
         fetchRankedExitRules()
             .then((rules) => {

@@ -1,5 +1,7 @@
 import { catalogIconUrl } from "./catalog-icon";
-import { escapePremiumHtml as e } from "./premium-library";
+import { byLanguage } from "./localization";
+import { escapePremiumHtml as e, premiumText } from "./premium-library";
+import type { Language } from "./site-data";
 
 export const CREW_UPGRADE_KINDS = ["Placement", "Armor", "Might", "Sniper", "Movement", "Empower"] as const;
 export type CrewUpgradeKind = (typeof CREW_UPGRADE_KINDS)[number];
@@ -73,17 +75,27 @@ export function setCrewUpgradeLevel(
     ]);
 }
 
-export const crewUpgradeName = (kind: CrewUpgradeKind, lang: "en" | "ru") =>
-    lang === "ru"
-        ? {
-              Placement: "Расстановка",
-              Armor: "Броня",
-              Might: "Ближний бой",
-              Sniper: "Стрельба",
-              Movement: "Движение",
-              Empower: "Магия",
-          }[kind]
-        : kind;
+/** The augment's name as the game's build view shows it. */
+export const crewUpgradeName = (kind: CrewUpgradeKind, lang: Language): string =>
+    byLanguage<Readonly<Record<CrewUpgradeKind, string>>>(lang, {
+        en: {
+            Placement: "Placement",
+            Armor: "Armor",
+            Might: "Might",
+            Sniper: "Sniper",
+            Movement: "Movement",
+            Empower: "Empower",
+        },
+        ru: {
+            Placement: "Расстановка",
+            Armor: "Броня",
+            Might: "Мощь",
+            Sniper: "Снайпер",
+            Movement: "Передвижение",
+            Empower: "Усиление чар",
+        },
+        zh: { Placement: "布阵", Armor: "护甲", Might: "力量", Sniper: "狙击手", Movement: "移动", Empower: "赋能" },
+    })[kind];
 
 export type CrewUpgradeStatus = "loading" | "ready" | "unavailable";
 
@@ -92,24 +104,30 @@ export function renderCrewUpgrades(
     aiPlan: readonly CrewUpgrade[] | undefined,
     automatic: boolean,
     status: CrewUpgradeStatus,
-    lang: "en" | "ru",
+    lang: Language,
 ): string {
-    const t = (en: string, ru: string) => (lang === "ru" ? ru : en);
+    const t = premiumText(lang);
     const used = crewUpgradePoints(upgrades);
     const note =
         status === "loading"
-            ? t("Asking the game AI for its plan…", "Запрашиваем план у игрового ИИ…")
+            ? t("Asking the game AI for its plan…", "Запрашиваем план у игрового ИИ…", "正在向游戏 AI 获取方案…")
             : status === "unavailable" || !aiPlan
               ? t(
                     "The AI's plan is unavailable right now; showing a standard plan.",
                     "План ИИ сейчас недоступен; показан стандартный план.",
+                    "AI 方案暂不可用，当前显示标准方案。",
                 )
               : automatic
                 ? t(
                       "The plan the ranked AI takes for this army. Click the dots to change it.",
                       "План, который рейтинговый ИИ берёт для этой армии. Нажмите на точки, чтобы изменить.",
+                      "这是排位 AI 为这支军队采用的方案。点击圆点即可修改。",
                   )
-                : t("Your plan. The ring marks the AI's level.", "Ваш план. Кольцо отмечает уровень ИИ.");
+                : t(
+                      "Your plan. The ring marks the AI's level.",
+                      "Ваш план. Кольцо отмечает уровень ИИ.",
+                      "你的方案。圆环标出 AI 选择的等级。",
+                  );
     const rows = CREW_UPGRADE_KINDS.map((kind) => {
         const level = crewUpgradeLevel(upgrades, kind);
         const ai = aiPlan ? crewUpgradeLevel(aiPlan, kind) : undefined;
@@ -122,5 +140,5 @@ export function renderCrewUpgrades(
         }).join("");
         return `<div class="premium-crew-upgrade${level ? "" : " premium-crew-upgrade-off"}"><img src="${catalogIconUrl(`/assets/images/units/abilities/${icons[kind]}_augment_256.webp`)}" width="28" height="28" alt="" loading="lazy" decoding="async"/><span>${e(name)}</span><div class="premium-crew-upgrade-dots" role="group" aria-label="${e(`${name}: ${level} / ${CREW_UPGRADE_CAPS[kind]}`)}">${dots}</div></div>`;
     }).join("");
-    return `<section class="premium-crew-upgrades" aria-busy="${status === "loading"}"><div class="premium-crew-synergy-heading"><h3>${t("Upgrades", "Усиления")}</h3><button type="button" class="premium-text-button" data-crew-upgrades-ai aria-pressed="${automatic}"${aiPlan ? "" : " disabled"}>${automatic ? t("AI plan ✓", "План ИИ ✓") : t("Use the AI plan", "Взять план ИИ")}</button></div><p class="premium-fine">${t("Battle Trance", "Боевой транс")} · ${used} / ${CREW_UPGRADE_BUDGET} ${t("points", "очков")} · <span role="status">${note}</span></p>${rows}</section>`;
+    return `<section class="premium-crew-upgrades" aria-busy="${status === "loading"}"><div class="premium-crew-synergy-heading"><h3>${t("Upgrades", "Усиления", "强化")}</h3><button type="button" class="premium-text-button" data-crew-upgrades-ai aria-pressed="${automatic}"${aiPlan ? "" : " disabled"}>${automatic ? t("AI plan ✓", "План ИИ ✓", "AI 方案 ✓") : t("Use the AI plan", "Взять план ИИ", "使用 AI 方案")}</button></div><p class="premium-fine">${t("Battle Trance", "Боевой транс", "战斗恍惚")} · ${t(`${used} / ${CREW_UPGRADE_BUDGET} points`, `${used} / ${CREW_UPGRADE_BUDGET} очков`, `${used} / ${CREW_UPGRADE_BUDGET} 点`)} · <span role="status">${note}</span></p>${rows}</section>`;
 }

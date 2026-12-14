@@ -1,4 +1,5 @@
 ---
+import { byLanguage } from "../lib/localization";
 import { links, type Language } from "../lib/site-data";
 import DeferredMedia from "./DeferredMedia.astro";
 
@@ -7,7 +8,7 @@ interface Props {
 }
 
 const { lang } = Astro.props;
-const copy = {
+const copy = byLanguage(lang, {
     en: {
         eyebrow: "Game modes",
         title: "Choose your battlefield",
@@ -52,7 +53,7 @@ const copy = {
         modes: [
             {
                 id: "ranked",
-                name: "Ранкед",
+                name: "Рейтинг",
                 label: "Сражайся за славу",
                 description:
                     "Собери армию на драфте, переиграй соперника и поднимайся по лигам. На пути к вершине каждое решение имеет значение.",
@@ -82,7 +83,41 @@ const copy = {
             },
         ],
     },
-}[lang];
+    zh: {
+        eyebrow: "游戏模式",
+        title: "选择你的战场",
+        body: "冲击更高段位、验证大胆构想，或向好友发起挑战。每一场战斗，都由你决定怎么打。",
+        modes: [
+            {
+                id: "ranked",
+                name: "排位",
+                label: "为荣耀而战",
+                description: "征召你的军队，智胜对手，一路晋升段位。登顶之路上，每个决定都至关重要。",
+                tags: ["匹配对战", "积分与段位"],
+                cta: "进入排位",
+                href: links.rankedApp,
+            },
+            {
+                id: "sandbox",
+                name: "沙盒",
+                label: "精进你的战术",
+                description: "组建军队、钻研法术、尝试不同站位。在属于你自己的战场上，把想法打磨成制胜战术。",
+                tags: ["自由试验", "不影响积分"],
+                cta: "打开沙盒",
+                href: "/zh/sandbox/",
+            },
+            {
+                id: "lobby",
+                name: "大厅",
+                label: "约上你的对手",
+                description: "创建房间邀请好友，或加入一个开放大厅。来一场友谊赛，看看谁的策略更胜一筹。",
+                tags: ["公开与私密", "链接邀请"],
+                cta: "寻找大厅",
+                href: links.lobbiesApp,
+            },
+        ],
+    },
+});
 ---
 
 <section class="game-modes section" id="game-modes" aria-labelledby="game-modes-title">

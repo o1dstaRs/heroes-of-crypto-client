@@ -59,6 +59,7 @@ const statusCopy = {
 </section>
 
 <script>
+    import { documentLanguage, intlLocale } from "../lib/localization";
     import { fetchReputationRules, reputationRulesStatusText, type ReputationStatusCopy } from "../lib/reputation-rules";
 
     const root = document.querySelector<HTMLElement>("[data-reputation-rules]");
@@ -66,9 +67,12 @@ const statusCopy = {
 
     if (root && copyElement) {
         const copy = JSON.parse(copyElement.textContent || "{}") as ReputationStatusCopy;
-        const language = root.dataset.lang === "ru" ? "ru" : "en";
+        const language = documentLanguage();
         const status = root.querySelector<HTMLElement>("[data-reputation-rules-status]");
-        const dateFormatter = new Intl.DateTimeFormat(language === "ru" ? "ru-RU" : "en-GB", { dateStyle: "long" });
+        // English keeps its day-month-year date ("13 December 2026").
+        const dateFormatter = new Intl.DateTimeFormat(language === "en" ? "en-GB" : intlLocale(language), {
+            dateStyle: "long",
+        });
 
         fetchReputationRules()
             .then((rules) => {

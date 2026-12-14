@@ -1,3 +1,7 @@
+import { applyPlurals } from "../../../game/core/src/i18n/plural";
+import { byLanguage, intlLocale } from "./localization";
+import type { Language } from "./site-data";
+
 export interface PremiumEntitlement {
     active: boolean;
     reason: string;
@@ -46,10 +50,14 @@ export interface PremiumCatalog {
     units: Record<
         string,
         {
+            /** The unit's name in the page's language. */
             name: string;
+            /** The game's English name, for rules lookups and the AI's facts; `name` when absent. */
+            englishName?: string;
             slug: string;
             anchor: string;
             level: number;
+            /** The faction's English key (Life, Nature, Chaos, Might); display it through localizedFactionName. */
             faction: string;
             kit?: {
                 role: "ranged" | "support" | "flyer" | "melee";
@@ -65,7 +73,20 @@ export interface PremiumCatalog {
             };
         }
     >;
-    artifacts: Record<string, { name: string; icon: string; description: string; slug: string; anchor: string }>;
+    artifacts: Record<
+        string,
+        {
+            name: string;
+            /** The game's English name, for the AI's facts; `name` when absent. */
+            englishName?: string;
+            icon: string;
+            description: string;
+            slug: string;
+            anchor: string;
+            /** A cursed artifact carries a downside, stated by its description. */
+            cursed?: boolean;
+        }
+    >;
     doctrines: Record<string, { name: string; points: number; description: string }>;
 }
 export const PREMIUM_COHORTS = [
@@ -83,6 +104,28 @@ export const escapePremiumHtml = (value: unknown): string =>
         (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!,
     );
 export const premiumPercent = (value: number): string => `${(value * 100).toFixed(1)}%`;
+/**
+ * The page language's text: `t("Level", "Уровень", "等级")`. Russian agrees a noun with the number before it
+ * through `{один|несколько|много}` ("5 {пара|пары|пар}" reads "5 пар").
+ */
+export const premiumText =
+    (lang: Language) =>
+    (en: string, ru: string, zh: string): string =>
+        byLanguage(lang, { en, ru: applyPlurals(ru), zh });
+/** A count in the page's number format. */
+export const premiumCount = (lang: Language, value: number): string => value.toLocaleString(intlLocale(lang));
+/** A Knowledge Base entry on the page language's site. */
+export const premiumKnowledgeHref = (lang: Language, anchor: string): string =>
+    `${lang === "en" ? "" : `/${lang}`}/knowledge-base/#${anchor}`;
+/** A draft level in a tight label: L2, Ур. 2, 2级. */
+export const premiumLevelShort = (lang: Language, level: number | string): string =>
+    byLanguage(lang, { en: `L${level}`, ru: `Ур. ${level}`, zh: `${level}级` });
+/** An artifact tier in a tight label: T1, Т1, 1阶. */
+export const premiumTierShort = (lang: Language, tier: number | string): string =>
+    byLanguage(lang, { en: `T${tier}`, ru: `Т${tier}`, zh: `${tier}阶` });
+/** The English name a catalog unit or artifact is known by in the game's rules and to the AI. */
+export const premiumEnglishName = (item: { name: string; englishName?: string }): string =>
+    item.englishName ?? item.name;
 export function rankPremiumRows(rows: readonly PremiumRow[], minimum: number, sort = "confidence"): PremiumRow[] {
     return rows
         .filter((row) => row.families >= minimum)

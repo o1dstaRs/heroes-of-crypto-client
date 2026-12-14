@@ -1,4 +1,4 @@
-import { rankedArenaCopy } from "./ranked-arena-copy";
+import { localizedLeagueName, rankedArenaCopy } from "./ranked-arena-copy";
 import { normalizeSeasonCurrency, type SeasonCurrency } from "./season-currency";
 
 /** Fallback display name when a payload omits it — the English table the server also serves. */
@@ -531,8 +531,10 @@ export function playersInLeague(league: RankedLeague): RankedPlayer[] {
 export function filterLeagues(leagues: RankedLeague[], query = ""): RankedLeague[] {
     return leagues.filter((league) => {
         const players = playersInLeague(league);
+        // A league answers to its name in every page language ("Маршал", "元帅"), not just the server's English.
+        const names = `${league.name} ${localizedLeagueName("ru", league.name)} ${localizedLeagueName("zh", league.name)}`;
         return matchesQuery(
-            `${league.name} League ${league.league} ${players.map((player) => player.username).join(" ")}`,
+            `${names} League Лига 联赛 ${league.league} ${players.map((player) => player.username).join(" ")}`,
             query,
         );
     });

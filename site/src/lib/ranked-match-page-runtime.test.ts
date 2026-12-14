@@ -80,7 +80,7 @@ const bundlePage = async (): Promise<string> => {
     }
 };
 
-const runPage = async (script: string, response: unknown, language: "en" | "ru" = "en") => {
+const runPage = async (script: string, response: unknown, language: "en" | "ru" | "zh" = "en") => {
     const elements = new Map(
         ["copy", "loading", "error", "error-message", "content", "retry", "back"].map((name) => [
             `[data-match-${name}]`,
@@ -89,7 +89,7 @@ const runPage = async (script: string, response: unknown, language: "en" | "ru" 
     );
     elements.get("[data-match-copy]")!.textContent = JSON.stringify({
         maps: ["Unknown", "Standard", "Water", "Lava", "Mountains"],
-        defeat: language === "ru" ? "Поражение" : "Defeat",
+        defeat: { en: "Defeat", ru: "Поражение", zh: "失败" }[language],
         victory: "Victory",
         errorBody: "Report unavailable",
         noStats: "No battle statistics recorded",
@@ -123,7 +123,7 @@ const runPage = async (script: string, response: unknown, language: "en" | "ru" 
 
 const pageScript = await bundlePage();
 
-test.each(["en", "ru"] as const)(
+test.each(["en", "ru", "zh"] as const)(
     "the actual %s browser script renders damage portraits and both setups",
     async (language) => {
         const { elements, requests } = await runPage(pageScript, payload, language);
@@ -132,7 +132,7 @@ test.each(["en", "ru"] as const)(
         expect(elements.get("[data-match-loading]")!.hidden).toBe(true);
         const content = elements.get("[data-match-content]")!;
         expect(content.hidden).toBe(false);
-        expect(content.innerHTML).toContain(language === "ru" ? "Поражение" : "Defeat");
+        expect(content.innerHTML).toContain({ en: "Defeat", ru: "Поражение", zh: "失败" }[language]);
         expect(content.innerHTML).toContain("damage-portrait");
         expect(content.innerHTML).toContain(new Intl.NumberFormat(language).format(1147));
         expect(content.innerHTML).toContain(new Intl.NumberFormat(language).format(1008));

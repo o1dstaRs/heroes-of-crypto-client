@@ -7,7 +7,9 @@ import {
     type PremiumAiEvent,
     type PremiumAiSelection,
 } from "./premium-ai";
-import type { PremiumCatalog } from "./premium-library";
+import { byLanguage } from "./localization";
+import { premiumEnglishName, type PremiumCatalog } from "./premium-library";
+import type { Language } from "./site-data";
 
 type Evidence = NonNullable<PremiumAiEvent["packet"]>;
 export interface CrewStrategyRequest {
@@ -25,7 +27,7 @@ export type CrewStrategyState = {
 export function premiumCrewStrategyRequest(
     plan: PremiumCrewBoardPlan,
     catalog: PremiumCatalog,
-    lang: "en" | "ru",
+    lang: Language,
     selection?: PremiumAiSelection,
     sourceSha256?: string,
 ): CrewStrategyRequest | undefined {
@@ -34,11 +36,15 @@ export function premiumCrewStrategyRequest(
         (plan.enemy.input.bodies.length && !plan.own.planned)
     )
         return;
+    // The game's English names: the knowledge AI matches them, and answers in the page's language.
     const names = (side: typeof plan.own) => [...new Set(side.input.bodies.map((body) => body.name))].join(", ");
-    const question =
-        lang === "ru"
-            ? `Моя армия: ${names(plan.own)}. Враг: ${names(plan.enemy) || "не выбран"}. Опиши состав одним предложением, затем 3 коротких пункта: начало и позиции; угрозы и цели; артефакты и синергии. Учитывай контекст поля и текущие правила. До 130 слов, без вступления, пафоса и выдуманных шансов победы.`
-            : `My crew: ${names(plan.own)}. Enemy: ${names(plan.enemy) || "not selected"}. Describe the crew in one sentence, then 3 short bullets: opening/positions; threats/targets; artifacts/synergies. Use board context and current rules. Max 130 words. No intro, hype or invented win rates.`;
+    const own = names(plan.own),
+        enemy = names(plan.enemy);
+    const question = byLanguage(lang, {
+        en: `My crew: ${own}. Enemy: ${enemy || "not selected"}. Describe the crew in one sentence, then 3 short bullets: opening/positions; threats/targets; artifacts/synergies. Use board context and current rules. Max 130 words. No intro, hype or invented win rates.`,
+        ru: `Моя армия: ${own}. Враг: ${enemy || "не выбран"}. Опиши состав одним предложением, затем 3 коротких пункта: начало и позиции; угрозы и цели; артефакты и синергии. Учитывай контекст поля и текущие правила. До 130 слов, без вступления, пафоса и выдуманных шансов победы.`,
+        zh: `我的阵容：${own}。敌方：${enemy || "未选择"}。先用一句话描述我的阵容，再列出3条简短要点：开局与站位；威胁与目标；神器与羁绊。结合战场情况和当前规则。不超过200字，不要开场白、夸张表述或编造的胜率。`,
+    });
     const setup = (side: typeof plan.own) =>
         side.displayBodies.map((body, i) => ({
             name: body.name,
@@ -53,9 +59,10 @@ export function premiumCrewStrategyRequest(
         own: setup(plan.own),
         enemy: setup(plan.enemy),
         formation: plan.own.planned ? "game A19 final-placement planner" : "legal role-based starting formation",
-        artifacts: plan.own.input.artifacts.map(
-            (id, i) => catalog.artifacts[`${i + 1}:${id}`]?.name ?? `Tier ${i + 1}: ${id}`,
-        ),
+        artifacts: plan.own.input.artifacts.map((id, i) => {
+            const artifact = catalog.artifacts[`${i + 1}:${id}`];
+            return artifact ? premiumEnglishName(artifact) : `Tier ${i + 1}: ${id}`;
+        }),
         doctrine: "Battle Trance",
         upgrades: plan.own.input.augments,
         factions: plan.synergies.map(({ faction, count, level, variant, power }) => ({

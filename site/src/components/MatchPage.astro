@@ -1,134 +1,201 @@
 ---
-import type { Language } from "../lib/site-data";
+import { languagePrefix, type Language } from "../lib/site-data";
 
 interface Props {
     lang: Language;
 }
 
 const { lang } = Astro.props;
-const isRu = lang === "ru";
-const profilePath = isRu ? "/ru/profile/" : "/profile/";
-const copy = isRu
-    ? {
-          eyebrow: "Архив рейтинговых боёв",
-          title: "Статистика матча",
-          subtitle: "Полный послематчевый отчёт: рейтинг, урон, состав и подготовка армий.",
-          back: "Назад к профилю",
-          loading: "Загрузка отчёта…",
-          errorTitle: "Отчёт недоступен",
-          errorBody: "Не удалось загрузить статистику этого матча.",
-          retry: "Повторить",
-          victory: "Победа",
-          defeat: "Поражение",
-          draw: "Ничья",
-          defeated: "побеждает",
-          versus: "против",
-          battleOverview: "Обзор боя",
-          map: "Карта",
-          laps: "Раунды",
-          totalDamage: "Общий урон",
-          finished: "Завершён",
-          finishReason: "Причина завершения",
-          season: "Сезон",
-          gameId: "ID матча",
-          rating: "Рейтинг",
-          calibration: "Калибровочный матч",
-          seasonCurrency: "Сезонная валюта",
-          damage: "Урон",
-          damageBreakdown: "Урон по юнитам",
-          noDamage: "Нет сохранённой статистики урона.",
-          armySetup: "Подготовка армий",
-          artifacts: "Артефакты",
-          doctrine: "Доктрина",
-          augments: "Усиления",
-          synergies: "Синергии",
-          noSetup: "Подготовка этой армии не была сохранена в старом отчёте.",
-          noStats: "Для этого старого матча подробная боевая статистика ещё не сохранялась.",
-          replay: "Повтор боя",
-          left: "Левая армия",
-          right: "Правая армия",
-          normal: "Бой завершён",
-          concede: "Сдача",
-          disconnect: "Отключение",
-          doubleDisconnect: "Оба игрока отключились",
-          cancel: "Отмена",
-          abandon: "Выход из матча",
-          unscored: "Без результата",
-          void: "Аннулирован",
-          exitConcededAt: "Сдача при потерях {pct}%",
-          exitAbandonedAt: "Выход при потерях {pct}%",
-          exitAbandonedBeforeFight: "Выход до начала боя",
-          exitUnscoredCalibration: "Без результата: выход во время калибровки",
-          exitUnscoredDouble: "Без результата: оба игрока вышли",
-          exitVoided: "Аннулирован: проблема сервера",
-          exitCauseAbsence: "закончилось время отсутствия",
-          exitCauseAfk: "пропущенные ходы",
-          exitPreview: "По новым правилам выхода: {label}",
-          exitRules: "Как работает выход",
-          maps: ["Неизвестная", "Обычная", "Водный центр", "FIRE PIT", "Горный центр"],
-          noArtifact: "Не выбран",
-          level: "ур.",
-      }
-    : {
-          eyebrow: "Ranked battle archive",
-          title: "Match statistics",
-          subtitle: "The complete post-game report: rating, damage, armies, and setup choices.",
-          back: "Back to profile",
-          loading: "Loading battle report…",
-          errorTitle: "Report unavailable",
-          errorBody: "This match's statistics could not be loaded.",
-          retry: "Try again",
-          victory: "Victory",
-          defeat: "Defeat",
-          draw: "Draw",
-          defeated: "defeated",
-          versus: "versus",
-          battleOverview: "Battle overview",
-          map: "Map",
-          laps: "Laps",
-          totalDamage: "Total damage",
-          finished: "Finished",
-          finishReason: "Finish reason",
-          season: "Season",
-          gameId: "Match ID",
-          rating: "Rating",
-          calibration: "Calibration game",
-          seasonCurrency: "Season currency",
-          damage: "Damage",
-          damageBreakdown: "Unit damage",
-          noDamage: "No unit damage was recorded.",
-          armySetup: "Army setup",
-          artifacts: "Artifacts",
-          doctrine: "Doctrine",
-          augments: "Augments",
-          synergies: "Synergies",
-          noSetup: "This army's setup was not recorded for the older report.",
-          noStats: "Detailed battle statistics were not recorded for this older match.",
-          replay: "Watch replay",
-          left: "Left army",
-          right: "Right army",
-          normal: "Battle completed",
-          concede: "Concede",
-          disconnect: "Disconnect",
-          doubleDisconnect: "Both players disconnected",
-          cancel: "Cancelled",
-          abandon: "Abandoned",
-          unscored: "Unscored",
-          void: "Voided",
-          exitConcededAt: "Conceded at {pct}% casualties",
-          exitAbandonedAt: "Abandoned at {pct}% casualties",
-          exitAbandonedBeforeFight: "Abandoned before the fight",
-          exitUnscoredCalibration: "Unscored: abandoned during calibration",
-          exitUnscoredDouble: "Unscored: both players left",
-          exitVoided: "Voided: server problem",
-          exitCauseAbsence: "away time ran out",
-          exitCauseAfk: "missed turns",
-          exitPreview: "Under the new leaving rules: {label}",
-          exitRules: "How leaving works",
-          maps: ["Unknown", "Normal", "Water center", "FIRE PIT", "Mountain center"],
-          noArtifact: "Not selected",
-          level: "Lv.",
-      };
+const profilePath = `${languagePrefix(lang)}/profile/`;
+const matchCopy = {
+    en: {
+        eyebrow: "Ranked battle archive",
+        title: "Match statistics",
+        subtitle: "The complete post-game report: rating, damage, armies, and setup choices.",
+        back: "Back to profile",
+        loading: "Loading battle report…",
+        errorTitle: "Report unavailable",
+        errorBody: "This match's statistics could not be loaded.",
+        retry: "Try again",
+        victory: "Victory",
+        defeat: "Defeat",
+        draw: "Draw",
+        defeated: "defeated",
+        versus: "versus",
+        battleOverview: "Battle overview",
+        map: "Map",
+        laps: "Laps",
+        totalDamage: "Total damage",
+        finished: "Finished",
+        finishReason: "Finish reason",
+        season: "Season",
+        gameId: "Match ID",
+        rating: "Rating",
+        calibration: "Calibration game",
+        seasonCurrency: "Season currency",
+        damage: "Damage",
+        damageBreakdown: "Unit damage",
+        noDamage: "No unit damage was recorded.",
+        armySetup: "Army setup",
+        artifacts: "Artifacts",
+        doctrine: "Doctrine",
+        augments: "Augments",
+        synergies: "Synergies",
+        noSetup: "This army's setup was not recorded for the older report.",
+        noStats: "Detailed battle statistics were not recorded for this older match.",
+        replay: "Watch replay",
+        left: "Left army",
+        right: "Right army",
+        normal: "Battle completed",
+        concede: "Concede",
+        disconnect: "Disconnect",
+        doubleDisconnect: "Both players disconnected",
+        cancel: "Cancelled",
+        abandon: "Abandoned",
+        unscored: "Unscored",
+        void: "Voided",
+        exitConcededAt: "Conceded at {pct}% casualties",
+        exitAbandonedAt: "Abandoned at {pct}% casualties",
+        exitAbandonedBeforeFight: "Abandoned before the fight",
+        exitUnscoredCalibration: "Unscored: abandoned during calibration",
+        exitUnscoredDouble: "Unscored: both players left",
+        exitVoided: "Voided: server problem",
+        exitCauseAbsence: "away time ran out",
+        exitCauseAfk: "missed turns",
+        exitPreview: "Under the new leaving rules: {label}",
+        exitRules: "How leaving works",
+        maps: ["Unknown", "Normal", "Water center", "FIRE PIT", "Mountain center"],
+        tiers: ["Tier 1", "Tier 2"],
+        noArtifact: "Not selected",
+        levelValue: "Lv. {level}",
+        synergyFallback: "{faction} synergy",
+    },
+    ru: {
+        eyebrow: "Архив рейтинговых боёв",
+        title: "Статистика матча",
+        subtitle: "Полный послематчевый отчёт: рейтинг, урон, состав и подготовка армий.",
+        back: "Назад к профилю",
+        loading: "Загрузка отчёта…",
+        errorTitle: "Отчёт недоступен",
+        errorBody: "Не удалось загрузить статистику этого матча.",
+        retry: "Повторить",
+        victory: "Победа",
+        defeat: "Поражение",
+        draw: "Ничья",
+        defeated: "побеждает",
+        versus: "против",
+        battleOverview: "Обзор боя",
+        map: "Карта",
+        laps: "Круги",
+        totalDamage: "Общий урон",
+        finished: "Завершён",
+        finishReason: "Причина завершения",
+        season: "Сезон",
+        gameId: "ID матча",
+        rating: "Рейтинг",
+        calibration: "Калибровочный матч",
+        seasonCurrency: "Сезонная валюта",
+        damage: "Урон",
+        damageBreakdown: "Урон по отрядам",
+        noDamage: "Нет сохранённой статистики урона.",
+        armySetup: "Подготовка армий",
+        artifacts: "Артефакты",
+        doctrine: "Перк",
+        augments: "Усиления",
+        synergies: "Синергии",
+        noSetup: "Подготовка этой армии не была сохранена в старом отчёте.",
+        noStats: "Для этого старого матча подробная боевая статистика ещё не сохранялась.",
+        replay: "Повтор боя",
+        left: "Левая армия",
+        right: "Правая армия",
+        normal: "Бой завершён",
+        concede: "Сдача",
+        disconnect: "Отключение",
+        doubleDisconnect: "Оба игрока отключились",
+        cancel: "Отмена",
+        abandon: "Выход из матча",
+        unscored: "Без результата",
+        void: "Аннулирован",
+        exitConcededAt: "Сдача при потерях {pct}%",
+        exitAbandonedAt: "Выход при потерях {pct}%",
+        exitAbandonedBeforeFight: "Выход до начала боя",
+        exitUnscoredCalibration: "Без результата: выход во время калибровки",
+        exitUnscoredDouble: "Без результата: оба игрока вышли",
+        exitVoided: "Аннулирован: проблема сервера",
+        exitCauseAbsence: "закончилось время отсутствия",
+        exitCauseAfk: "пропущенные ходы",
+        exitPreview: "По новым правилам выхода: {label}",
+        exitRules: "Как работает выход",
+        maps: ["Неизвестная", "Обычная", "Вода", "ОГНЕННАЯ ЯМА", "Бочки"],
+        tiers: ["Уровень 1", "Уровень 2"],
+        noArtifact: "Не выбран",
+        levelValue: "ур. {level}",
+        synergyFallback: "Синергия: {faction}",
+    },
+    zh: {
+        eyebrow: "排位战斗档案",
+        title: "对局统计",
+        subtitle: "完整的赛后报告：积分、伤害、双方军队与配置选择。",
+        back: "返回资料",
+        loading: "正在加载战报……",
+        errorTitle: "战报不可用",
+        errorBody: "无法加载这场对局的统计数据。",
+        retry: "重试",
+        victory: "胜利",
+        defeat: "失败",
+        draw: "平局",
+        defeated: "击败",
+        versus: "对阵",
+        battleOverview: "战斗概览",
+        map: "地图",
+        laps: "轮数",
+        totalDamage: "总伤害",
+        finished: "结束时间",
+        finishReason: "结束原因",
+        season: "赛季",
+        gameId: "对局 ID",
+        rating: "积分",
+        calibration: "定级赛对局",
+        seasonCurrency: "赛季货币",
+        damage: "伤害",
+        damageBreakdown: "单位伤害",
+        noDamage: "未记录单位伤害。",
+        armySetup: "军队配置",
+        artifacts: "神器",
+        doctrine: "战略",
+        augments: "强化",
+        synergies: "羁绊",
+        noSetup: "这份旧战报未记录该军队的配置。",
+        noStats: "这场较早的对局未记录详细战斗统计。",
+        replay: "观看回放",
+        left: "左侧军队",
+        right: "右侧军队",
+        normal: "战斗结束",
+        concede: "认输",
+        disconnect: "断线",
+        doubleDisconnect: "双方玩家均已断线",
+        cancel: "已取消",
+        abandon: "弃赛",
+        unscored: "不计结果",
+        void: "已作废",
+        exitConcededAt: "伤亡{pct}%时认输",
+        exitAbandonedAt: "伤亡{pct}%时弃赛",
+        exitAbandonedBeforeFight: "战斗开始前弃赛",
+        exitUnscoredCalibration: "不计结果：定级赛期间弃赛",
+        exitUnscoredDouble: "不计结果：双方玩家均已退出",
+        exitVoided: "已作废：服务器问题",
+        exitCauseAbsence: "暂离时间耗尽",
+        exitCauseAfk: "错过回合",
+        exitPreview: "按新的退出规则：{label}",
+        exitRules: "退出规则说明",
+        maps: ["未知", "普通", "水域", "火坑", "木桶"],
+        tiers: ["一阶", "二阶"],
+        noArtifact: "未选择",
+        levelValue: "{level}级",
+        synergyFallback: "{faction}羁绊",
+    },
+} satisfies Record<Language, Record<string, string | string[]>>;
+const copy = matchCopy[lang];
 ---
 
 <section class="match-page">
@@ -167,6 +234,8 @@ const copy = isRu
 
     import { artifactIconUrl } from "../lib/artifacts-data";
     import { gameClientRoot } from "../lib/arena-endpoints";
+    import { localizedGameName } from "../lib/localized-game-name";
+    import { documentLanguage, intlLocale, localizedFactionName } from "../lib/localization";
     import {
         fetchPublicRankedMatch,
         isPublicRankedGameId,
@@ -187,6 +256,8 @@ const copy = isRu
     import { portraitMarkup } from "../lib/portrait";
     import {
         LEGACY_SEASON_CURRENCY,
+        localizedSeasonCurrency,
+        localizedSeasonName,
         seasonCurrencyIconUrl,
         type SeasonCurrency,
     } from "../lib/season-currency";
@@ -194,6 +265,7 @@ const copy = isRu
     type Copy = {
         [key: string]: string | string[];
         maps: string[];
+        tiers?: string[];
     };
 
     const copyElement = document.querySelector<HTMLElement>("[data-match-copy]");
@@ -207,9 +279,9 @@ const copy = isRu
     const params = new URL(window.location.href).searchParams;
     const gameId = params.get("gameId")?.trim() ?? "";
     const requestedPlayerId = params.get("playerId")?.trim() ?? "";
-    const language = document.documentElement.lang.toLowerCase().startsWith("ru") ? "ru" : "en";
-    const numberFormatter = new Intl.NumberFormat(language);
-    const dateFormatter = new Intl.DateTimeFormat(language, {
+    const language = documentLanguage();
+    const numberFormatter = new Intl.NumberFormat(intlLocale(language));
+    const dateFormatter = new Intl.DateTimeFormat(intlLocale(language), {
         dateStyle: "medium",
         timeStyle: "short",
     });
@@ -224,7 +296,7 @@ const copy = isRu
 
     const profileHref = (player: PublicRankedMatchPlayer): string => {
         const query = new URLSearchParams({ playerId: player.playerId, username: player.username });
-        return `${language === "ru" ? "/ru" : ""}/profile/?${query.toString()}`;
+        return `${language === "en" ? "" : `/${language}`}/profile/?${query.toString()}`;
     };
 
     const reasonLabel = (reason: RankedMatchReason): string => {
@@ -239,6 +311,9 @@ const copy = isRu
     };
 
     const exitLabel = (key: RankedExitLabelKey): string => text(key);
+
+    /** "Lv. 2" / "ур. 2" / "2级": the level word sits where the language puts it. */
+    const levelLabel = (level: number | string): string => text("levelValue").replace("{level}", String(level));
 
     const resultLabel = (result: PublicRankedMatchPlayer["result"]): string =>
         result === "win"
@@ -273,37 +348,68 @@ const copy = isRu
             return `<span class="setup-empty">${escapeHtml(text("noArtifact"))}</span>`;
         }
         const image = artifactIconUrl(tier, artifact.slug);
-        return `<span class="artifact-chip"><img src="${escapeHtml(image)}" alt="" width="40" height="40" /><span><small>Tier ${tier}</small><strong>${escapeHtml(artifact.name)}</strong></span></span>`;
+        return `<span class="artifact-chip"><img src="${escapeHtml(image)}" alt="" width="40" height="40" /><span><small>${escapeHtml(copy.tiers?.[tier - 1] ?? "")}</small><strong>${escapeHtml(localizedGameName(language, artifact.name))}</strong></span></span>`;
     };
 
+    // A doctrine is named as the game names it; "None" is the one name the game tables do not carry.
     const doctrineName = (id: number): string => {
-        const fallback = getDoctrineProperties(id as Doctrine).name;
-        if (language !== "ru") return fallback;
-        return ({ Scout: "Разведчик", Spymaster: "Шпион", "Battle Trance": "Боевой транс", None: "Нет" } as Record<
-            string,
-            string
-        >)[fallback] ?? fallback;
+        const name = getDoctrineProperties(id as Doctrine).name;
+        if (name === "None") return { en: name, ru: "Нет", zh: "无" }[language];
+        return localizedGameName(language, name);
+    };
+
+    // The game's augment names (en / ru / zh dictionaries).
+    const AUGMENT_LABELS = {
+        en: {
+            Placement: "Placement",
+            Armor: "Armor",
+            Might: "Might",
+            Empower: "Empower",
+            Sniper: "Sniper",
+            Movement: "Movement",
+        },
+        ru: {
+            Placement: "Расстановка",
+            Armor: "Броня",
+            Might: "Мощь",
+            Empower: "Усиление чар",
+            Sniper: "Снайпер",
+            Movement: "Передвижение",
+        },
+        zh: {
+            Placement: "布阵",
+            Armor: "护甲",
+            Might: "力量",
+            Empower: "赋能",
+            Sniper: "狙击手",
+            Movement: "移动",
+        },
+    };
+
+    // Synergy effects by faction and variant, in the game's words.
+    const SYNERGY_LABELS: Record<typeof language, Record<string, [string, string]>> = {
+        en: {
+            Life: ["Supply", "Morale & luck"],
+            Nature: ["Board units", "Flying armor"],
+            Chaos: ["Movement", "Break on attack"],
+            Might: ["Aura range", "Ability power"],
+        },
+        ru: {
+            Life: ["Запас", "Мораль и удача"],
+            Nature: ["Отряды на поле", "Броня летающих"],
+            Chaos: ["Передвижение", "Разлом при атаке"],
+            Might: ["Радиус аур", "Сила способностей"],
+        },
+        zh: {
+            Life: ["兵力", "士气与幸运"],
+            Nature: ["上场单位", "飞行护甲"],
+            Chaos: ["移动", "攻击附带破势"],
+            Might: ["光环范围", "技能强度"],
+        },
     };
 
     const augmentEntries = (setup: RankedMatchTeamSetup): Array<[string, number, string]> => {
-        const labels =
-            language === "ru"
-                ? {
-                      Placement: "Расстановка",
-                      Armor: "Броня",
-                      Might: "Сила",
-                      Empower: "Магия",
-                      Sniper: "Снайпер",
-                      Movement: "Движение",
-                  }
-                : {
-                      Placement: "Placement",
-                      Armor: "Armor",
-                      Might: "Might",
-                      Empower: "Empower",
-                      Sniper: "Sniper",
-                      Movement: "Movement",
-                  };
+        const labels = AUGMENT_LABELS[language];
         return [
             [labels.Placement, setup.augmentPlacement + 1, "board"],
             [labels.Armor, setup.augmentArmor, "armor"],
@@ -316,23 +422,11 @@ const copy = isRu
 
     const synergyLabel = (key: string): string => {
         const [faction = "", variant = "", level = "0"] = key.split(":");
-        const names: Record<string, [string, string]> =
-            language === "ru"
-                ? {
-                      Life: ["Запас", "Мораль и удача"],
-                      Nature: ["Отряды на поле", "Броня летающих"],
-                      Chaos: ["Передвижение", "Разлом при атаке"],
-                      Might: ["Радиус аур", "Сила способностей"],
-                  }
-                : {
-                      Life: ["Supply", "Morale & luck"],
-                      Nature: ["Board units", "Flying armor"],
-                      Chaos: ["Movement", "Break on attack"],
-                      Might: ["Aura range", "Ability power"],
-                  };
         const index = Math.max(0, Number(variant) - 1);
-        const name = names[faction]?.[index] ?? `${faction} synergy`;
-        return `${name} · ${text("level")} ${Math.max(0, Number(level) || 0)}`;
+        const name =
+            SYNERGY_LABELS[language][faction]?.[index] ??
+            text("synergyFallback").replace("{faction}", localizedFactionName(language, faction));
+        return `${name} · ${levelLabel(Math.max(0, Number(level) || 0))}`;
     };
 
     const ratingBlock = (player: PublicRankedMatchPlayer): string => {
@@ -356,7 +450,7 @@ const copy = isRu
     const playerCard = (player: PublicRankedMatchPlayer, match: PublicRankedMatch): string => {
         const damage = damageFor(match, player.side);
         const won = player.result === "win";
-        const currency = match.season?.currency ?? LEGACY_SEASON_CURRENCY;
+        const currency = localizedSeasonCurrency(language, match.season?.currency ?? LEGACY_SEASON_CURRENCY);
         return `
             <article class="player-card ${player.result}">
                 <header>
@@ -383,7 +477,7 @@ const copy = isRu
                       const width = Math.max(3, (entry.damageDealt / highest) * 100);
                       return `<div class="damage-row">${portraitMarkup(creature.slug, "", {
                           className: "damage-portrait",
-                      })}<span class="damage-unit"><strong>${escapeHtml(creature.name)}</strong><span class="damage-track"><i style="width:${width}%"></i></span></span><b>${numberFormatter.format(entry.damageDealt)}</b></div>`;
+                      })}<span class="damage-unit"><strong>${escapeHtml(localizedGameName(language, creature.name))}</strong><span class="damage-track"><i style="width:${width}%"></i></span></span><b>${numberFormatter.format(entry.damageDealt)}</b></div>`;
                   })
                   .join("")
             : `<p class="empty-copy">${escapeHtml(text("noDamage"))}</p>`;
@@ -398,7 +492,7 @@ const copy = isRu
         const augments = augmentEntries(setup)
             .map(
                 ([name, level, slug]) =>
-                    `<span class="augment-chip"><img src="/assets/images/units/abilities/${slug}_augment_256.webp" alt="" width="32" height="32" /><span>${escapeHtml(name)} <b>${text("level")} ${level}</b></span></span>`,
+                    `<span class="augment-chip"><img src="/assets/images/units/abilities/${slug}_augment_256.webp" alt="" width="32" height="32" /><span>${escapeHtml(name)} <b>${escapeHtml(levelLabel(level))}</b></span></span>`,
             )
             .join("");
         const synergies = setup.synergies.length
@@ -476,7 +570,7 @@ const copy = isRu
                 <span><b>${escapeHtml(text("finishReason"))}</b>${escapeHtml(finishText)}</span>
                 ${exitPreview ? `<span>${escapeHtml(exitPreview)}</span>` : ""}
                 ${exit ? `<span><a href="${escapeHtml(leavingRulesPath(language))}">${escapeHtml(text("exitRules"))}</a></span>` : ""}
-                ${match.seasonSequence > 0 ? `<span><b>${escapeHtml(text("season"))}</b>${escapeHtml(match.season?.name ?? `#${match.seasonSequence}`)}</span>` : ""}
+                ${match.seasonSequence > 0 ? `<span><b>${escapeHtml(text("season"))}</b>${escapeHtml(match.season?.name ? localizedSeasonName(language, match.season.name) : `#${match.seasonSequence}`)}</span>` : ""}
             </div>
             <section class="matchup">${orderedPlayers.map((player) => playerCard(player, match)).join('<span class="versus-mark">VS</span>')}</section>
             ${stats}`;

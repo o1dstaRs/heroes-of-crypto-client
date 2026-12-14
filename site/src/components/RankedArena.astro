@@ -1,4 +1,5 @@
 ---
+import { byLanguage } from "../lib/localization";
 import { rankedArenaCopy, type RankedArenaLanguage } from "../lib/ranked-arena-copy";
 
 interface Props {
@@ -8,7 +9,7 @@ interface Props {
 
 const { lang, deferApi = false } = Astro.props;
 const copy = rankedArenaCopy[lang];
-const playHref = lang === "ru" ? "/ru/play/" : "/play/ranked/";
+const playHref = byLanguage(lang, { en: "/play/ranked/", ru: "/ru/play/", zh: "/zh/play/" });
 const pendingUpdatedLabel = copy.updated.replace("{time}", "—");
 ---
 

@@ -8,7 +8,15 @@ import { creatureInfo } from "@heroesofcrypto/common/src/ai/setup/creature_score
 import { tacticalSplitUnitFromUnit } from "@heroesofcrypto/common/src/ai/tactical_split_placement";
 import { planA19SupportSplits } from "@heroesofcrypto/common/src/ai/support_setup";
 import type { PremiumCatalog, PremiumLibrary, PremiumRow } from "./premium-library";
-import { rankPremiumRows, escapePremiumHtml as e, premiumPercent as pct } from "./premium-library";
+import {
+    rankPremiumRows,
+    escapePremiumHtml as e,
+    premiumEnglishName,
+    premiumPercent as pct,
+    premiumText,
+} from "./premium-library";
+import { byLanguage, localizedFactionName } from "./localization";
+import type { Language } from "./site-data";
 import { CREW_HISTORY_MINIMUM, type PremiumCrewHistory } from "./premium-crew-history";
 import { synergyIcons } from "./synergy-icons";
 
@@ -102,10 +110,11 @@ export function crewSynergySplitPlans(
         const item = catalog.units[id],
             kit = item.kit!,
             info = creatureInfo(id)!;
-        const native = getCreatureConfig(2, item.faction, item.name, "", kit.amount);
+        const name = premiumEnglishName(item);
+        const native = getCreatureConfig(2, item.faction, name, "", kit.amount);
         return tacticalSplitUnitFromUnit({
             getId: () => String(id),
-            getName: () => item.name,
+            getName: () => name,
             getAmountAlive: () => kit.amount,
             getLevel: () => item.level,
             isSmallSize: () => kit.width === 1 && kit.height === 1,
@@ -135,12 +144,26 @@ export function crewSynergySplitPlans(
     return planA19SupportSplits(units, 6 + effects.extraStacks);
 }
 
-export const crewSynergyVariantName = (faction: CrewSynergyFaction, variant: 1 | 2, lang: "en" | "ru") =>
-    ({
-        Life: lang === "ru" ? ["Численность", "Мораль и удача"] : ["More creatures", "Morale & luck"],
-        Nature: lang === "ru" ? ["Дополнительные отряды", "Броня летающих"] : ["Extra stacks", "Flying armor"],
-        Chaos: lang === "ru" ? ["Движение", "Слом при атаке"] : ["Movement", "Break on attack"],
-        Might: lang === "ru" ? ["Радиус аур", "Сила способностей"] : ["Aura reach", "Ability power"],
+export const crewSynergyVariantName = (faction: CrewSynergyFaction, variant: 1 | 2, lang: Language) =>
+    byLanguage(lang, {
+        en: {
+            Life: ["More creatures", "Morale & luck"],
+            Nature: ["Extra stacks", "Flying armor"],
+            Chaos: ["Movement", "Break on attack"],
+            Might: ["Aura reach", "Ability power"],
+        },
+        ru: {
+            Life: ["Численность", "Мораль и удача"],
+            Nature: ["Дополнительные отряды", "Броня летающих"],
+            Chaos: ["Передвижение", "Разлом при атаке"],
+            Might: ["Радиус аур", "Сила способностей"],
+        },
+        zh: {
+            Life: ["兵力", "士气与幸运"],
+            Nature: ["额外部队", "飞行护甲"],
+            Chaos: ["移动", "攻击附带破势"],
+            Might: ["光环范围", "技能强度"],
+        },
     })[faction][variant - 1];
 
 export function crewSynergyEvidenceNote(row?: PremiumRow) {
@@ -155,21 +178,19 @@ function crewSynergyLevelDots(level: number, label: string) {
     return `<span class="premium-crew-synergy-dots" role="img" aria-label="${e(label)}" title="${e(label)}">${dots}</span>`;
 }
 
-export function renderCrewSynergyChoices(own: CrewResolvedSynergies, enemy: CrewResolvedSynergies, lang: "en" | "ru") {
-    const t = (en: string, ru: string) => (lang === "ru" ? ru : en);
-    const names = {
-        Life: t("Life", "Жизнь"),
-        Nature: t("Nature", "Природа"),
-        Chaos: t("Chaos", "Хаос"),
-        Might: t("Might", "Сила"),
-    };
+export function renderCrewSynergyChoices(own: CrewResolvedSynergies, enemy: CrewResolvedSynergies, lang: Language) {
+    const t = premiumText(lang);
+    const names = Object.fromEntries(
+        CREW_SYNERGY_FACTIONS.map((faction) => [faction, localizedFactionName(lang, faction)]),
+    ) as Record<CrewSynergyFaction, string>;
+    const list = (items: readonly string[]) => items.join(lang === "zh" ? "、" : ", ");
     return (
-        `<div class="premium-crew-synergy-heading"><h3>${t("Match synergies", "Синергии матча")}</h3><button type="button" class="premium-text-button" data-crew-synergies-recommended>${t("Use recommendations", "По рекомендациям")}</button></div><p class="premium-fine">${t("Applies to both armies. Recommendations update with the enemy; change any bonus. Ranked rolls one shared variant per faction.", "Действует для обеих армий. Советы обновляются при смене врага; любой бонус можно изменить. В рейтинге вариант общий и случайный.")}</p>` +
+        `<div class="premium-crew-synergy-heading"><h3>${t("Match synergies", "Синергии матча", "对局羁绊")}</h3><button type="button" class="premium-text-button" data-crew-synergies-recommended>${t("Use recommendations", "По рекомендациям", "使用推荐")}</button></div><p class="premium-fine">${t("Applies to both armies. Recommendations update with the enemy; change any bonus. Ranked rolls one shared variant per faction.", "Действует для обеих армий. Советы обновляются при смене врага; любой бонус можно изменить. В рейтинге вариант общий и случайный.", "对双方军队都生效。推荐会随敌方变化而更新，你可以更改任意加成。排位赛中每个阵营会随机出一种双方共用的类型。")}</p>` +
         own
             .map((item) => {
                 const opponent = enemy.find((other) => other.faction === item.faction)!;
                 const next = Math.min(6, (item.level + 1) * 2);
-                return `<section class="premium-crew-synergy-choice"><header><div class="premium-crew-synergy-title"><strong>${names[item.faction]}</strong>${crewSynergyLevelDots(item.level, t(`Your ${names[item.faction]} level: ${item.level} of 3`, `Ваш уровень (${names[item.faction]}): ${item.level} из 3`))}</div><div class="premium-crew-synergy-enemy"><small>${t("Enemy", "Враг")}</small>${crewSynergyLevelDots(opponent.level, t(`Enemy ${names[item.faction]} level: ${opponent.level} of 3`, `Уровень врага (${names[item.faction]}): ${opponent.level} из 3`))}</div></header><div role="group" aria-label="${e(names[item.faction])}">${(
+                return `<section class="premium-crew-synergy-choice"><header><div class="premium-crew-synergy-title"><strong>${names[item.faction]}</strong>${crewSynergyLevelDots(item.level, t(`Your ${names[item.faction]} level: ${item.level} of 3`, `Ваш уровень (${names[item.faction]}): ${item.level} из 3`, `我方${names[item.faction]}等级：${item.level}/3`))}</div><div class="premium-crew-synergy-enemy"><small>${t("Enemy", "Враг", "敌方")}</small>${crewSynergyLevelDots(opponent.level, t(`Enemy ${names[item.faction]} level: ${opponent.level} of 3`, `Уровень врага (${names[item.faction]}): ${opponent.level} из 3`, `敌方${names[item.faction]}等级：${opponent.level}/3`))}</div></header><div role="group" aria-label="${e(names[item.faction])}">${(
                     [1, 2] as const
                 )
                     .map((variant) => {
@@ -183,58 +204,74 @@ export function renderCrewSynergyChoices(own: CrewResolvedSynergies, enemy: Crew
                         const effect = item.level
                             ? premiumCrewSynergyEffect(item.faction, variant, ownPower, lang)
                             : crewSynergyVariantName(item.faction, variant, lang);
+                        const ownEffect = item.level
+                            ? premiumCrewSynergyEffect(item.faction, variant, ownPower, lang)
+                            : t("inactive", "не активна", "未激活");
+                        const enemyEffect = opponent.level
+                            ? premiumCrewSynergyEffect(item.faction, variant, enemyPower, lang)
+                            : t("inactive", "не активна", "未激活");
                         const detail = [
                             item.contextNames.length
-                                ? t("Armies with ", "Армии с ") + item.contextNames.join(", ")
+                                ? t(
+                                      `Armies with ${list(item.contextNames)}`,
+                                      `Армии с ${list(item.contextNames)}`,
+                                      `包含${list(item.contextNames)}的军队`,
+                                  )
                                 : t(
                                       "All armies in the selected dataset and filters",
                                       "Все армии в выбранном наборе и фильтрах",
+                                      "所选数据集与筛选条件下的全部军队",
                                   ),
-                            item.opponentNames.length ? t("Facing ", "Против ") + item.opponentNames.join(", ") : "",
-                            t("Your crew: ", "Ваша армия: ") +
-                                (item.level
-                                    ? premiumCrewSynergyEffect(item.faction, variant, ownPower, lang)
-                                    : t("inactive", "не активна")),
-                            t("Enemy: ", "Враг: ") +
-                                (opponent.level
-                                    ? premiumCrewSynergyEffect(item.faction, variant, enemyPower, lang)
-                                    : t("inactive", "не активна")),
+                            item.opponentNames.length
+                                ? t(
+                                      `Facing ${list(item.opponentNames)}`,
+                                      `Против ${list(item.opponentNames)}`,
+                                      `对阵${list(item.opponentNames)}`,
+                                  )
+                                : "",
+                            t(`Your crew: ${ownEffect}`, `Ваша армия: ${ownEffect}`, `我方阵容：${ownEffect}`),
+                            t(`Enemy: ${enemyEffect}`, `Враг: ${enemyEffect}`, `敌方：${enemyEffect}`),
                             crewSynergyEvidenceNote(row),
                             t(
                                 "Recorded whole-army association, not an isolated bonus comparison. Overlapping intervals remain uncertain.",
                                 "Историческая связь с результатом всей армии, а не изолированное сравнение бонусов. Пересекающиеся интервалы не определяют победителя.",
+                                "这是整支军队的记录关联，而非单独比较加成。区间重叠时结果仍不确定。",
                             ),
                         ]
                             .filter(Boolean)
                             .join(" · ");
-                        return `<button type="button" data-crew-synergy="${item.faction}" data-crew-synergy-variant="${variant}" aria-pressed="${item.variant === variant}" data-premium-help="${e(detail)}" data-premium-help-title="${e(names[item.faction])}"><img class="premium-crew-synergy-icon" src="${synergyIcons[`${item.faction}:${variant}`]}" width="40" height="40" alt="" loading="lazy" decoding="async"/><span>${e(effect)}${item.recommendedVariant === variant ? `<em>${t("Recommended", "Рекомендуется")}</em>` : ""}</span><small>${row ? `${pct(row.score)} · n=${row.families}${row.families < 50 ? ` · ${t("Small sample", "Малая выборка")}` : ""}` : item.level ? t("No recorded games", "Нет записанных боёв") : t("Not active for your crew", "В вашей армии не активна")}</small></button>`;
+                        return `<button type="button" data-crew-synergy="${item.faction}" data-crew-synergy-variant="${variant}" aria-pressed="${item.variant === variant}" data-premium-help="${e(detail)}" data-premium-help-title="${e(names[item.faction])}"><img class="premium-crew-synergy-icon" src="${synergyIcons[`${item.faction}:${variant}`]}" width="40" height="40" alt="" loading="lazy" decoding="async"/><span>${e(effect)}${item.recommendedVariant === variant ? `<em>${t("Recommended", "Рекомендуется", "推荐")}</em>` : ""}</span><small>${row ? `${pct(row.score)} · n=${row.families}${row.families < 50 ? ` · ${t("Small sample", "Малая выборка", "样本较少")}` : ""}` : item.level ? t("No recorded games", "Нет записанных боёв", "暂无记录的战斗") : t("Not active for your crew", "В вашей армии не активна", "你的阵容未激活")}</small></button>`;
                     })
                     .join(
                         "",
-                    )}</div>${item.count && item.level < 3 ? `<button type="button" class="premium-text-button premium-crew-faction-pick" data-crew-faction="${item.faction}">${t(`${next - item.count} more for L${item.level + 1} · pick next`, `Ещё ${next - item.count} до уровня ${item.level + 1} · выбрать`)} →</button>` : ""}</section>`;
+                    )}</div>${item.count && item.level < 3 ? `<button type="button" class="premium-text-button premium-crew-faction-pick" data-crew-faction="${item.faction}">${t(`${next - item.count} more for L${item.level + 1} · pick next`, `Ещё ${next - item.count} до уровня ${item.level + 1} · выбрать`, `再选${next - item.count}个可达${item.level + 1}级 · 去选择`)} →</button>` : ""}</section>`;
             })
             .join("")
     );
 }
 
-export function premiumCrewSynergyEffect(faction: string, variant: number, power: number[], lang: "en" | "ru"): string {
-    const t = (en: string, ru: string) => (lang === "ru" ? ru : en);
+export function premiumCrewSynergyEffect(faction: string, variant: number, power: number[], lang: Language): string {
+    const t = premiumText(lang);
     const effects: Record<string, string[]> = {
         Life: [
-            t(`+${power[0]}% supply`, `+${power[0]}% подкрепления`),
-            t(`+${power[0]} morale, +${power[1]} luck`, `+${power[0]} мораль, +${power[1]} удача`),
+            t(`+${power[0]}% supply`, `+${power[0]}% к запасу`, `兵力+${power[0]}%`),
+            t(
+                `+${power[0]} morale, +${power[1]} luck`,
+                `+${power[0]} к морали, +${power[1]} к удаче`,
+                `士气+${power[0]}，幸运+${power[1]}`,
+            ),
         ],
         Nature: [
-            t(`+${power[0]} board stacks`, `+${power[0]} стеков`),
-            t(`+${power[0]}% flying armor`, `+${power[0]}% брони летающих`),
+            t(`+${power[0]} board stacks`, `+${power[0]} {отряд|отряда|отрядов} на поле`, `上场单位+${power[0]}`),
+            t(`+${power[0]}% flying armor`, `+${power[0]}% к броне летающих`, `飞行护甲+${power[0]}%`),
         ],
         Chaos: [
-            t(`+${power[0]} movement`, `+${power[0]} движения`),
-            t(`${power[0]}% Break on attack`, `${power[0]}% Слом при атаке`),
+            t(`+${power[0]} movement`, `+${power[0]} к передвижению`, `移动+${power[0]}`),
+            t(`${power[0]}% Break on attack`, `Разлом при атаке: ${power[0]}%`, `攻击时${power[0]}%几率破势`),
         ],
         Might: [
-            t(`+${power[0]} aura range`, `+${power[0]} радиуса аур`),
-            t(`+${power[0]}% ability power`, `+${power[0]}% силы способностей`),
+            t(`+${power[0]} aura range`, `+${power[0]} к радиусу аур`, `光环范围+${power[0]}`),
+            t(`+${power[0]}% ability power`, `+${power[0]}% к силе способностей`, `技能强度+${power[0]}%`),
         ],
     };
     return effects[faction]?.[variant - 1] ?? "";

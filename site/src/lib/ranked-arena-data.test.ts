@@ -16,7 +16,9 @@ import {
     type LiveGame,
     type RankedPlayer,
 } from "./ranked-arena-data";
-import { rankedArenaCopy } from "./ranked-arena-copy";
+import { joinStanding, localizedLeagueName, localizedPredictionError, rankedArenaCopy } from "./ranked-arena-copy";
+import { RU_NAMES } from "../../../game/core/src/i18n/ruGameNames";
+import { ZH_NAMES } from "../../../game/core/src/i18n/zhGameNames";
 
 const player = (overrides: Partial<RankedPlayer> = {}): RankedPlayer => ({
     position: 1,
@@ -319,6 +321,8 @@ describe("ranked arena discovery", () => {
         expect(playersInLeague(league)).toHaveLength(2);
         expect(filterLeagues([league], "Green Knight")).toHaveLength(1);
         expect(filterLeagues([league], "nobody")).toHaveLength(0);
+        expect(filterLeagues([league], localizedLeagueName("ru", league.name))).toHaveLength(1);
+        expect(filterLeagues([league], localizedLeagueName("zh", league.name))).toHaveLength(1);
     });
 });
 
@@ -336,47 +340,99 @@ describe("ranked arena display helpers", () => {
         expect(relativeArenaTime(now - 2 * 24 * 60 * 60_000, now)).toBe("2d");
     });
 
-    test("keeps English and Russian UI copy complete with matching templates", () => {
-        expect(Object.keys(rankedArenaCopy.en).sort()).toEqual(Object.keys(rankedArenaCopy.ru).sort());
+    test.each(["ru", "zh"] as const)("keeps the %s UI copy complete with the English templates", (language) => {
+        expect(Object.keys(rankedArenaCopy[language]).sort()).toEqual(Object.keys(rankedArenaCopy.en).sort());
 
         for (const key of Object.keys(rankedArenaCopy.en) as Array<keyof typeof rankedArenaCopy.en>) {
+            // Named slots only: a Russian plural group such as {игрок|игрока|игроков} is not a slot.
             const placeholders = (value: string): string[] =>
-                [...value.matchAll(/\{([^}]+)\}/g)].map((match) => match[1]);
+                [...value.matchAll(/\{([^}|]+)\}/g)].map((match) => match[1]);
             // Most entries are one string; the league names are a 1..5 list, so compare item by item.
             const asList = (value: string | readonly string[]): readonly string[] =>
                 typeof value === "string" ? [value] : value;
             const english = asList(rankedArenaCopy.en[key]);
-            const russian = asList(rankedArenaCopy.ru[key]);
+            const translated = asList(rankedArenaCopy[language][key]);
 
-            expect(russian).toHaveLength(english.length);
+            expect(translated).toHaveLength(english.length);
             for (const [index, value] of english.entries()) {
                 expect(value.trim()).not.toBe("");
-                expect(russian[index].trim()).not.toBe("");
-                expect(placeholders(value).sort()).toEqual(placeholders(russian[index]).sort());
+                expect(translated[index].trim()).not.toBe("");
+                expect(placeholders(value).sort()).toEqual(placeholders(translated[index]).sort());
             }
         }
     });
 
+    test("writes Chinese copy without Cyrillic or English words (brand terms aside)", () => {
+        for (const value of Object.values(rankedArenaCopy.zh).flat()) {
+            expect(value).not.toMatch(/[А-Яа-яЁё]/);
+            const latin = value.replace(/\{[^}]+\}|MMR|AI|JavaScript/g, "");
+            expect(latin, value).not.toMatch(/[A-Za-z]/);
+        }
+    });
+
     test("names all five leagues without reusing a creature, ability, or spell name", () => {
-        for (const copy of [rankedArenaCopy.en, rankedArenaCopy.ru]) {
+        for (const copy of Object.values(rankedArenaCopy)) {
             expect(copy.leagueNames).toHaveLength(5);
             expect(new Set(copy.leagueNames).size).toBe(5);
         }
         // Guard the rename rule: a league must not share its name with anything on the board.
         expect(rankedArenaCopy.en.leagueNames).toEqual(["Aspirant", "Vanguard", "Marshal", "Overlord", "Demigod"]);
+        // The game's own words for the standings (game/core i18n), never a unit, ability or spell name there.
+        expect(rankedArenaCopy.ru.leagueNames).toEqual(["Новобранец", "Авангард", "Маршал", "Владыка", "Полубог"]);
+        expect(rankedArenaCopy.zh.leagueNames).toEqual(["新秀", "先锋", "元帅", "霸主", "半神"]);
+        expect(rankedArenaCopy.ru.wealthNames).toEqual(["Нищий", "Зажиточный", "Кит"]);
+        expect(rankedArenaCopy.zh.wealthNames).toEqual(["落魄", "富足", "巨鲸"]);
+        const gameNames = { ru: new Set(Object.values(RU_NAMES)), zh: new Set(Object.values(ZH_NAMES)) };
+        for (const language of ["ru", "zh"] as const) {
+            for (const name of [...rankedArenaCopy[language].leagueNames, ...rankedArenaCopy[language].wealthNames]) {
+                expect(gameNames[language].has(name), name).toBe(false);
+            }
+        }
+    });
+
+    test("joins a standing the way each language reads it", () => {
+        expect(joinStanding("en", "Aspirant", "Ragged", false)).toBe("Ragged Aspirant");
+        expect(joinStanding("en", "Demigod", "Whale", true)).toBe("Demigod Whale");
+        expect(joinStanding("ru", "Маршал", "Кит", true)).toBe("Маршал Кит");
+        expect(joinStanding("zh", "新秀", "落魄", false)).toBe("落魄新秀");
+        expect(joinStanding("zh", "半神", "巨鲸", true)).toBe("半神巨鲸");
+        expect(joinStanding("zh", "元帅", "", false)).toBe("元帅");
+    });
+
+    test("names a league the server sent in English in the page language", () => {
+        expect(localizedLeagueName("zh", "Marshal")).toBe("元帅");
+        expect(localizedLeagueName("ru", "Demigod")).toBe("Полубог");
+        expect(localizedLeagueName("zh", "Unranked")).toBe("未定级");
+        expect(localizedLeagueName("en", "Marshal")).toBe("Marshal");
+        expect(localizedLeagueName("ru", "Champion")).toBe("Champion");
+    });
+
+    test("shows a refused prediction in the page language", () => {
+        expect(localizedPredictionError("en", "You already predicted this game")).toBe(
+            "You already predicted this game",
+        );
+        expect(localizedPredictionError("zh", "You already predicted this game")).toBe("你已预测过这场对局");
+        expect(localizedPredictionError("ru", "Predictions close when the draft ends")).toBe(
+            "Прогнозы закрываются, когда заканчивается драфт",
+        );
+        // Unknown server text never reaches a Russian or Chinese page untranslated.
+        expect(localizedPredictionError("zh", "Something unexpected")).toBe(rankedArenaCopy.zh.marketError);
+        expect(localizedPredictionError("ru", "")).toBe(rankedArenaCopy.ru.marketError);
     });
 
     test("uses the compact matchup separator in English", () => {
         expect(rankedArenaCopy.en.versus).toBe("vs");
         expect(rankedArenaCopy.ru.versus).toBe("против");
+        expect(rankedArenaCopy.zh.versus).toBe("对阵");
     });
 
     test("keeps prediction-market prose neutral or seasonal", () => {
-        for (const copy of [rankedArenaCopy.en, rankedArenaCopy.ru]) {
+        for (const copy of Object.values(rankedArenaCopy)) {
             expect(copy.marketSignInHint).toContain("{currency}");
             expect(copy.marketAmountPlaceholder).toContain("{currency}");
         }
         expect(rankedArenaCopy.en.marketRules.toLowerCase()).not.toContain("gold");
         expect(rankedArenaCopy.ru.marketRules.toLowerCase()).not.toContain("золот");
+        expect(rankedArenaCopy.zh.marketRules).not.toContain("金币");
     });
 });

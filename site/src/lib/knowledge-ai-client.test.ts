@@ -14,7 +14,9 @@ const sse = (frames: string[]): string => frames.join("");
 
 describe("knowledge ai client", () => {
     test("reads the answer language the service announces first", () => {
-        const parsed = parseSseChunk('event: meta\ndata: {"language":"ru"}\n\nevent: done\ndata: {"answer":"Да","sources":[],"language":"ru"}\n\n');
+        const parsed = parseSseChunk(
+            'event: meta\ndata: {"language":"ru"}\n\nevent: done\ndata: {"answer":"Да","sources":[],"language":"ru"}\n\n',
+        );
         expect(parsed.events).toEqual([
             { type: "meta", language: "ru" },
             { type: "done", answer: "Да", sources: [], language: "ru" },
@@ -32,14 +34,34 @@ describe("knowledge ai client", () => {
         expect(detectQuestionLanguage("а Hydra?")).toBeUndefined();
         expect(answerLanguageFor("Сколько здоровья у Гидры?", "en")).toBe("ru");
         expect(answerLanguageFor("How much health does Hydra have?", "ru")).toBe("en");
-        expect(answerLanguageFor("Black Dragon?", "en", [{ role: "user", content: "Сколько здоровья у Гидры?" }])).toBe("ru");
+        expect(answerLanguageFor("Black Dragon?", "en", [{ role: "user", content: "Сколько здоровья у Гидры?" }])).toBe(
+            "ru",
+        );
         expect(answerLanguageFor("Black Dragon?", "ru")).toBe("ru");
     });
 
-    test("the answer panel has every label in both languages", () => {
-        expect(Object.keys(KNOWLEDGE_AI_PANEL_COPY.ru).sort()).toEqual(Object.keys(KNOWLEDGE_AI_PANEL_COPY.en).sort());
+    test("a question with Chinese characters is Chinese, as the service reads it", () => {
+        expect(detectQuestionLanguage("九头蛇怎么样？")).toBe("zh");
+        expect(detectQuestionLanguage("Hydra 的生命值是多少")).toBe("zh");
+        expect(detectQuestionLanguage("how does 闪电回旋 work")).toBe("zh");
+        expect(detectQuestionLanguage("MMR 怎么算")).toBe("zh");
+        expect(detectQuestionLanguage("Как работает 九头蛇?")).toBe("ru");
+        expect(detectQuestionLanguage("How does Hydra work？")).toBe("en");
+        expect(answerLanguageFor("九头蛇有多少生命值？", "en")).toBe("zh");
+        expect(answerLanguageFor("Hydra", "zh")).toBe("zh");
+        expect(answerLanguageFor("How much health does Hydra have?", "zh")).toBe("en");
+        expect(answerLanguageFor("Black Dragon?", "en", [{ role: "user", content: "九头蛇怎么样" }])).toBe("zh");
+    });
+
+    test("the answer panel has every label in every language", () => {
+        for (const language of ["ru", "zh"] as const) {
+            expect(Object.keys(KNOWLEDGE_AI_PANEL_COPY[language]).sort()).toEqual(
+                Object.keys(KNOWLEDGE_AI_PANEL_COPY.en).sort(),
+            );
+            expect(KNOWLEDGE_AI_PANEL_COPY[language].errorRate).toContain("{seconds}");
+        }
         for (const value of Object.values(KNOWLEDGE_AI_PANEL_COPY.ru)) expect(value).toMatch(/[а-яё]/i);
-        expect(KNOWLEDGE_AI_PANEL_COPY.ru.errorRate).toContain("{seconds}");
+        for (const value of Object.values(KNOWLEDGE_AI_PANEL_COPY.zh)) expect(value).toMatch(/\p{Script=Han}/u);
     });
 
     test("parses complete SSE frames and keeps the incomplete tail", () => {

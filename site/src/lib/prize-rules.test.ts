@@ -7,28 +7,31 @@ describe("season prize rules routes", () => {
     test("links the page in each language", () => {
         expect(prizeRulesPath("en")).toBe("/rules/prizes/");
         expect(prizeRulesPath("ru")).toBe("/ru/rules/prizes/");
+        expect(prizeRulesPath("zh")).toBe("/zh/rules/prizes/");
     });
 });
 
 describe("season prize rules copy", () => {
-    test("both languages publish the same sections, each with content", () => {
+    test("every language publishes the same sections, each with content", () => {
         const english = content.en.prizeRules;
-        const russian = content.ru.prizeRules;
         expect(english.sections.length).toBe(4);
-        expect(russian.sections.length).toBe(english.sections.length);
-        for (const [index, section] of english.sections.entries()) {
-            const translated = russian.sections[index];
-            expect(translated.body.length).toBe(section.body.length);
-            expect(translated.items.length).toBe(section.items.length);
-            for (const page of [section, translated]) {
-                expect(page.title.length).toBeGreaterThan(0);
-                expect(page.body.length + page.items.length).toBeGreaterThan(0);
+        for (const language of ["ru", "zh"] as const) {
+            const translation = content[language].prizeRules;
+            expect(translation.sections.length).toBe(english.sections.length);
+            for (const [index, section] of english.sections.entries()) {
+                const translated = translation.sections[index];
+                expect(translated.body.length).toBe(section.body.length);
+                expect(translated.items.length).toBe(section.items.length);
+                for (const page of [section, translated]) {
+                    expect(page.title.length).toBeGreaterThan(0);
+                    expect(page.body.length + page.items.length).toBeGreaterThan(0);
+                }
             }
         }
     });
 
-    test("both languages have a title, an intro and every link label", () => {
-        for (const language of ["en", "ru"] as const) {
+    test("every language has a title, an intro and every link label", () => {
+        for (const language of ["en", "ru", "zh"] as const) {
             const page = content[language].prizeRules;
             for (const line of [
                 page.title,
@@ -51,7 +54,7 @@ describe("season prize rules copy", () => {
     });
 
     test("the published rules say what the server does", () => {
-        const text = (language: "en" | "ru") =>
+        const text = (language: "en" | "ru" | "zh") =>
             content[language].prizeRules.sections.flatMap((section) => [...section.body, ...section.items]).join("\n");
         const english = text("en");
         expect(english).toContain("Prize places follow the gold table, the season's main result");
@@ -66,9 +69,10 @@ describe("season prize rules copy", () => {
         expect(english).toContain("One named admin approves the final list");
         expect(english).toContain("each award belongs to the verified email account");
         expect(english).toContain("Wallet connections and on-chain claims are not supported.");
-        // The review window is the same number in Russian, and every number is plain text in both languages.
+        // The review window is the same number in every language, and every number is plain text.
         expect(text("ru")).toContain(`${PRIZE_REVIEW_DAYS} дня`);
-        expect(`${english}\n${text("ru")}`).not.toMatch(/\{\w+\}/);
+        expect(text("zh")).toContain(`${PRIZE_REVIEW_DAYS}天`);
+        expect(`${english}\n${text("ru")}\n${text("zh")}`).not.toMatch(/\{\w+\}/);
     });
 
     test("the results page tells players about a season's prize pool in both languages", () => {

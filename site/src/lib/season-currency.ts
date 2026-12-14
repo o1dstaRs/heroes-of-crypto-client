@@ -1,3 +1,5 @@
+import type { Language } from "./site-data";
+
 export interface SeasonCurrency {
     name: string;
     symbol: string;
@@ -28,6 +30,29 @@ export const LEGACY_SEASON_CURRENCY: SeasonCurrency = {
 };
 
 export const LEGACY_SEASON_CURRENCY_ICON_URL = "/assets/icons/currency/gold.svg";
+
+/** The game's own words for the default season currency; a season's custom currency name is shown as named. */
+const CURRENCY_NAMES: Readonly<Record<string, Readonly<Record<Exclude<Language, "en">, string>>>> = {
+    Gold: { ru: "Золото", zh: "金币" },
+};
+
+/** A season currency's name in the page language ("Gold" -> "Золото", "金币"); other names pass through. */
+export const localizedCurrencyName = (language: Language, name: string): string =>
+    language === "en" ? name : (CURRENCY_NAMES[name.trim()]?.[language] ?? name);
+
+/** The same currency, its name in the page language. */
+export const localizedSeasonCurrency = <T extends SeasonCurrency>(language: Language, currency: T): T =>
+    language === "en" ? currency : { ...currency, name: localizedCurrencyName(language, currency.name) };
+
+/**
+ * A numbered season ("Season 3") in the page language, as the game translates it; a season with its own title
+ * keeps it.
+ */
+export const localizedSeasonName = (language: Language, name: string): string => {
+    const sequence = /^Season (\d+)$/.exec(name.trim())?.[1];
+    if (!sequence || language === "en") return name;
+    return language === "ru" ? `Сезон ${sequence}` : `第${sequence}赛季`;
+};
 
 type UnknownRecord = Record<string, unknown>;
 

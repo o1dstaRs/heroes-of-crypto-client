@@ -3,9 +3,10 @@ import CreaturePortrait from "./CreaturePortrait.astro";
 import UnitFootprint from "./UnitFootprint.astro";
 import { content, type Language } from "../lib/site-data";
 import { knowledgeEntryId } from "../lib/knowledge-base";
-import { localizedFactionName } from "../lib/localization";
+import { gameName, gameNameVariants } from "../lib/knowledge/names-zh";
+import { byLanguage, localizedFactionName } from "../lib/localization";
 import { unitCounterLines } from "../lib/mechanics";
-import { abilityCount, factionColors, factionUnits, unitCount, type Unit } from "../lib/units-data";
+import { abilityCount, cardDescription, factionColors, factionUnits, unitCount, type Unit } from "../lib/units-data";
 
 interface Props {
     lang: Language;
@@ -22,13 +23,17 @@ const allUnitsDisplay = [...unitIndex]
     .map((unit, dataIndex) => ({ unit, dataIndex }))
     .sort((a, b) => a.unit.name.localeCompare(b.unit.name) || a.unit.faction.localeCompare(b.unit.faction));
 const alphaOrder = new Map(allUnitsDisplay.map(({ dataIndex }, order) => [dataIndex, order]));
+const displayName = (name: string) => gameName(lang, name);
+const spellName = (entry: string) => entry.replace(/^[^:]+:/, "");
 const serialized = JSON.stringify(
     unitIndex.map((unit) => ({
         ...unit,
+        displayName: displayName(unit.name),
         factionLabel: localizedFactionName(lang, unit.faction),
+        spellNames: [...new Set(unit.spells.map(spellName))].map(displayName),
         abilities: unit.abilities.map((ability) => ({
-            name: ability.name,
-            description: lang === "ru" ? ability.descriptionRu : ability.description,
+            name: displayName(ability.name),
+            description: cardDescription(lang, ability),
             icon: ability.icon,
             isAura: ability.isAura,
             isCastable: ability.isCastable,
@@ -37,68 +42,92 @@ const serialized = JSON.stringify(
         counters: unitCounterLines(unit, lang),
     })),
 );
-const labels =
-    lang === "ru"
-        ? {
-              eyebrow: "Боевой ростер",
-              search: "Поиск юнитов",
-              searchPlaceholder: "Имя, фракция, способность...",
-              empty: "Юниты не найдены.",
-              factionFilter: "Фильтр фракций",
-              close: "Закрыть",
-              aura: "аура",
-              active: "активно",
-              stack: "стек",
-              summonedOnly: "Только призыв",
-              units: "Юнитов",
-              factions: "Фракции",
-              abilities: "Способности",
-              roles: "Роли атак",
-              hp: "ЗД",
-              atk: "АТК",
-              dmg: "УРН",
-              levelShort: "Ур.",
-              noAbilityShort: "Базовый юнит",
-          }
-        : {
-              eyebrow: "Battle roster",
-              search: "Search units",
-              searchPlaceholder: "Name, faction, ability...",
-              empty: "No units found.",
-              factionFilter: "Faction filter",
-              close: "Close",
-              aura: "aura",
-              active: "active",
-              stack: "stack",
-              summonedOnly: "Summoned-only",
-              units: "Units",
-              factions: "Factions",
-              abilities: "Abilities",
-              roles: "Attack roles",
-              hp: "HP",
-              atk: "ATK",
-              dmg: "DMG",
-              levelShort: "L",
-              noAbilityShort: "Core unit",
-          };
-const attackLabels =
-    lang === "ru"
-        ? {
-              MELEE: "Ближняя",
-              RANGE: "Дальняя",
-              MAGIC: "Магия",
-              MELEE_MAGIC: "Ближняя / магия",
-          }
-        : {
-              MELEE: "Melee",
-              RANGE: "Ranged",
-              MAGIC: "Magic",
-              MELEE_MAGIC: "Melee / Magic",
-          };
-const movementLabels =
-    lang === "ru"
-        ? { WALK: "Пешком", FLY: "Полет", TELEPORT: "Телепорт" }
-        : { WALK: "Walk", FLY: "Fly", TELEPORT: "Teleport" };
+const labels = byLanguage(lang, {
+    en: {
+        eyebrow: "Battle roster",
+        search: "Search units",
+        searchPlaceholder: "Name, faction, ability...",
+        empty: "No units found.",
+        factionFilter: "Faction filter",
+        close: "Close",
+        aura: "aura",
+        active: "active",
+        stack: "stack",
+        summonedOnly: "Summoned-only",
+        units: "Units",
+        factions: "Factions",
+        abilities: "Abilities",
+        roles: "Attack roles",
+        hp: "HP",
+        atk: "ATK",
+        dmg: "DMG",
+        noAbilityShort: "Core unit",
+        counters: "Counters and helpers",
+    },
+    ru: {
+        eyebrow: "Боевые существа",
+        search: "Поиск существ",
+        searchPlaceholder: "Название, фракция, способность...",
+        empty: "Существа не найдены.",
+        factionFilter: "Фильтр фракций",
+        close: "Закрыть",
+        aura: "аура",
+        active: "активно",
+        stack: "сила отряда",
+        summonedOnly: "Только призыв",
+        units: "Существ",
+        factions: "Фракции",
+        abilities: "Способности",
+        roles: "Роли атак",
+        hp: "ОЗ",
+        atk: "АТК",
+        dmg: "УРН",
+        noAbilityShort: "Базовое существо",
+        counters: "Контры и помощники",
+    },
+    zh: {
+        eyebrow: "参战阵容",
+        search: "搜索单位",
+        searchPlaceholder: "名称、阵营、技能……",
+        empty: "没有找到单位。",
+        factionFilter: "阵营筛选",
+        close: "关闭",
+        aura: "光环",
+        active: "主动",
+        stack: "部队强度",
+        summonedOnly: "仅限召唤",
+        units: "单位",
+        factions: "阵营",
+        abilities: "技能",
+        roles: "攻击类型",
+        hp: "生命值",
+        atk: "攻击",
+        dmg: "伤害",
+        noAbilityShort: "基础单位",
+        counters: "克制与助力",
+    },
+});
+const levelBadge = (level: number) => byLanguage(lang, { en: `L${level}`, ru: `Ур.${level}`, zh: `${level}级` });
+const attackLabels: Record<string, string> = byLanguage(lang, {
+    en: { MELEE: "Melee", RANGE: "Ranged", MAGIC: "Magic", MELEE_MAGIC: "Melee / Magic" },
+    ru: { MELEE: "Ближняя", RANGE: "Дальняя", MAGIC: "Магия", MELEE_MAGIC: "Ближняя / магия" },
+    zh: { MELEE: "近战", RANGE: "远程", MAGIC: "魔法", MELEE_MAGIC: "近战 / 魔法" },
+});
+const movementLabels: Record<string, string> = byLanguage(lang, {
+    en: { WALK: "Walk", FLY: "Fly", TELEPORT: "Teleport" },
+    ru: { WALK: "Пешком", FLY: "Полёт", TELEPORT: "Телепорт" },
+    zh: { WALK: "步行", FLY: "飞行", TELEPORT: "传送" },
+});
+// Labels the dialog script needs: the browser bundle cannot read frontmatter values.
+const dialogCopy = {
+    level: byLanguage(lang, { en: "Level {level}", ru: "Уровень {level}", zh: "{level}级" }),
+    aura: labels.aura,
+    active: labels.active,
+    stack: labels.stack,
+    summonedOnly: labels.summonedOnly,
+    attack: attackLabels,
+    movement: movementLabels,
+};
 const summaryStats = [
     { value: unitCount, label: labels.units },
     { value: factionUnits.length, label: labels.factions },
@@ -110,11 +139,11 @@ const attackRoleCounts = unitIndex.reduce<Record<string, number>>((counts, unit)
 }, {});
 
 function localizedAttackLabel(value: string) {
-    return attackLabels[value as keyof typeof attackLabels] ?? value;
+    return attackLabels[value] ?? value;
 }
 
 function localizedMovementLabel(value: string) {
-    return movementLabels[value as keyof typeof movementLabels] ?? value;
+    return movementLabels[value] ?? value;
 }
 
 function factionLabel(faction: string) {
@@ -122,18 +151,25 @@ function factionLabel(faction: string) {
 }
 
 function abilityLine(unit: Unit) {
-    return unit.abilities.length ? unit.abilities.slice(0, 2).map((ability) => ability.name).join(" + ") : labels.noAbilityShort;
+    return unit.abilities.length
+        ? unit.abilities
+              .slice(0, 2)
+              .map((ability) => displayName(ability.name))
+              .join(" + ")
+        : labels.noAbilityShort;
 }
 
+// A creature, its abilities and its spells are found by their English, Russian and Chinese names alike.
 function unitSearchText(unit: Unit) {
     return [
-        unit.name,
+        gameNameVariants(unit.name).join(" "),
         unit.faction,
         factionLabel(unit.faction),
         localizedAttackLabel(unit.attackType),
         localizedMovementLabel(unit.movementType),
         unit.spells.join(" "),
-        unit.abilities.map((ability) => ability.name).join(" "),
+        unit.spells.flatMap((entry) => gameNameVariants(spellName(entry))).join(" "),
+        unit.abilities.flatMap((ability) => gameNameVariants(ability.name)).join(" "),
         unit.summonedOnly ? labels.summonedOnly : "",
     ]
         .join(" ")
@@ -223,15 +259,15 @@ function unitSearchText(unit: Unit) {
                             data-search={searchText}
                             type="button"
                             style={`--faction: ${factionColors[unit.faction]}`}
-                            aria-label={`${unit.name}, ${factionLabel(unit.faction)}, ${ui.level} ${unit.level}, ${s.size} ${unit.footprintWidth}×${unit.footprintHeight}${unit.summonedOnly ? `, ${labels.summonedOnly}` : ""}`}
+                            aria-label={`${displayName(unit.name)}, ${factionLabel(unit.faction)}, ${ui.level} ${unit.level}, ${s.size} ${unit.footprintWidth}×${unit.footprintHeight}${unit.summonedOnly ? `, ${labels.summonedOnly}` : ""}`}
                         >
                             <span class="unit-portrait">
                                 <CreaturePortrait slug={unit.slug} name="" />
-                                <span class="unit-level">{labels.levelShort}{unit.level}</span>
+                                <span class="unit-level">{levelBadge(unit.level)}</span>
                                 <span class="unit-attack-type">{attackType}</span>
                             </span>
                             <span class="unit-card-body">
-                                <span class="unit-name">{unit.name}</span>
+                                <span class="unit-name">{displayName(unit.name)}</span>
                                 <span class="unit-stat-row">
                                     <span><b>{labels.hp}</b>{unit.hp}</span>
                                     <span><b>{labels.atk}</b>{unit.attack}</span>
@@ -298,25 +334,34 @@ function unitSearchText(unit: Unit) {
             </div>
 
             <details class="unit-counters" data-counters hidden>
-                <summary>{lang === "ru" ? "Контры и помощники" : "Counters and helpers"}</summary>
+                <summary>{labels.counters}</summary>
                 <ul data-counter-list></ul>
             </details>
         </div>
     </div>
 </dialog>
 
-<script type="application/json" id="units-data" data-no-abilities={ui.noAbilities} set:html={serialized} />
+<script
+    type="application/json"
+    id="units-data"
+    data-no-abilities={ui.noAbilities}
+    data-copy={JSON.stringify(dialogCopy)}
+    set:html={serialized}
+/>
 </div>
 
 <script>
     import { decorateUnitCards } from "../lib/meta-stats-client";
     import { portraitMarkup } from "../lib/portrait";
     import { catalogIconUrl } from "../lib/catalog-icon";
+    import { documentLanguage, intlLocale } from "../lib/localization";
 
     const catalog = document.querySelector<HTMLElement>("[data-units-catalog]");
     void decorateUnitCards();
     type Unit = {
         name: string;
+        /** The name in the page's language. */
+        displayName?: string;
         faction: string;
         factionLabel?: string;
         level: number;
@@ -338,6 +383,8 @@ function unitSearchText(unit: Unit) {
         magicResist: number;
         movementType: string;
         spells: string[];
+        /** The unit's spells, once each, in the page's language. */
+        spellNames?: string[];
         abilities: {
             name: string;
             description: string;
@@ -354,28 +401,6 @@ function unitSearchText(unit: Unit) {
         icon: string;
     };
 
-    const LANG = document.documentElement.lang;
-    const LEVEL_LABEL = LANG === "ru" ? "Уровень" : "Level";
-    const AURA_LABEL = LANG === "ru" ? "аура" : "aura";
-    const ACTIVE_LABEL = LANG === "ru" ? "активно" : "active";
-    const STACK_LABEL = LANG === "ru" ? "стек" : "stack";
-    const SUMMONED_ONLY_LABEL = LANG === "ru" ? "Только призыв" : "Summoned-only";
-    const ATTACK_LABEL: Record<string, string> =
-        LANG === "ru"
-            ? {
-                  MELEE: "Ближняя",
-                  RANGE: "Дальняя",
-                  MAGIC: "Магия",
-                  MELEE_MAGIC: "Ближняя / магия",
-              }
-            : {
-                  MELEE: "Melee",
-                  RANGE: "Ranged",
-                  MAGIC: "Magic",
-                  MELEE_MAGIC: "Melee / Magic",
-              };
-    const MOVE_LABEL: Record<string, string> =
-        LANG === "ru" ? { WALK: "Пешком", FLY: "Полет", TELEPORT: "Телепорт" } : { WALK: "Walk", FLY: "Fly", TELEPORT: "Teleport" };
     const FACTION_ICON: Record<string, string> = {
         Chaos: "/assets/images/units/factions/chaos_128.webp",
         Life: "/assets/images/units/factions/life_128.webp",
@@ -383,12 +408,32 @@ function unitSearchText(unit: Unit) {
         Nature: "/assets/images/units/factions/nature_128.webp",
         Death: "/assets/images/units/factions/death_128.webp",
     };
-    const FACTION_LABEL: Record<string, string> =
-        LANG === "ru"
-            ? { Chaos: "Хаос", Life: "Жизнь", Might: "Сила", Nature: "Природа", Death: "Смерть" }
-            : { Chaos: "Chaos", Life: "Life", Might: "Might", Nature: "Nature", Death: "Death" };
     const unitsData = catalog?.querySelector<HTMLElement>("#units-data");
     const NO_ABILITIES = unitsData?.dataset.noAbilities ?? "No special abilities.";
+    type DialogCopy = {
+        level: string;
+        aura: string;
+        active: string;
+        stack: string;
+        summonedOnly: string;
+        attack: Record<string, string>;
+        movement: Record<string, string>;
+    };
+    let copy: DialogCopy = {
+        level: "Level {level}",
+        aura: "aura",
+        active: "active",
+        stack: "stack",
+        summonedOnly: "Summoned-only",
+        attack: {},
+        movement: {},
+    };
+    try {
+        copy = { ...copy, ...(JSON.parse(unitsData?.dataset.copy ?? "{}") as Partial<DialogCopy>) };
+    } catch {
+        // The dialog still opens with the English labels.
+    }
+    const LOCALE = intlLocale(documentLanguage());
 
     const data = JSON.parse(unitsData?.textContent ?? "[]") as Unit[];
 
@@ -398,7 +443,7 @@ function unitSearchText(unit: Unit) {
         // Use the same compositor as cards and Premium. A separate painter silently lost mirroring,
         // Hydra's palette and Chaos tones when those were added to the game's portrait recipe.
         const paintPortrait = (unit: Unit): void => {
-            portrait.innerHTML = portraitMarkup(unit.slug, unit.name, { eager: true });
+            portrait.innerHTML = portraitMarkup(unit.slug, unit.displayName ?? unit.name, { eager: true });
         };
         const nameEl = dialog.querySelector<HTMLHeadingElement>("#unit-dialog-name")!;
         const metaEl = dialog.querySelector<HTMLParagraphElement>(".unit-dialog-meta")!;
@@ -416,19 +461,19 @@ function unitSearchText(unit: Unit) {
         });
 
         const openUnit = (unit: Unit) => {
-            nameEl.textContent = unit.name;
+            nameEl.textContent = unit.displayName ?? unit.name;
             paintPortrait(unit);
-            metaEl.textContent = `${LEVEL_LABEL} ${unit.level} · ${ATTACK_LABEL[unit.attackType] ?? unit.attackType} · ${MOVE_LABEL[unit.movementType] ?? unit.movementType}${unit.summonedOnly ? ` · ${SUMMONED_ONLY_LABEL}` : ""}`;
+            metaEl.textContent = `${copy.level.replace("{level}", String(unit.level))} · ${copy.attack[unit.attackType] ?? unit.attackType} · ${copy.movement[unit.movementType] ?? unit.movementType}${unit.summonedOnly ? ` · ${copy.summonedOnly}` : ""}`;
             factionP.style.setProperty("--faction", factionColor(unit.faction));
             factionImg.src = catalogIconUrl(FACTION_ICON[unit.faction] ?? "");
-            factionTxt.textContent = unit.factionLabel ?? FACTION_LABEL[unit.faction] ?? unit.faction;
+            factionTxt.textContent = unit.factionLabel ?? unit.faction;
 
             statEls.hp.textContent = String(unit.hp);
             statEls.experience.textContent = String(unit.experience);
             // A drafted stack is worth 1,000 experience: its creatures, and their pooled health.
             statEls.draftedStack.textContent =
                 unit.draftedAmount > 0
-                    ? `${unit.draftedAmount} · ${(unit.draftedAmount * unit.hp).toLocaleString()} ${statEls.draftedStack.dataset.hpLabel ?? "HP"}`
+                    ? `${unit.draftedAmount} · ${(unit.draftedAmount * unit.hp).toLocaleString(LOCALE)} ${statEls.draftedStack.dataset.hpLabel ?? "HP"}`
                     : "—";
             statEls.armor.textContent = String(unit.armor);
             statEls.attack.textContent = String(unit.attack);
@@ -438,8 +483,8 @@ function unitSearchText(unit: Unit) {
             statEls.rangeShots.textContent = unit.rangeShots > 0 ? String(unit.rangeShots) : "—";
             statEls.shotDistance.textContent = unit.rangeShots > 0 ? String(unit.shotDistance) : "—";
             statEls.magicResist.textContent = unit.magicResist > 0 ? `${unit.magicResist}%` : "—";
-            statEls.attackType.textContent = ATTACK_LABEL[unit.attackType] ?? unit.attackType;
-            statEls.movement.textContent = MOVE_LABEL[unit.movementType] ?? unit.movementType;
+            statEls.attackType.textContent = copy.attack[unit.attackType] ?? unit.attackType;
+            statEls.movement.textContent = copy.movement[unit.movementType] ?? unit.movementType;
             const footprint = catalog?.querySelector<HTMLElement>(
                 `[data-unit-name="${CSS.escape(unit.name)}"] [data-unit-footprint]`,
             )?.cloneNode(true) as HTMLElement | undefined;
@@ -476,19 +521,19 @@ function unitSearchText(unit: Unit) {
                     if (a.isAura) {
                         const tag = document.createElement("span");
                         tag.className = "ability-tag aura";
-                        tag.textContent = AURA_LABEL;
+                        tag.textContent = copy.aura;
                         head.append(" ", tag);
                     }
                     if (a.isCastable) {
                         const tag = document.createElement("span");
                         tag.className = "ability-tag cast";
-                        tag.textContent = ACTIVE_LABEL;
+                        tag.textContent = copy.active;
                         head.append(" ", tag);
                     }
                     if (a.isStackPowered) {
                         const tag = document.createElement("span");
                         tag.className = "ability-tag stack";
-                        tag.textContent = STACK_LABEL;
+                        tag.textContent = copy.stack;
                         head.append(" ", tag);
                     }
                     const desc = document.createElement("p");
@@ -503,7 +548,7 @@ function unitSearchText(unit: Unit) {
             }
 
             spellChips.innerHTML = "";
-            const spells = [...new Set(unit.spells.map((sp) => sp.replace(/^[^:]+:/, "")))];
+            const spells = unit.spellNames ?? [...new Set(unit.spells.map((sp) => sp.replace(/^[^:]+:/, "")))];
             if (spells.length > 0) {
                 for (const sp of spells) {
                     const chip = document.createElement("span");

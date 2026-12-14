@@ -196,5 +196,6 @@ describe("public ranked match URLs", () => {
         );
         expect(buildRankedMatchPagePath(gameId, leftId, "en")).toBe(`/match/?gameId=${gameId}&playerId=${leftId}`);
         expect(buildRankedMatchPagePath(gameId, leftId, "ru")).toBe(`/ru/match/?gameId=${gameId}&playerId=${leftId}`);
+        expect(buildRankedMatchPagePath(gameId, leftId, "zh")).toBe(`/zh/match/?gameId=${gameId}&playerId=${leftId}`);
     });
 });

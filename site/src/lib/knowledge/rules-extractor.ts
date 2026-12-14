@@ -3,7 +3,7 @@
  *
  * The rules live as Astro markup in RulesPage.astro with the numbers computed from common at build time,
  * so the rendered HTML is the one place where the complete, current text exists. The build reads
- * `dist/knowledge-base/index.html` (and the Russian page), cuts out every `<section id="rule-…">` block
+ * `dist/knowledge-base/index.html` (and the Russian or Chinese page), cuts out every `<section id="rule-…">` block
  * and converts it to Markdown that keeps the structure a player sees: headings, lists, the augment and
  * doctrine tables, the definition lists of key numbers.
  *
@@ -132,11 +132,18 @@ const collapse = (text: string): string => text.replace(/\s+/g, " ");
 
 const WORDISH = /[\p{L}\p{N}*_`[]$/u;
 const WORDISH_START = /^[\p{L}\p{N}*_`[(]/u;
+// Chinese and Japanese text has no spaces between words, so nothing is inserted next to these characters.
+const CJK_END = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u3000-\u303f\uff00-\uffef]$/u;
+const CJK_START = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u3000-\u303f\uff00-\uffef]/u;
+
+/** Whether two inline pieces need a space between them: both sides are word-like and neither is CJK. */
+const needsSpace = (before: string, after: string): boolean =>
+    WORDISH.test(before) && WORDISH_START.test(after) && !CJK_END.test(before) && !CJK_START.test(after);
 
 /** Append inline text produced by a child element, separating it from the surrounding words. */
 function appendInline(parent: Frame, chunk: string): void {
     if (!chunk) return;
-    if (parent.buf && WORDISH.test(parent.buf) && WORDISH_START.test(chunk)) parent.buf += " ";
+    if (parent.buf && needsSpace(parent.buf, chunk)) parent.buf += " ";
     parent.buf += chunk;
     parent.afterChild = true;
 }
@@ -195,7 +202,7 @@ export function htmlToMarkdown(html: string): string {
             frame.afterChild = false;
             return;
         }
-        if (frame.afterChild && WORDISH.test(frame.buf) && WORDISH_START.test(normalized)) frame.buf += " ";
+        if (frame.afterChild && needsSpace(frame.buf, normalized)) frame.buf += " ";
         frame.buf += normalized;
         frame.afterChild = false;
     };

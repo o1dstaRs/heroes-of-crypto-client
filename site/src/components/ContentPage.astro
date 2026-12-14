@@ -1,6 +1,6 @@
 ---
 import { content, type Language, type PageSlug } from "../lib/site-data";
-import { localizedFactionName } from "../lib/localization";
+import { byLanguage, localizedFactionName } from "../lib/localization";
 
 interface Props {
     lang: Language;
@@ -12,22 +12,32 @@ const copy = content[lang];
 const page = copy.pages[slug];
 const legalDoc =
     slug === "terms-of-service" ? copy.legal.terms : slug === "privacy-policy" ? copy.legal.privacy : undefined;
-const labels =
-    lang === "ru"
-        ? {
-              highlights: "ключевые изменения",
-              lastUpdated: "Последнее обновление",
-              rosterRelease: "Ростер релиз-кандидата",
-              githubRelease: "Релиз на GitHub",
-          }
-        : {
-              highlights: "highlights",
-              lastUpdated: "Last Updated",
-              rosterRelease: "Release-candidate roster",
-              githubRelease: "GitHub Release",
-          };
+const labels = byLanguage(lang, {
+    en: {
+        highlights: "highlights",
+        lastUpdated: "Last Updated:",
+        rosterRelease: "Release-candidate roster",
+        githubRelease: "GitHub Release",
+    },
+    ru: {
+        highlights: "ключевые изменения",
+        lastUpdated: "Последнее обновление:",
+        rosterRelease: "Состав существ релиз-кандидата",
+        githubRelease: "Релиз на GitHub",
+    },
+    zh: {
+        highlights: "更新要点",
+        lastUpdated: "最后更新：",
+        rosterRelease: "候选发布版阵容",
+        githubRelease: "GitHub 发布页",
+    },
+});
 const formatRosterAbilities = (abilities: string) =>
-    lang === "ru" ? abilities.replace(/; spells:/g, "; заклинания:") : abilities;
+    byLanguage(lang, {
+        en: abilities,
+        ru: abilities.replace(/; spells:/g, "; заклинания:"),
+        zh: abilities.replace(/; spells:/g, "；法术："),
+    });
 ---
 
 <section class="subhero">
@@ -191,7 +201,7 @@ const formatRosterAbilities = (abilities: string) =>
         <section class="section legal-section">
             <article class="page-shell legal-doc">
                 <p class="updated">
-                    <strong>{labels.lastUpdated}:</strong> {legalDoc.updated}
+                    <strong>{labels.lastUpdated}</strong> {legalDoc.updated}
                 </p>
                 <p class="lead">{legalDoc.intro}</p>
                 {legalDoc.sections.map((section) => (

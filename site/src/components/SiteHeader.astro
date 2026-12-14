@@ -1,7 +1,8 @@
 ---
 import PremiumIcon from "./PremiumIcon.astro";
 import corePackage from "../../../game/core/package.json";
-import { content, languageSwitchPath, links, localPath, type Language } from "../lib/site-data";
+import { byLanguage } from "../lib/localization";
+import { content, languagePrefix, languageSwitchPath, links, localPath, type Language } from "../lib/site-data";
 
 interface Props {
     lang: Language;
@@ -11,17 +12,19 @@ interface Props {
 const { lang, currentPath } = Astro.props;
 const copy = content[lang];
 const versionLabel = `v${corePackage.version}`;
-const mainNavigationLabel = lang === "ru" ? "Основная навигация" : "Main navigation";
-const playHref = lang === "ru" ? "/ru/play/" : links.play;
-const profileHref = lang === "ru" ? "/ru/profile/" : "/profile/";
+const mainNavigationLabel = byLanguage(lang, { en: "Main navigation", ru: "Основная навигация", zh: "主导航" });
+const playHref = lang === "en" ? links.play : `${languagePrefix(lang)}/play/`;
+const profileHref = `${languagePrefix(lang)}/profile/`;
 const knowledgeBaseHref = localPath(lang, "knowledge-base");
-const searchLabel = lang === "ru" ? "Поиск" : "Search";
-const languageMenuLabel = lang === "ru" ? "Выбрать язык" : "Choose language";
+const searchLabel = byLanguage(lang, { en: "Search", ru: "Поиск", zh: "搜索" });
+// Replaced by the username once signed in; until then a screen reader hears this.
+const accountLabel = byLanguage(lang, { en: "Account", ru: "Аккаунт", zh: "账户" });
+const languageMenuLabel = byLanguage(lang, { en: "Choose language", ru: "Выбрать язык", zh: "选择语言" });
 // No "Game" item: the logo is the link to the game page.
 const navItems = [
     { label: copy.nav.players, href: localPath(lang, "top") },
     { label: copy.nav.seasons, href: `${localPath(lang, "home")}seasons/` },
-    { label: "Premium", href: `${localPath(lang, "home")}premium/` },
+    { label: copy.nav.premium, href: `${localPath(lang, "home")}premium/`, premium: true },
     { label: copy.nav.news, href: `${localPath(lang, "home")}news/` },
     { label: copy.nav.knowledgeBase, href: knowledgeBaseHref },
     // Patches intentionally omitted from the main nav to keep it uncluttered — the version badge
@@ -29,7 +32,7 @@ const navItems = [
 ];
 
 const normalizedPath = currentPath.endsWith("/") && currentPath !== "/" ? currentPath.slice(0, -1) : currentPath;
-const localePrefix = lang === "ru" ? "/ru" : "";
+const localePrefix = languagePrefix(lang);
 const loginPath = `${localePrefix}/auth/login/`;
 const loginHref =
     normalizedPath === `${localePrefix}/premium` ? `${loginPath}?redirect=${encodeURIComponent(currentPath)}` : loginPath;
@@ -57,8 +60,8 @@ const legacyKnowledgePaths = new Set(
                     (item.href === knowledgeBaseHref && legacyKnowledgePaths.has(normalizedPath));
 
                 return (
-                    <a class:list={["nav-link", { active: isActive, "nav-premium": item.label === "Premium" }]} href={item.href}>
-                        {item.label === "Premium" && <PremiumIcon size="18px" />}
+                    <a class:list={["nav-link", { active: isActive, "nav-premium": "premium" in item }]} href={item.href}>
+                        {"premium" in item && <PremiumIcon size="18px" />}
                         {item.label}
                     </a>
                 );
@@ -94,7 +97,7 @@ const legacyKnowledgePaths = new Set(
                     <circle cx="12" cy="7.4" r="3.6"></circle>
                     <path d="M5.7 20c.5-4 2.6-6.2 6.3-6.2s5.8 2.2 6.3 6.2"></path>
                 </svg>
-                <span class="sr-only" data-auth-username>Account</span>
+                <span class="sr-only" data-auth-username>{accountLabel}</span>
             </a>
             <button type="button" class="header-logout" data-auth-logout data-logout-redirect={localPath(lang, "home")}>
                 {copy.nav.logout}
@@ -107,6 +110,9 @@ const legacyKnowledgePaths = new Set(
                 </a>
                 <a class:list={["language-option", { active: lang === "ru" }]} href={languageSwitchPath(currentPath, "ru")}>
                     {copy.ui.russian}
+                </a>
+                <a class:list={["language-option", { active: lang === "zh" }]} href={languageSwitchPath(currentPath, "zh")}>
+                    {copy.ui.chinese}
                 </a>
             </div>
             <button

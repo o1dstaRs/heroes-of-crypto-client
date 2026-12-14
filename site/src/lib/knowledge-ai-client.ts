@@ -6,7 +6,7 @@
  * `parseSseChunk` so it can be unit-tested without a network.
  */
 
-export type KnowledgeAiLanguage = "en" | "ru";
+export type KnowledgeAiLanguage = "en" | "ru" | "zh";
 
 export interface KnowledgeAiSource {
     id: string;
@@ -89,9 +89,15 @@ const ENGLISH_MARKERS = new Set(
     ),
 );
 
+/** CJK ideographs, the same range the service checks. */
+const CHINESE = /[\u3400-\u4dbf\u4e00-\u9fff]/;
+
 /** The language a question is written in, or undefined when it cannot tell (a bare name, "MMR?"). */
 export function detectQuestionLanguage(text: string): KnowledgeAiLanguage | undefined {
     if (/[а-яё]{2,}/i.test(text)) return "ru";
+    // A Chinese question often keeps an English name or abbreviation ("Hydra 的生命值是多少"), so any ideograph
+    // decides it, ahead of the Latin-word checks below.
+    if (CHINESE.test(text)) return "zh";
     const words = text.toLowerCase().match(/[a-z']+/g) ?? [];
     if (words.some((word) => TRANSLIT_RUSSIAN.has(word))) return "ru";
     if (words.some((word) => ENGLISH_MARKERS.has(word))) return "en";

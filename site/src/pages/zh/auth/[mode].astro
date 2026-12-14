@@ -1,0 +1,17 @@
+---
+import AuthPage, { type AuthMode } from "../../../components/AuthPage.astro";
+
+export function getStaticPaths() {
+    const authModes = ["login", "register", "verify", "forgot-password", "reset-password", "new-password"] as const;
+
+    return authModes.map((mode) => ({
+        params: { mode },
+        props: { mode },
+    }));
+}
+
+const lang = "zh";
+const { mode } = Astro.props as { mode: AuthMode };
+---
+
+<AuthPage lang={lang} mode={mode} />

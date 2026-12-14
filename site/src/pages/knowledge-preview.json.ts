@@ -1,15 +1,6 @@
 import { buildKnowledgeGraph } from "../lib/knowledge/graph-builder";
+import { knowledgePreviewEntries } from "../lib/knowledge-preview-entries";
 
 export function GET() {
-    const entries = buildKnowledgeGraph().nodes.map(({ id, name, nameRu, type, href, hrefRu, text, textRu }) => ({
-        id,
-        name,
-        nameRu,
-        type,
-        href,
-        hrefRu,
-        text,
-        textRu,
-    }));
-    return Response.json({ entries });
+    return Response.json({ entries: knowledgePreviewEntries(buildKnowledgeGraph().nodes) });
 }

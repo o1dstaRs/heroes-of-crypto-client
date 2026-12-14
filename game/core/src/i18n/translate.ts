@@ -4,9 +4,9 @@ import { RU_NAMES } from "./ruGameNames";
 import { ZH_TRANSLATIONS } from "./zh";
 import { ZH_DESCRIPTIONS } from "./zhDescriptions";
 import { ZH_NAMES } from "./zhGameNames";
-import { applyPlurals } from "./plural";
+import { applyPlurals, russianDecimal } from "./plural";
 
-export { applyPlurals } from "./plural";
+export { applyPlurals, russianDecimal } from "./plural";
 
 /**
  * The translation engine without React or the DOM, so the Mac app's JavaScriptCore bundle uses the same text:
@@ -61,7 +61,9 @@ const compileTemplates = (dictionaries: readonly Dictionary[]): CompiledTemplate
     return templates.sort((a, b) => b.pattern.source.length - a.pattern.source.length);
 };
 
-const fillTemplate = ({ slots, translation }: CompiledTemplate, values: string[]): string => {
+const fillTemplate = ({ slots, translation }: CompiledTemplate, english: string[], language: string): string => {
+    // The live numbers move over in the target language's own notation: "0.7" reads "0,7" in Russian.
+    const values = language === "ru" ? english.map(russianDecimal) : english;
     const positional = values.filter((_, index) => slots[index] === "");
     let next = 0;
     return translation.replace(PLACEHOLDER, (token, name?: string) => {
@@ -89,7 +91,7 @@ const templated = (english: string, language: string, dictionaries: readonly Dic
     for (const template of state.templates) {
         const match = template.pattern.exec(line);
         if (!match) continue;
-        result = fillTemplate(template, match.slice(1));
+        result = fillTemplate(template, match.slice(1), language);
         break;
     }
     if (state.resolved.size >= TEMPLATE_CACHE_LIMIT) state.resolved.clear();

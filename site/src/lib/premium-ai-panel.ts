@@ -1,7 +1,9 @@
 import { getAuthToken } from "./auth-state";
 import { renderMarkdown } from "./markdown-lite";
 import { initPremiumKnowledgePreview } from "./premium-knowledge-preview";
-import { escapePremiumHtml as e, premiumPercent as pct, type PremiumCatalog } from "./premium-library";
+import { intlLocale } from "./localization";
+import { escapePremiumHtml as e, premiumPercent as pct, premiumText, type PremiumCatalog } from "./premium-library";
+import type { Language } from "./site-data";
 import {
     fetchPremiumLibrarySearch,
     premiumAiBody,
@@ -28,18 +30,21 @@ const sourceHref = (href: string): string | undefined => {
     return undefined;
 };
 
-export function renderPremiumAiEvidence(packet: Evidence, lang: "en" | "ru"): string {
-    const t = (en: string, ru: string) => (lang === "ru" ? ru : en);
+export function renderPremiumAiEvidence(packet: Evidence, lang: Language): string {
+    const t = premiumText(lang);
     const value = (n: number | null) =>
-        n === null ? t("Unavailable", "Нет данных") : n.toLocaleString(lang, { maximumFractionDigits: 2 });
+        n === null
+            ? t("Unavailable", "Нет данных", "暂无数据")
+            : n.toLocaleString(intlLocale(lang), { maximumFractionDigits: 2 });
+    const families = packet.independentFamilies.toLocaleString(intlLocale(lang));
     const detail =
         "metrics" in packet
             ? '<div class="premium-table-scroll"><table><thead><tr><th>' +
-              t("Measured contribution", "Измеренный вклад") +
+              t("Measured contribution", "Измеренный вклад", "实测贡献") +
               "</th><th>" +
-              t("Mean", "Среднее") +
+              t("Mean", "Среднее", "平均值") +
               "</th><th>" +
-              t("Observed range", "Наблюдаемый диапазон") +
+              t("Observed range", "Наблюдаемый диапазон", "观测范围") +
               "</th></tr></thead><tbody>" +
               Object.values(packet.metrics)
                   .map(
@@ -58,10 +63,14 @@ export function renderPremiumAiEvidence(packet: Evidence, lang: "en" | "ru"): st
               "</tbody></table></div>"
             : "<p><strong>" +
               (packet.scoreRate === null
-                  ? t("No matching evidence", "Нет подходящих данных")
-                  : pct(packet.scoreRate) + " " + t("observed score", "наблюдаемый счёт")) +
+                  ? t("No matching evidence", "Нет подходящих данных", "没有匹配的数据")
+                  : t(
+                        `${pct(packet.scoreRate)} observed score`,
+                        `${pct(packet.scoreRate)} — наблюдаемый результат`,
+                        `观测得分${pct(packet.scoreRate)}`,
+                    )) +
               "</strong> · " +
-              t("95% interval", "95% интервал") +
+              t("95% interval", "95% интервал", "95%置信区间") +
               " " +
               pct(packet.interval95[0]) +
               "–" +
@@ -69,12 +78,10 @@ export function renderPremiumAiEvidence(packet: Evidence, lang: "en" | "ru"): st
               "</p>";
     return (
         '<details class="premium-ai-evidence-card"><summary><span>' +
-        e(packet.label ?? t("Measured evidence", "Данные измерений")) +
+        e(packet.label ?? t("Measured evidence", "Данные измерений", "实测数据")) +
         "</span><small>" +
-        packet.independentFamilies.toLocaleString(lang) +
-        " " +
-        t("families", "семейств") +
-        (packet.status !== "supported" ? " · " + t("limited", "мало данных") : "") +
+        t(`${families} families`, `${families} {семейство|семейства|семейств}`, `${families}个对战组`) +
+        (packet.status !== "supported" ? " · " + t("limited", "мало данных", "数据有限") : "") +
         "</small></summary><div>" +
         detail +
         "<p>" +
@@ -85,13 +92,8 @@ export function renderPremiumAiEvidence(packet: Evidence, lang: "en" | "ru"): st
     );
 }
 
-export function initPremiumAi(
-    root: HTMLElement,
-    lang: "en" | "ru",
-    onAccessLost: () => void,
-    catalog?: PremiumCatalog,
-) {
-    const t = (en: string, ru: string) => (lang === "ru" ? ru : en);
+export function initPremiumAi(root: HTMLElement, lang: Language, onAccessLost: () => void, catalog?: PremiumCatalog) {
+    const t = premiumText(lang);
     const panel = root.querySelector<HTMLElement>("[data-premium-ai]")!;
     const form = panel.querySelector<HTMLFormElement>("[data-ai-form]")!;
     const input = panel.querySelector<HTMLTextAreaElement>("[data-ai-question]")!;
@@ -153,8 +155,8 @@ export function initPremiumAi(
         setBusy(true);
         input.value = "";
         status.textContent = selected
-            ? t("Reading your selected data…", "Изучаем выбранные данные…")
-            : t("Checking game rules and strategy…", "Проверяем правила игры и стратегии…");
+            ? t("Reading your selected data…", "Изучаем выбранные данные…", "正在读取你选择的数据…")
+            : t("Checking game rules and strategy…", "Проверяем правила игры и стратегии…", "正在查阅游戏规则与策略…");
         const turn = document.createElement("article");
         turn.className = "premium-ai-turn";
         turn.innerHTML =
@@ -172,7 +174,8 @@ export function initPremiumAi(
         const elapsed = turn.querySelector<HTMLElement>("[data-ai-elapsed]")!;
         const started = Date.now();
         const elapsedTimer = setInterval(() => {
-            elapsed.textContent = `${Math.floor((Date.now() - started) / 1000)}s`;
+            const seconds = Math.floor((Date.now() - started) / 1000);
+            elapsed.textContent = t(`${seconds}s`, `${seconds} с`, `${seconds}秒`);
         }, 1000);
         phase.textContent = status.textContent;
         status.textContent = "";
@@ -235,12 +238,12 @@ export function initPremiumAi(
                 } else if (kind === "status") {
                     const label =
                         event.phase === "answering"
-                            ? t("Writing your answer…", "Готовим ответ…")
+                            ? t("Writing your answer…", "Готовим ответ…", "正在撰写回答…")
                             : event.phase === "reading"
-                              ? t("Reading game mechanics", "Изучаем механики игры")
+                              ? t("Reading game mechanics", "Изучаем механики игры", "正在查阅游戏机制")
                               : event.phase === "searching" || event.phase === "listing"
-                                ? t("Checking relevant rules", "Проверяем нужные правила")
-                                : t("Preparing an answer…", "Готовим ответ…");
+                                ? t("Checking relevant rules", "Проверяем нужные правила", "正在核对相关规则")
+                                : t("Preparing an answer…", "Готовим ответ…", "正在准备回答…");
                     phase.textContent =
                         event.detail && event.phase !== "answering" && event.phase !== "thinking"
                             ? `${label}: ${event.detail.slice(0, 120)}`
@@ -250,7 +253,7 @@ export function initPremiumAi(
                     packets.set(event.packet.evidenceId, event.packet);
                     evidence.innerHTML =
                         '<p class="premium-ai-evidence-label">' +
-                        t("Supporting data", "Данные для ответа") +
+                        t("Supporting data", "Данные для ответа", "支持数据") +
                         "</p>" +
                         [...packets.values()]
                             .slice(0, 32)
@@ -267,7 +270,7 @@ export function initPremiumAi(
                 { role: "user", content: question },
                 { role: "assistant", content: completed },
             ].slice(-6) as PremiumSearchMessage[];
-            status.textContent = t("Answer ready.", "Ответ готов.");
+            status.textContent = t("Answer ready.", "Ответ готов.", "回答已完成。");
         } catch (error) {
             if (controller !== pending) return;
             const stopped = pending.signal.aborted;
@@ -275,10 +278,12 @@ export function initPremiumAi(
                 ? t(
                       "Stopped. This answer is incomplete; ask again to continue.",
                       "Остановлено. Ответ не завершён; задайте вопрос снова.",
+                      "已停止。此回答不完整，请重新提问以继续。",
                   )
                 : t(
                       error instanceof Error ? error.message : "AI search is unavailable. Please try again.",
                       "Не удалось завершить ответ или проверить выбранные данные. Повторите попытку.",
+                      "无法完成回答，或无法验证所选数据。请重试。",
                   );
             const notice = document.createElement("p");
             notice.className = "premium-ai-error";

@@ -9,6 +9,8 @@ import { join } from "node:path";
 import { DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES, getLanguage, hasTranslation, setLanguage, t, tf } from "./i18n";
 import { localizeAbilityDescription } from "./abilityDescription";
 import { RU_TRANSLATIONS } from "./ru";
+import { russianDecimal, translateTo } from "./translate";
+import abilitiesJson from "@heroesofcrypto/common/src/configuration/abilities.json";
 import { standingLabel } from "./standing";
 
 afterEach(() => {
@@ -79,7 +81,7 @@ describe("game-client i18n", () => {
         setLanguage("ru");
         expect(t("Troglodyte")).toBe("Троглодит");
         expect(localizeAbilityDescription(name, description)).toContain("«Глубокие раны»");
-        expect(localizeAbilityDescription(name, description)).toContain("19.5%");
+        expect(localizeAbilityDescription(name, description)).toContain("19,5%");
         setLanguage("zh");
         expect(t("Troglodyte")).toBe("穴居人");
         expect(localizeAbilityDescription(name, description)).toContain("深度创伤");
@@ -90,7 +92,7 @@ describe("game-client i18n", () => {
         const hit = " takes 82.5 damage from Fire Wall 💀 4";
         expect(fightLogDisplay(hit)).toBe(hit);
         setLanguage("ru");
-        expect(fightLogDisplay(hit)).toBe(` получает 82.5 урона от «${t("Fire Wall")}» 💀 4`);
+        expect(fightLogDisplay(hit)).toBe(` получает 82,5 урона от «${t("Fire Wall")}» 💀 4`);
         expect(fightLogDisplay(" moved TO (3, 9)")).toBe(" перемещается на (3, 9)");
         expect(fightLogDisplay("Unrecognized event")).toBe("Unrecognized event");
     });
@@ -112,8 +114,21 @@ describe("tf interpolation", () => {
         expect(tf("{count} games", { count: 7 })).toBe("7 партий");
         expect(tf("{count} games", { count: 1 })).toBe("1 партия");
         expect(tf("{count} games", { count: 22 })).toBe("22 партии");
+        // Russian writes a decimal comma, and a fraction takes the genitive singular.
+        expect(tf("{count} games", { count: 1.5 })).toBe("1,5 партии");
         setLanguage("zh");
         expect(tf("{count} games", { count: 7 })).toBe("7 场");
+        expect(tf("{count} games", { count: 1.5 })).toBe("1.5 场");
+    });
+
+    it("moves a card's live decimals over in each language's notation", () => {
+        const vineThrow = (abilitiesJson as Record<string, { desc?: string[] }>)["Vine Throw"].desc!.join("\n");
+        const filled = vineThrow.replace("{}", "1.5");
+        expect(translateTo("ru", filled)).toContain("1,5 шага");
+        expect(translateTo("zh", filled)).toContain("1.5步");
+        expect(russianDecimal("+2.1")).toBe("+2,1");
+        expect(russianDecimal("33.75%")).toBe("33,75%");
+        expect(russianDecimal("v0.1.8")).toBe("v0.1.8");
     });
 
     it("leaves unsupplied slots verbatim instead of dropping them", () => {

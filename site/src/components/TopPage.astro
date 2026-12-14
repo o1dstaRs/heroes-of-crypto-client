@@ -1,5 +1,5 @@
 ---
-import type { Language } from "../lib/site-data";
+import { content, type Language } from "../lib/site-data";
 import HeroLeaderboard from "./HeroLeaderboard.astro";
 import RankedArena from "./RankedArena.astro";
 
@@ -10,7 +10,7 @@ interface Props {
 const { lang } = Astro.props;
 ---
 
-<h1 class="sr-only">{lang === "ru" ? "Лучшие игроки" : "Top Players"}</h1>
+<h1 class="sr-only">{content[lang].pages.top.title}</h1>
 
 <section class="section hero-ladder-band">
     <div class="page-shell">

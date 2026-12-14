@@ -37,9 +37,19 @@ import { getAuthUser, isLoggedIn } from "./auth-state";
 import { displayedGold } from "./gold-display";
 import { leagueEmblemPath } from "./league-emblems";
 import { fetchMyBets, impliedShare, placeBet, proposedReturn, type PredictionBet } from "./prediction-client";
-import { rankedArenaCopy } from "./ranked-arena-copy";
+import { joinStanding, localizedPredictionError, rankedArenaCopy } from "./ranked-arena-copy";
+import { localizedGameName } from "./localized-game-name";
+import { documentLanguage, intlLocale } from "./localization";
+import type { Language } from "./site-data";
+import { applyPlurals } from "../../../game/core/src/i18n/plural";
 import { initHeroLeaderboard, type HeroLeaderboardController } from "./hero-leaderboard-client";
-import { LEGACY_SEASON_CURRENCY, seasonCurrencyIconUrl, type SeasonCurrency } from "./season-currency";
+import {
+    LEGACY_SEASON_CURRENCY,
+    localizedSeasonCurrency,
+    localizedSeasonName,
+    seasonCurrencyIconUrl,
+    type SeasonCurrency,
+} from "./season-currency";
 
 type ArenaResource = "top" | "standings" | "games";
 
@@ -97,7 +107,11 @@ const normalizeByResource = {
     games: normalizeLiveGamesResponse,
 } satisfies Record<ArenaResource, (value: unknown) => unknown>;
 
-const numberFormatter = new Intl.NumberFormat();
+// The page's language, read once from <html lang>: numbers, currency and season names follow it.
+const pageLanguage: Language = documentLanguage();
+/** Site pages of a language live under its prefix: none for English, /ru and /zh for the others. */
+const languagePrefix = (lang: Language): string => (lang === "en" ? "" : `/${lang}`);
+const numberFormatter = new Intl.NumberFormat(intlLocale(pageLanguage));
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] => {
     const element = document.createElement(tag);
@@ -133,10 +147,13 @@ const currencyAmount = (
 };
 
 const activeSeasonCurrency = (state: ArenaState): SeasonCurrency =>
-    state.standings?.season?.currency ?? LEGACY_SEASON_CURRENCY;
+    localizedSeasonCurrency(pageLanguage, state.standings?.season?.currency ?? LEGACY_SEASON_CURRENCY);
 
+/** Fills `{name}` slots, then agrees a Russian noun with the number before it ("{n} {игрок|игрока|игроков}"). */
 const replaceTemplate = (template: string, values: Record<string, string | number>): string =>
-    Object.entries(values).reduce((result, [key, value]) => result.replaceAll(`{${key}}`, String(value)), template);
+    applyPlurals(
+        Object.entries(values).reduce((result, [key, value]) => result.replaceAll(`{${key}}`, String(value)), template),
+    );
 
 const appendRichTemplate = <T extends ParentNode>(
     parent: T,
@@ -243,18 +260,16 @@ const localizedWealth = (copy: (typeof rankedArenaCopy)[keyof typeof rankedArena
  * Falls back to the bare league while the ladder snapshot carries no tier for them — which is also
  * every calibrating player, who has no league cohort to be measured against yet.
  */
-const localizedStanding = (
-    copy: (typeof rankedArenaCopy)[keyof typeof rankedArenaCopy],
-    league: number,
-    wealth: number,
-): string => {
+const localizedStanding = (lang: Language, league: number, wealth: number): string => {
+    const copy = rankedArenaCopy[lang];
     const name = localizedLeague(copy, league);
     const tier = league > 0 ? localizedWealth(copy, wealth) : "";
-    if (!tier) {
-        return name;
-    }
-    return wealth === TOP_WEALTH ? `${name} ${tier}` : `${tier} ${name}`;
+    return joinStanding(lang, name, tier, wealth === TOP_WEALTH);
 };
+
+/** The creature a player banned, by the game's own name in the page language. */
+const bannedCreatureLabel = (copy: (typeof rankedArenaCopy)[keyof typeof rankedArenaCopy], name: string): string =>
+    name ? localizedGameName(pageLanguage, name) : copy.bansNone;
 
 const localizedRelativeTime = (
     copy: (typeof rankedArenaCopy)[keyof typeof rankedArenaCopy],
@@ -272,7 +287,7 @@ const localizedRelativeTime = (
 const labelFromTemplate = (template: string, placeholder: string): string =>
     template
         .replace(`{${placeholder}}`, "")
-        .replace(/^[\s:–-]+|[\s:–-]+$/g, "")
+        .replace(/^[\s:：–-]+|[\s:：–-]+$/g, "")
         .trim();
 
 const localizedStage = (copy: (typeof rankedArenaCopy)[keyof typeof rankedArenaCopy], stage: LiveGameStage): string => {
@@ -345,7 +360,7 @@ const createLiveGameForm = (
 };
 
 const playerProfileHref = (
-    lang: "en" | "ru",
+    lang: Language,
     playerId: string,
     summary: Record<string, string | number | undefined>,
 ): string => {
@@ -353,10 +368,10 @@ const playerProfileHref = (
     for (const [key, value] of Object.entries(summary)) {
         if (value !== undefined && value !== "") params.set(key, String(value));
     }
-    return `${lang === "ru" ? "/ru/profile/" : "/profile/"}?${params.toString()}`;
+    return `${languagePrefix(lang)}/profile/?${params.toString()}`;
 };
 
-const rankedPlayerProfileHref = (lang: "en" | "ru", player: RankedPlayer): string =>
+const rankedPlayerProfileHref = (lang: Language, player: RankedPlayer): string =>
     playerProfileHref(lang, player.playerId, {
         username: player.username,
         state: "placed",
@@ -376,7 +391,7 @@ const rankedPlayerProfileHref = (lang: "en" | "ru", player: RankedPlayer): strin
         bannedCreatureName: player.bannedCreatureName,
     });
 
-const calibratingPlayerProfileHref = (lang: "en" | "ru", player: CalibratingPlayer): string =>
+const calibratingPlayerProfileHref = (lang: Language, player: CalibratingPlayer): string =>
     playerProfileHref(lang, player.playerId, {
         username: player.username,
         state: player.state,
@@ -389,7 +404,7 @@ const calibratingPlayerProfileHref = (lang: "en" | "ru", player: CalibratingPlay
         calibrationRequired: player.gamesRequired,
     });
 
-const livePlayerProfileHref = (lang: "en" | "ru", player: LiveGamePlayer, ladderRank = 0): string =>
+const livePlayerProfileHref = (lang: Language, player: LiveGamePlayer, ladderRank = 0): string =>
     playerProfileHref(lang, player.playerId, {
         username: player.username,
         state: player.ranked ? livePlayerRankedState(player) : undefined,
@@ -427,7 +442,7 @@ const createPlayerDossier = (
         dossier,
         // Season currency first: the total, available plus gold in play.
         metric(currency.name, currencyAmount(displayedGold(player), "", currency)),
-        metric(copy.bansLabel, player.bannedCreatureName || copy.bansNone),
+        metric(copy.bansLabel, bannedCreatureLabel(copy, player.bannedCreatureName)),
         metric(copy.gamesPlayed, numberFormatter.format(player.totalGames)),
         metric(copy.peakRating, numberFormatter.format(player.peakMmr || player.mmr)),
         metric(copy.lastBattle, player.lastRankedGameAt ? relativeTimeElement(copy, player.lastRankedGameAt) : "—"),
@@ -438,7 +453,7 @@ const createPlayerDossier = (
 const renderPlayerDetail = (
     player: RankedPlayer,
     copy: (typeof rankedArenaCopy)[keyof typeof rankedArenaCopy],
-    lang: "en" | "ru",
+    lang: Language,
     profileHref: string,
     currency: SeasonCurrency,
 ): HTMLElement => {
@@ -451,7 +466,7 @@ const renderPlayerDetail = (
         name,
         el("span", "ranked-arena__detail-kicker", `#${player.position || player.leaderboardRank || "—"}`),
         el("h3", "", player.username),
-        el("p", "", localizedStanding(copy, player.league, player.wealth)),
+        el("p", "", localizedStanding(lang, player.league, player.wealth)),
     );
     append(identity, createAvatar(player.username, player.league, player.wealth), name);
 
@@ -480,14 +495,16 @@ const renderPlayerDetail = (
     };
     append(
         stats,
-        stat(copy.bansLabel, player.bannedCreatureName || copy.bansNone),
+        stat(copy.bansLabel, bannedCreatureLabel(copy, player.bannedCreatureName)),
         stat(copy.record, `${player.wins}–${player.losses}–${player.draws}`),
         stat(copy.winRate, `${player.winRatePct.toFixed(1).replace(/\.0$/, "")}%`),
         stat(copy.recentForm, createLiveGameForm(player.recentResults, copy)),
         stat(
             copy.lastBattle,
             player.lastRankedGameAt
-                ? new Intl.DateTimeFormat(lang, { month: "short", day: "numeric" }).format(player.lastRankedGameAt)
+                ? new Intl.DateTimeFormat(intlLocale(lang), { month: "short", day: "numeric" }).format(
+                      player.lastRankedGameAt,
+                  )
                 : "—",
         ),
     );
@@ -503,7 +520,7 @@ const renderPlayerDetail = (
 const renderCalibratingSection = (
     players: CalibratingPlayer[],
     copy: (typeof rankedArenaCopy)[keyof typeof rankedArenaCopy],
-    lang: "en" | "ru",
+    lang: Language,
     currency: SeasonCurrency,
 ): HTMLElement => {
     const section = el("div", "ranked-arena__calibrating");
@@ -559,7 +576,7 @@ const createSortableHeading = (
 const renderPlayers = (
     state: ArenaState,
     copy: (typeof rankedArenaCopy)[keyof typeof rankedArenaCopy],
-    lang: "en" | "ru",
+    lang: Language,
 ): HTMLElement => {
     const currency = activeSeasonCurrency(state);
     const source = allRankedPlayers(state);
@@ -625,7 +642,7 @@ const renderPlayers = (
         row.dataset.selected = String(player.playerId === selected!.playerId);
         row.setAttribute(
             "aria-label",
-            `${player.username}, ${localizedStanding(copy, player.league, player.wealth)}, ${player.mmr} ${copy.rating}, ${displayedGold(player)} ${currency.name}`,
+            `${player.username}, ${localizedStanding(lang, player.league, player.wealth)}, ${player.mmr} ${copy.rating}, ${displayedGold(player)} ${currency.name}`,
         );
         // Plain-hover affordance on top of the styled dossier: the balance in a native tooltip.
         row.title = `${currency.name}: ${numberFormatter.format(displayedGold(player))}`;
@@ -636,7 +653,7 @@ const renderPlayers = (
         append(
             identityText,
             el("strong", "", player.username),
-            el("small", "", localizedStanding(copy, player.league, player.wealth)),
+            el("small", "", localizedStanding(lang, player.league, player.wealth)),
         );
         append(identity, createAvatar(player.username, player.league, player.wealth), identityText);
         const dossierId = `ranked-arena-dossier-${index + 1}`;
@@ -863,7 +880,7 @@ const renderGameSeat = (
     game: LiveGame,
     index: number,
     copy: (typeof rankedArenaCopy)[keyof typeof rankedArenaCopy],
-    lang: "en" | "ru",
+    lang: Language,
     gameIndex: number,
     fallbackLadderRank: number,
 ): HTMLElement => {
@@ -889,7 +906,7 @@ const renderGameSeat = (
             : rankedState === "calibration"
               ? copy.calibratingHeading
               : ranked?.league
-                ? localizedStanding(copy, ranked.league, ranked.wealth ?? 0)
+                ? localizedStanding(lang, ranked.league, ranked.wealth ?? 0)
                 : player.isBot
                   ? aiLabel
                   : copy.unranked;
@@ -937,7 +954,7 @@ const stageStartedAt = (game: LiveGame): number => {
 const renderGames = (
     state: ArenaState,
     copy: (typeof rankedArenaCopy)[keyof typeof rankedArenaCopy],
-    lang: "en" | "ru",
+    lang: Language,
 ): HTMLElement => {
     if (!state.games) {
         if (state.loading.has("games")) return createSkeleton();
@@ -1013,7 +1030,7 @@ const renderGames = (
             watch.href = `${gameClientRoot}/game/${encodeURIComponent(game.gameId)}`;
             watch.setAttribute(
                 "aria-label",
-                `${copy.watchLive}: ${game.players.map((player) => player.username).join(" vs ")}`,
+                `${copy.watchLive}: ${game.players.map((player) => player.username).join(` ${copy.versus} `)}`,
             );
             append(watch, el("span", "", "↗"));
             append(header, watch);
@@ -1058,7 +1075,7 @@ const renderGames = (
 const renderLeaguePlayer = (
     player: RankedPlayer,
     position: number,
-    lang: "en" | "ru",
+    lang: Language,
     currency: SeasonCurrency,
 ): HTMLElement => {
     const row = el("li", "ranked-arena__league-player");
@@ -1082,7 +1099,7 @@ const renderLeaguePlayer = (
 const renderLeagues = (
     state: ArenaState,
     copy: (typeof rankedArenaCopy)[keyof typeof rankedArenaCopy],
-    lang: "en" | "ru",
+    lang: Language,
 ): HTMLElement => {
     if (!state.standings) {
         if (state.loading.has("standings")) return createSkeleton();
@@ -1178,7 +1195,7 @@ const renderLeagues = (
 
 const initArena = (root: HTMLElement, heroLeaderboard: HeroLeaderboardController | null): void => {
     if (root.dataset.enhanced === "true") return;
-    const lang: "en" | "ru" = document.documentElement.lang.toLowerCase().startsWith("ru") ? "ru" : "en";
+    const lang = pageLanguage;
     const copy = rankedArenaCopy[lang];
     const panel = root.querySelector<HTMLElement>("[data-arena-panel]");
     const search = root.querySelector<HTMLInputElement>("[data-arena-search]");
@@ -1315,7 +1332,7 @@ const initArena = (root: HTMLElement, heroLeaderboard: HeroLeaderboardController
         let seasonText = "";
         if (season) {
             const daysLeft = Math.max(0, Math.ceil((season.endsAt - Date.now()) / 86_400_000));
-            seasonText = `${season.name} · ${replaceTemplate(copy.seasonEndsIn, { days: String(daysLeft) })}`;
+            seasonText = `${localizedSeasonName(lang, season.name)} · ${replaceTemplate(copy.seasonEndsIn, { days: String(daysLeft) })}`;
         }
         updated.textContent = seasonText && updatedText ? `${seasonText} · ${updatedText}` : seasonText || updatedText;
     };
@@ -1437,7 +1454,7 @@ const initArena = (root: HTMLElement, heroLeaderboard: HeroLeaderboardController
             // Re-read the live feed so the pools (and every other viewer's proportions) include it.
             void fetchResource("games");
         } catch (err) {
-            state.predictError = (err as Error).message;
+            state.predictError = localizedPredictionError(lang, (err as Error).message);
             // A rejection is final (draft over, already predicted, purse moved): re-read the live feed so a
             // market that just closed stops offering its form.
             void fetchResource("games");
@@ -1553,7 +1570,7 @@ const initArena = (root: HTMLElement, heroLeaderboard: HeroLeaderboardController
             // to the arena afterwards instead of opening a form they cannot submit.
             if (!isLoggedIn()) {
                 const back = `${window.location.pathname}${window.location.search}#arena`;
-                window.location.href = `/auth/login/?redirect=${encodeURIComponent(back)}`;
+                window.location.href = `${languagePrefix(lang)}/auth/login/?redirect=${encodeURIComponent(back)}`;
                 return;
             }
             state.predictOpenGameId = predictOpen.dataset.predictOpen;

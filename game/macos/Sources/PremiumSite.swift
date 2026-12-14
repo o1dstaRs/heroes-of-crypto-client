@@ -21,13 +21,13 @@ enum PremiumSite {
 
     static func workspaceURL(_ url: URL = entry, language: String) -> URL {
         guard isWorkspace(url), var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
-        parts.path = language == "ru" ? "/ru/premium/" : "/premium/"
+        parts.path = ["ru", "zh"].contains(language) ? "/\(language)/premium/" : "/premium/"
         return parts.url ?? url
     }
 
     static func workspaceLanguage(_ url: URL) -> String? {
         guard isWorkspace(url) else { return nil }
-        return url.path.hasPrefix("/ru/") ? "ru" : "en"
+        return url.path.hasPrefix("/ru/") ? "ru" : url.path.hasPrefix("/zh/") ? "zh" : "en"
     }
 
     static func route(_ url: URL, opensWindow: Bool, userLink: Bool) -> Destination {
@@ -88,7 +88,7 @@ enum PremiumSite {
                     event.stopImmediatePropagation();
                     send({kind: "signOut"});
                 }, true);
-                if (!/^\\/(ru\\/)?premium\\/?$/.test(location.pathname)) return;
+                if (!/^\\/((ru|zh)\\/)?premium\\/?$/.test(location.pathname)) return;
                 // The library's crew requests and AI stream combine cancellation and timeouts.
                 // macOS 14 can have a WebKit version predating AbortSignal.any.
                 if (typeof AbortSignal !== "undefined" && typeof AbortSignal.any !== "function") {
@@ -155,7 +155,7 @@ enum PremiumSite {
 
     private static func localizedPath(_ url: URL) -> String {
         let path = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        return path.hasPrefix("ru/") ? String(path.dropFirst(3)) : path
+        return path.hasPrefix("ru/") || path.hasPrefix("zh/") ? String(path.dropFirst(3)) : path
     }
 
     private static func withoutHandoff(_ url: URL) -> URL {

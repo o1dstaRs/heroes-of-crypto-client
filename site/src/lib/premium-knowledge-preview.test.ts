@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { buildKnowledgeGraph } from "./knowledge/graph-builder";
+import { knowledgePreviewEntries } from "./knowledge-preview-entries";
 import {
     findKnowledgePreview,
     knowledgeReference,
@@ -7,9 +8,10 @@ import {
     premiumPreviewPlacement,
 } from "./premium-knowledge-preview";
 
-test("recognizes English and Russian knowledge links without fetching external destinations", () => {
+test("recognizes English, Russian and Chinese knowledge links without fetching external destinations", () => {
     expect(knowledgeReference("/knowledge-base/?entry=Luck%20Blessing#ability-luck-blessing")).toBe("Luck Blessing");
     expect(knowledgeReference("https://heroesofcrypto.io/ru/knowledge-base/#unit-griffin")).toBe("unit-griffin");
+    expect(knowledgeReference("/zh/knowledge-base/#unit-griffin")).toBe("unit-griffin");
     for (const href of [
         "https://evil.test/knowledge-base/?entry=Griffin",
         "//evil.test/knowledge-base/",
@@ -27,8 +29,32 @@ test("previews exact current entries and localizes full mechanics rather than ju
     expect(html).toContain("strongest living source");
     expect(html).not.toContain("within 2 cells");
     expect(renderKnowledgePreview(blessing, "ru")).toContain("каждый союзник на поле");
+    // A graph node has no Chinese text of its own: a Chinese page links out instead of showing English.
+    expect(renderKnowledgePreview(blessing, "zh")).toContain("预览不可用");
+    expect(renderKnowledgePreview({ ...blessing, nameZh: "幸运祝福", textZh: "友军幸运提高" }, "zh")).toContain(
+        "友军幸运提高",
+    );
     expect(findKnowledgePreview(entries, "Griffin")?.id).toBe("unit:griffin");
     expect(findKnowledgePreview(entries, "not-a-real-entry")).toBeUndefined();
+});
+
+test("the preview catalogue describes every game card in Chinese and links the Chinese pages", () => {
+    const entries = knowledgePreviewEntries(buildKnowledgeGraph().nodes);
+    const cards = entries.filter((entry) => ["ability", "spell", "effect", "artifact"].includes(entry.type));
+    expect(cards.length).toBeGreaterThan(200);
+    for (const entry of cards) {
+        expect(entry.textZh, entry.id).toBeTruthy();
+        expect(entry.textZh, entry.id).not.toMatch(/[а-яё]/i);
+    }
+    const stun = findKnowledgePreview(entries, "ability-stun")!;
+    expect(stun.hrefZh).toBe("/zh/knowledge-base/?entry=Stun#ability-stun");
+    const html = renderKnowledgePreview(stun, "zh");
+    expect(html).toContain("<h3>眩晕</h3>");
+    expect(html).toMatch(/攻击时有\d+%几率眩晕/);
+    expect(html).not.toContain("chance");
+    // Rules pages have no Chinese preview yet; they offer the Chinese knowledge base instead of English text.
+    const doctrine = entries.find((entry) => entry.type === "doctrine")!;
+    expect(renderKnowledgePreview(doctrine, "zh")).toContain("预览不可用");
 });
 
 test("preview titles and content cannot inject model or catalog HTML", () => {

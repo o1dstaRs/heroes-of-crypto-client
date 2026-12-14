@@ -26,8 +26,8 @@
     --green: #46d160;
     --blue: #67aef6;
     --shadow: 0 22px 70px rgba(0, 0, 0, 0.42);
-    --hoc-font-display: "HoC Forge", Georgia, "Times New Roman", serif;
-    --hoc-font-ui: "HoC Forge", Georgia, "Times New Roman", serif;
+    --hoc-font-display: "HoC Forge", Georgia, "Times New Roman", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC", serif;
+    --hoc-font-ui: "HoC Forge", Georgia, "Times New Roman", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC", serif;
     --hoc-bronze: #cda078;
     --hoc-bronze-bright: #e1b780;
     --hoc-iron: #5f4932;

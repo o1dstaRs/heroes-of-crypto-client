@@ -66,6 +66,9 @@ const apiBase = String(
         (isProduction ? "https://mm.heroesofcrypto.io" : "http://localhost:3001"),
 ).replace(/\/+$/, "");
 
+import { applyPlurals } from "../../../game/core/src/i18n/plural";
+import { documentLanguage, intlLocale } from "./localization";
+
 const META_STATS_URL = `${apiBase}${isProduction ? "/v1/meta-stats" : "/v1/mm/meta-stats"}`;
 
 /** Names differ cosmetically between data sources ("Warlord's Edge" vs "Warlords Edge") — match loosely. */
@@ -92,11 +95,27 @@ export async function fetchMetaStats(): Promise<MetaStats | null> {
     }
 }
 
-const badge = (winRatePct: number, games: number, gamesLabel: string): HTMLElement => {
+/** "54.2% WR · 18 games"; without a caller's label the words follow the page's language. */
+const badgeText = (winRatePct: number, games: number, gamesLabel?: string): string => {
+    const rate = winRatePct.toFixed(1).replace(/\.0$/, "");
+    if (gamesLabel !== undefined) return `${rate}% WR · ${games} ${gamesLabel}`;
+    const language = documentLanguage();
+    if (language === "en") return `${rate}% WR · ${games} games`;
+    const percent = (winRatePct / 100).toLocaleString(intlLocale(language), {
+        style: "percent",
+        maximumFractionDigits: 1,
+    });
+    const count = games.toLocaleString(intlLocale(language));
+    return language === "zh"
+        ? `胜率${percent} · ${count}场`
+        : applyPlurals(`${percent} побед · ${count} {игра|игры|игр}`);
+};
+
+const badge = (winRatePct: number, games: number, gamesLabel?: string): HTMLElement => {
     const chip = document.createElement("span");
     chip.className = "meta-badge";
     chip.dataset.trend = winRatePct >= 55 ? "strong" : winRatePct <= 45 ? "weak" : "even";
-    chip.textContent = `${winRatePct.toFixed(1).replace(/\.0$/, "")}% WR · ${games} ${gamesLabel}`;
+    chip.textContent = badgeText(winRatePct, games, gamesLabel);
     return chip;
 };
 
@@ -104,7 +123,7 @@ const badge = (winRatePct: number, games: number, gamesLabel: string): HTMLEleme
  * Decorate the Units codex: every card carrying data-unit-name gets a live winrate badge. Cards
  * whose creature has no recorded games stay untouched (no misleading 0%).
  */
-export async function decorateUnitCards(gamesLabel = "games"): Promise<void> {
+export async function decorateUnitCards(gamesLabel?: string): Promise<void> {
     const stats = await fetchMetaStats();
     if (!stats || !stats.games) {
         return;
@@ -124,7 +143,7 @@ export async function decorateUnitCards(gamesLabel = "games"): Promise<void> {
 }
 
 /** Decorate the Artifacts codex: every card carrying data-artifact-name + data-tier gets a badge. */
-export async function decorateArtifactCards(gamesLabel = "games"): Promise<void> {
+export async function decorateArtifactCards(gamesLabel?: string): Promise<void> {
     const stats = await fetchMetaStats();
     if (!stats || !stats.games) {
         return;

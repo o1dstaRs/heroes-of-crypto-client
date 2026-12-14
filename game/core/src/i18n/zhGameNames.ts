@@ -217,7 +217,7 @@ export const ZH_NAMES: Readonly<Record<string, string>> = {
     "Small Specie": "小型生物",
     Smoke: "烟雾",
     Sniper: "狙击手",
-    "Sniper Augment": "狙击手强化",
+    "Sniper Augment": "狙击强化",
     "Spiritual Armor": "灵魂护甲",
     "Spit Ball": "唾液弹",
     Spymaster: "谍报大师",

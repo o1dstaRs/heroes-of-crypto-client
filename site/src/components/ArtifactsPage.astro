@@ -3,8 +3,10 @@ import MechanicsNote from "./MechanicsNote.astro";
 import { content, type Language } from "../lib/site-data";
 import { artifacts, artifactsCount, tier1Count, tier2Count } from "../lib/artifacts-data";
 import { knowledgeEntryId } from "../lib/knowledge-base";
-import { ruLabel } from "../lib/knowledge/names-ru";
+import { gameName, gameNameVariants } from "../lib/knowledge/names-zh";
+import { byLanguage } from "../lib/localization";
 import { artifactFit, artifactNote } from "../lib/mechanics";
+import { cardDescription } from "../lib/units-data";
 
 interface Props {
     lang: Language;
@@ -15,32 +17,44 @@ const { lang, embedded = false } = Astro.props;
 const copy = content[lang];
 const page = copy.pages.artifacts;
 
-const labels =
-    lang === "ru"
-        ? {
-              eyebrow: "Справочник артефактов",
-              search: "Поиск артефактов",
-              searchPlaceholder: "Название, эффект...",
-              empty: "Артефакты не найдены.",
-              all: "Все",
-              tier1: "Уровень 1",
-              tier2: "Уровень 2",
-              artifacts: "Артефактов",
-              cursed: "Проклятый",
-              filter: "Фильтр по уровню",
-          }
-        : {
-              eyebrow: "Artifact codex",
-              search: "Search artifacts",
-              searchPlaceholder: "Name, effect...",
-              empty: "No artifacts found.",
-              all: "All",
-              tier1: "Tier 1",
-              tier2: "Tier 2",
-              artifacts: "Artifacts",
-              cursed: "Cursed",
-              filter: "Filter by tier",
-          };
+const labels = byLanguage(lang, {
+    en: {
+        eyebrow: "Artifact codex",
+        search: "Search artifacts",
+        searchPlaceholder: "Name, effect...",
+        empty: "No artifacts found.",
+        all: "All",
+        tier1: "Tier 1",
+        tier2: "Tier 2",
+        artifacts: "Artifacts",
+        cursed: "Cursed",
+        filter: "Filter by tier",
+    },
+    ru: {
+        eyebrow: "Справочник артефактов",
+        search: "Поиск артефактов",
+        searchPlaceholder: "Название, эффект...",
+        empty: "Артефакты не найдены.",
+        all: "Все",
+        tier1: "Уровень 1",
+        tier2: "Уровень 2",
+        artifacts: "Артефактов",
+        cursed: "Проклятый",
+        filter: "Фильтр по уровню",
+    },
+    zh: {
+        eyebrow: "神器图鉴",
+        search: "搜索神器",
+        searchPlaceholder: "名称、效果……",
+        empty: "没有找到神器。",
+        all: "全部",
+        tier1: "一阶",
+        tier2: "二阶",
+        artifacts: "神器",
+        cursed: "受诅咒",
+        filter: "按阶级筛选",
+    },
+});
 
 const tierLabel = (tier: number) => (tier === 2 ? labels.tier2 : labels.tier1);
 
@@ -56,10 +70,16 @@ const tiers = [
     { key: "2", label: labels.tier2 },
 ];
 
-const describe = (artifact: (typeof artifacts)[number]) => (lang === "ru" ? artifact.descriptionRu : artifact.description);
+const describe = (artifact: (typeof artifacts)[number]) => cardDescription(lang, artifact);
 
+// An artifact is found by its English, Russian and Chinese names alike.
 const searchText = (artifact: (typeof artifacts)[number]) =>
-    [artifact.name, ruLabel(artifact.name), describe(artifact), tierLabel(artifact.tier), artifact.cursed ? labels.cursed : ""]
+    [
+        gameNameVariants(artifact.name).join(" "),
+        describe(artifact),
+        tierLabel(artifact.tier),
+        artifact.cursed ? labels.cursed : "",
+    ]
         .join(" ")
         .toLowerCase();
 ---
@@ -132,7 +152,7 @@ const searchText = (artifact: (typeof artifacts)[number]) =>
                                 onerror="this.onerror=null;this.style.visibility='hidden'"
                             />
                             <div class="artifact-card-title">
-                                {embedded ? <h3>{artifact.name}</h3> : <h2>{artifact.name}</h2>}
+                                {embedded ? <h3>{gameName(lang, artifact.name)}</h3> : <h2>{gameName(lang, artifact.name)}</h2>}
                                 <div class="artifact-tags">
                                     <span class={`artifact-tier tier-${artifact.tier}`}>{tierLabel(artifact.tier)}</span>
                                     {artifact.cursed && <span class="artifact-cursed">{labels.cursed}</span>}
@@ -141,7 +161,11 @@ const searchText = (artifact: (typeof artifacts)[number]) =>
                         </header>
                         <p class="artifact-card-desc">{describe(artifact)}</p>
                         <MechanicsNote lang={lang} note={artifactNote(artifact.name, lang)} />
-                        <MechanicsNote lang={lang} note={artifactFit(artifact.name, lang)} summary={{ en: "Best with", ru: "С чем брать" }} />
+                        <MechanicsNote
+                            lang={lang}
+                            note={artifactFit(artifact.name, lang)}
+                            summary={{ en: "Best with", ru: "С чем брать", zh: "最佳搭配" }}
+                        />
                     </article>
                 ))
             }

@@ -1,7 +1,10 @@
 import { portraitArtUrl } from "./portrait";
-import { applyPlurals } from "../../../game/core/src/i18n/plural";
-import { RU_DESCRIPTIONS } from "../../../game/core/src/i18n/ruDescriptions";
+import { applyPlurals, hasTranslationIn, translateTo } from "../../../game/core/src/i18n/translate";
+import { chakramDescription } from "@heroesofcrypto/common/src/abilities/chakram_ability";
+import { provideArtifactTranslator } from "./artifacts-data";
 import { catalogIconUrl } from "./catalog-icon";
+import { byLanguage } from "./localization";
+import type { Language } from "./site-data";
 import creaturesJson from "@heroesofcrypto/common/src/configuration/creatures.json";
 import abilitiesJson from "@heroesofcrypto/common/src/configuration/abilities.json";
 import effectsJson from "@heroesofcrypto/common/src/configuration/effects.json";
@@ -104,9 +107,6 @@ const abilityDescriptionOverridesEn: Record<string, string[]> = {
     "Heavy Armor": [
         "Has {}% additional base armor, while taking {}% more damage from magic — spells, Fire Wall, Fireforged burns, Chain Lightning, Fire Breath and Fire Shield",
     ],
-    "Magic Reflection": [
-        "Rebounds every spell aimed at this creature {}% of the time. The spell still lands on the dragon in full — a rebound strikes the caster with that same share of the damage the dragon took and copies a debuff onto it",
-    ],
     Mechanism: [
         "Immune to Mind attacks and spells and to poison. 50% more vulnerable to Status attacks and to physical area attacks. Cannot be healed or resurrected, and always has 0 morale",
     ],
@@ -116,28 +116,123 @@ const abilityDescriptionOverridesEn: Record<string, string[]> = {
     ],
 };
 
+// The same site cards in Russian and Chinese, so every language says what the English override says.
+const abilityDescriptionOverridesRu: Record<string, string[]> = {
+    "Rallying Volley Blessing": [
+        "Все союзные стрелки один раз за бой получают +{} {выстрел|выстрела|выстрелов} в любой точке поля боя.",
+        "Бонус не складывается между несколькими носителями и не зависит от силы отряда и «Радиуса аур».",
+    ],
+    "Absorb Penalties Aura": [
+        "С шансом {}% отряд забирает на себя отрицательный эффект вражеского заклинания, «Плевка» или «Подрезания сухожилий», направленный на союзника в радиусе ауры, и получает его вместо союзника. Эффекты при ударе, например «Оглушение» или «Слепота», не поглощаются.",
+    ],
+    "Bitter Experience": [
+        "Каждый удар, который убивает хотя бы одно существо отряда, но не уничтожает весь отряд, даёт ему +1 к броне и +1 шаг до конца боя.",
+    ],
+    Chakram: [
+        "Максимум целей: {}. Дальняя атака поражает выбранного врага, затем диск поворачивает по часовой стрелке к следующему подходящему врагу. Зазор в 1 клетку сохраняет полный урон; зазор в 2 клетки вдвое уменьшает урон и заканчивает полёт. Уклонение цели тоже заканчивает полёт. Каждый враг получает удар один раз, союзники не задеваются.",
+    ],
+    "Deep Wounds Level 1": [
+        "Каждая атака или ответный удар в ближнем бою добавляет цели {}% «Глубоких ран», и каждый атакующий со способностью «Глубокие раны» наносит ей на столько же больше урона. Раны складываются",
+    ],
+    "Deep Wounds Level 2": [
+        "Каждая атака или ответный удар в ближнем бою добавляет цели {}% «Глубоких ран», и каждый атакующий со способностью «Глубокие раны» наносит ей на столько же больше урона. Раны складываются",
+    ],
+    "Deep Wounds Level 3": [
+        "Каждая атака или ответный удар в ближнем бою добавляет цели {}% «Глубоких ран», и каждый атакующий со способностью «Глубокие раны» наносит ей на столько же больше урона. Раны складываются",
+    ],
+    "Heavy Armor": [
+        "Имеет на {}% больше базовой брони, но получает на {}% больше урона от магии — заклинаний, «Огненной стены», ожогов «Огнекованого меча», «Цепной молнии», «Огненного дыхания» и «Огненного щита»",
+    ],
+    Mechanism: [
+        "Неуязвим к атакам и заклинаниям Разума, а также к яду. На 50% уязвимее к атакам Статуса и к физическим атакам по площади. Не может быть вылечен или воскрешён, мораль всегда равна 0",
+    ],
+    "Penetrating Bite": [
+        "Атаки ближнего боя наносят дополнительный урон, равный {}% максимального здоровья одного существа цели",
+    ],
+    "Petrifying Gaze": [
+        "Каждый попавший удар также убивает дополнительных существ на часть своего урона, а затем может окаменить (мгновенно убить) первое существо цели. Существ более высокого уровня окаменить легче; дальние выстрелы окаменяют тем реже, чем дальше цель.",
+    ],
+};
+const abilityDescriptionOverridesZh: Record<string, string[]> = {
+    "Rallying Volley Blessing": [
+        "所有友方远程单位每场战斗一次性获得+{}射击次数，无论位于战场何处。",
+        "该加成在多个携带者之间不叠加，也不受部队强度或光环范围影响。",
+    ],
+    "Absorb Penalties Aura": [
+        "此单位有{}%几率将敌方法术减益、唾液弹减益或断筋从范围内的友军身上转移到自己身上并代为承受。眩晕、致盲等命中时触发的效果不会被吸收。",
+    ],
+    "Bitter Experience": ["每次受击损失至少一个生物且部队存活时，本场战斗剩余时间内获得+1护甲和+1步数。"],
+    Chakram: [
+        "最多目标数：{}。远程攻击命中选定的敌人，随后环刃按顺时针方向飞向下一个符合条件的敌人。间隔1格时保持全额伤害；间隔2格时伤害减半，并在此结束飞行。目标闪避也会结束飞行。每个敌人只会被命中一次，且绝不会命中友军。",
+    ],
+    "Deep Wounds Level 1": [
+        "每次近战攻击或反击使目标的深度创伤增加{}%，所有拥有深度创伤技能的攻击者对其造成的伤害都相应提高。创伤可叠加",
+    ],
+    "Deep Wounds Level 2": [
+        "每次近战攻击或反击使目标的深度创伤增加{}%，所有拥有深度创伤技能的攻击者对其造成的伤害都相应提高。创伤可叠加",
+    ],
+    "Deep Wounds Level 3": [
+        "每次近战攻击或反击使目标的深度创伤增加{}%，所有拥有深度创伤技能的攻击者对其造成的伤害都相应提高。创伤可叠加",
+    ],
+    "Heavy Armor": [
+        "基础护甲额外提高{}%，但受到的魔法伤害提高{}%——包括法术、火墙、火铸之剑的灼烧、连锁闪电、火焰吐息和火焰护盾",
+    ],
+    Mechanism: [
+        "免疫精神类攻击和法术，并免疫中毒。受状态类攻击和物理范围攻击的影响提高50%。无法被治疗或复活，士气始终为0",
+    ],
+    "Penetrating Bite": ["近战攻击额外造成相当于目标单个生物最大生命值{}%的伤害"],
+    "Petrifying Gaze": [
+        "每次命中还会按部分伤害额外杀死生物，随后有几率石化（立即杀死）目标最前面的生物。等级越高的单位越容易被石化；远程射击距离目标越远，石化几率越低。",
+    ],
+};
+
 // The card's stack-power badge follows common's `stack_powered` flag, which is set on two abilities whose
 // strength never depends on stack power: Dulling Defense takes a flat 2 attack, Pegasus Light gives flat
 // morale. The badge would tell a player to protect a stack size that does not matter.
 const notStackScaled = new Set(["Dulling Defense", "Pegasus Light"]);
 
-export function abilityDescription(name: string, language: "en" | "ru" = "en"): string {
+/**
+ * A game card template (its live numbers still written as {}, [] or <>) in another language, from the game's own
+ * dictionaries: the whole template, or line by line. Undefined when the game has no full translation of it.
+ */
+export const gameCardTemplate = (language: Exclude<Language, "en">, english: string): string | undefined =>
+    hasTranslationIn(language, english) ? translateTo(language, english) : undefined;
+
+/**
+ * A card text the game shows with its numbers already filled ("Increases the army's luck by 10."), in the page's
+ * language through the game's own translation, or the English when the game has none.
+ */
+export const localizedCardText = (language: Language, english: string): string =>
+    language === "en" ? english : (gameCardTemplate(language, english) ?? english);
+
+// Artifact effects translate through the same dictionaries; artifacts-data keeps them out of browser bundles.
+provideArtifactTranslator(localizedCardText);
+
+/** The description a codex card shows in the page's language. */
+export const cardDescription = (
+    language: Language,
+    item: { description: string; descriptionRu: string; descriptionZh: string },
+): string => byLanguage(language, { en: item.description, ru: item.descriptionRu, zh: item.descriptionZh });
+
+export function abilityDescription(name: string, language: Language = "en"): string {
     const text = filledAbilityDescription(name, language);
-    // The game's Russian agrees nouns with the filled number: "{} {круг|круга|кругов}".
-    return language === "ru" ? applyPlurals(text) : text;
+    // The game's Russian agrees nouns with the filled number ("{} {круг|круга|кругов}") and writes a decimal comma.
+    return language === "ru" ? applyPlurals(text.replace(/(?<![\d.])(\d+)\.(\d+)(?![\d.])/g, "$1,$2")) : text;
 }
 
-function filledAbilityDescription(name: string, language: "en" | "ru"): string {
+function filledAbilityDescription(name: string, language: Language): string {
     const ability = (abilitiesJson as Record<string, RawAbility>)[name];
     if (!ability || !ability.desc?.length) {
         return "";
     }
-    // The game client's Russian card, keyed by the game data's English template.
-    const russian = RU_DESCRIPTIONS[ability.desc.join("\n")];
+    // The game client's card in Russian or Chinese, keyed by the game data's English template.
+    const localized = language === "en" ? undefined : gameCardTemplate(language, ability.desc.join("\n"));
     const descriptionTemplate =
-        language === "ru"
-            ? (russian?.split("\n") ?? ability.desc)
-            : (abilityDescriptionOverridesEn[name] ?? ability.desc);
+        language === "en"
+            ? (abilityDescriptionOverridesEn[name] ?? ability.desc)
+            : ((language === "ru" ? abilityDescriptionOverridesRu : abilityDescriptionOverridesZh)[name] ??
+              localized?.split("\n") ??
+              ability.desc);
     const joined = descriptionTemplate.join("\n");
     if (ability.power === null || ability.power === undefined) {
         return joined.replace(/\{\}/g, "");
@@ -158,9 +253,10 @@ function filledAbilityDescription(name: string, language: "en" | "ru"): string {
         return joined.replace("{}", String(Math.round(p * 2))).replace("{}", String(Math.round(cut)));
     }
     // Chakram's "{}" is the maximum TOTAL target count, including the chosen target. It follows the
-    // caster's stack power (1..MAX_UNIT_STACK_POWER), not `power`, which is its damage percentage.
+    // caster's stack power (1..MAX_UNIT_STACK_POWER), not `power`, which is its damage percentage. The game's
+    // card also names the damage share of a hit ({damage}) and of a wide bounce ({halfDamage}); common fills both.
     if (name === "Chakram") {
-        return joined.replace("{}", String(MAX_UNIT_STACK_POWER));
+        return chakramDescription(joined, MAX_UNIT_STACK_POWER, ability.power);
     }
     // Blacksmith Tools lists Craft's four luck-weighted outcomes; `power` is 0, so the generic
     // substitution printed "0%" for all of them. These are getCraftChances(luck) at neutral luck, where
@@ -180,6 +276,7 @@ export interface UnitAbility {
     name: string;
     description: string;
     descriptionRu: string;
+    descriptionZh: string;
     icon: string;
     isAura: boolean;
     isCastable: boolean;
@@ -263,6 +360,7 @@ function buildUnit(faction: FactionName, raw: RawCreature): Unit {
         name,
         description: abilityDescription(name),
         descriptionRu: abilityDescription(name, "ru"),
+        descriptionZh: abilityDescription(name, "zh"),
         icon: abilityIcon(name),
         isAura: !!(abilitiesJson as Record<string, RawAbility>)[name]?.aura_effect,
         isCastable: !!(abilitiesJson as Record<string, RawAbility>)[name]?.can_be_cast,
@@ -338,6 +436,7 @@ export interface Ability {
     name: string;
     description: string;
     descriptionRu: string;
+    descriptionZh: string;
     icon: string;
     type: string;
     kind: AbilityKind;
@@ -378,6 +477,7 @@ export const abilities: Ability[] = (() => {
                     name: ability.name,
                     description: ability.description,
                     descriptionRu: ability.descriptionRu,
+                    descriptionZh: ability.descriptionZh,
                     icon: ability.icon,
                     type: raw?.type ?? "",
                     kind: ability.isCastable ? "active" : ability.isAura ? "aura" : "passive",
@@ -410,6 +510,7 @@ export const abilities: Ability[] = (() => {
             name: granted.name,
             description: abilityDescription(granted.name),
             descriptionRu: abilityDescription(granted.name, "ru"),
+            descriptionZh: abilityDescription(granted.name, "zh"),
             icon: abilityIcon(granted.name),
             type: raw.type ?? "",
             kind: raw.can_be_cast ? "active" : raw.aura_effect ? "aura" : "passive",

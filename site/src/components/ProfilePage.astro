@@ -3,8 +3,9 @@ import "../../../game/core/src/ui/PlayerPlaystyle/playerPlaystyle.css";
 import "../../../game/core/src/ui/PlayerPortal/profilePresentation.css";
 import { PROFILE_MATCH_HISTORY_ID } from "../../../game/core/src/ui/PlayerPortal/profilePresentation";
 import "../../../game/core/src/ui/synergyLevelDots.css";
+import { byLanguage } from "../lib/localization";
 import { reputationRulesPath } from "../lib/reputation-rules";
-import { content, links, type Language } from "../lib/site-data";
+import { content, languagePrefix, links, type Language } from "../lib/site-data";
 
 interface Props {
     lang: Language;
@@ -12,11 +13,12 @@ interface Props {
 
 const { lang } = Astro.props;
 const copy = content[lang].profile;
-const isRu = lang === "ru";
-const profilePath = isRu ? "/ru/profile/" : "/profile/";
-const loginHref = `${isRu ? "/ru" : ""}/auth/login/?redirect=${encodeURIComponent(profilePath)}`;
-const arenaHref = isRu ? "/ru/#arena" : "/#arena";
-const arenaLabel = isRu ? "Рейтинговая арена" : "Ranked arena";
+const prefix = languagePrefix(lang);
+const profilePath = `${prefix}/profile/`;
+const loginHref = `${prefix}/auth/login/?redirect=${encodeURIComponent(profilePath)}`;
+const arenaHref = `${prefix}/#arena`;
+const arenaLabel = byLanguage(lang, { en: "Ranked arena", ru: "Рейтинговая арена", zh: "排位竞技场" });
+const playstyleTitle = byLanguage(lang, { en: "Playstyle", ru: "Стиль игры", zh: "游戏风格" });
 // The ranked redirect page (/play/ranked) forwards into the game app; reuse it for the "play" CTAs.
 const rankedApp = links.rankedApp;
 const reputationHref = reputationRulesPath(lang);
@@ -84,7 +86,7 @@ const reputationHref = reputationRulesPath(lang);
             <div class="hoc-profile-body" data-profile-sections>
                 <section class="hoc-profile-section hoc-profile-section--featured" data-profile-metrics-section hidden>
                     <header class="hoc-profile-section-heading">
-                        <h2 class="hoc-profile-section-title">{isRu ? "Стиль игры" : "Playstyle"}</h2>
+                        <h2 class="hoc-profile-section-title">{playstyleTitle}</h2>
                         <a class="hoc-profile-section-link" href={`#${PROFILE_MATCH_HISTORY_ID}`}>{copy.sectionMatches}</a>
                     </header>
                     <div data-profile-metrics></div>
@@ -220,10 +222,12 @@ const reputationHref = reputationRulesPath(lang);
         renderProfileStat,
         renderProfileSummaryStats,
     } from "../../../game/core/src/ui/PlayerPortal/profilePresentation";
-    import { ruName } from "../lib/knowledge/names-ru";
+    import { localizedGameName } from "../lib/localized-game-name";
+    import { byLanguage, documentLanguage, intlLocale } from "../lib/localization";
+    import { applyPlurals } from "../../../game/core/src/i18n/plural";
     import { fetchPlayerPortal, PortalAuthError } from "../lib/portal-client";
     import { gameClientRoot } from "../lib/arena-endpoints";
-    import { rankedArenaCopy } from "../lib/ranked-arena-copy";
+    import { joinStanding, localizedLeagueName, rankedArenaCopy } from "../lib/ranked-arena-copy";
     import { matchIsRated, matchShowsMmr } from "../lib/match-rating-visibility";
     import { TOP_WEALTH } from "../lib/ranked-arena-data";
     import { leagueEmblemPath } from "../lib/league-emblems";
@@ -255,6 +259,8 @@ const reputationHref = reputationRulesPath(lang);
     import {
         fetchSeasonCurrencyCatalog,
         LEGACY_SEASON_CURRENCY,
+        localizedSeasonCurrency,
+        localizedSeasonName,
         seasonCurrencyForTimestamp,
         seasonCurrencyIconUrl,
         type SeasonCurrency,
@@ -304,8 +310,12 @@ const reputationHref = reputationRulesPath(lang);
     const profileSearchParams = new URL(window.location.href).searchParams;
     const requestedPlayerId = profileSearchParams.get("playerId")?.trim() ?? "";
     const publicMode = profileSearchParams.has("playerId");
-    const language = document.documentElement.lang.toLowerCase().startsWith("ru") ? "ru" : "en";
-    const profileName = (name: string): string => language === "ru" ? ruName(name) ?? name : name;
+    const language = documentLanguage();
+    const locale = intlLocale(language);
+    // Creatures, artifacts and doctrines carry the game's own name in the page language.
+    const profileName = (name: string): string => localizedGameName(language, name);
+    // Season currencies arrive named in English; the default "Gold" reads in the page language.
+    const localCurrency = (currency: SeasonCurrency): SeasonCurrency => localizedSeasonCurrency(language, currency);
     // League + wealth names live with the arena copy so every surface names a standing identically.
     const standingCopy = rankedArenaCopy[language];
 
@@ -336,12 +346,51 @@ const reputationHref = reputationRulesPath(lang);
         const n = typeof value === "string" ? Number(value) : (value as number);
         return Number.isFinite(n) ? n : 0;
     };
-    const numberFormatter = new Intl.NumberFormat(language);
-    const exitRateLabel = language === "ru" ? "Отключения / выходы" : "Disconnect / exit rate";
-    const exitRateTitle =
-        language === "ru"
-            ? "Доля рейтинговых боёв, завершённых игроком через выход из боя или длительное отключение."
-            : "Ranked battles this player ended by exiting the fight or remaining disconnected.";
+    const numberFormatter = new Intl.NumberFormat(locale);
+    const exitRateLabel = byLanguage(language, {
+        en: "Disconnect / exit rate",
+        ru: "Отключения / выходы",
+        zh: "断线 / 退出率",
+    });
+    const exitRateTitle = byLanguage(language, {
+        en: "Ranked battles this player ended by exiting the fight or remaining disconnected.",
+        ru: "Доля рейтинговых боёв, завершённых игроком через выход из боя или длительное отключение.",
+        zh: "该玩家因退出战斗或长时间断线而结束的排位战斗所占比例。",
+    });
+    // Duration units, written the way each language joins them: "1h 5m", "1 ч 5 мин", "1小时5分".
+    const DURATION_UNITS = byLanguage(language, {
+        en: { s: "{n}s", m: "{n}m", h: "{n}h", join: " " },
+        ru: { s: "{n} с", m: "{n} мин", h: "{n} ч", join: " " },
+        zh: { s: "{n}秒", m: "{n}分", h: "{n}小时", join: "" },
+    });
+    const durationPart = (unit: "s" | "m" | "h", value: number | string): string =>
+        DURATION_UNITS[unit].replace("{n}", String(value));
+    /** "12 games" / "12 игр" / "12场": a count with its noun, agreed in Russian, unspaced in Chinese. */
+    const countLabel = (count: string, unit: "games" | "laps"): string =>
+        byLanguage(language, {
+            en: `${count} ${unit === "games" ? copy.gamesLabel : copy.matchLaps.toLowerCase()}`,
+            ru: applyPlurals(`${count} ${unit === "games" ? "{игра|игры|игр}" : "{круг|круга|кругов}"}`),
+            zh: `${count}${unit === "games" ? "场" : "轮"}`,
+        });
+    /** Compact badges beside a choice: an artifact tier ("T1") and a level ("L2"). */
+    const tierBadge = (tier: number, long = false): string =>
+        byLanguage(language, {
+            en: long ? `Tier ${tier}` : `T${tier}`,
+            ru: long ? `Уровень ${tier}` : `Ур. ${tier}`,
+            zh: tier === 1 ? "一阶" : tier === 2 ? "二阶" : `${tier}阶`,
+        });
+    const levelBadge = (level: number, long = false): string =>
+        byLanguage(language, { en: long ? `Lv ${level}` : `L${level}`, ru: `Ур. ${level}`, zh: `${level}级` });
+    // The game's augment names, by the English name the records carry.
+    const AUGMENT_NAMES: Record<string, Record<typeof language, string>> = {
+        Placement: { en: "Placement", ru: "Расстановка", zh: "布阵" },
+        Armor: { en: "Armor", ru: "Броня", zh: "护甲" },
+        Might: { en: "Might", ru: "Мощь", zh: "力量" },
+        Empower: { en: "Empower", ru: "Усиление чар", zh: "赋能" },
+        Sniper: { en: "Sniper", ru: "Снайпер", zh: "狙击手" },
+        Movement: { en: "Movement", ru: "Передвижение", zh: "移动" },
+    };
+    const augmentName = (kind: string): string => AUGMENT_NAMES[kind]?.[language] ?? kind;
     const PREDICTION_PAGE_SIZE = 5;
     let matchHistoryRows: unknown[] = [];
     let matchHistoryRenderer: (match: unknown) => string = () => "";
@@ -351,7 +400,7 @@ const reputationHref = reputationRulesPath(lang);
     let expandedMatchId = "";
     let predictionHistoryRows: string[] = [];
     let visiblePredictionCount = 0;
-    let currentCurrency: SeasonCurrency = LEGACY_SEASON_CURRENCY;
+    let currentCurrency: SeasonCurrency = localCurrency(LEGACY_SEASON_CURRENCY);
     let selfSeasonCatalog: SeasonCurrencyCatalog | null = null;
 
     const matchGameId = (match: unknown): string => {
@@ -449,13 +498,13 @@ const reputationHref = reputationRulesPath(lang);
         const normalizedValue = allowNegative ? Math.trunc(value) : Math.max(0, Math.trunc(value));
         const amount = `${prefix}${numberFormatter.format(normalizedValue)}`;
         const iconUrl = seasonCurrencyIconUrl(currency);
-        return `<span class="currency-amount" aria-label="${escapeHtml(`${currency.name}: ${amount}`)}"><img class="currency-icon" src="${escapeHtml(iconUrl)}" alt="" aria-hidden="true" width="20" height="20" /><span>${escapeHtml(amount)}</span></span>`;
+        return `<span class="currency-amount" aria-label="${escapeHtml(`${localCurrency(currency).name}: ${amount}`)}"><img class="currency-icon" src="${escapeHtml(iconUrl)}" alt="" aria-hidden="true" width="20" height="20" /><span>${escapeHtml(amount)}</span></span>`;
     }
 
     function portalMatchCurrency(match: Record<string, unknown>): SeasonCurrency {
         const finishedTime = num(match.finished_time ?? match.finishedTime);
         return finishedTime
-            ? seasonCurrencyForTimestamp(selfSeasonCatalog, finishedTime)
+            ? localCurrency(seasonCurrencyForTimestamp(selfSeasonCatalog, finishedTime))
             : currentCurrency;
     }
 
@@ -463,9 +512,11 @@ const reputationHref = reputationRulesPath(lang);
     function hoursInGameLabel(secondsInGame: number): string {
         if (!secondsInGame) return "—";
         const hours = secondsInGame / 3600;
-        if (hours < 1) return `${Math.max(1, Math.round(secondsInGame / 60))}${copy.agoMinute}`;
-        if (hours < 10) return `${new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(hours)}${copy.agoHour}`;
-        return `${Math.round(hours)}${copy.agoHour}`;
+        if (hours < 1) return durationPart("m", Math.max(1, Math.round(secondsInGame / 60)));
+        if (hours < 10) {
+            return durationPart("h", new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(hours));
+        }
+        return durationPart("h", Math.round(hours));
     }
 
     function recordMarkup(
@@ -476,8 +527,8 @@ const reputationHref = reputationRulesPath(lang);
         badge?: string,
         wideArtwork = false,
     ): string {
-        const rate = new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(winRate);
-        const gamesLabel = `${numberFormatter.format(games)} ${copy.gamesLabel}`;
+        const rate = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(winRate);
+        const gamesLabel = countLabel(numberFormatter.format(games), "games");
         return `
             <article class="hoc-profile-record"${wideArtwork ? " data-wide-art" : ""}>
                 <div class="hoc-profile-record-art">${artwork}</div>
@@ -523,18 +574,23 @@ const reputationHref = reputationRulesPath(lang);
         duration_ms?: number;
     }
 
-    const dateFormatter = new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "short" });
+    const dateFormatter = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
 
     function formatDuration(durationMs: unknown): string {
         const totalSeconds = Math.floor(Math.max(0, num(durationMs)) / 1000);
         if (!totalSeconds) return "—";
-        if (totalSeconds < 60) return `${totalSeconds}s`;
+        const join = (...parts: string[]): string => parts.join(DURATION_UNITS.join);
+        if (totalSeconds < 60) return durationPart("s", totalSeconds);
         const minutes = Math.floor(totalSeconds / 60);
         const seconds = totalSeconds % 60;
-        if (minutes < 60) return seconds ? `${minutes}m ${seconds}s` : `${minutes}m`;
+        if (minutes < 60) {
+            return seconds ? join(durationPart("m", minutes), durationPart("s", seconds)) : durationPart("m", minutes);
+        }
         const hours = Math.floor(minutes / 60);
         const remainingMinutes = minutes % 60;
-        return remainingMinutes ? `${hours}h ${remainingMinutes}m` : `${hours}h`;
+        return remainingMinutes
+            ? join(durationPart("h", hours), durationPart("m", remainingMinutes))
+            : durationPart("h", hours);
     }
 
     function formatDamage(value: unknown): string {
@@ -604,9 +660,10 @@ const reputationHref = reputationRulesPath(lang);
         const icons = ids
             .map((id) => {
                 const creature = creatureById(id);
-                return portraitMarkup(creature.slug, creature.name, {
+                const name = profileName(creature.name);
+                return portraitMarkup(creature.slug, name, {
                     className: "match-roster-icon",
-                    title: creature.name,
+                    title: name,
                 });
             })
             .join("");
@@ -644,30 +701,39 @@ const reputationHref = reputationRulesPath(lang);
         const artifact = artifactId > 0 ? artifactProperties(tier, artifactId) : undefined;
         if (!artifact) return "";
         const image = artifactIconUrl(tier, artifact.slug);
-        return `<span class="hoc-profile-choice" title="${escapeHtml(artifact.description)}"><img src="${escapeHtml(image)}" alt="" width="30" height="30" loading="lazy" /><span>${escapeHtml(profileName(artifact.name))}</span><b class="hoc-profile-choice-badge">T${tier}</b></span>`;
+        // The effect text is English game data; other languages hover the name rather than untranslated text.
+        const hint = language === "en" ? artifact.description : profileName(artifact.name);
+        return `<span class="hoc-profile-choice" title="${escapeHtml(hint)}"><img src="${escapeHtml(image)}" alt="" width="30" height="30" loading="lazy" /><span>${escapeHtml(profileName(artifact.name))}</span><b class="hoc-profile-choice-badge">${escapeHtml(tierBadge(tier))}</b></span>`;
     }
 
     function synergyChoice(key: string): string {
         const [faction = "", variant = "", rawLevel = "0"] = key.split(":");
-        const names: Record<string, [string, string]> =
-            language === "ru"
-                ? {
-                      Life: ["Глубокие резервы", "Боевой дух"],
-                      Nature: ["Расширенные ряды", "Броня крылатых"],
-                      Chaos: ["Стремительный натиск", "Сокрушающие удары"],
-                      Might: ["Мастерство аур", "Мастерство способностей"],
-                  }
-                : {
-                      Life: ["Deep reserves", "High spirits"],
-                      Nature: ["Expanded ranks", "Winged armor"],
-                      Chaos: ["Rapid advance", "Disrupting strikes"],
-                      Might: ["Aura mastery", "Ability mastery"],
-                  };
+        // The game's synergy names (en / ru / zh dictionaries).
+        const names: Record<string, [string, string]> = byLanguage(language, {
+            en: {
+                Life: ["Deep reserves", "High spirits"],
+                Nature: ["Expanded ranks", "Winged armor"],
+                Chaos: ["Rapid advance", "Disrupting strikes"],
+                Might: ["Aura mastery", "Ability mastery"],
+            },
+            ru: {
+                Life: ["Глубокие резервы", "Боевой дух"],
+                Nature: ["Расширенные ряды", "Броня крылатых"],
+                Chaos: ["Стремительный натиск", "Сокрушающие удары"],
+                Might: ["Мастерство аур", "Мастерство способностей"],
+            },
+            zh: {
+                Life: ["后备充足", "士气高昂"],
+                Nature: ["扩充编制", "飞翼护甲"],
+                Chaos: ["疾速推进", "破势打击"],
+                Might: ["光环精通", "技能精通"],
+            },
+        });
         const name = names[faction]?.[Math.max(0, Number(variant) - 1)] ?? (faction || copy.matchSynergies);
         const level = Math.max(0, num(rawLevel));
         const image = synergyIcons[`${faction}:${variant}`];
         if (!image || !Number.isInteger(level) || level < 1 || level > MAX_SYNERGY_LEVEL) {
-            return `<span class="hoc-profile-choice"><span>${escapeHtml(name)}</span><b class="hoc-profile-choice-badge">L${level}</b></span>`;
+            return `<span class="hoc-profile-choice"><span>${escapeHtml(name)}</span><b class="hoc-profile-choice-badge">${escapeHtml(levelBadge(level))}</b></span>`;
         }
 
         const levelLabel = escapeHtml(copy.matchSynergyLevel.replace("{level}", String(level)));
@@ -686,12 +752,12 @@ const reputationHref = reputationRulesPath(lang);
         const row = setup && typeof setup === "object" ? (setup as Record<string, unknown>) : null;
         const complete = row?.complete === true;
         const augments = [
-            { kind: language === "ru" ? "Расстановка" : "Placement", level: Math.min(2, num(row?.augment_placement)) + 1, slug: "board" },
-            { kind: language === "ru" ? "Броня" : "Armor", level: num(row?.augment_armor), slug: "armor" },
-            { kind: language === "ru" ? "Сила" : "Might", level: num(row?.augment_might), slug: "might" },
-            { kind: language === "ru" ? "Магия" : "Empower", level: num(row?.augment_empower), slug: "empower" },
-            { kind: language === "ru" ? "Снайпер" : "Sniper", level: num(row?.augment_sniper), slug: "sniper" },
-            { kind: language === "ru" ? "Движение" : "Movement", level: num(row?.augment_movement), slug: "movement" },
+            { kind: augmentName("Placement"), level: Math.min(2, num(row?.augment_placement)) + 1, slug: "board" },
+            { kind: augmentName("Armor"), level: num(row?.augment_armor), slug: "armor" },
+            { kind: augmentName("Might"), level: num(row?.augment_might), slug: "might" },
+            { kind: augmentName("Empower"), level: num(row?.augment_empower), slug: "empower" },
+            { kind: augmentName("Sniper"), level: num(row?.augment_sniper), slug: "sniper" },
+            { kind: augmentName("Movement"), level: num(row?.augment_movement), slug: "movement" },
         ];
         return {
             artifactTier1: num(row?.artifact_tier_1),
@@ -706,12 +772,12 @@ const reputationHref = reputationRulesPath(lang);
 
     function publicSetup(setup: RankedMatchTeamSetup, complete: boolean): MatchSetupView {
         const augments = [
-            { kind: language === "ru" ? "Расстановка" : "Placement", level: setup.augmentPlacement + 1, slug: "board" },
-            { kind: language === "ru" ? "Броня" : "Armor", level: setup.augmentArmor, slug: "armor" },
-            { kind: language === "ru" ? "Сила" : "Might", level: setup.augmentMight, slug: "might" },
-            { kind: language === "ru" ? "Магия" : "Empower", level: setup.augmentEmpower, slug: "empower" },
-            { kind: language === "ru" ? "Снайпер" : "Sniper", level: setup.augmentSniper, slug: "sniper" },
-            { kind: language === "ru" ? "Движение" : "Movement", level: setup.augmentMovement, slug: "movement" },
+            { kind: augmentName("Placement"), level: setup.augmentPlacement + 1, slug: "board" },
+            { kind: augmentName("Armor"), level: setup.augmentArmor, slug: "armor" },
+            { kind: augmentName("Might"), level: setup.augmentMight, slug: "might" },
+            { kind: augmentName("Empower"), level: setup.augmentEmpower, slug: "empower" },
+            { kind: augmentName("Sniper"), level: setup.augmentSniper, slug: "sniper" },
+            { kind: augmentName("Movement"), level: setup.augmentMovement, slug: "movement" },
         ];
         return {
             artifactTier1: setup.artifactTier1,
@@ -742,7 +808,7 @@ const reputationHref = reputationRulesPath(lang);
         const augmentsMarkup = setup.augments
             .map(
                 (augment) =>
-                    `<span class="hoc-profile-choice"><img src="/assets/images/units/abilities/${augment.slug}_augment_256.webp" alt="" width="30" height="30" loading="lazy" /><span>${escapeHtml(augment.kind)}</span><b class="hoc-profile-choice-badge">L${augment.level}</b></span>`,
+                    `<span class="hoc-profile-choice"><img src="/assets/images/units/abilities/${augment.slug}_augment_256.webp" alt="" width="30" height="30" loading="lazy" /><span>${escapeHtml(augment.kind)}</span><b class="hoc-profile-choice-badge">${escapeHtml(levelBadge(augment.level))}</b></span>`,
             )
             .join("");
         const synergiesMarkup = setup.synergies.map(synergyChoice).join("");
@@ -821,7 +887,7 @@ const reputationHref = reputationRulesPath(lang);
                         <div class="match-card-summary">
                             <div class="match-main">
                                 <div class="match-title hoc-profile-match-heading"><strong class="hoc-profile-match-result">${escapeHtml(resultLabel)}</strong><span>${escapeHtml(copy.versus)}</span><strong>${opponent}</strong></div>
-                                <div class="match-meta">${modeBadge(mode)}<span class="match-when">${escapeHtml(when)}</span>${abandonmentDetail ? `<span class="match-abandonment">${escapeHtml(abandonmentDetail)}</span>` : ""}${duration !== "—" ? `<span>${escapeHtml(duration)}</span>` : ""}${laps ? `<span>${laps} ${escapeHtml(copy.matchLaps.toLowerCase())}</span>` : ""}</div>
+                                <div class="match-meta">${modeBadge(mode)}<span class="match-when">${escapeHtml(when)}</span>${abandonmentDetail ? `<span class="match-abandonment">${escapeHtml(abandonmentDetail)}</span>` : ""}${duration !== "—" ? `<span>${escapeHtml(duration)}</span>` : ""}${laps ? `<span>${escapeHtml(countLabel(String(laps), "laps"))}</span>` : ""}</div>
                             </div>
                             ${rewards}
                             ${gameId ? `<span class="match-details-chevron" aria-hidden="true">⌄</span>` : ""}
@@ -845,8 +911,7 @@ const reputationHref = reputationRulesPath(lang);
         if (!league) return copy.publicUnranked;
         const name = leagueLabel(league);
         const tier = standingCopy.wealthNames[wealth - 1] ?? "";
-        if (!tier) return name;
-        return wealth === TOP_WEALTH ? `${name} ${tier}` : `${tier} ${name}`;
+        return joinStanding(language, name, tier, wealth === TOP_WEALTH);
     }
 
     /**
@@ -868,7 +933,7 @@ const reputationHref = reputationRulesPath(lang);
         standingLineEl.innerHTML = renderProfileStanding(placed ? label : `${label} ${progress}`, [
             rating,
             rank,
-            profile.season?.name ?? "",
+            profile.season?.name ? localizedSeasonName(language, profile.season.name) : "",
         ]);
         standingLineEl.hidden = false;
     }
@@ -917,7 +982,7 @@ const reputationHref = reputationRulesPath(lang);
         if (statsEl) statsEl.innerHTML = renderProfileSummaryStats(
             { games, wins, losses, winRate },
             { games: copy.statGames, wins: copy.statWins, losses: copy.statLosses, winRate: copy.statWinRate },
-            language,
+            locale,
         );
     }
 
@@ -950,7 +1015,7 @@ const reputationHref = reputationRulesPath(lang);
     function creatureArtwork(creatureIds: number[]): StrategyArtwork[] {
         return creatureIds.map((id) => {
             const creature = creatureById(id);
-            return { slug: creature.slug, alt: creature.name };
+            return { slug: creature.slug, alt: profileName(creature.name) };
         });
     }
 
@@ -968,7 +1033,7 @@ const reputationHref = reputationRulesPath(lang);
     }
 
     function publicMatchRow(match: RankedProfileMatch): string {
-        const currency = match.season?.currency ?? LEGACY_SEASON_CURRENCY;
+        const currency = localCurrency(match.season?.currency ?? LEGACY_SEASON_CURRENCY);
         const resultLabel =
             match.result === "win"
                 ? copy.resultWin
@@ -1043,7 +1108,7 @@ const reputationHref = reputationRulesPath(lang);
     }
 
     function publicDetailsMarkup(match: PublicRankedMatch): string {
-        const currency = match.season?.currency ?? LEGACY_SEASON_CURRENCY;
+        const currency = localCurrency(match.season?.currency ?? LEGACY_SEASON_CURRENCY);
         const viewer = match.players.find((player) => player.playerId === requestedPlayerId) ?? match.players[0];
         const opponent = match.players.find((player) => player.playerId !== viewer.playerId) ?? match.players[1];
         const stats = match.stats;
@@ -1231,7 +1296,7 @@ const reputationHref = reputationRulesPath(lang);
     function renderPublicProfile(profile: PublicRankedProfile, summaryOnly = false): void {
         configurePublicMode();
         paintPlaystyle(profile.playerMetrics);
-        currentCurrency = profile.season?.currency ?? LEGACY_SEASON_CURRENCY;
+        currentCurrency = localCurrency(profile.season?.currency ?? LEGACY_SEASON_CURRENCY);
         if (predictionsPanelEl) predictionsPanelEl.open = false;
         const placed = profile.state === "placed";
 
@@ -1553,7 +1618,7 @@ const reputationHref = reputationRulesPath(lang);
                           const leagueName =
                               typeof movement.detail?.leagueName === "string" ? movement.detail.leagueName : "";
                           const context = leagueName
-                              ? escapeHtml(leagueName)
+                              ? escapeHtml(localizedLeagueName(language, leagueName))
                               : typeof movement.detail?.gameId === "string"
                                 ? `<code title="${escapeHtml(movement.detail.gameId)}">${escapeHtml(
                                       movement.detail.gameId.slice(0, 8),
@@ -1607,13 +1672,13 @@ const reputationHref = reputationRulesPath(lang);
                         : "—";
                     return `
                         <div class="season-row">
-                            <a class="season-name" href="${language === "ru" ? "/ru/seasons/" : "/seasons/"}?season=${entry.seasonSequence}">${escapeHtml(entry.seasonName)}</a>
+                            <a class="season-name" href="${language === "en" ? "" : `/${language}`}/seasons/?season=${entry.seasonSequence}">${escapeHtml(localizedSeasonName(language, entry.seasonName))}</a>
                             <span class="season-standing">${escapeHtml(standing)}</span>
                             <span class="season-mmr">${escapeHtml(mmr)}</span>
                             <span class="season-gold">${currencyMarkup(entry.gold, "", entry.currency)}</span>
                             <span class="season-record">${entry.wins}–${entry.losses}–${entry.draws}</span>
                             <span class="season-rate">${escapeHtml(rate)}</span>
-                            <span class="season-games">${entry.totalGames} ${escapeHtml(copy.gamesLabel)}</span>
+                            <span class="season-games">${escapeHtml(countLabel(String(entry.totalGames), "games"))}</span>
                         </div>`;
                 })
                 .join("");
@@ -1650,18 +1715,18 @@ const reputationHref = reputationRulesPath(lang);
                             artifact.winRatePct,
                             artifact.games,
                             catalogEntry ? [{ src: catalogEntry.icon, alt: catalogEntry.name }] : [],
-                            `${language === "ru" ? "Уровень" : "Tier"} ${artifact.tier}`,
+                            tierBadge(artifact.tier, true),
                         );
                     });
             // Combat augments: six kinds, each shown at its display level. Localized names + icons live here,
             // parallel to the match page's augment chips.
-            const augmentMeta: Record<number, { slug: string; en: string; ru: string }> = {
-                1: { slug: "board", en: "Placement", ru: "Расстановка" },
-                2: { slug: "armor", en: "Armor", ru: "Броня" },
-                3: { slug: "might", en: "Might", ru: "Сила" },
-                4: { slug: "sniper", en: "Sniper", ru: "Снайпер" },
-                5: { slug: "movement", en: "Movement", ru: "Движение" },
-                6: { slug: "empower", en: "Empower", ru: "Магия" },
+            const augmentMeta: Record<number, { slug: string; name: string }> = {
+                1: { slug: "board", name: "Placement" },
+                2: { slug: "armor", name: "Armor" },
+                3: { slug: "might", name: "Might" },
+                4: { slug: "sniper", name: "Sniper" },
+                5: { slug: "movement", name: "Movement" },
+                6: { slug: "empower", name: "Empower" },
             };
             const augmentCards = (list: PlaystyleAugment[]): string[] =>
                 list
@@ -1670,17 +1735,16 @@ const reputationHref = reputationRulesPath(lang);
                     .slice(0, 6)
                     .map((augment) => {
                         const meta = augmentMeta[augment.kind];
-                        const name = meta ? (language === "ru" ? meta.ru : meta.en) : augment.name;
+                        const name = augmentName(meta ? meta.name : augment.name);
                         const artwork = meta
                             ? [{ src: `/assets/images/units/abilities/${meta.slug}_augment_256.webp`, alt: name }]
                             : [];
-                        const levelWord = language === "ru" ? "Ур." : "Lv";
                         return strategyCard(
                             name,
                             augment.winRatePct,
                             augment.games,
                             artwork,
-                            `${levelWord} ${augment.level}`,
+                            levelBadge(augment.level, true),
                         );
                     });
             const hasData = !summaryOnly && style && style.games > 0;
@@ -1733,7 +1797,7 @@ const reputationHref = reputationRulesPath(lang);
     function render(portal: any, catalog: SeasonCurrencyCatalog | null): void {
         configureSelfMode();
         selfSeasonCatalog = catalog;
-        currentCurrency = catalog?.current?.currency ?? LEGACY_SEASON_CURRENCY;
+        currentCurrency = localCurrency(catalog?.current?.currency ?? LEGACY_SEASON_CURRENCY);
         const wins = num(portal.wins);
         const losses = num(portal.losses);
         const games = num(portal.total_games_played);
@@ -1825,7 +1889,7 @@ const reputationHref = reputationRulesPath(lang);
         if (import.meta.env.DEV && profileSearchParams.get("mockProfile") === "1") {
             const { buildMockPlayerProfile } = await import("../lib/mock-player-profile");
             renderPublicProfile(buildMockPlayerProfile());
-            if (subtitleEl) { subtitleEl.hidden = false; subtitleEl.textContent = language === "ru" ? "Пример профиля · демонстрационные данные" : "Mock profile · preview data"; }
+            if (subtitleEl) { subtitleEl.hidden = false; subtitleEl.textContent = byLanguage(language, { en: "Mock profile · preview data", ru: "Пример профиля · демонстрационные данные", zh: "示例资料 · 预览数据" }); }
             return;
         }
 

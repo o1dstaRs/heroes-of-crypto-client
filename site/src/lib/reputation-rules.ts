@@ -8,6 +8,7 @@
  */
 
 import { runtimeBaseUrl, runtimeIsProduction, type RankedExitRulesUrlOptions } from "./ranked-exit";
+import type { Language } from "./site-data";
 
 export const REPUTATION_RESTRICTED_BLOCKS = ["wagers", "predictions", "chat"] as const;
 
@@ -124,8 +125,8 @@ export function reputationRulesStatusText(
     return copy.statusPending ?? "";
 }
 
-export const reputationRulesPath = (language: "en" | "ru"): string =>
-    `${language === "ru" ? "/ru" : ""}/rules/reputation/`;
+export const reputationRulesPath = (language: Language): string =>
+    `${language === "en" ? "" : `/${language}`}/rules/reputation/`;
 
 export type ReputationRulesUrlOptions = RankedExitRulesUrlOptions;
 

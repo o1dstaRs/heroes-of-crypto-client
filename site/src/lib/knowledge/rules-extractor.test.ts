@@ -81,6 +81,23 @@ describe("rules extractor", () => {
         expect(extractRuleSections(page, "rules-")).toHaveLength(1);
     });
 
+    test("Chinese text keeps its inline markup without inserted spaces", () => {
+        expect(
+            htmlToMarkdown(
+                '<p>使用<strong>幸运护盾</strong>后结束回合，详见<a href="/zh/knowledge-base/">知识库</a>。</p>',
+            ),
+        ).toBe("使用**幸运护盾**后结束回合，详见[知识库](/zh/knowledge-base/)。");
+        expect(htmlToMarkdown("<p><strong>2</strong>级 <em>Heroes</em> of Crypto</p>")).toBe(
+            "**2**级 *Heroes* of Crypto",
+        );
+        const [section] = extractRuleSections(
+            '<section id="rule-victory"><p class="eyebrow">胜利</p><h3>让你的军队留在战场上</h3><dl><div><dt><strong>16 × 16</strong><span>战场格数</span></dt><dd>战场是16×16的网格。</dd></div></dl></section>',
+        );
+        expect(section.eyebrow).toBe("胜利");
+        expect(section.title).toBe("让你的军队留在战场上");
+        expect(section.markdown).toBe("### 让你的军队留在战场上\n\n- **16 × 16战场格数**: 战场是16×16的网格。");
+    });
+
     test("htmlToMarkdown handles headings, inline code and breaks", () => {
         expect(htmlToMarkdown("<h2>Title</h2><p>Use <code>Hourglass</code> to<br>wait.</p><hr><p>End</p>")).toBe(
             "## Title\n\nUse `Hourglass` to wait.\n\n---\n\nEnd",

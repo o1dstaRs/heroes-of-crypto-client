@@ -8,9 +8,13 @@ import {
 } from "./premium-crew";
 import { rankPremiumCrewPicks } from "./premium-crew-picks";
 import type { PremiumCrewHistory } from "./premium-crew-history";
+import { localizedFactionName } from "./localization";
 import {
     escapePremiumHtml as e,
+    premiumKnowledgeHref,
+    premiumLevelShort,
     premiumPercent as pct,
+    premiumText,
     rankPremiumRows,
     type PremiumCatalog,
     type PremiumLibrary,
@@ -19,10 +23,11 @@ import {
 import { portraitMarkup } from "./portrait";
 import { resolveCrewSynergies, type CrewSynergyVariants } from "./premium-crew-synergies";
 import { synergyIcons } from "./synergy-icons";
+import type { Language } from "./site-data";
 
 export const CREW_RECOMMENDATION_CATEGORIES = ["units", "pairs", "triples", "artifacts", "synergies"] as const;
 export type CrewRecommendationCategory = (typeof CREW_RECOMMENDATION_CATEGORIES)[number];
-type Lang = "en" | "ru";
+type Lang = Language;
 
 /** Reserve every requested unit before choosing replacements, keeping the rest of the six draft slots. */
 export function premiumCrewComboDraft(
@@ -89,7 +94,6 @@ export function premiumCrewComboRecommendations(
 }
 
 const factions: Record<number, string> = { 1: "Chaos", 2: "Might", 3: "Nature", 4: "Life" };
-const factionRu: Record<string, string> = { Chaos: "Хаос", Might: "Сила", Nature: "Природа", Life: "Жизнь" };
 
 export function premiumCrewSynergyRecommendations(
     own: readonly number[],
@@ -145,32 +149,42 @@ export function renderPremiumCrewRecommendations(
     equipped?: readonly number[],
     synergyVariants?: CrewSynergyVariants,
 ) {
-    const t = (en: string, ru: string) => (lang === "ru" ? ru : en);
+    const t = premiumText(lang);
+    const list = (names: readonly string[]) => names.join(lang === "zh" ? "、" : ", ");
+    const unitList = (ids: readonly number[]) => list(ids.map((id) => catalog.units[id].name));
     const labels = {
-        units: t("Units", "Юниты"),
-        pairs: t("Pairs", "Пары"),
-        triples: t("Trios", "Тройки"),
-        artifacts: t("Artifacts", "Артефакты"),
-        synergies: t("Synergies", "Синергии"),
+        units: t("Units", "Отряды", "单位"),
+        pairs: t("Pairs", "Пары", "两单位"),
+        triples: t("Trios", "Тройки", "三单位"),
+        artifacts: t("Artifacts", "Артефакты", "神器"),
+        synergies: t("Synergies", "Синергии", "羁绊"),
     };
     const reference = (item: PremiumCatalog["units"][string]) =>
-        `<a class="premium-pick-portrait" href="${lang === "ru" ? "/ru" : ""}/knowledge-base/#${e(item.anchor)}" aria-label="${e(item.name)}">${portraitMarkup(item.slug, item.name, { className: "premium-portrait", eager: true })}</a>`;
+        `<a class="premium-pick-portrait" href="${premiumKnowledgeHref(lang, e(item.anchor))}" aria-label="${e(item.name)}">${portraitMarkup(item.slug, item.name, { className: "premium-portrait", eager: true })}</a>`;
     const stats = (row: PremiumRow) =>
-        `<span class="premium-pick-score" data-premium-help="${e(t(`Observed army score. ${row.families} independent battle pairs. 95% interval ${pct(row.interval[0])}–${pct(row.interval[1])}. This is not a win forecast against your enemy.`, `Результат армий в ${row.families} независимых парах боёв. 95% интервал ${pct(row.interval[0])}–${pct(row.interval[1])}. Это не прогноз против выбранного врага.`))}" tabindex="0"><strong>${pct(row.score)}</strong><small>n=${row.families}</small>${row.families < 50 ? `<small class="premium-pick-small-sample">${t("Small sample", "Малая выборка")}</small>` : ""}</span>`;
+        `<span class="premium-pick-score" data-premium-help="${e(t(`Observed army score. ${row.families} independent battle pairs. 95% interval ${pct(row.interval[0])}–${pct(row.interval[1])}. This is not a win forecast against your enemy.`, `Результат армий в ${row.families} {независимой паре|независимых парах|независимых парах} боёв. 95% интервал ${pct(row.interval[0])}–${pct(row.interval[1])}. Это не прогноз против выбранного врага.`, `观测到的军队得分，来自${row.families}组独立对战。95%置信区间 ${pct(row.interval[0])}–${pct(row.interval[1])}。这并不是对阵你的敌人时的胜率预测。`))}" tabindex="0"><strong>${pct(row.score)}</strong><small>n=${row.families}</small>${row.families < 50 ? `<small class="premium-pick-small-sample">${t("Small sample", "Малая выборка", "样本较少")}</small>` : ""}</span>`;
     const population = (ids: number[]) =>
         ids.length
-            ? t("With ", "Вместе с ") + ids.map((id) => catalog.units[id].name).join(", ")
-            : t("All armies in the selected data and filters", "Все армии в выбранном наборе и фильтрах");
+            ? t(`With ${unitList(ids)}`, `В армии: ${unitList(ids)}`, `搭配${unitList(ids)}`)
+            : t(
+                  "All armies in the selected data and filters",
+                  "Все армии в выбранном наборе и фильтрах",
+                  "所选数据与筛选条件下的全部军队",
+              );
     const comboCard = (row: PremiumRow, arity: 1 | 2 | 3) => {
         const draft = premiumCrewComboDraft(own, row.ids, catalog, activeSlot)!;
         const selected = row.ids.every((id) => own.includes(id));
         const names = row.ids.map((id) => catalog.units[id].name).join(" + ");
         const change = draft.replaced.length
-            ? t("Replaces ", "Заменит ") + draft.replaced.map((id) => catalog.units[id].name).join(", ")
+            ? t(
+                  `Replaces ${unitList(draft.replaced)}`,
+                  `Заменит ${unitList(draft.replaced)}`,
+                  `替换${unitList(draft.replaced)}`,
+              )
             : selected
-              ? t("Already in your crew", "Уже в вашей армии")
-              : t("Fills open slots", "Заполнит свободные слоты");
-        return `<article class="premium-pick"><div class="premium-pick-icons">${row.ids.map((id) => reference(catalog.units[id])).join("")}</div>${stats(row)}<strong class="premium-pick-name">${e(names)}</strong><p>${e(change)}</p><button type="button" class="premium-text-button" data-crew-combo="${row.ids.join(",")}" ${selected ? "disabled" : ""} aria-label="${e(`${names} · ${change}`)}">${selected ? t("In crew", "В армии") : arity === 1 ? t("Pick unit", "Выбрать юнита") : arity === 2 ? t("Use pair", "Выбрать пару") : t("Use trio", "Выбрать тройку")} ${selected ? "✓" : "→"}</button></article>`;
+              ? t("Already in your crew", "Уже в вашей армии", "已在你的阵容中")
+              : t("Fills open slots", "Заполнит свободные слоты", "填补空余栏位");
+        return `<article class="premium-pick"><div class="premium-pick-icons">${row.ids.map((id) => reference(catalog.units[id])).join("")}</div>${stats(row)}<strong class="premium-pick-name">${e(names)}</strong><p>${e(change)}</p><button type="button" class="premium-text-button" data-crew-combo="${row.ids.join(",")}" ${selected ? "disabled" : ""} aria-label="${e(`${names} · ${change}`)}">${selected ? t("In crew", "В армии", "已在阵容") : arity === 1 ? t("Pick unit", "Выбрать отряд", "选择单位") : arity === 2 ? t("Use pair", "Выбрать пару", "选择组合") : t("Use trio", "Выбрать тройку", "选择三单位组合")} ${selected ? "✓" : "→"}</button></article>`;
     };
     let cards = "",
         scope = "",
@@ -184,7 +198,8 @@ export function renderPremiumCrewRecommendations(
             minimum,
         ).slice(0, 3);
         cards = rows.map((row) => comboCard(row, 1)).join("");
-        scope = `${t("Level", "Уровень")} ${CREW_LEVELS[activeSlot]} · ${population(history?.slots[activeSlot]?.contextUnits ?? [])}`;
+        const level = CREW_LEVELS[activeSlot];
+        scope = `${t(`Level ${level}`, `Уровень ${level}`, `${level}级`)} · ${population(history?.slots[activeSlot]?.contextUnits ?? [])}`;
     } else if (category === "pairs" || category === "triples") {
         const arity = category === "pairs" ? 2 : 3;
         const choices = premiumCrewComboRecommendations(own, arity, catalog, library, minimum, activeSlot);
@@ -192,7 +207,8 @@ export function renderPremiumCrewRecommendations(
         scope = choices.withCrew
             ? t(
                   "Recorded combinations with at least one of your picks",
-                  "Записанные сочетания хотя бы с одним вашим юнитом",
+                  "Записанные сочетания хотя бы с одним вашим отрядом",
+                  "至少包含一个你已选单位的记录组合",
               )
             : population([]);
         seeAll = "#premium-combos";
@@ -211,21 +227,23 @@ export function renderPremiumCrewRecommendations(
                                 .length,
                     )
                     .slice(0, 3);
-                return `<div class="premium-pick-tier"><h4>${t("Tier", "Уровень")} ${tier}</h4>${
+                return `<div class="premium-pick-tier"><h4>${t(`Tier ${tier}`, `Уровень ${tier}`, `${tier}阶`)}</h4>${
                     rows
                         .map((row) => {
                             const id = row.ids[0],
                                 item = catalog.artifacts[`${tier}:${id}`],
                                 selected = equipped?.[tier - 1] === id;
-                            return `<article class="premium-pick premium-pick-artifact"><a class="premium-pick-artifact-icon" href="${lang === "ru" ? "/ru" : ""}/knowledge-base/#${e(item.anchor)}"><img src="${e(item.icon)}" width="42" height="42" alt="${e(item.name)}"/></a>${stats(row)}<strong class="premium-pick-name">${e(item.name)}</strong><p>${e(premiumCrewArtifactBenefit(item.slug, own, lang).label)}</p><button type="button" class="premium-text-button" data-crew-artifact-tier="${tier}" data-crew-artifact="${id}" aria-pressed="${selected}">${selected ? t("Equipped ✓", "Выбран ✓") : t("Equip", "Выбрать")} </button></article>`;
+                            return `<article class="premium-pick premium-pick-artifact"><a class="premium-pick-artifact-icon" href="${premiumKnowledgeHref(lang, e(item.anchor))}"><img src="${e(item.icon)}" width="42" height="42" alt="${e(item.name)}"/></a>${stats(row)}<strong class="premium-pick-name">${e(item.name)}</strong><p>${e(premiumCrewArtifactBenefit(item.slug, own, lang).label)}</p><button type="button" class="premium-text-button" data-crew-artifact-tier="${tier}" data-crew-artifact="${id}" aria-pressed="${selected}">${selected ? t("Equipped ✓", "Выбран ✓", "已装备 ✓") : t("Equip", "Выбрать", "装备")} </button></article>`;
                         })
-                        .join("") || `<p class="premium-fine">${t("No supported choices", "Недостаточно данных")}</p>`
-                }<p class="premium-pick-population">${e(population(group?.contextUnits ?? []) + (group?.opponentUnits?.length ? t(" · vs ", " · против ") + group.opponentUnits.map((id) => catalog.units[id].name).join(", ") : ""))}</p></div>`;
+                        .join("") ||
+                    `<p class="premium-fine">${t("No supported choices", "Недостаточно данных", "没有足够数据支持的选择")}</p>`
+                }<p class="premium-pick-population">${e(population(group?.contextUnits ?? []) + (group?.opponentUnits?.length ? t(` · vs ${unitList(group.opponentUnits)}`, ` · против ${unitList(group.opponentUnits)}`, ` · 对阵${unitList(group.opponentUnits)}`) : ""))}</p></div>`;
             })
             .join("");
         scope = t(
             "Applicable artifacts · one per tier · click to equip",
             "Подходящие артефакты · один на уровень · нажмите для выбора",
+            "适用的神器 · 每阶一件 · 点击装备",
         );
         seeAll = "#premium-artifacts";
     } else {
@@ -239,20 +257,27 @@ export function renderPremiumCrewRecommendations(
         ];
         cards = premiumCrewSynergyRecommendations(own, catalog, rows, minimum)
             .map(({ row, faction, variant, level, count, needed, power }) => {
-                const name = lang === "ru" ? factionRu[faction] : faction;
+                const name = localizedFactionName(lang, faction);
                 const effect = premiumCrewSynergyEffect(faction, variant, power, lang);
                 const context = current.find((item) => item.faction === faction && item.level === level);
                 const choiceScope =
                     population(context?.contextUnits ?? group?.contextUnits ?? []) +
-                    (context?.opponentNames.length ? t(" · vs ", " · против ") + context.opponentNames.join(", ") : "");
-                return `<article class="premium-pick"><a class="premium-pick-artifact-icon" href="${lang === "ru" ? "/ru" : ""}/knowledge-base/#rule-synergies"><img src="${synergyIcons[`${faction}:${variant}`]}" width="42" height="42" alt="${e(`${name}: ${effect}`)}" loading="lazy" decoding="async"/></a>${stats(row)}<strong class="premium-pick-name">${e(name)} · L${level} · ${t("Variant", "Вариант")} ${variant}</strong><p>${e(effect)}</p><small>${needed ? e(t(`${count} picked · ${needed} more needed`, `Выбрано ${count} · нужно ещё ${needed}`)) : t("Active faction level", "Уровень фракции активен")}</small><button type="button" class="premium-text-button" data-crew-synergy="${faction}" data-crew-synergy-variant="${variant}" aria-pressed="${synergyVariants?.[faction as keyof CrewSynergyVariants] === variant}">${synergyVariants?.[faction as keyof CrewSynergyVariants] === variant ? t("Selected variant ✓", "Вариант выбран ✓") : t("Preview variant", "Выбрать вариант")}</button>${needed ? `<button type="button" class="premium-text-button" data-crew-faction="${faction}">${e(t(`Choose ${faction} units`, `Выбрать юнитов: ${name}`))} →</button>` : `<span class="premium-pick-active">${t("Level active", "Уровень активен")}</span>`}<small class="premium-pick-population">${e(choiceScope)}</small></article>`;
+                    (context?.opponentNames.length
+                        ? t(
+                              ` · vs ${list(context.opponentNames)}`,
+                              ` · против ${list(context.opponentNames)}`,
+                              ` · 对阵${list(context.opponentNames)}`,
+                          )
+                        : "");
+                return `<article class="premium-pick"><a class="premium-pick-artifact-icon" href="${premiumKnowledgeHref(lang, "rule-synergies")}"><img src="${synergyIcons[`${faction}:${variant}`]}" width="42" height="42" alt="${e(`${name}: ${effect}`)}" loading="lazy" decoding="async"/></a>${stats(row)}<strong class="premium-pick-name">${e(name)} · ${premiumLevelShort(lang, level)} · ${t(`Variant ${variant}`, `Вариант ${variant}`, `类型${variant}`)}</strong><p>${e(effect)}</p><small>${needed ? e(t(`${count} picked · ${needed} more needed`, `Выбрано ${count} · нужно ещё ${needed}`, `已选${count}个 · 还需${needed}个`)) : t("Active faction level", "Уровень фракции активен", "阵营等级已激活")}</small><button type="button" class="premium-text-button" data-crew-synergy="${faction}" data-crew-synergy-variant="${variant}" aria-pressed="${synergyVariants?.[faction as keyof CrewSynergyVariants] === variant}">${synergyVariants?.[faction as keyof CrewSynergyVariants] === variant ? t("Selected variant ✓", "Вариант выбран ✓", "已选类型 ✓") : t("Preview variant", "Выбрать вариант", "预览此类型")}</button>${needed ? `<button type="button" class="premium-text-button" data-crew-faction="${faction}">${e(t(`Choose ${faction} units`, `Выбрать отряды: ${name}`, `选择${name}单位`))} →</button>` : `<span class="premium-pick-active">${t("Level active", "Уровень активен", "等级已激活")}</span>`}<small class="premium-pick-population">${e(choiceScope)}</small></article>`;
             })
             .join("");
         scope = t(
             "Active bonuses and next faction levels · One variant is rolled per faction",
             "Текущие бонусы и следующие уровни фракций · В матче выпадает один вариант каждой фракции",
+            "当前加成与下一阵营等级 · 每个阵营随机出现一种类型",
         );
         seeAll = "#premium-synergies";
     }
-    return `<header class="premium-picks-heading"><h3>${t("Best next picks", "Что выбрать дальше")}</h3><a href="${seeAll}">${t("All results", "Все результаты")} →</a></header><div class="premium-picks-tabs" role="group" aria-label="${t("Pick suggestions", "Рекомендации для выбора")}">${CREW_RECOMMENDATION_CATEGORIES.map((key) => `<button type="button" data-crew-recommendation="${key}" aria-pressed="${category === key}">${labels[key]}</button>`).join("")}</div><p class="premium-picks-scope">${e(scope)}</p><div class="premium-picks-results${category === "artifacts" ? " premium-picks-artifacts" : ""}">${cards || `<p class="premium-fine">${t(`No choices meet ${minimum}+ battle pairs for these picks and filters.`, `Нет подходящих вариантов с ${minimum}+ парами боёв для этих юнитов и фильтров.`)}</p>${library && minimum > 1 ? `<button type="button" class="premium-text-button" data-crew-recommendation-minimum="${minimum === 50 ? 20 : 1}">${t(`Compare ${minimum === 50 ? 20 : 1}+ battle pairs instead`, `Сравнить от ${minimum === 50 ? 20 : 1} пар боёв`)} →</button>` : ""}`}</div><p class="premium-picks-footnote">${t("Observed army scores · cautious ranking · hover for uncertainty", "Результаты записанных армий · ранжирование с учётом неопределённости · интервал при наведении")}</p>`;
+    return `<header class="premium-picks-heading"><h3>${t("Best next picks", "Что выбрать дальше", "推荐的下一步选择")}</h3><a href="${seeAll}">${t("All results", "Все результаты", "全部结果")} →</a></header><div class="premium-picks-tabs" role="group" aria-label="${t("Pick suggestions", "Рекомендации для выбора", "选择建议")}">${CREW_RECOMMENDATION_CATEGORIES.map((key) => `<button type="button" data-crew-recommendation="${key}" aria-pressed="${category === key}">${labels[key]}</button>`).join("")}</div><p class="premium-picks-scope">${e(scope)}</p><div class="premium-picks-results${category === "artifacts" ? " premium-picks-artifacts" : ""}">${cards || `<p class="premium-fine">${t(`No choices meet ${minimum}+ battle pairs for these picks and filters.`, `Нет подходящих вариантов с ${minimum}+ парами боёв для этих отрядов и фильтров.`, `在当前选择和筛选条件下，没有达到${minimum}+组对战的选项。`)}</p>${library && minimum > 1 ? `<button type="button" class="premium-text-button" data-crew-recommendation-minimum="${minimum === 50 ? 20 : 1}">${t(`Compare ${minimum === 50 ? 20 : 1}+ battle pairs instead`, `Сравнить от ${minimum === 50 ? 20 : 1} {пары|пар|пар} боёв`, `改为比较${minimum === 50 ? 20 : 1}+组对战`)} →</button>` : ""}`}</div><p class="premium-picks-footnote">${t("Observed army scores · cautious ranking · hover or tap a score for its range", "Результаты записанных армий · ранжирование с учётом неопределённости · интервал — при наведении или касании", "观测的军队得分 · 保守排序 · 悬停或轻触得分查看区间")}</p>`;
 }

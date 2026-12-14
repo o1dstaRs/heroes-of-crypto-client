@@ -1,5 +1,5 @@
 ---
-import { content, links, type Language } from "../lib/site-data";
+import { content, languagePrefix, links, type Language } from "../lib/site-data";
 import TokenSection from "./TokenSection.astro";
 
 interface Props {
@@ -8,9 +8,8 @@ interface Props {
 
 const { lang } = Astro.props;
 const copy = content[lang].seasons;
-const isRu = lang === "ru";
-const profileRoot = isRu ? "/ru/profile/" : "/profile/";
-const prizeRulesHref = isRu ? "/ru/rules/prizes/" : "/rules/prizes/";
+const profileRoot = `${languagePrefix(lang)}/profile/`;
+const prizeRulesHref = `${languagePrefix(lang)}/rules/prizes/`;
 ---
 
 <section
@@ -114,7 +113,16 @@ const prizeRulesHref = isRu ? "/ru/rules/prizes/" : "/rules/prizes/";
 
 <script>
     import { leagueEmblemPath } from "../lib/league-emblems";
-    import { fetchSeasonCurrencyCatalog, seasonCurrencyIconUrl, type SeasonCurrency, type SeasonCurrencyCatalog } from "../lib/season-currency";
+    import { documentLanguage, intlLocale } from "../lib/localization";
+    import { localizedLeagueName } from "../lib/ranked-arena-copy";
+    import {
+        fetchSeasonCurrencyCatalog,
+        localizedSeasonCurrency,
+        localizedSeasonName,
+        seasonCurrencyIconUrl,
+        type SeasonCurrency,
+        type SeasonCurrencyCatalog,
+    } from "../lib/season-currency";
     import {
         fetchSeasonResultsDetail,
         fetchSeasonResultsList,
@@ -136,11 +144,14 @@ const prizeRulesHref = isRu ? "/ru/rules/prizes/" : "/rules/prizes/";
     }
 
     function startSeasonsPage(root: HTMLElement): void {
-        const lang = root.dataset.lang === "ru" ? "ru" : "en";
+        const lang = documentLanguage();
         const copy = JSON.parse(root.dataset.copy ?? "{}") as Record<string, string>;
         const profileRoot = root.dataset.profileRoot ?? "/profile/";
-        const numberFormatter = new Intl.NumberFormat(lang);
-        const dateFormatter = new Intl.DateTimeFormat(lang, { dateStyle: "medium" });
+        const numberFormatter = new Intl.NumberFormat(intlLocale(lang));
+        const dateFormatter = new Intl.DateTimeFormat(intlLocale(lang), { dateStyle: "medium" });
+        // Season and currency names arrive in English; "Season 2" and the default "Gold" read in the page language.
+        const seasonName = (name: string): string => localizedSeasonName(lang, name);
+        const currencyIn = (currency: SeasonCurrency): SeasonCurrency => localizedSeasonCurrency(lang, currency);
         const el = <T extends HTMLElement = HTMLElement>(name: string): T => {
             const node = root.querySelector<T>(`[data-${name}]`);
             if (!node) {
@@ -192,7 +203,7 @@ const prizeRulesHref = isRu ? "/ru/rules/prizes/" : "/rules/prizes/";
             `${profileRoot}?${new URLSearchParams({ playerId: player.playerId, username: player.username }).toString()}`;
         const standingLabel = (player: SeasonResultsPlayer): string => {
             if (player.mmrPlace > 0 && player.league > 0) {
-                return player.leagueName;
+                return localizedLeagueName(lang, player.leagueName);
             }
             return player.state === "placed" ? copy.unranked : copy.calibrating;
         };
@@ -219,12 +230,12 @@ const prizeRulesHref = isRu ? "/ru/rules/prizes/" : "/rules/prizes/";
             const upcoming = catalog.seasons.filter((candidate) => candidate.startsAt > now).sort((a, b) => a.startsAt - b.startsAt)[0];
             const shown = running ?? upcoming;
             el<HTMLImageElement>("seasons-current-icon").src = seasonCurrencyIconUrl(shown?.currency ?? null);
-            el("seasons-current-name").textContent = running ? running.name : copy.noCurrentSeason;
+            el("seasons-current-name").textContent = running ? seasonName(running.name) : copy.noCurrentSeason;
             const prizeNote = shown?.hasPrizePool ? ` · ${copy.prizePoolNote}` : "";
             el("seasons-current-meta").textContent = running
-                ? `${fill(copy.currentSeasonEnds, { date: formatDate(running.endsAt) })} · ${running.currency.name}${prizeNote}`
+                ? `${fill(copy.currentSeasonEnds, { date: formatDate(running.endsAt) })} · ${currencyIn(running.currency).name}${prizeNote}`
                 : upcoming
-                  ? `${fill(copy.nextSeasonStarts, { date: formatDate(upcoming.startsAt) })} · ${upcoming.name}${prizeNote}`
+                  ? `${fill(copy.nextSeasonStarts, { date: formatDate(upcoming.startsAt) })} · ${seasonName(upcoming.name)}${prizeNote}`
                   : "";
             card.hidden = false;
         };
@@ -233,7 +244,7 @@ const prizeRulesHref = isRu ? "/ru/rules/prizes/" : "/rules/prizes/";
             tabsEl.innerHTML = entries
                 .map((entry) => {
                     const isSelected = entry.season.sequence === selected;
-                    return `<button type="button" role="tab" class="seasons-tab" data-season-tab="${entry.season.sequence}" aria-selected="${isSelected}" tabindex="${isSelected ? 0 : -1}">${escapeHtml(entry.season.name)}</button>`;
+                    return `<button type="button" role="tab" class="seasons-tab" data-season-tab="${entry.season.sequence}" aria-selected="${isSelected}" tabindex="${isSelected ? 0 : -1}">${escapeHtml(seasonName(entry.season.name))}</button>`;
                 })
                 .join("");
         };
@@ -294,7 +305,7 @@ const prizeRulesHref = isRu ? "/ru/rules/prizes/" : "/rules/prizes/";
         };
 
         const renderStandings = (detail: SeasonResultsDetail): void => {
-            const currency = detail.season.currency;
+            const currency = currencyIn(detail.season.currency);
             const ordered = playersInView(detail.players, view);
             const columns = columnsFor(view);
             viewButtons.forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.seasonsView === view)));
@@ -359,9 +370,9 @@ const prizeRulesHref = isRu ? "/ru/rules/prizes/" : "/rules/prizes/";
         };
 
         const renderSeason = (detail: SeasonResultsDetail): void => {
-            const currency = detail.season.currency;
+            const currency = currencyIn(detail.season.currency);
             seasonIconEl.src = seasonCurrencyIconUrl(currency);
-            seasonNameEl.textContent = detail.season.name;
+            seasonNameEl.textContent = seasonName(detail.season.name);
             seasonMetaEl.textContent = `${fill(copy.finishedOn, { date: formatDate(detail.season.endsAt) })} · ${currency.name}`;
 
             const stats: [string, string][] = [
@@ -393,7 +404,7 @@ const prizeRulesHref = isRu ? "/ru/rules/prizes/" : "/rules/prizes/";
             }
             const token = ++renderToken;
             const listed = entries.find((entry) => entry.season.sequence === sequence);
-            seasonNameEl.textContent = listed?.season.name ?? "";
+            seasonNameEl.textContent = listed ? seasonName(listed.season.name) : "";
             seasonMetaEl.textContent = "";
             seasonMissingEl.hidden = true;
             seasonBodyEl.hidden = true;

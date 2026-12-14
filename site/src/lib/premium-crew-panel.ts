@@ -29,7 +29,13 @@ import {
     type CrewUpgradeKind,
     type CrewUpgradeStatus,
 } from "./premium-crew-upgrades";
-import { premiumPercent as pct, type PremiumCatalog, type PremiumLibraryResponse } from "./premium-library";
+import {
+    premiumPercent as pct,
+    premiumText,
+    type PremiumCatalog,
+    type PremiumLibraryResponse,
+} from "./premium-library";
+import type { Language } from "./site-data";
 import {
     CREW_LEVELS,
     premiumCrewSlots,
@@ -51,13 +57,13 @@ import {
 export function initPremiumCrew(
     root: HTMLElement,
     catalog: PremiumCatalog,
-    lang: "en" | "ru",
+    lang: Language,
     getData: () => PremiumLibraryResponse | undefined,
     evidenceUrl: () => string,
     getMinimumFamilies: () => number = () => 50,
     onAccessLost: () => void = () => {},
 ) {
-    const t = (en: string, ru: string) => (lang === "ru" ? ru : en);
+    const t = premiumText(lang);
     let stored: string | null = null;
     try {
         stored = localStorage.getItem(PREMIUM_CREW_STORAGE_KEY);
@@ -69,6 +75,7 @@ export function initPremiumCrew(
         battlefield: CrewBattlefield = saved.battlefield,
         slot = 0;
     let faction: string | undefined;
+    let rosterAllLevels = false;
     let enemyIds = saved.enemyIds ?? [];
     let artifactIds: [number, number] = saved.artifactIds ?? [0, 0];
     let synergyVariants: CrewSynergyVariants = saved.synergyVariants ?? {};
@@ -101,15 +108,19 @@ export function initPremiumCrew(
         box.setAttribute("aria-busy", String(waiting));
         const label =
             state.phase === "error"
-                ? t("Strategy is unavailable right now.", "План боя сейчас недоступен.")
+                ? t("Strategy is unavailable right now.", "План боя сейчас недоступен.", "作战计划暂不可用。")
                 : waiting
-                  ? t("Planning for this crew…", "Составляем план для этой армии…")
+                  ? t("Planning for this crew…", "Составляем план для этой армии…", "正在为此阵容制定计划…")
                   : state.phase === "idle"
                     ? ids.length !== 6
-                        ? t("Choose all six units to get a plan.", "Выберите шесть юнитов для плана боя.")
-                        : t("Preparing the formation…", "Готовим расстановку…")
+                        ? t(
+                              "Choose all six units to get a plan.",
+                              "Выберите шесть отрядов для плана боя.",
+                              "选满六个单位即可获得作战计划。",
+                          )
+                        : t("Preparing the formation…", "Готовим расстановку…", "正在准备阵型…")
                     : "";
-        box.innerHTML = `<header><h3>${t("Battle plan", "План боя")}</h3><small>${t("Updates automatically", "Обновляется автоматически")}</small></header><p class="premium-fine" role="status">${label}</p>${state.text ? `<div class="premium-crew-strategy-answer">${renderMarkdown(state.text)}</div>` : ""}${state.phase === "error" ? `<button type="button" class="premium-text-button" data-crew-strategy-retry>${t("Retry", "Повторить")}</button>` : ""}${state.phase === "ready" && state.evidence.length ? `<details class="premium-crew-notes"><summary>${t("Data used", "Использованные данные")}</summary>${state.evidence.map((packet) => renderPremiumAiEvidence(packet, lang)).join("")}</details>` : ""}`;
+        box.innerHTML = `<header><h3>${t("Battle plan", "План боя", "作战计划")}</h3><small>${t("Updates automatically", "Обновляется автоматически", "自动更新")}</small></header><p class="premium-fine" role="status">${label}</p>${state.text ? `<div class="premium-crew-strategy-answer">${renderMarkdown(state.text)}</div>` : ""}${state.phase === "error" ? `<button type="button" class="premium-text-button" data-crew-strategy-retry>${t("Retry", "Повторить", "重试")}</button>` : ""}${state.phase === "ready" && state.evidence.length ? `<details class="premium-crew-notes"><summary>${t("Data used", "Использованные данные", "所用数据")}</summary>${state.evidence.map((packet) => renderPremiumAiEvidence(packet, lang)).join("")}</details>` : ""}`;
     };
     const strategy = createCrewStrategy({ onChange: renderStrategy, onAccessLost });
     const draft = () => ({
@@ -157,6 +168,7 @@ export function initPremiumCrew(
                 t(
                     "Game AI could not load. Click Randomize enemy to retry.",
                     "Не удалось загрузить игровой ИИ. Нажмите «Случайный враг» для повтора.",
+                    "游戏 AI 加载失败。请点击「随机敌方」重试。",
                 ),
             );
     };
@@ -179,7 +191,16 @@ export function initPremiumCrew(
     const refreshRoster = () => {
         const roster = root.querySelector<HTMLElement>("[data-crew-roster]");
         if (!roster) return;
-        roster.innerHTML = renderPremiumCrewRoster(ids, slot, catalog, getData()?.library, lang, faction, history);
+        roster.innerHTML = renderPremiumCrewRoster(
+            ids,
+            slot,
+            catalog,
+            getData()?.library,
+            lang,
+            faction,
+            history,
+            rosterAllLevels,
+        );
         root.querySelectorAll<HTMLButtonElement>("[data-crew-slot]").forEach((button) => {
             const active = Number(button.dataset.crewSlot) === slot;
             button.setAttribute("aria-pressed", String(active));
@@ -195,7 +216,8 @@ export function initPremiumCrew(
             root.querySelector(".premium-crew-roster-heading")?.scrollIntoView({ block: "start", behavior: "smooth" });
     };
     const renderEvidence = (box: HTMLElement, packet: { families: number; score: number | null }) => {
-        box.innerHTML = `<details class="premium-crew-notes"><summary>${packet.families ? t(`${packet.families} recorded battle ${packet.families === 1 ? "pair" : "pairs"}`, `Записанных пар боёв: ${packet.families}`) : t("This crew has no recorded battles yet", "Этот состав ещё не встречался в записях")}</summary><p>${packet.families >= 50 && packet.score !== null ? `${pct(packet.score)} ${t("historical battle score for this exact crew.", "исторический результат точного состава.")}` : t("More battles are needed to compare this exact crew’s performance. Each unit’s hover shows the population used for its recorded score.", "Для сравнения результатов точного состава нужно больше боёв. При наведении на юнита указана выборка для его результата.")}</p></details>`;
+        const score = packet.score === null ? "" : pct(packet.score);
+        box.innerHTML = `<details class="premium-crew-notes"><summary>${packet.families ? t(`${packet.families} recorded battle ${packet.families === 1 ? "pair" : "pairs"}`, `Записанных пар боёв: ${packet.families}`, `已记录${packet.families}组对战`) : t("This crew has no recorded battles yet", "Этот состав ещё не встречался в записях", "此阵容尚无战斗记录")}</summary><p>${packet.families >= 50 && packet.score !== null ? t(`${score} historical battle score for this exact crew.`, `${score} — исторический результат именно этого состава.`, `此确切阵容的历史战斗得分：${score}。`) : t("More battles are needed to compare this exact crew’s performance. Each unit’s hover shows the population used for its recorded score.", "Для сравнения результатов точного состава нужно больше боёв. При наведении на отряд указана выборка для его результата.", "需要更多战斗才能比较此确切阵容的表现。将鼠标悬停在单位上，可查看其记录得分所用的样本。")}</p></details>`;
     };
     const checkEvidence = async () => {
         controller?.abort();
@@ -214,7 +236,7 @@ export function initPremiumCrew(
         const cacheKey = token + ":" + query;
         const cached = evidenceCache.get(cacheKey);
         if (cached) return renderEvidence(box, cached);
-        box.textContent = t("Checking recorded games…", "Проверяем записанные бои…");
+        box.textContent = t("Checking recorded games…", "Проверяем записанные бои…", "正在检查记录的对局…");
         try {
             const response = await fetch(`${evidenceUrl()}?${query}`, {
                 headers: { Authorization: token, Accept: "application/json" },
@@ -250,6 +272,7 @@ export function initPremiumCrew(
                 box.textContent = t(
                     "Crew-specific battle history isn’t available.",
                     "История боёв этого состава недоступна.",
+                    "此阵容的专属战斗历史暂不可用。",
                 );
         }
     };
@@ -445,15 +468,15 @@ export function initPremiumCrew(
         if (automaticSynergies) {
             automaticSynergies.setAttribute("aria-pressed", String(synergiesAutomatic));
             automaticSynergies.textContent = synergiesAutomatic
-                ? t("Recommended ✓", "Рекомендации ✓")
-                : t("Use recommendations", "По рекомендациям");
+                ? t("Recommended ✓", "Рекомендации ✓", "推荐 ✓")
+                : t("Use recommendations", "По рекомендациям", "使用推荐");
         }
         if (enemyIds.length && !planner && !plannerFailed) void loadPlanner();
         const randomize = target.querySelector<HTMLButtonElement>("[data-crew-randomize]");
         if (randomize && plannerLoading) {
             randomize.setAttribute("aria-disabled", "true");
             randomize.setAttribute("aria-busy", "true");
-            randomize.textContent = t("Loading game AI…", "Загрузка игрового ИИ…");
+            randomize.textContent = t("Loading game AI…", "Загрузка игрового ИИ…", "正在加载游戏 AI…");
         }
         refreshRoster();
         if (focused) {
@@ -500,7 +523,13 @@ export function initPremiumCrew(
             synergyVariants = { ...synergyVariants, [faction]: variant };
             synergiesAutomatic = false;
             refresh(false);
-            announce(t("Synergy selected · formation recalculated", "Синергия выбрана · расстановка пересчитана"));
+            announce(
+                t(
+                    "Synergy selected · formation recalculated",
+                    "Синергия выбрана · расстановка пересчитана",
+                    "已选择羁绊 · 阵型已重新计算",
+                ),
+            );
             root.querySelector<HTMLButtonElement>(
                 `[data-crew-synergy="${faction}"][data-crew-synergy-variant="${variant}"]`,
             )?.focus({ preventScroll: true });
@@ -514,13 +543,20 @@ export function initPremiumCrew(
                 return announce(
                     t(
                         `Not enough points: Battle Trance has ${CREW_UPGRADE_BUDGET}. Lower another upgrade first.`,
-                        `Не хватает очков: у Боевого транса их ${CREW_UPGRADE_BUDGET}. Сначала уменьшите другое усиление.`,
+                        `Не хватает очков: у перка «Боевой транс» их ${CREW_UPGRADE_BUDGET}. Сначала уменьшите другое усиление.`,
+                        `点数不足：「战斗恍惚」只有${CREW_UPGRADE_BUDGET}点。请先降低其他强化。`,
                     ),
                 );
             upgrades = next;
             upgradesAutomatic = false;
             refresh(false);
-            announce(t("Upgrades changed · formation recalculated", "Усиления изменены · расстановка пересчитана"));
+            announce(
+                t(
+                    "Upgrades changed · formation recalculated",
+                    "Усиления изменены · расстановка пересчитана",
+                    "强化已更改 · 阵型已重新计算",
+                ),
+            );
         }
         if (button.hasAttribute("data-crew-upgrades-ai")) {
             upgradesAutomatic = true;
@@ -557,7 +593,8 @@ export function initPremiumCrew(
             if (!draft) return;
             faction = undefined;
             setCrew(draft.ids);
-            announce(t("Picked ", "Выбраны ") + picks.map((id) => catalog.units[id].name).join(" + "));
+            const picked = picks.map((id) => catalog.units[id].name).join(" + ");
+            announce(t(`Picked ${picked}`, `Выбраны ${picked}`, `已选择${picked}`));
             root.querySelector<HTMLButtonElement>(`[data-crew-recommendation="${recommendationCategory}"]`)?.focus({
                 preventScroll: true,
             });
@@ -570,7 +607,7 @@ export function initPremiumCrew(
                 return;
             artifactIds[tier - 1] = id;
             refresh(false);
-            announce(t("Equipped ", "Выбран ") + item.name);
+            announce(t(`Equipped ${item.name}`, `Выбран «${item.name}»`, `已装备${item.name}`));
             root.querySelector<HTMLButtonElement>(
                 `[data-crew-artifact-tier="${tier}"][data-crew-artifact="${id}"]`,
             )?.focus({ preventScroll: true });
@@ -594,17 +631,27 @@ export function initPremiumCrew(
             announce(
                 enemyIds.length
                     ? ids.length !== 6
-                        ? t("Enemy crew ready · complete your six picks", "Армия врага готова · выберите шесть юнитов")
+                        ? t(
+                              "Enemy crew ready · complete your six picks",
+                              "Армия врага готова · выберите шесть отрядов",
+                              "敌方阵容已就绪 · 请选满六个单位",
+                          )
                         : planner
                           ? t(
                                 "New enemy · artifacts, synergies and formation refreshed",
                                 "Новый враг · артефакты, синергии и расстановка обновлены",
+                                "新的敌方 · 神器、羁绊与阵型已刷新",
                             )
                           : t(
                                 "Enemy crew randomized · loading game AI…",
                                 "Случайный враг выбран · загрузка игрового ИИ…",
+                                "已随机生成敌方阵容 · 正在加载游戏 AI…",
                             )
-                    : t("Not enough unpicked units for an enemy crew", "Недостаточно свободных юнитов для армии врага"),
+                    : t(
+                          "Not enough unpicked units for an enemy crew",
+                          "Недостаточно свободных отрядов для армии врага",
+                          "未被选择的单位不足以组成敌方阵容",
+                      ),
             );
         }
         if (button.hasAttribute("data-crew-slot")) {
@@ -627,7 +674,8 @@ export function initPremiumCrew(
                 announce(
                     t(
                         `${item.name} removed · ${ids.length} / 6 units`,
-                        `${item.name} убран · ${ids.length} / 6 юнитов`,
+                        `«${item.name}» убран · ${ids.length} / 6 отрядов`,
+                        `已移除${item.name} · ${ids.length} / 6 个单位`,
                     ),
                 );
             } else {
@@ -648,7 +696,8 @@ export function initPremiumCrew(
                 announce(
                     t(
                         `${item.name} picked · ${ids.length} / 6 units`,
-                        `${item.name} выбран · ${ids.length} / 6 юнитов`,
+                        `«${item.name}» выбран · ${ids.length} / 6 отрядов`,
+                        `已选择${item.name} · ${ids.length} / 6 个单位`,
                     ),
                 );
             }
@@ -664,12 +713,19 @@ export function initPremiumCrew(
             faction = button.dataset.crewFaction!;
             const next = premiumCrewFactionSlot(ids, faction, catalog, getData()?.library, history);
             if (next === undefined)
-                return announce(t("No legal pick for this bonus", "Нет доступного выбора для бонуса"));
+                return announce(
+                    t("No legal pick for this bonus", "Нет доступного выбора для бонуса", "没有可满足此加成的合法选择"),
+                );
             selectSlot(next, true);
         }
         if (button.hasAttribute("data-crew-roster-all")) {
             faction = undefined;
             refreshRoster();
+        }
+        if (button.hasAttribute("data-crew-roster-levels")) {
+            rosterAllLevels = !rosterAllLevels;
+            refreshRoster();
+            root.querySelector<HTMLButtonElement>("[data-crew-roster-levels]")?.focus();
         }
         if (button.hasAttribute("data-crew-clear")) {
             faction = undefined;
@@ -682,7 +738,7 @@ export function initPremiumCrew(
             void (async () => {
                 try {
                     await navigator.clipboard.writeText(link);
-                    announce(t("Crew link copied", "Ссылка на состав скопирована"));
+                    announce(t("Crew link copied", "Ссылка на состав скопирована", "阵容链接已复制"));
                 } catch {
                     const fallback = root.querySelector<HTMLElement>("[data-crew-share-fallback]")!;
                     fallback.hidden = false;
@@ -690,7 +746,7 @@ export function initPremiumCrew(
                     input.value = link;
                     input.focus();
                     input.select();
-                    announce(t("Copy the link below", "Скопируйте ссылку ниже"));
+                    announce(t("Copy the link below", "Скопируйте ссылку ниже", "请复制下方链接"));
                 }
             })();
         }
@@ -698,13 +754,15 @@ export function initPremiumCrew(
             const id = Number(button.dataset.addCrew),
                 item = catalog.units[id],
                 slots = premiumCrewSlots(ids, catalog);
-            if (!item || ids.includes(id)) return announce(t("Already in your crew", "Уже в вашей армии"));
+            if (!item || ids.includes(id))
+                return announce(t("Already in your crew", "Уже в вашей армии", "已在你的阵容中"));
             const index = CREW_LEVELS.findIndex((level, i) => level === item.level && slots[i] === undefined);
             if (index < 0)
                 return announce(
                     t(
                         `Level ${item.level} slots are full. Choose a slot to replace.`,
-                        `Все слоты ${item.level} уровня заняты. Выберите слот для замены.`,
+                        `Все слоты ${item.level}-го уровня заняты. Выберите слот для замены.`,
+                        `${item.level}级栏位已满。请选择要替换的栏位。`,
                     ),
                 );
             slots[index] = id;

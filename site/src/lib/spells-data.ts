@@ -1,7 +1,8 @@
 // The spell codex is derived straight from the game's spells.json (the same file the client and the
-// simulator read), so the catalogue can never drift from the live rules. Only two things are curated
-// here: the Russian description templates, and the handful of English descriptions whose "{}" is a
-// caster-scaled runtime value rather than a constant (see resolvedDescriptions below).
+// simulator read), so the catalogue can never drift from the live rules. Only one thing is curated here:
+// the handful of English descriptions whose "{}" is a caster-scaled runtime value rather than a constant
+// (see resolvedDescriptions below), with their Russian and Chinese. Every other card reads in Russian and
+// Chinese exactly as the game's own translation has it.
 //
 // Army-wide artifacts are modelled as System spells in spells.json too. They are filtered out here
 // because they already have their own Knowledge Base section — keeping them would list every artifact
@@ -12,8 +13,10 @@ import spellsJson from "@heroesofcrypto/common/src/configuration/spells.json";
 import { TIER1_ARTIFACTS, TIER2_ARTIFACTS } from "@heroesofcrypto/common/src/artifacts/artifact_properties";
 import { getSniperPower, SniperAugment } from "@heroesofcrypto/common/src/augments/augment_properties";
 
-import { allUnits, factionColors, type FactionName } from "./units-data";
+import { applyPlurals, russianDecimal } from "../../../game/core/src/i18n/translate";
+import { allUnits, factionColors, localizedCardText, type FactionName } from "./units-data";
 import { catalogIconUrl } from "./catalog-icon";
+import type { Language } from "./site-data";
 
 const sniperAugmentPowers = [SniperAugment.LEVEL_1, SniperAugment.LEVEL_2, SniperAugment.LEVEL_3].map(getSniperPower);
 
@@ -78,6 +81,7 @@ export interface Spell {
     icon: string;
     description: string;
     descriptionRu: string;
+    descriptionZh: string;
     target: string;
     duration: SpellDuration;
     polarity: SpellPolarity;
@@ -247,118 +251,75 @@ const resolvedDescriptions: Record<string, string> = {
     "System:Movement Augment": "Boosts the entire team's movement steps. Level 1: +1 step. Level 2: +2 steps.",
 };
 
-const descriptionsRu: Record<string, string> = {
-    "System:Luck Blessing":
-        "Все союзники на поле получают +{} к удаче (предел общей удачи: +10). При силе стека 1–5 бонус равен +2/4/6/8/10. Действует сильнейшее благословение живого носителя без Break.",
-    "System:Sylvan Focus Blessing":
-        "Все союзники на поле получают +{}% к магическому урону. Сила: 20/40/60/80/100% от базового значения при силе стека 1–5. Действует сильнейшее благословение живого носителя без Break.",
-    "System:Tie up the Horses Blessing":
-        "Все союзные нелетающие юниты на поле получают +{} к движению. Базовый бонус: 0,42/0,84/1,26/1,68/2,1 при силе стека 1–5, умноженный на (1 + удача носителя / 100). Действует сильнейшее благословение живого носителя без Break.",
-    "System:Wolf Trail Blessing":
-        "Все союзники на поле получают +{} к движению. Сила: 20/40/60/80/100% от базового значения при силе стека 1–5. Действует сильнейшее благословение живого носителя без Break.",
-    "Nature:Whirlpool":
-        "Открывает под врагом бурлящий водоворот и приковывает его к месту.\nСущество пропускает следующий ход, пока заперто в водовороте.\nМагия воды: юнита с Water Element водоворот не удержит.",
-    // Keyed by the data file's book (Chaos); the page files Empower under Order.
-    "Chaos:Empower": "Добавляет {}% ко всему магическому урону, который наносит цель.",
-    "Chaos:Fireball":
-        "Бросает огненный шар во врага в зоне прямой видимости.\nОн и все на соседних с ним клетках — свои и чужие, но не заклинатель — получают {} урона за каждое живое существо в стеке заклинателя.\nМагический: игнорирует броню, но снижается сопротивлением магии.\nМагия огня: юниту с Fire Element он не вредит, а юнит с Water Element горит в полтора раза сильнее.",
-    "Chaos:Fire Wall":
-        "Выкладывает огненную стену на 4 клетки по прямой — в любом месте поля и в любом из четырёх направлений.\nЗажмите Shift при прицеливании, чтобы повернуть её. Загораются только свободные клетки: существо, гора\nили клетка, исчезнувшая при сужении карты, пропускаются, а остальная линия всё равно горит.\nВход на горящую клетку стоит любому существу 1 дополнительный шаг (вдвое дороже обычного)\nи обжигает его на {}% максимального здоровья — и своих, и чужих.",
-    "Death:Curse": "Проклинает врага: он всегда наносит минимально возможный урон.",
-    "System:Angelic Host Blessing":
-        "Angelic Host Blessing даёт +{} к атаке, +{} к защите и +{} к дистанции перемещения.\nДействует, пока жив союзный юнит с Angelic Host Blessing.",
-    "System:Arcane Ward Blessing":
-        "Arcane Ward Blessing даёт {}% защиты от магии.\nДействует, пока жив союзный юнит с Arcane Ward Blessing.",
-    "System:Arrows Wingshield Blessing":
-        "Arrows Wingshield Blessing даёт +{}% к защите от дальних атак.\nДействует, пока жив союзный юнит с Arrows Wingshield Blessing.",
-    "System:Rallying Volley Blessing":
-        "Все стрелки своей армии один раз за бой получают +{} выстрела на любом расстоянии.\nБонус не складывается от нескольких носителей, не зависит от силы стека или синергии «Радиус аур» и не восполняет потраченные выстрелы.",
-    // The data says "reduced by {}" with a power of 0, which printed "by 0"; the amount is whatever Miner's
-    // hits took, so both languages name the source instead of a wrong number.
-    "System:Miner": "Базовая броня навсегда снижена: её отнимает каждый удар юнита с Miner, но не ниже 1.",
-    "System:Warding Mane Blessing":
-        "Warding Mane Blessing даёт {}% защиты от магии.\nДействует, пока жив союзный юнит с Warding Mane Blessing.",
-    "System:Sharpened Weapons Blessing":
-        "Sharpened Weapons Blessing даёт +{}% к базовой атаке на всём поле боя.\nДействует, пока жив союзный юнит с Sharpened Weapons Blessing.",
-    "System:Morale": "Юнит достигает максимальной морали, повышая множитель атаки до 1.25.",
-    "System:Dismorale": "Мораль юнита падает до минимума, снижая множитель атаки до 0.8.",
-    "System:Dulling Defense":
-        "Враг навсегда теряет 2 очка базовой атаки каждый раз, когда атакует носителя в ближнем бою.",
-    "System:Wild Regeneration":
-        "Дает способность восстанавливать здоровье до максимума в начале своего хода. Эффект можно подарить.",
-    "System:Wind Flow": "Все летающие юниты получают +4 к базовой броне и теряют 4 очка перемещения, включая врагов.",
-    "System:Vine Throw":
-        "Бросает лозу в любого врага, которого не заслоняет другое существо, оставляя её на каждой клетке по пути. Нелетающее существо тратит 1 дополнительный шаг, чтобы пересечь клетку с лозой. Поражённое существо теряет ещё 1.5 шага — если только его магическая броня не стряхнёт захват. Лоза ложится на клетки в любом случае. Действует 3 круга.",
-    "System:Battle Roar":
-        "Все союзники получают по одному дополнительному шагу за каждое живое существо в стеке заклинателя и гарантированно наносят максимальный урон каждой атакой.",
-    "System:Castling":
-        "Меняется местами с противником точно такого же размера в пределах дистанции движения заклинателя.",
-    "System:Resurrection":
-        "Восстанавливает союзный стек с потерями — включая самих Angel, но никогда не юнита с Mechanism вроде Tsar Cannon — на величину до 1,5× суммарного максимального здоровья стека Angel: сначала раненое существо, потом павшие, не больше, чем погибло. Один раз за бой, общий заряд с самовоскрешением Angel.",
-    "System:Armor Augment":
-        "Повышает базовую броню всей команды в процентах и добавляет столько же очков к магической броне. Уровень 1: +6% брони и +6 магической брони. Уровень 2: +13% и +13. Уровень 3: +21% и +21.",
-    "System:Might Augment": "Повышает базовую атаку всей команды. Уровень 1: +8%. Уровень 2: +17%. Уровень 3: +27%.",
-    "System:Empower Augment":
-        "Повышает весь магический урон команды — атакующие заклинания, Огненную стену, Цепную молнию, Огненное дыхание и Огненный щит. Огненный меч не усиливается. Уровень 1: +7%. Уровень 2: +15%. Уровень 3: +24%.",
-    "System:Sniper Augment": `Повышает базовую атаку и дальность стрелков команды. Уровень 1: +${sniperAugmentPowers[0][0]}% атаки, +${sniperAugmentPowers[0][1]}% дальности. Уровень 2: +${sniperAugmentPowers[1][0]}% атаки, +${sniperAugmentPowers[1][1]}% дальности. Уровень 3: +${sniperAugmentPowers[2][0]}% атаки, +${sniperAugmentPowers[2][1]}% дальности.`,
-    "System:Movement Augment": "Повышает перемещение всей команды. Уровень 1: +1 шаг. Уровень 2: +2 шага.",
-    "System:Angelic Host": "Дает +1 к атаке, +1 к защите и +1 к дистанции перемещения.",
-    "System:Craft":
-        "Обрабатывает союзников в области 2x2: каждый может получить вторую атаку, замороженное оружие, оглушение или ничего.",
-    "System:Armor Rune":
-        "50% шанс за каждое применение дать цели +1 брони. Иначе +0: накопленные бонусы сохраняются. Бонус складывается.",
-    "System:Weapon Rune":
-        "50% шанс за каждое применение дать цели +1 атаки. Иначе +0: накопленные бонусы сохраняются. Бонус складывается.",
-    "System:Made of Fire": "Существо получает +10% ко всем характеристикам, включая способности.",
-    "System:Ember Covenant Blessing":
-        "Огненные атаки блокируются, не расходуя благословение.\nПервое другое попадание полностью поглощается, после чего все союзные кольца исчезают. Атаки Water Element и магия воды игнорируют поглощение, наносят урон и также снимают все кольца. Действует до разрушения.",
-    "System:Water Shield":
-        "Полностью поглощает первую входящую атаку в бою (0 полученного урона), после чего разрушается.",
-    "System:Triumphant Roar":
-        "Все выжившие союзные отряды получают +1 к атаке за каждый вражеский отряд, который уничтожил циклоп.",
-    "System:Visible": "Юнит полностью видим для вражеской команды.",
-    "System:Hidden": "Юнит не может быть выбран целью вражеской командой.",
-    "Life:Heal":
-        "Лечит раненое переднее существо союзника на {} единиц здоровья за каждое живое существо в стеке заклинателя — не выше максимального здоровья и без воскрешения погибших.",
-    "Life:Spiritual Armor": "Дает союзнику дополнительные 30% брони.",
-    "Life:Blessing": "Благословляет союзника, чтобы он всегда наносил максимально возможный урон.",
-    "Life:Helping Hand":
-        "Передает союзнику 30% максимального здоровья и базовой брони заклинателя через золотую духовную связь.\nБонус и штраф немедленно исчезают, если любой из связанных стеков погибает.",
-    "Life:Courage": "Мораль союзного юнита достигает пика.",
-    "Life:Mass Heal": "Лечит всех союзников на 2.5 единицы здоровья за каждое живое существо в стеке заклинателя.",
-    "Nature:Summon Wolves":
-        "Призывает 1.5 волка за каждое живое существо в стеке заклинателя сражаться за вашу команду.",
-    "Chaos:Riot": "Добавляет союзнику 30% дополнительного урона.",
-    "Chaos:Mass Riot": "Добавляет всем союзникам 25% дополнительного урона.",
-    "Chaos:Magic Mirror":
-        "Отражает {}% полученного магического урона обратно в атакующего.\nДаёт {}% шанс отразить любой дебафф.",
-    "Chaos:Smoke":
-        "Бросает облако дыма 3x3 на свободные клетки в любой точке поля боя.\nЛюбая дальняя атака (с обеих сторон), траектория которой пересекает задымленную клетку, наносит ВДВОЕ меньше урона (делитель дальности удваивается: полный → 1/2, 1/2 → 1/4).\nСущество, вставшее на задымленную клетку, рассеивает дым с этой клетки.",
-    "Chaos:Misfortune":
-        "Снижает удачу цели до −10, даже если у неё есть только Cursed Ward. Luck Blessing или Clover of Fortune устанавливает удачу цели в 0.",
-    "Chaos:Fireforged Sword":
-        "Атаки союзника поджигают цель на {}% нанесённого урона.\nЭто огненный урон: броня его не останавливает, сопротивление магии снижает.\nПо водным существам — на 50% больше, огненные существа невосприимчивы.",
-    "Chaos:Mass Magic Mirror":
-        "Отражает {}% полученного магического урона обратно в атакующего.\nДаёт {}% шанс отразить любой дебафф.",
-    "Death:Sadness": "Мораль пораженного юнита падает до минимума.",
-    "Death:Quagmire": "Дистанция перемещения юнита снижена на 25%.",
-    "Death:Gravebound":
-        "Призрачные цепи снижают дистанцию перемещения юнита на 25%.\nЛетающий юнит не может летать и ходит.",
-    "Death:Hamstrung": "Летающий юнит не может летать и ходит, а его дистанция перемещения снижена на 30%.",
-    "Death:Weakening Beam": "Базовая броня юнита снижена на 24%.",
-    "Death:Weakness": "Базовая атака юнита снижена на 30%.",
-    "Chaos:Fire Strike":
-        "Запускает небольшой огненный шар во врага в зоне видимости.\nУрон = {} за каждое живое существо в стеке заклинателя.\nСила стека не меняет урон — она лишь определяет, можно ли вообще применить заклинание.\nМагический: игнорирует броню, но снижается сопротивлением магии.",
-    "Chaos:Meteorite":
-        "Обрушивает метеорит на любой участок поля боя 2x2 клетки, поражая всех врагов под ним.\nУрон = {} за каждое живое существо в стеке заклинателя — меньше, чем у «Удара огнем», потому что бьет по всем сразу.",
-    "Nature:Lightning Strike":
-        "Призывает молнию на любого врага на поле боя — ни стена, ни тела, ни гора её не остановят.\nУрон = {} за каждое живое существо в стеке заклинателя.\nМагический: игнорирует броню, но снижается сопротивлением магии.",
-    "Nature:Ring of Fire":
-        "Вспыхивает пламенем вокруг врага в зоне видимости. Горит каждый другой юнит на соседней с ним клетке — свой или чужой; сам выбранный враг урона не получает.\nУрон = {} за каждое живое существо в стеке заклинателя.",
-    "Nature:Meteor Shower":
-        "Обрушивает метеоритный дождь на блок 3x3 в любом месте поля боя, поражая каждого врага в нём.\nУрон = {} за каждое живое существо в стеке заклинателя.\nМагический: игнорирует броню, но снижается сопротивлением магии.",
-    "Order:Rangebane": "Пораженный юнит не может совершать дальние атаки.",
-    "Order:Cowardice": "Пораженный юнит не может физически атаковать врагов с большим совокупным здоровьем.",
+// Russian and Chinese for the English rewrites above, which the game's dictionaries do not know. A "{}" takes the
+// spell's power exactly like the English, and Russian nouns after it agree through "{one|few|many}".
+const curatedTranslations: Record<Exclude<Language, "en">, Record<string, string>> = {
+    ru: {
+        "Life:Heal":
+            "Лечит раненое существо в союзном отряде на {} {единицу|единицы|единиц} здоровья за каждое живое существо в отряде заклинателя — не выше максимального здоровья и без воскрешения погибших.",
+        "Life:Mass Heal":
+            "Лечит всех союзников на {} {единицу|единицы|единиц} здоровья за каждое живое существо в отряде заклинателя.",
+        "Nature:Summon Wolves":
+            "Призывает {} {волка|волка|волков} за каждое живое существо в отряде заклинателя, чтобы они сражались за вашу команду.",
+        "System:Battle Roar":
+            "Все союзники получают по одному дополнительному шагу за каждое живое существо в отряде заклинателя и гарантированно наносят максимальный урон каждой атакой.",
+        "System:Resurrection":
+            "Восстанавливает союзный отряд, понёсший потери, — в том числе отряд самих ангелов, но никогда не отряд с «Механизмом», например «Царь-пушку», — на величину до 1,5× суммарного максимального здоровья отряда ангелов: сначала раненое существо, затем павшие, но не больше, чем погибло. Один раз за бой; заряд общий с самовоскрешением ангелов.",
+        "System:Rallying Volley Blessing":
+            "Все стрелки вашей армии один раз за бой получают +{} {выстрел|выстрела|выстрелов} на любом расстоянии.\nБонус не складывается от нескольких носителей, не зависит от силы отряда и синергии «Радиус аур» и не восполняет потраченные выстрелы.",
+        "System:Triumphant Roar":
+            "Все выжившие союзные отряды получают +1 к атаке за каждый вражеский отряд, который уничтожил циклоп.",
+        "Chaos:Fire Strike":
+            "Запускает небольшой огненный шар во врага в зоне прямой видимости.\nУрон = {} за каждое живое существо в отряде заклинателя.\nСила отряда не меняет урон — она лишь определяет, можно ли вообще применить заклинание.\nМагический: игнорирует броню, но снижается сопротивлением магии.",
+        "Chaos:Fireball":
+            "Бросает огненный шар во врага в зоне прямой видимости.\nОн и все на соседних с ним клетках — свои и чужие, но не заклинатель — получают {} урона за каждое живое существо в отряде заклинателя.\nМагический: игнорирует броню, но снижается сопротивлением магии.\nМагия огня: существо со «Стихией огня» не получает урона, а существо со «Стихией воды» горит в полтора раза сильнее.",
+        "Chaos:Meteorite":
+            "Обрушивает метеорит на любой участок поля боя 2×2 клетки, поражая всех врагов под ним.\nУрон = {} за каждое живое существо в отряде заклинателя — меньше, чем у «Огненного удара», потому что метеорит бьёт по всем сразу.",
+        "Nature:Lightning Strike":
+            "Обрушивает молнию на любого врага на поле боя — ни стена, ни тела, ни гора её не остановят.\nУрон = {} за каждое живое существо в отряде заклинателя.\nМагический: игнорирует броню, но снижается сопротивлением магии.",
+        "Nature:Ring of Fire":
+            "Вспыхивает пламенем вокруг врага в зоне прямой видимости. Горит каждый другой отряд на соседней с ним клетке — свой или чужой; сам выбранный враг урона не получает.\nУрон = {} за каждое живое существо в отряде заклинателя.",
+        "Nature:Meteor Shower":
+            "Обрушивает метеоритный дождь на участок 3×3 в любом месте поля боя, поражая каждого врага в нём.\nУрон = {} за каждое живое существо в отряде заклинателя.\nМагический: игнорирует броню, но снижается сопротивлением магии.",
+        "System:Dulling Defense":
+            "Враг навсегда теряет 2 очка базовой атаки каждый раз, когда атакует носителя в ближнем бою.",
+        // The data says "reduced by {}" with a power of 0, which printed "by 0"; the amount is whatever Miner's
+        // hits took, so every language names the source instead of a wrong number.
+        "System:Miner":
+            "Базовая броня навсегда снижена: её отнимает каждый удар отряда со способностью «Рудокоп», но не ниже 1.",
+        "System:Armor Rune":
+            "Каждое применение с вероятностью 50% даёт цели +1 к броне. Иначе +0: накопленные бонусы сохраняются. Бонус складывается.",
+        "System:Weapon Rune":
+            "Каждое применение с вероятностью 50% даёт цели +1 к атаке. Иначе +0: накопленные бонусы сохраняются. Бонус складывается.",
+    },
+    zh: {
+        "Life:Heal":
+            "为一个友方部队中受伤的生物恢复生命值：施法部队每有一个存活的生物，恢复{}点——不会超过其生命值上限，也不会复活阵亡的生物。",
+        "Life:Mass Heal": "施法部队每有一个存活的生物，为所有友军恢复{}点生命值。",
+        "Nature:Summon Wolves": "施法部队每有一个存活的生物，召唤{}只狼为你的队伍作战。",
+        "System:Battle Roar": "施法部队每有一个存活的生物，所有友军获得1点额外移动步数，并且每次攻击必定造成最大伤害。",
+        "System:Resurrection":
+            "为有损失的友方部队恢复兵力——包括天使自身的部队，但绝不包括沙皇炮等机械单位——最多恢复天使部队最大生命值总和的1.5倍：先治疗受伤的生物，再复活阵亡的生物，复活数量不超过阵亡数量。每场战斗限用一次，与天使的自我复活共用次数。",
+        "System:Rallying Volley Blessing":
+            "每场战斗中，所有友方远程单位一次性获得+{}射击次数，在任意距离均生效。\n多个携带者的加成不会叠加，不受部队强度或光环范围影响，也不会补充已消耗的射击次数。",
+        "System:Triumphant Roar": "独眼巨人每消灭一支敌方部队，所有存活的友方部队获得+1攻击。",
+        "Chaos:Fire Strike":
+            "向视线内的一个敌人发射一枚小火球。\n施法部队每有一个存活的生物，造成{}点伤害。\n部队强度不影响伤害，只决定能否施放。\n魔法伤害：无视护甲，但会被魔法抗性削减。",
+        "Chaos:Fireball":
+            "向视线内的一个敌人投掷火球。\n它及其相邻格子上的每个单位（无论敌我，施法者除外）都会受到伤害：施法部队每有一个存活的生物，造成{}点。\n魔法伤害：无视护甲，但会被魔法抗性削减。\n火系魔法：对火元素无效，对水元素的伤害提高50%。",
+        "Chaos:Meteorite":
+            "召唤一颗陨石砸向战场上任意2×2区域，打击被砸中的每个敌人。\n施法部队每有一个存活的生物，造成{}点伤害——低于火焰打击，因为它会同时命中所有目标。",
+        "Nature:Lightning Strike":
+            "召唤闪电劈向战场上任意位置的一个敌人——墙壁、单位和山体都无法阻挡。\n施法部队每有一个存活的生物，造成{}点伤害。\n魔法伤害：无视护甲，但会被魔法抗性削减。",
+        "Nature:Ring of Fire":
+            "在视线内的一个敌人周围燃起烈焰。与目标相邻格子上的其他每个单位（无论敌我）都会被灼烧；被瞄准的敌人本身不受伤害。\n施法部队每有一个存活的生物，造成{}点伤害。",
+        "Nature:Meteor Shower":
+            "召唤流星雨降临战场上任意位置的3×3区域，打击其中的每个敌人。\n施法部队每有一个存活的生物，造成{}点伤害。\n魔法伤害：无视护甲，但会被魔法抗性削减。",
+        "System:Dulling Defense": "敌人每次近战攻击携带者时，基础攻击永久降低2点。",
+        "System:Miner": "基础护甲永久降低：拥有矿工技能的单位每次命中都会削去一部分，但不会低于1。",
+        "System:Armor Rune": "每次施放有50%几率使目标护甲+1，否则+0：已有加成保留。加成可叠加。",
+        "System:Weapon Rune": "每次施放有50%几率使目标攻击+1，否则+0：已有加成保留。加成可叠加。",
+    },
 };
 
 // The trailing "Lasts N laps." line is dropped from the body: duration is shown as its own chip, so
@@ -393,13 +354,25 @@ function englishDescription(book: SpellBook, raw: RawSpell): string {
     return stripDurationLine(raw.desc).join("\n").replace(/\{\}/g, String(raw.power));
 }
 
-function russianDescription(book: SpellBook, raw: RawSpell, english: string): string {
-    // Like the English, a "{}" takes the spell's power, so a rebalance reaches both languages.
-    return russianSpellTemplate(book, raw.name)?.replace(/\{\}/g, String(raw.power)) ?? english;
+/**
+ * The card in Russian or Chinese. A card that shows the game's own text reads as the game translates it; one of the
+ * English rewrites above, which the game never shows, takes its curated translation.
+ */
+function localizedDescription(
+    language: Exclude<Language, "en">,
+    book: SpellBook,
+    raw: RawSpell,
+    english: string,
+): string {
+    const key = `${book}:${raw.name}`;
+    const curated = curatedTranslations[language][key];
+    if (curated && resolvedDescriptions[key]) {
+        // Like the English, a "{}" takes the spell's power, so a rebalance reaches every language.
+        const power = language === "ru" ? russianDecimal(String(raw.power)) : String(raw.power);
+        return applyPlurals(curated.replace(/\{\}/g, power));
+    }
+    return localizedCardText(language, english);
 }
-
-export const russianSpellTemplate = (book: string, name: string): string | undefined =>
-    descriptionsRu[`${book}:${name}`];
 
 function spellPolarity(raw: RawSpell): SpellPolarity {
     if (damageSpells.has(raw.name)) {
@@ -478,7 +451,8 @@ export const spells: Spell[] = bookOrder
                         spellIconOverrides[`${book}:${raw.name}`] ?? `/assets/images/spells/${slug(raw.name)}_256.webp`,
                     ),
                     description,
-                    descriptionRu: russianDescription(book, raw, description),
+                    descriptionRu: localizedDescription("ru", book, raw, description),
+                    descriptionZh: localizedDescription("zh", book, raw, description),
                     target: raw.target,
                     duration: parseDuration(raw.desc),
                     polarity: spellPolarity(raw),

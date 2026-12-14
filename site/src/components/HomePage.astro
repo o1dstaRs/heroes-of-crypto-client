@@ -2,7 +2,8 @@
 import RankedArena from "./RankedArena.astro";
 import DeferredMedia from "./DeferredMedia.astro";
 import { knowledgePath } from "../lib/knowledge-base";
-import { content, contractAddress, links, localPath, type Language } from "../lib/site-data";
+import { byLanguage } from "../lib/localization";
+import { content, contractAddress, languagePrefix, links, localPath, type Language } from "../lib/site-data";
 import FactionArtwork from "./FactionArtwork.astro";
 import featureArt from "../data/feature-art.json";
 import { featureSpellImage } from "../lib/feature-art";
@@ -33,10 +34,17 @@ const featureCards = copy.features.items.map((item, index) => ({
     ...item,
     visual: featureVisuals[index] ?? featureVisuals[0],
 }));
-const heroPitchLines =
-    lang === "en" ? copy.hero.pitch.replace(" single‑session", "|single‑session").split("|") : [copy.hero.pitch];
+const heroPitchLines = byLanguage(lang, {
+    en: copy.hero.pitch.replace(" single‑session", "|single‑session").split("|"),
+    ru: [copy.hero.pitch],
+    // Two lines, broken after the first clause.
+    zh: copy.hero.pitch.split(/(?<=，)/),
+});
+// The closing call to action sets each sentence of the tagline on its own span.
+const taglinePhrases = copy.hero.tagline.split(/(?<=[.!?])\s+|(?<=[。！？])(?=.)/);
+const taglineGap = lang === "zh" ? "" : " ";
 const rulesHref = knowledgePath(lang, { section: "rules" });
-const playHref = lang === "ru" ? "/ru/play/" : links.play;
+const playHref = lang === "en" ? links.play : `${languagePrefix(lang)}/play/`;
 ---
 
 <section class="hero" style="--tavern-board-y: 2.5">
@@ -126,7 +134,7 @@ const playHref = lang === "ru" ? "/ru/play/" : links.play;
             <div class="final-cta-ornament" aria-hidden="true">◆</div>
             <div>
                 <p class="eyebrow">{copy.hero.kicker}</p>
-                <h2>{copy.hero.tagline.split(/(?<=[.!?])\s+/).map((phrase, index) => <>{index > 0 && " "}<span>{phrase}</span></>)}</h2>
+                <h2>{taglinePhrases.map((phrase, index) => <>{index > 0 && taglineGap}<span>{phrase}</span></>)}</h2>
             </div>
             <div class="final-cta-actions">
                 <a class="button primary" href={playHref}>

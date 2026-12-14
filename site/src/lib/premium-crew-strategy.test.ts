@@ -45,7 +45,7 @@ test("automatic briefs carry both displayed formations, actual setup and pinned 
         );
     const enemy = randomPremiumEnemy(longest, catalog, () => 0.9);
     const plan = premiumCrewBoardPlan(longest, enemy, catalog, "spread", 3, finalizeA19Placement);
-    for (const lang of ["en", "ru"] as const) {
+    for (const lang of ["en", "ru", "zh"] as const) {
         const req = premiumCrewStrategyRequest(plan, catalog, lang, selection, "source-hash")!;
         expect(req.body.question.length).toBeLessThanOrEqual(600);
         expect(req.body.history.every((entry) => entry.role === "user" && entry.content.length <= 2000)).toBe(true);

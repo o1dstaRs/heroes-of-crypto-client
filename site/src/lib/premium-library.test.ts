@@ -35,13 +35,34 @@ describe("Premium library presentation", () => {
             snapshots: [],
             library: null,
         };
-        for (const lang of ["en", "ru"] as const) {
+        const ask = { en: "Ask Premium AI", ru: "Спросить ИИ Премиума", zh: "询问高级版 AI" } as const;
+        for (const lang of ["en", "ru", "zh"] as const) {
             const html = renderPremiumDashboard(data, premiumCatalog(lang), { ...view, lang });
-            expect(html).toContain("Premium AI");
+            expect(html).toContain(`<a href="#premium-search">${ask[lang]}`);
             expect(html).toContain('id="premium-crew"');
             expect(html).not.toContain("0.0%");
             expect(html).not.toContain("temporarily unavailable");
         }
+    });
+    test("the catalog shows game names and cards in the page's language, keeping English names for logic", () => {
+        for (const lang of ["ru", "zh"] as const) {
+            const catalog = premiumCatalog(lang);
+            const script = lang === "zh" ? /[\u4e00-\u9fff]/ : /[А-Яа-яЁё]/;
+            const texts = [
+                ...Object.values(catalog.units).flatMap((unit) => [
+                    unit.name,
+                    ...(unit.kit?.abilities ?? []).flatMap((ability) => [ability.name, ability.description]),
+                ]),
+                ...Object.values(catalog.artifacts).flatMap((artifact) => [artifact.name, artifact.description]),
+                ...Object.values(catalog.doctrines).flatMap((doctrine) => [doctrine.name, doctrine.description]),
+            ];
+            for (const text of texts) {
+                expect(text).toMatch(script);
+                expect(text).not.toMatch(/[A-Za-z]{4,}/);
+            }
+        }
+        const griffin = Object.values(premiumCatalog("zh").units).find((unit) => unit.englishName === "Griffin");
+        expect(griffin?.name).toBe("狮鹫");
     });
     test("does not promote a one-family 100% result over supported evidence", () => {
         const rows = [row("1", 1, 1, 0), row("2", 0.6, 100, 0.48), row("3", 0.65, 55, 0.4)];

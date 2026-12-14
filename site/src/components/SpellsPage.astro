@@ -1,10 +1,11 @@
 ---
 import CreaturePortrait from "./CreaturePortrait.astro";
 import MechanicsNote from "./MechanicsNote.astro";
+import { applyPlurals } from "../../../game/core/src/i18n/plural";
 import { content, type Language } from "../lib/site-data";
-import { localizedFactionName } from "../lib/localization";
+import { byLanguage, localizedFactionName } from "../lib/localization";
 import { knowledgeEntryId, knowledgePath } from "../lib/knowledge-base";
-import { ruLabel } from "../lib/knowledge/names-ru";
+import { gameName, gameNameVariants } from "../lib/knowledge/names-zh";
 import { spellNote } from "../lib/mechanics";
 import {
     bookColors,
@@ -21,6 +22,7 @@ import {
     type SpellDuration,
     type SpellKind,
 } from "../lib/spells-data";
+import { cardDescription } from "../lib/units-data";
 
 interface Props {
     lang: Language;
@@ -31,127 +33,159 @@ const { lang, embedded = false } = Astro.props;
 const copy = content[lang];
 const page = copy.pages.spells;
 
-const labels =
-    lang === "ru"
-        ? {
-              eyebrow: "Справочник заклинаний",
-              search: "Поиск заклинаний",
-              searchPlaceholder: "Название, эффект, юнит...",
-              empty: "Заклинания не найдены.",
-              all: "Все",
-              spells: "Заклинаний",
-              spellbook: "В книгах",
-              buffs: "Баффов",
-              debuffs: "Дебаффов",
-              filterKind: "Фильтр по типу",
-              filterBook: "Фильтр по школе",
-              castBy: "Носители",
-              appliedBy: "Источник",
-              scroll: "свиток",
-              scrolls: "свитка",
-              scrollsMany: "свитков",
-              level: "Уровень",
-              target: "Цель",
-              duration: "Длительность",
-              stackPower: "Сила стека",
-              conflicts: "Конфликтует с",
-              buff: "Бафф",
-              debuff: "Дебафф",
-              damage: "Урон",
-              giftable: "Можно подарить",
-              selfCast: "На себя",
-              wholeFight: "Весь бой",
-              untilBroken: "До разрушения",
-              lap: "круг",
-              laps: "круга",
-              lapsMany: "кругов",
-          }
-        : {
-              eyebrow: "Spell codex",
-              search: "Search spells",
-              searchPlaceholder: "Name, effect, unit...",
-              empty: "No spells found.",
-              all: "All",
-              spells: "Spells",
-              spellbook: "In spell books",
-              buffs: "Buffs",
-              debuffs: "Debuffs",
-              filterKind: "Filter by type",
-              filterBook: "Filter by school",
-              castBy: "Cast by",
-              appliedBy: "Applied by",
-              scroll: "scroll",
-              scrolls: "scrolls",
-              scrollsMany: "scrolls",
-              level: "Level",
-              target: "Target",
-              duration: "Duration",
-              stackPower: "Stack power",
-              conflicts: "Conflicts with",
-              buff: "Buff",
-              debuff: "Debuff",
-              damage: "Damage",
-              giftable: "Giftable",
-              selfCast: "Self-cast",
-              wholeFight: "Whole fight",
-              untilBroken: "Until broken",
-              lap: "lap",
-              laps: "laps",
-              lapsMany: "laps",
-          };
+const labels = byLanguage(lang, {
+    en: {
+        eyebrow: "Spell codex",
+        search: "Search spells",
+        searchPlaceholder: "Name, effect, unit...",
+        empty: "No spells found.",
+        all: "All",
+        spells: "Spells",
+        spellbook: "In spell books",
+        buffs: "Buffs",
+        debuffs: "Debuffs",
+        filterKind: "Filter by type",
+        filterBook: "Filter by school",
+        castBy: "Cast by",
+        appliedBy: "Applied by",
+        level: "Level",
+        target: "Target",
+        duration: "Duration",
+        stackPower: "Stack power",
+        conflicts: "Conflicts with",
+        buff: "Buff",
+        debuff: "Debuff",
+        damage: "Damage",
+        giftable: "Giftable",
+        selfCast: "Self-cast",
+        wholeFight: "Whole fight",
+        untilBroken: "Until broken",
+    },
+    ru: {
+        eyebrow: "Справочник заклинаний",
+        search: "Поиск заклинаний",
+        searchPlaceholder: "Название, эффект, существо...",
+        empty: "Заклинания не найдены.",
+        all: "Все",
+        spells: "Заклинаний",
+        spellbook: "В книгах",
+        buffs: "Положительных",
+        debuffs: "Отрицательных",
+        filterKind: "Фильтр по типу",
+        filterBook: "Фильтр по школе",
+        castBy: "Носители",
+        appliedBy: "Источник",
+        level: "Уровень",
+        target: "Цель",
+        duration: "Длительность",
+        stackPower: "Сила отряда",
+        conflicts: "Конфликтует с",
+        buff: "Положительный эффект",
+        debuff: "Отрицательный эффект",
+        damage: "Урон",
+        giftable: "Можно подарить",
+        selfCast: "На себя",
+        wholeFight: "Весь бой",
+        untilBroken: "До разрушения",
+    },
+    zh: {
+        eyebrow: "法术图鉴",
+        search: "搜索法术",
+        searchPlaceholder: "名称、效果、单位……",
+        empty: "没有找到法术。",
+        all: "全部",
+        spells: "法术",
+        spellbook: "法术书中",
+        buffs: "增益",
+        debuffs: "减益",
+        filterKind: "按类型筛选",
+        filterBook: "按流派筛选",
+        castBy: "施法者",
+        appliedBy: "来源",
+        level: "等级",
+        target: "目标",
+        duration: "持续时间",
+        stackPower: "部队强度",
+        conflicts: "互斥",
+        buff: "增益",
+        debuff: "减益",
+        damage: "伤害",
+        giftable: "可赠予",
+        selfCast: "可对自身施放",
+        wholeFight: "整场战斗",
+        untilBroken: "直至破碎",
+    },
+});
 
-const kindLabels: Record<SpellKind, string> =
-    lang === "ru"
-        ? { spellbook: "Книга заклинаний", ability: "От способности", effect: "Эффект" }
-        : { spellbook: "Spell book", ability: "Ability", effect: "Effect" };
+const kindLabels: Record<SpellKind, string> = byLanguage(lang, {
+    en: { spellbook: "Spell book", ability: "Ability", effect: "Effect" },
+    ru: { spellbook: "Книга заклинаний", ability: "От способности", effect: "Эффект" },
+    zh: { spellbook: "法术书", ability: "技能施放", effect: "效果" },
+});
 
-const bookLabels: Record<SpellBook, string> =
-    lang === "ru"
-        ? { Life: "Жизнь", Nature: "Природа", Chaos: "Хаос", Death: "Смерть", Order: "Порядок", System: "Системные" }
-        : { Life: "Life", Nature: "Nature", Chaos: "Chaos", Death: "Death", Order: "Order", System: "System" };
+const bookLabels: Record<SpellBook, string> = byLanguage(lang, {
+    en: { Life: "Life", Nature: "Nature", Chaos: "Chaos", Death: "Death", Order: "Order", System: "System" },
+    ru: { Life: "Жизнь", Nature: "Природа", Chaos: "Хаос", Death: "Смерть", Order: "Порядок", System: "Системные" },
+    zh: { Life: "生命", Nature: "自然", Chaos: "混沌", Death: "死亡", Order: "秩序", System: "系统" },
+});
 
-const targetLabels: Record<string, string> =
-    lang === "ru"
-        ? {
-              AUTO: "Авто",
-              ANY_ALLY: "Любой союзник",
-              ALL_ALLIES: "Все союзники",
-              ANY_ENEMY: "Любой враг",
-              ALL_FLYING: "Все летающие",
-              ENEMY_WITHIN_MOVEMENT_RANGE: "Враг в радиусе хода",
-              RANDOM_CLOSE_TO_CASTER: "Клетки рядом",
-              ALLIES_AREA: "Область 2x2",
-              FREE_CELL: "Свободные клетки",
-          }
-        : {
-              AUTO: "Automatic",
-              ANY_ALLY: "Any ally",
-              ALL_ALLIES: "All allies",
-              ANY_ENEMY: "Any enemy",
-              ALL_FLYING: "All flying units",
-              ENEMY_WITHIN_MOVEMENT_RANGE: "Enemy in move range",
-              RANDOM_CLOSE_TO_CASTER: "Cells near caster",
-              ALLIES_AREA: "2x2 allied area",
-              FREE_CELL: "Any free cells",
-          };
+const targetLabels: Record<string, string> = byLanguage(lang, {
+    en: {
+        AUTO: "Automatic",
+        ANY_ALLY: "Any ally",
+        ALL_ALLIES: "All allies",
+        ANY_ENEMY: "Any enemy",
+        ALL_FLYING: "All flying units",
+        ENEMY_WITHIN_MOVEMENT_RANGE: "Enemy in move range",
+        RANDOM_CLOSE_TO_CASTER: "Cells near caster",
+        ALLIES_AREA: "2x2 allied area",
+        FREE_CELL: "Any free cells",
+    },
+    ru: {
+        AUTO: "Авто",
+        ANY_ALLY: "Любой союзник",
+        ALL_ALLIES: "Все союзники",
+        ANY_ENEMY: "Любой враг",
+        ALL_FLYING: "Все летающие",
+        ENEMY_WITHIN_MOVEMENT_RANGE: "Враг в пределах хода",
+        RANDOM_CLOSE_TO_CASTER: "Клетки рядом",
+        ALLIES_AREA: "Область 2×2",
+        FREE_CELL: "Свободные клетки",
+    },
+    zh: {
+        AUTO: "自动",
+        ANY_ALLY: "任意友军",
+        ALL_ALLIES: "所有友军",
+        ANY_ENEMY: "任意敌人",
+        ALL_FLYING: "所有飞行单位",
+        ENEMY_WITHIN_MOVEMENT_RANGE: "移动范围内的敌人",
+        RANDOM_CLOSE_TO_CASTER: "施法者附近的格子",
+        ALLIES_AREA: "2×2友军区域",
+        FREE_CELL: "任意空格",
+    },
+});
 
 const targetLabel = (target: string) => targetLabels[target] ?? target;
 
+// "{} {круг|круга|кругов}": the game's Russian plural groups, which agree the noun with the number.
 const durationLabel = (duration: SpellDuration) => {
     if (!duration) return null;
     if (duration.kind === "fight") return labels.wholeFight;
     if (duration.kind === "broken") return labels.untilBroken;
-    if (duration.laps === 1) return `1 ${labels.lap}`;
-    if (lang === "ru") return `${duration.laps} ${duration.laps < 5 ? labels.laps : labels.lapsMany}`;
-    return `${duration.laps} ${labels.laps}`;
+    const laps = duration.laps;
+    return byLanguage(lang, {
+        en: `${laps} ${laps === 1 ? "lap" : "laps"}`,
+        ru: applyPlurals(`${laps} {круг|круга|кругов}`),
+        zh: `${laps}轮`,
+    });
 };
 
-// Russian needs the 1 / 2-4 / 5+ split; English only singular vs plural.
-const scrollsLabel = (count: number) => {
-    if (count === 1) return `${count} ${labels.scroll}`;
-    if (lang === "ru") return `${count} ${count < 5 ? labels.scrolls : labels.scrollsMany}`;
-    return `${count} ${labels.scrolls}`;
-};
+const scrollsLabel = (count: number) =>
+    byLanguage(lang, {
+        en: `${count} ${count === 1 ? "scroll" : "scrolls"}`,
+        ru: applyPlurals(`${count} {свиток|свитка|свитков}`),
+        zh: `${count}张卷轴`,
+    });
 
 const polarityLabel = (spell: Spell) =>
     spell.polarity === "buff"
@@ -162,7 +196,8 @@ const polarityLabel = (spell: Spell) =>
             ? labels.damage
             : null;
 
-const description = (spell: Spell) => (lang === "ru" ? spell.descriptionRu : spell.description);
+const description = (spell: Spell) => cardDescription(lang, spell);
+const displayName = (name: string) => gameName(lang, name);
 
 const summaryStats = [
     { value: spellsCount, label: labels.spells },
@@ -183,17 +218,19 @@ const books: { key: string; label: string; color: string }[] = [
     ...spellBooks.map((book) => ({ key: book, label: bookLabels[book], color: bookColors[book] })),
 ];
 
+// A spell, its casters and its sources are found by their English, Russian and Chinese names alike.
 const searchText = (spell: Spell) =>
     [
-        spell.name,
-        ruLabel(spell.name),
+        gameNameVariants(spell.name).join(" "),
         description(spell),
         bookLabels[spell.book],
         kindLabels[spell.kind],
         targetLabel(spell.target),
         polarityLabel(spell) ?? "",
-        spell.casters.map((c) => `${c.name} ${c.faction} ${localizedFactionName(lang, c.faction)}`).join(" "),
-        spell.appliedBy.map(ruLabel).join(" "),
+        spell.casters
+            .map((c) => `${gameNameVariants(c.name).join(" ")} ${c.faction} ${localizedFactionName(lang, c.faction)}`)
+            .join(" "),
+        spell.appliedBy.flatMap(gameNameVariants).join(" "),
     ]
         .join(" ")
         .toLowerCase();
@@ -207,7 +244,12 @@ const metaRows = (spell: Spell) => {
         spell.minimalCasterStackPower > 1
             ? { label: labels.stackPower, value: String(spell.minimalCasterStackPower) }
             : null,
-        spell.conflictsWith.length ? { label: labels.conflicts, value: spell.conflictsWith.join(", ") } : null,
+        spell.conflictsWith.length
+            ? {
+                  label: labels.conflicts,
+                  value: spell.conflictsWith.map(displayName).join(byLanguage(lang, { en: ", ", ru: ", ", zh: "、" })),
+              }
+            : null,
     ].filter((row): row is { label: string; value: string } => row !== null);
 };
 ---
@@ -298,7 +340,7 @@ const metaRows = (spell: Spell) => {
                                 onerror="this.onerror=null;this.style.visibility='hidden'"
                             />
                             <div class="spell-card-title">
-                                {embedded ? <h3>{spell.name}</h3> : <h2>{spell.name}</h2>}
+                                {embedded ? <h3>{displayName(spell.name)}</h3> : <h2>{displayName(spell.name)}</h2>}
                                 <div class="spell-badges">
                                     <span class="spell-book">{bookLabels[spell.book]}</span>
                                     <span class={`spell-kind ${spell.kind}`}>{kindLabels[spell.kind]}</span>
@@ -337,10 +379,10 @@ const metaRows = (spell: Spell) => {
                                                 entry: caster.name,
                                             })}
                                             style={`--faction: ${factionColors[caster.faction]}`}
-                                            title={`${caster.name} · ${localizedFactionName(lang, caster.faction)}`}
+                                            title={`${displayName(caster.name)} · ${localizedFactionName(lang, caster.faction)}`}
                                         >
                                             <CreaturePortrait slug={caster.slug} name="" />
-                                            <span>{caster.name}</span>
+                                            <span>{displayName(caster.name)}</span>
                                             <em>{scrollsLabel(caster.scrolls)}</em>
                                         </a>
                                     ))}
@@ -360,7 +402,7 @@ const metaRows = (spell: Spell) => {
                                                 entry: source,
                                             })}
                                         >
-                                            {source}
+                                            {displayName(source)}
                                         </a>
                                     ))}
                                 </div>

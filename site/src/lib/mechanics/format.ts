@@ -7,9 +7,9 @@
  * is a pair of functions rather than a template so each language can phrase the arithmetic naturally.
  */
 
-export type NoteLanguage = "en" | "ru";
+export type NoteLanguage = "en" | "ru" | "zh";
 
-/** Formats an engine number the way a player reads it: 3.6, 0.2, 35 — with a decimal comma in Russian. */
+/** Formats an engine number the way a player reads it: 3.6, 0.2, 35 — with a decimal comma in Russian (Chinese keeps the point). */
 export const formatNumber = (value: number, language: NoteLanguage): string => {
     const text = String(Number(value.toFixed(2)));
     return language === "ru" ? text.replace(".", ",") : text;
@@ -25,6 +25,7 @@ export interface NoteContext {
 export interface NoteSpec {
     en: (context: NoteContext) => string;
     ru: (context: NoteContext) => string;
+    zh: (context: NoteContext) => string;
 }
 
 export const renderNote = (spec: NoteSpec | undefined, power: number, language: NoteLanguage): string | undefined =>

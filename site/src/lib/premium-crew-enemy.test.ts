@@ -191,6 +191,10 @@ test("the board exposes the randomizer and enemy hovers without treating enemy t
     const localized = renderPremiumCrew(own, catalog, "ru", "screen", 1, false, null, undefined, enemy);
     expect(localized).toContain("Ваша сторона");
     expect(localized).toContain("Сторона врага");
+    const chinese = renderPremiumCrew(own, premiumCatalog("zh"), "zh", "screen", 1, false, null, undefined, enemy);
+    expect(chinese).toContain("我方");
+    expect(chinese).toContain("敌方");
+    expect(chinese).not.toMatch(/[А-Яа-яЁё]/);
     expect(localized).not.toContain("data-crew-layout");
     expect(html).toContain("AI-recommended formation");
     expect(html).toContain("Automatic");

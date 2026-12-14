@@ -226,6 +226,10 @@ enum AuthSmoke {
         precondition(russian.path == "/ru/premium" && russian.query == english.query && russian.fragment == english.fragment)
         precondition(PremiumSite.workspaceLanguage(russian) == "ru")
         precondition(PremiumSite.workspaceURL(russian, language: "en") == english)
+        let chinese = PremiumSite.workspaceURL(english, language: "zh")
+        precondition(chinese.path == "/zh/premium" && chinese.query == english.query && chinese.fragment == english.fragment)
+        precondition(PremiumSite.workspaceLanguage(chinese) == "zh" && PremiumSite.isWorkspace(chinese))
+        precondition(PremiumSite.workspaceURL(chinese, language: "ru") == russian)
         let login = URL(string: "https://heroesofcrypto.io/ru/auth/login")!
         precondition(PremiumSite.route(login, opensWindow: false, userLink: true) == .signIn)
         let link = URL(string: "https://example.test/help?accessToken=fixture&page=1#authorization=fixture")!

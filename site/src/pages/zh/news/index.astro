@@ -1,0 +1,190 @@
+---
+import BaseLayout from "../../../layouts/BaseLayout.astro";
+import { zhBlogPosts } from "../../../lib/blog-zh";
+import { intlLocale } from "../../../lib/localization";
+import { languagePrefix } from "../../../lib/site-data";
+
+const lang = "zh";
+const prefix = languagePrefix(lang);
+const posts = [
+    {
+        // The A19 research article is published in English only.
+        href: "/news/2026-08-06-inside-the-a19-ai/",
+        title: "A19：深入解析 Heroes of Crypto v0.8 的 AI",
+        date: "2026-08-06",
+        tags: ["AI 研究"],
+        excerpt:
+            "A19 是 v0.8 正式采用的 AI：搜索视野达64个单位回合，采用成对推演，并配有经过验证的布阵、有效行动保障和稳定的后备策略。（本文为英文）",
+    },
+    ...zhBlogPosts.map((post) => ({
+        href: `${prefix}/news/${post.id}/`,
+        title: post.title,
+        date: post.date,
+        tags: post.tags,
+        excerpt: post.excerpt,
+    })),
+].sort((a, b) => new Date(b.date).valueOf() - new Date(a.date).valueOf());
+---
+
+<BaseLayout
+    lang={lang}
+    title="Heroes of Crypto 新闻：指南、故事与 AI 研究"
+    description="Heroes of Crypto 新闻：阵营指南、站位技巧、战场故事，以及经过源码核验的游戏模拟与战术决策 AI 研究。"
+>
+    <section class="blog-index">
+        <div class="page-shell">
+            <header class="blog-head">
+                <p class="eyebrow">Heroes of Crypto 新闻</p>
+                <h1>新闻：指南、故事与研究</h1>
+                <p class="blog-lead">
+                    阵营特色、站位习惯、读懂战场的技巧，以及战斗背后的 AI 研究——尽在同一个信息流。
+                </p>
+            </header>
+
+            <ul class="post-list">
+                {
+                    posts.map((post) => (
+                        <li class="post-card">
+                            <a href={post.href} class="post-card-link">
+                                <div class="post-card-meta">
+                                    <time datetime={new Date(post.date).toISOString()}>
+                                        {new Date(post.date).toLocaleDateString(intlLocale(lang), {
+                                            year: "numeric",
+                                            month: "long",
+                                            day: "numeric",
+                                            timeZone: "UTC",
+                                        })}
+                                    </time>
+                                    <span class="post-tags">
+                                        {post.tags.map((tag) => (
+                                            <span class="post-tag">{tag}</span>
+                                        ))}
+                                    </span>
+                                </div>
+                                <h2>{post.title}</h2>
+                                <p>{post.excerpt}</p>
+                                <span class="post-read">阅读全文 →</span>
+                            </a>
+                        </li>
+                    ))
+                }
+            </ul>
+        </div>
+    </section>
+</BaseLayout>
+
+<style>
+    .blog-index {
+        padding: 72px 0 104px;
+    }
+    .blog-head {
+        max-width: 760px;
+        margin-bottom: 44px;
+    }
+    .blog-head h1 {
+        font-size: clamp(1.9rem, 2.6vw + 1rem, 2.85rem);
+        line-height: 1.12;
+    }
+    .blog-lead {
+        max-width: 720px;
+        font-size: 1.12rem;
+        color: var(--muted);
+    }
+    .post-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        border-top: 1px solid rgba(215, 170, 75, 0.24);
+    }
+    .post-tag {
+        display: inline-block;
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #ffb300;
+        border: 1px solid rgba(255, 179, 0, 0.4);
+    }
+    .post-card {
+        border-bottom: 1px solid rgba(232, 224, 208, 0.1);
+        transition: background 0.18s ease, border-color 0.18s ease;
+    }
+    .post-card:hover {
+        background: rgba(215, 170, 75, 0.055);
+        border-color: rgba(215, 170, 75, 0.28);
+    }
+    .post-card-link {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 14px 28px;
+        padding: 28px 0;
+        align-items: start;
+    }
+    .post-card-meta {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+        grid-column: 1 / -1;
+    }
+    .post-card-meta time {
+        color: var(--gold);
+        font-size: 0.84rem;
+        font-weight: 700;
+    }
+    .post-tags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+    .post-tag {
+        color: var(--muted);
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+    }
+    .post-card h2 {
+        grid-column: 1;
+        font-size: clamp(1.25rem, 1.8vw, 1.72rem);
+        margin-bottom: 8px;
+        transition: color 0.15s ease;
+    }
+    .post-card:hover h2 {
+        color: var(--gold-soft);
+    }
+    .post-card p {
+        grid-column: 1;
+        max-width: 760px;
+        margin: 0;
+        color: var(--muted);
+    }
+    .post-read {
+        grid-column: 2;
+        grid-row: 2 / 4;
+        align-self: center;
+        justify-self: end;
+        color: var(--gold-soft);
+        font-weight: 700;
+        font-size: 0.92rem;
+        white-space: nowrap;
+    }
+    @media (max-width: 720px) {
+        .blog-index {
+            padding-top: 56px;
+        }
+        .post-card-link {
+            grid-template-columns: 1fr;
+            gap: 10px;
+            padding: 24px 0;
+        }
+        .post-read {
+            grid-column: 1;
+            grid-row: auto;
+            align-self: start;
+            justify-self: start;
+        }
+    }
+</style>

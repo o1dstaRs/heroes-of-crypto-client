@@ -1,19 +1,23 @@
 ---
 import BaseLayout from "../../../layouts/BaseLayout.astro";
 import { ruBlogPosts } from "../../../lib/blog-ru";
+import { intlLocale } from "../../../lib/localization";
+import { languagePrefix } from "../../../lib/site-data";
 
 const lang = "ru";
+const prefix = languagePrefix(lang);
 const posts = [
     {
+        // The A19 research article is published in English only.
         href: "/news/2026-08-06-inside-the-a19-ai/",
-        title: "A19 — внутри ИИ Heroes of Crypto v0.8",
+        title: "A19: как устроен ИИ Heroes of Crypto v0.8",
         date: "2026-08-06",
         tags: ["исследование ИИ"],
         excerpt:
-            "Разбор A19: 64-ходовой поиск, парные симуляции и квалифицированная расстановка в основе ИИ Heroes of Crypto (на английском).",
+            "A19 — ИИ версии v0.8, принятый в игру: поиск на 64 хода отрядов вперёд с парными симуляциями, проверенной расстановкой, защитой от бесполезных действий и надёжной запасной стратегией (статья на английском).",
     },
     ...ruBlogPosts.map((post) => ({
-        href: `/ru/news/${post.id}/`,
+        href: `${prefix}/news/${post.id}/`,
         title: post.title,
         date: post.date,
         tags: post.tags,
@@ -25,7 +29,7 @@ const posts = [
 <BaseLayout
     lang={lang}
     title="Новости Heroes of Crypto: гайды, истории и исследования ИИ"
-    description="Новости Heroes of Crypto: гайды по фракциям, советы по позиции, истории с поля боя и проверенные по исходникам исследования игрового ИИ."
+    description="Новости Heroes of Crypto: гайды по фракциям, советы по позиционной игре, истории с поля боя и проверенные по исходному коду исследования игрового ИИ, симуляций и тактических решений."
 >
     <section class="blog-index">
         <div class="page-shell">
@@ -33,8 +37,8 @@ const posts = [
                 <p class="eyebrow">Новости Heroes of Crypto</p>
                 <h1>Новости: гайды, истории и исследования</h1>
                 <p class="blog-lead">
-                    Характер фракций, позиция, чтение доски и ценности игроков для командиров,
-                    которые хотят умнее и честнее выигрывать матчи.
+                    Характер фракций, привычки позиционной игры, советы по чтению поля боя и исследования ИИ,
+                    стоящие за сражениями, — всё в одной ленте.
                 </p>
             </header>
 
@@ -45,7 +49,7 @@ const posts = [
                             <a href={post.href} class="post-card-link">
                                 <div class="post-card-meta">
                                     <time datetime={new Date(post.date).toISOString()}>
-                                        {new Date(post.date).toLocaleDateString("ru-RU", {
+                                        {new Date(post.date).toLocaleDateString(intlLocale(lang), {
                                             year: "numeric",
                                             month: "long",
                                             day: "numeric",

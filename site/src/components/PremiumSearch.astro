@@ -1,30 +1,31 @@
 ---
+import { byLanguage } from "../lib/localization";
 import type { Language } from "../lib/site-data";
 interface Props { lang: Language }
 const { lang } = Astro.props;
-const t = (en: string, ru: string) => lang === "ru" ? ru : en;
+const t = (en: string, ru: string, zh: string) => byLanguage(lang, { en, ru, zh });
 const suggestions = [
-    ["Compare unit pairs", "Сравнить пары юнитов", "Which unit pairs work well together mechanically, and why? Distinguish measured results from strategic reasoning.", "Какие пары юнитов хорошо сочетаются по механикам и почему? Отдели измеренные результаты от стратегических рассуждений."],
-    ["Compare artifacts", "Сравнить артефакты", "Compare Tier 2 artifact mechanics and explain which armies suit them.", "Сравни механики артефактов второго уровня и объясни, каким армиям они подходят."],
-    ["Faction synergies", "Синергии фракций", "Explain active faction synergies and the tradeoffs of building an army around them.", "Объясни активные синергии фракций и компромиссы при построении армии вокруг них."],
-    ["Choose upgrades", "Выбрать усиления", "How should I choose an augment plan for my army? Explain the tradeoffs and what information you need.", "Как выбрать план усилений для моей армии? Объясни компромиссы и какие сведения тебе нужны."],
+    ["Compare unit pairs", "Сравнить пары отрядов", "比较单位搭配", "Which unit pairs work well together mechanically, and why? Distinguish measured results from strategic reasoning.", "Какие пары отрядов хорошо сочетаются по механикам и почему? Отдели измеренные результаты от стратегических рассуждений.", "哪些两单位组合在机制上配合良好？为什么？请区分实测结果与策略推断。"],
+    ["Compare artifacts", "Сравнить артефакты", "比较神器", "Compare Tier 2 artifact mechanics and explain which armies suit them.", "Сравни механики артефактов 2-го уровня и объясни, каким армиям они подходят.", "比较二阶神器的机制，并说明它们适合哪些军队。"],
+    ["Faction synergies", "Синергии фракций", "阵营羁绊", "Explain active faction synergies and the tradeoffs of building an army around them.", "Объясни активные синергии фракций и компромиссы при построении армии вокруг них.", "讲解已激活的阵营羁绊，以及围绕它们组建军队的利弊。"],
+    ["Choose upgrades", "Выбрать усиления", "选择强化", "How should I choose an augment plan for my army? Explain the tradeoffs and what information you need.", "Как выбрать план усилений для моей армии? Объясни компромиссы и какие сведения тебе нужны.", "我该如何为我的军队选择强化方案？请说明其中的取舍，以及你需要哪些信息。"],
 ];
 ---
 <section class="premium-ai" id="premium-search" data-premium-ai hidden aria-labelledby="premium-search-title">
     <div class="premium-ai-heading">
-        <h2 id="premium-search-title">{t("Ask Premium AI", "Спросить Premium AI")}</h2>
-        <button type="button" class="premium-text-button" data-ai-clear>{t("New conversation", "Новый разговор")}</button>
+        <h2 id="premium-search-title">{t("Ask Premium AI", "Спросить ИИ Премиума", "询问高级版 AI")}</h2>
+        <button type="button" class="premium-text-button" data-ai-clear>{t("New conversation", "Новый разговор", "新对话")}</button>
     </div>
-    <p class="premium-ai-intro">{t("Ask about game rules, army builds, or the selected battle results.", "Задайте вопрос о правилах игры, составе армии или выбранных результатах боёв.")}</p>
+    <p class="premium-ai-intro">{t("Ask about game rules, army builds, or the selected battle results.", "Задайте вопрос о правилах игры, составе армии или выбранных результатах боёв.", "可就游戏规则、军队搭配或所选战斗结果提问。")}</p>
     <p class="premium-ai-scope" data-ai-scope></p>
     <div class="premium-ai-suggestions">
-        {suggestions.map(([en, ru, prompt, promptRu]) => <button type="button" data-ai-prompt={t(prompt, promptRu)}>{t(en, ru)} <span aria-hidden="true">↗</span></button>)}
+        {suggestions.map(([en, ru, zh, prompt, promptRu, promptZh]) => <button type="button" data-ai-prompt={t(prompt, promptRu, promptZh)}>{t(en, ru, zh)} <span aria-hidden="true">↗</span></button>)}
     </div>
-    <div class="premium-ai-transcript" data-ai-transcript role="region" aria-label={t("Premium conversation", "Разговор с Premium")}></div>
+    <div class="premium-ai-transcript" data-ai-transcript role="region" aria-label={t("Premium conversation", "Разговор с Премиумом", "高级版对话")}></div>
     <form class="premium-ai-form" data-ai-form>
-        <label for="premium-question">{t("Your question", "Ваш вопрос")}</label>
-        <textarea id="premium-question" data-ai-question rows="2" maxlength="2000" required placeholder={t("How does Smoke affect ranged attacks?", "Как Smoke влияет на дальние атаки?")} aria-describedby="premium-ai-help"></textarea>
-        <div class="premium-ai-form-footer"><p id="premium-ai-help">{t("Enter to send. Shift + Enter for a new line.", "Enter — отправить. Shift + Enter — новая строка.")}</p><button type="button" class="premium-secondary" data-ai-stop hidden>{t("Stop", "Остановить")}</button><button type="submit" class="premium-button" data-ai-submit>{t("Send", "Отправить")} <span aria-hidden="true">↑</span></button></div>
+        <label for="premium-question">{t("Your question", "Ваш вопрос", "你的问题")}</label>
+        <textarea id="premium-question" data-ai-question rows="2" maxlength="2000" required placeholder={t("How does Smoke affect ranged attacks?", "Как «Дым» влияет на дальние атаки?", "「烟雾」如何影响远程攻击？")} aria-describedby="premium-ai-help"></textarea>
+        <div class="premium-ai-form-footer"><p id="premium-ai-help">{t("Enter to send. Shift + Enter for a new line.", "Enter — отправить. Shift + Enter — новая строка.", "按 Enter 发送，按 Shift + Enter 换行。")}</p><button type="button" class="premium-secondary" data-ai-stop hidden>{t("Stop", "Остановить", "停止")}</button><button type="submit" class="premium-button" data-ai-submit>{t("Send", "Отправить", "发送")} <span aria-hidden="true">↑</span></button></div>
     </form>
     <p class="premium-ai-status" data-ai-status role="status" aria-live="polite"></p>
 </section>

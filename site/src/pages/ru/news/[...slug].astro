@@ -2,8 +2,11 @@
 import { SOCIAL_PREVIEW_IMAGE } from "../../../lib/hero-media";
 import BaseLayout from "../../../layouts/BaseLayout.astro";
 import { ruBlogPosts, type RuBlogPost } from "../../../lib/blog-ru";
+import { intlLocale } from "../../../lib/localization";
+import { languagePrefix } from "../../../lib/site-data";
 
 const lang = "ru";
+const newsPath = `${languagePrefix(lang)}/news/`;
 
 export function getStaticPaths() {
     // Newest first, matching the blog index ordering.
@@ -60,13 +63,13 @@ const blogPostStructuredData = {
 >
     <article class="blog-post">
         <div class="post-shell">
-            <a href="/ru/news/" class="back-link">← Все статьи</a>
+            <a href={newsPath} class="back-link">← Все статьи</a>
 
             <header class="post-header">
                 <div class="post-meta">
                     <time datetime={publishedTime}>
                         {
-                            new Date(post.date).toLocaleDateString("ru-RU", {
+                            new Date(post.date).toLocaleDateString(intlLocale(lang), {
                                 year: "numeric",
                                 month: "long",
                                 day: "numeric",
@@ -113,7 +116,7 @@ const blogPostStructuredData = {
                 (older || newer) && (
                     <nav class="post-nav" aria-label="Другие статьи">
                         {older ? (
-                            <a href={`/ru/news/${older.id}/`} class="post-nav-link prev">
+                            <a href={`${newsPath}${older.id}/`} class="post-nav-link prev">
                                 <span class="post-nav-dir">← Предыдущая</span>
                                 <span class="post-nav-title">{older.title}</span>
                             </a>
@@ -121,7 +124,7 @@ const blogPostStructuredData = {
                             <span class="post-nav-spacer" />
                         )}
                         {newer ? (
-                            <a href={`/ru/news/${newer.id}/`} class="post-nav-link next">
+                            <a href={`${newsPath}${newer.id}/`} class="post-nav-link next">
                                 <span class="post-nav-dir">Следующая →</span>
                                 <span class="post-nav-title">{newer.title}</span>
                             </a>
@@ -133,7 +136,7 @@ const blogPostStructuredData = {
             }
 
             <footer class="post-footer">
-                <a href="/ru/news/" class="back-link">← Вернуться в блог</a>
+                <a href={newsPath} class="back-link">← Вернуться к новостям</a>
             </footer>
         </div>
     </article>

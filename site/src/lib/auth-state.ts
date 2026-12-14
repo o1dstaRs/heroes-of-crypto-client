@@ -1,4 +1,5 @@
 import { writeAuthStorage } from "./auth-storage";
+import { byLanguage, documentLanguage } from "./localization";
 
 // Client-side view of the auth session. The site is statically rendered, so "am I logged in?" can
 // only be answered in the browser from what the auth flow persisted to localStorage:
@@ -102,7 +103,7 @@ export function displayName(user: AuthUser | null): string {
     const name = (user?.username ?? "").trim();
     if (name) return name;
     const email = (user?.email ?? "").trim();
-    return email ? email.split("@")[0] : "Account";
+    return email ? email.split("@")[0] : byLanguage(documentLanguage(), { en: "Account", ru: "Аккаунт", zh: "账号" });
 }
 
 export function logout(redirectTo = "/"): void {

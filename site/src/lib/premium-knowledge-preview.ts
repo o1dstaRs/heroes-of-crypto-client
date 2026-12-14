@@ -1,9 +1,41 @@
 import type { KnowledgeNode } from "./knowledge/graph-types";
+import { byLanguage, localizedFactionName } from "./localization";
 import { renderMarkdown } from "./markdown-lite";
-import { escapePremiumHtml as e, type PremiumCatalog } from "./premium-library";
+import { escapePremiumHtml as e, premiumEnglishName, premiumText, type PremiumCatalog } from "./premium-library";
 import { portraitMarkup } from "./portrait";
+import type { Language } from "./site-data";
 
-type PreviewEntry = Pick<KnowledgeNode, "id" | "name" | "nameRu" | "type" | "href" | "hrefRu" | "text" | "textRu">;
+/** A Knowledge Base entry; the Chinese fields are read when the preview catalogue carries them. */
+type PreviewEntry = Pick<KnowledgeNode, "id" | "name" | "nameRu" | "type" | "href" | "hrefRu" | "text" | "textRu"> & {
+    nameZh?: string;
+    hrefZh?: string;
+    textZh?: string;
+};
+
+/** What kind of entry a preview shows, in Russian and Chinese (English keeps the graph's own word). */
+const entryKinds: Record<string, { ru: string; zh: string }> = {
+    faction: { ru: "Фракция", zh: "阵营" },
+    unit: { ru: "Отряд", zh: "单位" },
+    ability: { ru: "Способность", zh: "技能" },
+    spell: { ru: "Заклинание", zh: "法术" },
+    effect: { ru: "Эффект", zh: "效果" },
+    artifact: { ru: "Артефакт", zh: "神器" },
+    augment: { ru: "Усиление", zh: "强化" },
+    doctrine: { ru: "Перк", zh: "战略" },
+    synergy: { ru: "Синергия", zh: "羁绊" },
+    rule: { ru: "Правило", zh: "规则" },
+    formula: { ru: "Формула", zh: "公式" },
+    ranked: { ru: "Рейтинг", zh: "排位" },
+    faq: { ru: "Вопросы и ответы", zh: "常见问题" },
+    patch: { ru: "Обновление", zh: "更新" },
+};
+const entryKind = (type: string, lang: Language) => (lang === "en" ? type : (entryKinds[type]?.[lang] ?? type));
+const unavailable = (lang: Language) =>
+    premiumText(lang)(
+        "Preview unavailable. Click to open the knowledge base.",
+        "Описание недоступно. Нажмите, чтобы открыть базу знаний.",
+        "预览不可用。点击打开知识库。",
+    );
 
 export function knowledgeReference(href: string): string | undefined {
     try {
@@ -11,7 +43,7 @@ export function knowledgeReference(href: string): string | undefined {
         if (
             url.protocol !== "https:" ||
             (url.hostname !== "heroesofcrypto.io" && !url.hostname.endsWith(".heroesofcrypto.io")) ||
-            !/^\/(?:ru\/)?knowledge-base\/?$/.test(url.pathname)
+            !/^\/(?:ru\/|zh\/)?knowledge-base\/?$/.test(url.pathname)
         )
             return undefined;
         return url.searchParams.get("entry") || decodeURIComponent(url.hash.slice(1)) || undefined;
@@ -26,18 +58,23 @@ export function findKnowledgePreview(entries: PreviewEntry[], reference: string)
             entry.id.replace(":", "-") === reference ||
             knowledgeReference(entry.href) === reference ||
             (entry.hrefRu && knowledgeReference(entry.hrefRu) === reference) ||
+            (entry.hrefZh && knowledgeReference(entry.hrefZh) === reference) ||
             entry.name.toLocaleLowerCase() === reference.toLocaleLowerCase(),
     );
 }
 
-export function renderKnowledgePreview(entry: PreviewEntry, lang: "en" | "ru"): string {
+export function renderKnowledgePreview(entry: PreviewEntry, lang: Language): string {
+    // A Chinese page never falls back to the English mechanics text.
+    if (lang === "zh" && !entry.textZh) return e(unavailable(lang));
     return (
         '<p class="premium-reference-kind">' +
-        e(entry.type) +
+        e(entryKind(entry.type, lang)) +
         "</p><h3>" +
-        e(lang === "ru" ? (entry.nameRu ?? entry.name) : entry.name) +
+        e(byLanguage(lang, { en: entry.name, ru: entry.nameRu ?? entry.name, zh: entry.nameZh ?? entry.name })) +
         '</h3><div class="premium-reference-content">' +
-        renderMarkdown(lang === "ru" ? (entry.textRu ?? entry.text) : entry.text) +
+        renderMarkdown(
+            byLanguage(lang, { en: entry.text, ru: entry.textRu ?? entry.text, zh: entry.textZh ?? entry.text }),
+        ) +
         "</div>"
     );
 }
@@ -61,13 +98,15 @@ const loadCatalog = (): Promise<PreviewEntry[]> => {
 export function renderPremiumCatalogPreview(
     reference: string,
     catalog: PremiumCatalog,
-    lang: "en" | "ru",
+    lang: Language,
 ): string | undefined {
-    const t = (en: string, ru: string) => (lang === "ru" ? ru : en);
-    const item = Object.values(catalog.units).find((item) => item.anchor === reference || item.name === reference);
+    const t = premiumText(lang);
+    const named = (item: { name: string; englishName?: string; anchor: string }) =>
+        item.anchor === reference || item.name === reference || premiumEnglishName(item) === reference;
+    const item = Object.values(catalog.units).find(named);
     if (item?.kit) {
         const kit = item.kit;
-        return `<div class="premium-reference-unit">${portraitMarkup(item.slug, item.name, { className: "premium-portrait", eager: true })}<div><p class="premium-reference-kind">${e(item.faction)} · ${t("Level", "Уровень")} ${item.level}</p><h3>${e(item.name)}</h3></div></div><dl class="premium-reference-stats"><div><dt>${t("Health", "Здоровье")}</dt><dd>${kit.hp}</dd></div><div><dt>${t("Damage", "Урон")}</dt><dd>${e(kit.damage)}</dd></div><div><dt>${t("Armor", "Броня")}</dt><dd>${kit.armor}</dd></div><div><dt>${t("Movement", "Движение")}</dt><dd>${kit.steps}</dd></div><div><dt>${t("Initiative", "Инициатива")}</dt><dd>${kit.initiative}</dd></div><div><dt>${t("Draft stack", "В стеке")}</dt><dd>${kit.amount}</dd></div></dl><div class="premium-reference-abilities">${kit.abilities
+        return `<div class="premium-reference-unit">${portraitMarkup(item.slug, item.name, { className: "premium-portrait", eager: true })}<div><p class="premium-reference-kind">${e(localizedFactionName(lang, item.faction))} · ${t(`Level ${item.level}`, `Уровень ${item.level}`, `${item.level}级`)}</p><h3>${e(item.name)}</h3></div></div><dl class="premium-reference-stats"><div><dt>${t("Health", "Здоровье", "生命值")}</dt><dd>${kit.hp}</dd></div><div><dt>${t("Damage", "Урон", "伤害")}</dt><dd>${e(kit.damage)}</dd></div><div><dt>${t("Armor", "Броня", "护甲")}</dt><dd>${kit.armor}</dd></div><div><dt>${t("Movement", "Передвижение", "移动")}</dt><dd>${kit.steps}</dd></div><div><dt>${t("Initiative", "Инициатива", "先攻")}</dt><dd>${kit.initiative}</dd></div><div><dt>${t("Draft stack", "В отряде", "征召数量")}</dt><dd>${kit.amount}</dd></div></dl><div class="premium-reference-abilities">${kit.abilities
             .slice(0, 3)
             .map(
                 (ability) =>
@@ -75,9 +114,7 @@ export function renderPremiumCatalogPreview(
             )
             .join("")}</div>`;
     }
-    const artifact = Object.values(catalog.artifacts).find(
-        (item) => item.anchor === reference || item.name === reference,
-    );
+    const artifact = Object.values(catalog.artifacts).find(named);
     return artifact
         ? `<div class="premium-reference-unit"><img src="${e(artifact.icon)}" alt="" width="60" height="60"/><h3>${e(artifact.name)}</h3></div><p>${e(artifact.description)}</p>`
         : undefined;
@@ -114,7 +151,8 @@ export function premiumPreviewPlacement(
     return { left: clampX(x), top: clampY(y), maxHeight };
 }
 
-export function initPremiumKnowledgePreview(root: HTMLElement, lang: "en" | "ru", localCatalog?: PremiumCatalog) {
+export function initPremiumKnowledgePreview(root: HTMLElement, lang: Language, localCatalog?: PremiumCatalog) {
+    const t = premiumText(lang);
     let card: HTMLElement | undefined;
     let anchor: HTMLElement | undefined;
     let closeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -186,32 +224,29 @@ export function initPremiumKnowledgePreview(root: HTMLElement, lang: "en" | "ru"
                 local +
                 (note ? `<p class="premium-reference-applies">${e(note)}</p>` : "") +
                 (appliesTo
-                    ? `<p class="premium-reference-applies"><strong>${lang === "ru" ? "В вашей армии" : "In your crew"}</strong><br>${e(appliesTo)}</p>`
+                    ? `<p class="premium-reference-applies"><strong>${t("In your crew", "В вашей армии", "你的阵容中")}</strong><br>${e(appliesTo)}</p>`
                     : "");
             card.hidden = false;
             card.scrollTop = 0;
             position();
             return;
         }
-        card.textContent = lang === "ru" ? "Загружаем описание…" : "Loading entry…";
+        card.textContent = t("Loading entry…", "Загружаем описание…", "正在加载条目…");
         card.hidden = false;
         card.scrollTop = 0;
         position();
         try {
             const entry = findKnowledgePreview(await loadCatalog(), reference);
             if (version !== requestVersion || anchor !== link) return;
-            card.innerHTML = entry
-                ? renderKnowledgePreview(entry, lang)
-                : lang === "ru"
-                  ? "Описание недоступно. Нажмите, чтобы открыть базу знаний."
-                  : "Preview unavailable. Click to open the knowledge base.";
+            card.innerHTML = entry ? renderKnowledgePreview(entry, lang) : e(unavailable(lang));
             position();
         } catch {
             if (version !== requestVersion || anchor !== link) return;
-            card.textContent =
-                lang === "ru"
-                    ? "Не удалось загрузить описание. Нажмите, чтобы открыть базу знаний."
-                    : "Could not load this entry. Click to open the knowledge base.";
+            card.textContent = t(
+                "Could not load this entry. Click to open the knowledge base.",
+                "Не удалось загрузить описание. Нажмите, чтобы открыть базу знаний.",
+                "无法加载此条目。点击打开知识库。",
+            );
             position();
         }
     };
@@ -237,6 +272,11 @@ export function initPremiumKnowledgePreview(root: HTMLElement, lang: "en" | "ru"
         const editingCrew =
             event.target instanceof Element && event.target.closest("[data-crew-slot], [data-crew-roster-pick]");
         if (anchor && (!anchor.isConnected || editingCrew)) hide();
+        // Touch screens cannot hover, and Safari does not focus a tapped badge, so a tap opens help that is only
+        // help. Help on a control that also does something (a synergy choice) still opens on focus alone.
+        const help = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-premium-help]") : null;
+        const helpOnly = help && !Object.keys(help.dataset).some((key) => key.startsWith("crew"));
+        if (helpOnly && !window.matchMedia("(hover: hover) and (pointer: fine)").matches) void show(help);
     });
     document.addEventListener("keydown", (event) => {
         if (event.key === "Escape") hide();

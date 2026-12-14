@@ -13,6 +13,7 @@ import {
 } from "../../../game/core/src/ui/auth/googleIdentityServices";
 import { writeAuthStorage } from "./auth-storage";
 import { exchangeGoogleCredential } from "./google-auth";
+import { byLanguage, documentLanguage } from "./localization";
 
 type AuthAction = "login" | "register" | "verify" | "forgot-password" | "reset-password";
 
@@ -48,40 +49,58 @@ const passwordPattern = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d
 const usernamePattern = /^[a-zA-Z0-9]{3,42}$/;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const hexPattern = /^[0-9a-fA-F]+$/;
-const isRussian = typeof document !== "undefined" && document.documentElement.lang === "ru";
-const messages = isRussian
-    ? {
-          requestFailed: (text: string) => `Запрос не выполнен: ${text}`,
-          invalidInputs: "Запрос не выполнен: проверьте введенные данные",
-          failedStatus: (status: number) => `Запрос не выполнен, статус ${status}`,
-          emailInvalid: "Введите корректный email.",
-          usernameInvalid: "Имя пользователя должно содержать 3-42 латинские буквы или цифры.",
-          passwordInvalid:
-              "Пароль должен быть 8-50 символов и включать заглавную букву, строчную букву, цифру и спецсимвол.",
-          passwordsMustMatch: "Пароли должны совпадать.",
-          codeShort: "Код должен содержать минимум 6 символов.",
-          tokenInvalid: "Токен должен быть 64-символьной шестнадцатеричной строкой.",
-          success: "Готово.",
-          show: "Показать",
-          hide: "Скрыть",
-          verificationRequested: "Код подтверждения запрошен.",
-      }
-    : {
-          requestFailed: (text: string) => `Request failed: ${text}`,
-          invalidInputs: "Request failed: Invalid inputs",
-          failedStatus: (status: number) => `Request failed with status ${status}`,
-          emailInvalid: "Email must be a valid email address",
-          usernameInvalid: "Username must be 3-42 letters or numbers",
-          passwordInvalid:
-              "Password must be 8-50 characters and include uppercase, lowercase, number, and special character",
-          passwordsMustMatch: "Passwords must match",
-          codeShort: "Code must be at least 6 characters",
-          tokenInvalid: "Token must be a 64-character hexadecimal string",
-          success: "Success",
-          show: "Show",
-          hide: "Hide",
-          verificationRequested: "Verification code requested.",
-      };
+const language = documentLanguage();
+const messages = byLanguage(language, {
+    en: {
+        requestFailed: (text: string) => `Request failed: ${text}`,
+        invalidInputs: "Request failed: Invalid inputs",
+        failedStatus: (status: number) => `Request failed with status ${status}`,
+        emailInvalid: "Email must be a valid email address",
+        usernameInvalid: "Username must be 3-42 letters or numbers",
+        passwordInvalid:
+            "Password must be 8-50 characters and include uppercase, lowercase, number, and special character",
+        passwordsMustMatch: "Passwords must match",
+        codeShort: "Code must be at least 6 characters",
+        tokenInvalid: "Token must be a 64-character hexadecimal string",
+        success: "Success",
+        show: "Show",
+        hide: "Hide",
+        verificationRequested: "Verification code requested.",
+    },
+    ru: {
+        requestFailed: (text: string) => `Запрос не выполнен: ${text}`,
+        invalidInputs: "Запрос не выполнен: проверьте введённые данные",
+        failedStatus: (status: number) => `Запрос не выполнен, статус ${status}`,
+        emailInvalid: "Введите корректный адрес электронной почты.",
+        usernameInvalid: "Имя пользователя должно содержать 3–42 латинские буквы или цифры.",
+        passwordInvalid:
+            "Пароль должен быть длиной 8–50 символов и включать заглавную букву, строчную букву, цифру и спецсимвол.",
+        passwordsMustMatch: "Пароли должны совпадать.",
+        codeShort: "Код должен содержать минимум 6 символов.",
+        tokenInvalid: "Токен должен быть 64-символьной шестнадцатеричной строкой.",
+        success: "Готово.",
+        show: "Показать",
+        hide: "Скрыть",
+        verificationRequested: "Код подтверждения запрошен.",
+    },
+    zh: {
+        requestFailed: (text: string) => `请求失败：${text}`,
+        invalidInputs: "请求失败：请检查输入的信息",
+        failedStatus: (status: number) => `请求失败，状态码${status}`,
+        emailInvalid: "请输入有效的邮箱地址。",
+        usernameInvalid: "用户名需为3–42个英文字母或数字。",
+        passwordInvalid: "密码需为8–50个字符，并包含大写字母、小写字母、数字和特殊符号。",
+        passwordsMustMatch: "两次输入的密码不一致。",
+        codeShort: "验证码至少需要6个字符。",
+        tokenInvalid: "令牌必须是64位十六进制字符串。",
+        success: "操作成功。",
+        show: "显示",
+        hide: "隐藏",
+        verificationRequested: "已重新发送验证码。",
+    },
+});
+// Google's button speaks the page's language.
+const googleLocale = byLanguage(language, { en: "en", ru: "ru", zh: "zh-CN" });
 
 function requestId() {
     return typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -215,7 +234,7 @@ function validate(action: AuthAction, form: HTMLFormElement) {
 }
 
 function localizedAuthPath(path: string): string {
-    return typeof document !== "undefined" && document.documentElement.lang === "ru" ? `/ru${path}` : path;
+    return language === "en" ? path : `/${language}${path}`;
 }
 
 // Honour a ?redirect= return URL only when it's a same-site absolute path — guards against
@@ -441,7 +460,7 @@ async function bindGoogleAuth(container: HTMLElement) {
             state: `hoc-site-google-${form.dataset.authAction || "login"}`,
             action: form.dataset.authAction === "register" ? "signup" : "login",
             width: Math.min(container.clientWidth || AUTH_GOOGLE_BUTTON_WIDTH, AUTH_GOOGLE_BUTTON_WIDTH),
-            locale: isRussian ? "ru" : "en",
+            locale: googleLocale,
             onCredential: (credential) => void submitGoogleCredential(form, credential),
         });
     } catch {
