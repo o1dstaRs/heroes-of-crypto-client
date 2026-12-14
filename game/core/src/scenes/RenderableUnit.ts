@@ -2259,6 +2259,9 @@ function getStaticBattlefieldIdleConfig(
     };
 }
 
+/** How long a unit with no board image shows nothing before its loading token appears. */
+export const LOADING_TOKEN_DELAY_MS = 400;
+
 function getDefaultAnimationConfig(
     unitName: string,
     footprintWidth: number,
@@ -3427,6 +3430,7 @@ export class RenderableUnit extends Unit {
         ru.badgeScreenAnchor = undefined;
         ru.badgeLocalAnchor = undefined;
         ru.baseTexture = undefined;
+        ru.boardImageWaitStartedAt = undefined;
         const unitProperties = ru.getUnitProperties();
         const footprintWidth = ru.getFootprintWidth();
         const footprintHeight = ru.getFootprintHeight();
@@ -3630,7 +3634,11 @@ export class RenderableUnit extends Unit {
         // cold cutout, rather than queueing it behind other units' optional attack and death sheets.
         if (hasAuthoredIdle && !this.selectionAnimFrames?.length) this.requestVisibleIdleTextures();
         if (!baseTex) {
-            // No board image yet: a team token and the stack count stand in until the cutout arrives.
+            // No board image yet. A creature just placed usually has it a moment later, and a token flashed for
+            // a few frames before the creature read as broken art (owner, 2026-12-14). So the board shows nothing
+            // at first, and a team token with the stack count only once the cutout is plainly late.
+            this.boardImageWaitStartedAt ??= now;
+            if (now - this.boardImageWaitStartedAt < LOADING_TOKEN_DELAY_MS) return;
             const inheritedScale = inheritedAbsoluteScale(worldRoot, this.inheritedScaleScratch);
             this.inheritedScaleScratch = inheritedScale;
             const perspectiveScale = this.useBattlefieldVisualProjection
@@ -3648,6 +3656,7 @@ export class RenderableUnit extends Unit {
         }
         this.loadingPlaceholder?.destroy();
         this.loadingPlaceholder = undefined;
+        this.boardImageWaitStartedAt = undefined;
         if (!this.animationAssetsRequested) {
             this.animationAssetsRequested = true;
             for (const key of approvedAnimationAssetKeysForUnit(props.name)) this.texResolver(key);
@@ -13679,6 +13688,8 @@ export class RenderableUnit extends Unit {
     private combatAmountPresentation?: { initial: number; amount: number; model: number };
     private combatStatusPresentation?: CombatStatusPresentation;
     private loadingPlaceholder?: UnitLoadingPlaceholder;
+    /** When this unit first wanted its board image and did not have it; cleared once the cutout is drawn. */
+    private boardImageWaitStartedAt?: number;
     private animationAssetsRequested = false;
     private getCreatureGroundDepth(): number {
         const position = this.useBattlefieldVisualProjection

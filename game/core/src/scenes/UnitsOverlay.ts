@@ -489,6 +489,18 @@ export class UnitsOverlay {
         }
         return ordered;
     }
+    /** The board cutouts of the creatures this tray can place, in tray order. */
+    public placeableCutoutUrls(): string[] {
+        const urls = new Set<string>();
+        for (const chip of this.allChips) {
+            const level = this.chipLevels.get(chip);
+            if (!level) continue;
+            const key = unitToTextureName(chip.nameKey, TextureType.SMALL, this.levelBuckets[level - 1].unitSize);
+            const url = (images as Record<string, string | undefined>)[key];
+            if (url) urls.add(url);
+        }
+        return [...urls];
+    }
     public selectCreatureByName(name: string): boolean {
         const chip = this.allChips.find((candidate) => candidate.nameKey === name);
         if (!chip) return false;

@@ -105,6 +105,7 @@ import { mantisLabFlightSettings } from "./MantisLabFlight";
 import { drawRangedInspection, RangedInspectionCache, type RangedInspection } from "./rangedInspection";
 import { Sprite, Graphics, Container, Texture, BlurFilter, Text, TextStyle } from "pixi.js";
 import { PixiDrawer } from "../pixi/PixiDrawer";
+import { prefetchImageBytes } from "../pixi/imageBytePrefetch";
 import { usesApprovedBaseAnimations, usesAuthoredRangedRelease } from "../pixi/creatureAnimationSettings";
 import { AtlasTexturePrewarmer, prewarmAtlasTexture } from "../pixi/prewarmAtlasTexture";
 import { AtlasPrewarmSources } from "../pixi/atlasPrewarmSources";
@@ -19155,6 +19156,11 @@ export class Sandbox extends PixiScene {
         this.hoverManager.clear();
         this.sc_hoveredAuraRanges = undefined;
         this.sc_hoveredShotRange = undefined;
+        // Only hover() recomputes the placement move range. A mouse moves again at once and redraws it; a finger
+        // does not, so a phone kept the deselected or just-moved unit's old range on the board. Its cache key goes
+        // too, or the next hover over the same unit would find the key unchanged and draw nothing.
+        this.sc_placementMoveRange = undefined;
+        this.sc_lastCalcRef = undefined;
         this.cancelPlacementSplit();
     }
     public override MouseUp(): void {
@@ -24510,6 +24516,12 @@ export class Sandbox extends PixiScene {
         }
         this.unitsOverlayBuilt = true;
         this.unitsOverlay.build();
+        // Picking a creature starts its cutout download, which on a phone often outlasted the tap that placed it.
+        // With the files cached beforehand a pick only has to decode one.
+        void prefetchImageBytes(
+            this.unitsOverlay.placeableCutoutUrls(),
+            () => !this.isSceneDestroyed() && !FightStateManager.getInstance().getFightProperties().hasFightStarted(),
+        );
     }
     private handleLocalTurnTimeout(now: number): void {
         const fightProps = FightStateManager.getInstance().getFightProperties();

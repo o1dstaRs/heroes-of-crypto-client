@@ -42,6 +42,7 @@ const PRESENTATION_FIELDS = [
     "battlefieldPreviewScratch",
     "battlefieldShadowProjection",
     "battlefieldStyleFilter",
+    "boardImageWaitStartedAt",
     "boardSelected",
     "combatAmountPresentation",
     "combatStatusPresentation",

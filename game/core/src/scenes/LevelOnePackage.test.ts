@@ -10,7 +10,7 @@ import {
     UnitVals,
 } from "@heroesofcrypto/common";
 import { BufferImageSource, Container, Text, Texture } from "pixi.js";
-import { RenderableUnit, type TexResolver } from "./RenderableUnit";
+import { LOADING_TOKEN_DELAY_MS, RenderableUnit, type TexResolver } from "./RenderableUnit";
 import { createBoardFirstLoads, MAX_CONCURRENT_EXTRA_TEXTURE_LOADS } from "../pixi/boardFirstTextureLoads";
 import { Sandbox } from "./Sandbox";
 import { images } from "../generated/image_imports";
@@ -395,15 +395,19 @@ test("an approved creature shows its team token with the stack count until its b
     const root = new Container();
     unit.setPosition(0, 1024);
 
-    unit.ensureVisual(root, grid);
-    unit.ensureVisual(root, grid);
+    unit.ensureVisual(root, grid, 1000);
+    // A cutout that lands within a moment never shows a token at all.
+    expect(tokensOn(root)).toHaveLength(0);
+    unit.ensureVisual(root, grid, 1000 + LOADING_TOKEN_DELAY_MS - 1);
+    expect(tokensOn(root)).toHaveLength(0);
+    unit.ensureVisual(root, grid, 1000 + LOADING_TOKEN_DELAY_MS);
     expect(tokensOn(root)).toHaveLength(1);
     const count = tokensOn(root)[0].children.find((child) => child instanceof Text) as Text | undefined;
     expect(count?.text).toBe(String(unit.getAmountAlive()));
     expect((unit as unknown as { sprite?: unknown }).sprite).toBeUndefined();
 
     baseAvailable = true;
-    unit.ensureVisual(root, grid);
+    unit.ensureVisual(root, grid, 2000);
     expect(tokensOn(root)).toHaveLength(0);
     expect((unit as unknown as { sprite?: unknown }).sprite).toBeDefined();
     unit.destroyVisuals();
@@ -414,7 +418,8 @@ test("destroying an approved creature that never got its board image removes its
     const unit = approvedWolf(() => undefined);
     const root = new Container();
     unit.setPosition(0, 1024);
-    unit.ensureVisual(root, grid);
+    unit.ensureVisual(root, grid, 1000);
+    unit.ensureVisual(root, grid, 1000 + LOADING_TOKEN_DELAY_MS);
     expect(tokensOn(root)).toHaveLength(1);
 
     unit.destroyVisuals();
