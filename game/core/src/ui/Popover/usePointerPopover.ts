@@ -7,7 +7,7 @@ import { popoverPositionAtPointer, type PopoverPointerPosition } from "./popover
 
 export function usePointerPopover(visible: boolean, boardOnly = false) {
     const manager = usePixiManager();
-    const { touch } = useGameLayout();
+    const { touch, rotation } = useGameLayout();
     const ref = useRef<HTMLDivElement>(null);
     const mouse = useRef<PopoverPointerPosition | undefined>(undefined);
 
@@ -30,6 +30,7 @@ export function usePointerPopover(visible: boolean, boardOnly = false) {
                 parent.getBoundingClientRect(),
                 viewport.width,
                 viewport.height,
+                rotation,
             );
             const position = popoverPositionAtPointer(
                 anchor,
@@ -64,7 +65,7 @@ export function usePointerPopover(visible: boolean, boardOnly = false) {
             observer?.disconnect();
             if (frame) window.cancelAnimationFrame(frame);
         };
-    }, [boardOnly, manager, touch, visible]);
+    }, [boardOnly, manager, rotation, touch, visible]);
 
     return ref;
 }

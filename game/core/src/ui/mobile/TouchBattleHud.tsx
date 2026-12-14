@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { images } from "../../generated/image_imports";
 import { t, tf } from "../../i18n/i18n";
@@ -6,6 +6,7 @@ import { usePixiManager } from "../../pixi/PixiGameManager";
 import { VisibleButtonState, type IVisibleButton, type IVisibleState } from "../../scenes/VisibleState";
 import { useButtonContext } from "../context/ButtonContext";
 import { useGameLayout } from "./GameViewport";
+import { flipTouchQuarterTurn } from "../../viewport/gameViewport";
 import { toggleFullscreen } from "../fullscreen";
 import { useFullscreenActive } from "../useFullscreenActive";
 import { WaitDenialSlash } from "../WaitDenialSlash";
@@ -68,9 +69,41 @@ const buttonImage = (button: IVisibleButton): string | undefined => {
     }
 };
 
+const ONE_LINE_MIN_FONT_PX = 9;
+
+/** The rail plaque's phase or creature name. A single word ("Placement", «Расстановка») shrinks to fit one line rather
+ *  than breaking mid-word; a name with spaces that still overflows wraps at its spaces (owner, 2026-12-14). */
+function OneLineLabel({ text, layoutKey }: { text: string; layoutKey: string }) {
+    const ref = useRef<HTMLElement>(null);
+    useLayoutEffect(() => {
+        const element = ref.current;
+        if (!element) return;
+        const fit = () => {
+            element.style.fontSize = "";
+            element.dataset.fit = "one-line";
+            let size = parseFloat(getComputedStyle(element).fontSize) || 13;
+            while (element.scrollWidth > element.clientWidth + 0.5 && size > ONE_LINE_MIN_FONT_PX) {
+                size -= 0.5;
+                element.style.fontSize = `${size}px`;
+            }
+            if (element.scrollWidth > element.clientWidth + 0.5 && /\s/.test(text)) {
+                element.style.fontSize = "";
+                delete element.dataset.fit;
+            }
+        };
+        fit();
+        let live = true;
+        void document.fonts?.ready.then(() => live && fit());
+        return () => {
+            live = false;
+        };
+    }, [text, layoutKey]);
+    return <strong ref={ref}>{text}</strong>;
+}
+
 export default function TouchBattleHud() {
     const manager = usePixiManager();
-    const { panel, setPanel } = useGameLayout();
+    const { panel, setPanel, rotation, width: gameWidth, height: gameHeight } = useGameLayout();
     const { buttons, propagateClick } = useButtonContext();
     const [loading, setLoading] = useState(manager.isLoading);
     const [started, setStarted] = useState(manager.hasStarted);
@@ -177,7 +210,7 @@ export default function TouchBattleHud() {
         <>
             <nav className="hoc-touch-nav" aria-label={t("Battle controls")}>
                 <div className="hoc-touch-turn" role="status">
-                    <strong>{turnName}</strong>
+                    <OneLineLabel text={turnName} layoutKey={`${gameWidth}x${gameHeight}`} />
                     <span>
                         {lap ? tf("Lap {number}", { number: lap }) : null}
                         {typeof seconds === "number" && seconds > 0 && (
@@ -260,6 +293,11 @@ export default function TouchBattleHud() {
                     >
                         <img src={images.ui_control_fullscreen_forged_bronze_v1} alt="" draggable={false} />
                     </button>
+                    {rotation !== 0 && (
+                        <button aria-label={t("Turn the game the other way")} onClick={flipTouchQuarterTurn}>
+                            {t("Flip")}
+                        </button>
+                    )}
                     {autoButton && renderCombatButton(autoButton)}
                 </div>
                 {!started && (

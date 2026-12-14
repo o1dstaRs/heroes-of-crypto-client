@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 
-import { pointInGameElement, readGameViewport } from "../viewport/gameViewport";
+import { getTouchGameRotation, pointInGameElement, readGameViewport } from "../viewport/gameViewport";
 import { useGameLayout } from "./mobile/GameViewport";
 import { t } from "../i18n/i18n";
 import { usePixiManager } from "../pixi/PixiGameManager";
@@ -40,6 +40,7 @@ export const ScreenBloodOverlay: React.FC = () => {
                 bounds,
                 canvas.clientWidth,
                 canvas.clientHeight,
+                getTouchGameRotation(),
             );
             blood.wipe(point.x, point.y);
         };

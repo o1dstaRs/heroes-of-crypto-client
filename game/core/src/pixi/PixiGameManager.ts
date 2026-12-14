@@ -37,7 +37,12 @@ import {
 import { MAX_FPS } from "../statics";
 import { boardBottomInset, boardFitHeight, boardFitPadding } from "./boardFit";
 import { resizeBoard } from "./boardResize";
-import { GAME_VIEWPORT_CHANGED, pointInGameElement, readGameViewport } from "../viewport/gameViewport";
+import {
+    GAME_VIEWPORT_CHANGED,
+    getTouchGameRotation,
+    pointInGameElement,
+    readGameViewport,
+} from "../viewport/gameViewport";
 import { TouchBoardInput } from "./TouchBoardInput";
 import { observeElementBox } from "./observeElementBox";
 import { FpsCalculator } from "./FpsCalculator";
@@ -535,6 +540,7 @@ export class PixiGameManager {
                     canvas.getBoundingClientRect(),
                     canvas.width,
                     canvas.height,
+                    getTouchGameRotation(),
                 );
                 const gx = point.x;
                 const gy = point.y;
@@ -562,6 +568,7 @@ export class PixiGameManager {
                     debugCanvas.getBoundingClientRect(),
                     debugCanvas.width,
                     debugCanvas.height,
+                    getTouchGameRotation(),
                 );
             };
             this.addInitEventListener(
@@ -778,7 +785,14 @@ export class PixiGameManager {
     }
     private installTouchBoardInput(canvas: HTMLCanvasElement, wrapper: HTMLDivElement): void {
         const canvasPoint = (clientX: number, clientY: number) =>
-            pointInGameElement(clientX, clientY, canvas.getBoundingClientRect(), canvas.width, canvas.height);
+            pointInGameElement(
+                clientX,
+                clientY,
+                canvas.getBoundingClientRect(),
+                canvas.width,
+                canvas.height,
+                getTouchGameRotation(),
+            );
         const input = new TouchBoardInput({
             size: () => ({ width: wrapper.clientWidth, height: wrapper.clientHeight }),
             zoomAnchor: () => {
@@ -788,7 +802,14 @@ export class PixiGameManager {
                 return { x: width / 2, y: height - boardBottomInset() - boardFitHeight(width, height) / 2 };
             },
             toPoint: ({ x, y }) =>
-                pointInGameElement(x, y, wrapper.getBoundingClientRect(), wrapper.clientWidth, wrapper.clientHeight),
+                pointInGameElement(
+                    x,
+                    y,
+                    wrapper.getBoundingClientRect(),
+                    wrapper.clientWidth,
+                    wrapper.clientHeight,
+                    getTouchGameRotation(),
+                ),
             onGesture: () => {
                 this.CancelTouchAction();
                 this.m_hoveringCanvas = false;
@@ -866,6 +887,7 @@ export class PixiGameManager {
                         document.body.getBoundingClientRect(),
                         viewport.width,
                         viewport.height,
+                        viewport.rotation,
                     );
                     this.RequestTouchConfirmation(label, run, anchor);
                 } else run();

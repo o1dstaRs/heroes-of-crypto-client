@@ -2,14 +2,15 @@ import React, { createContext, useContext, useEffect, useLayoutEffect, useState 
 import { useLocation } from "react-router";
 import { boardFitSideGutter } from "../../pixi/boardFit";
 import { touchGameSkin } from "./touchGameSkin";
-import { TurnDevicePrompt } from "./TurnDevicePrompt";
 
 import {
     readGameViewport,
     hasTouchSideDock,
     setTouchGameActive,
     setTouchGameInsets,
+    setTouchGameRotation,
     GAME_VIEWPORT_CHANGED,
+    TOUCH_QUARTER_TURN_CHANGED,
     TOUCH_TOPBAR_HEIGHT,
     TOUCH_ACTIONBAR_HEIGHT,
     TOUCH_SIDE_DOCK_WIDTH,
@@ -34,11 +35,13 @@ export const GameViewport: React.FC<{ children: (size: Viewport) => React.ReactN
         const media = window.matchMedia("(pointer: coarse)");
         update();
         window.addEventListener("resize", update);
+        window.addEventListener(TOUCH_QUARTER_TURN_CHANGED, update);
         window.visualViewport?.addEventListener("resize", update);
         document.addEventListener("fullscreenchange", update);
         media.addEventListener("change", update);
         return () => {
             window.removeEventListener("resize", update);
+            window.removeEventListener(TOUCH_QUARTER_TURN_CHANGED, update);
             window.visualViewport?.removeEventListener("resize", update);
             document.removeEventListener("fullscreenchange", update);
             media.removeEventListener("change", update);
@@ -55,8 +58,12 @@ export const GameViewport: React.FC<{ children: (size: Viewport) => React.ReactN
         document.documentElement.dataset.hocTouchGame = "true";
         body.dataset.hocTouchGame = "true";
         body.dataset.hocTouchSideDock = String(hasTouchSideDock(viewport.width, viewport.height));
+        body.dataset.hocGameRotation = String(viewport.rotation);
+        setTouchGameRotation(viewport.rotation);
         body.style.setProperty("--hoc-game-width", `${viewport.width}px`);
         body.style.setProperty("--hoc-game-height", `${viewport.height}px`);
+        body.style.setProperty("--hoc-physical-width", `${viewport.physicalWidth}px`);
+        body.style.setProperty("--hoc-physical-height", `${viewport.physicalHeight}px`);
         body.style.setProperty("--hoc-touch-topbar-height", `${TOUCH_TOPBAR_HEIGHT}px`);
         body.style.setProperty("--hoc-touch-actionbar-height", `${TOUCH_ACTIONBAR_HEIGHT}px`);
         body.style.setProperty("--hoc-touch-side-dock-width", `${TOUCH_SIDE_DOCK_WIDTH}px`);
@@ -92,9 +99,13 @@ export const GameViewport: React.FC<{ children: (size: Viewport) => React.ReactN
             delete body.dataset.hocTouchGame;
             delete body.dataset.hocTouchSideDock;
             delete body.dataset.hocTouchActionColumns;
+            delete body.dataset.hocGameRotation;
+            setTouchGameRotation(0);
             for (const property of [
                 "--hoc-game-width",
                 "--hoc-game-height",
+                "--hoc-physical-width",
+                "--hoc-physical-height",
                 "--hoc-touch-topbar-height",
                 "--hoc-touch-actionbar-height",
                 "--hoc-touch-side-dock-width",
@@ -107,12 +118,11 @@ export const GameViewport: React.FC<{ children: (size: Viewport) => React.ReactN
         };
     }, [viewport]);
 
-    useEffect(() => setPanel(null), [pathname, viewport.portrait]);
+    useEffect(() => setPanel(null), [pathname, viewport.rotation]);
 
     return (
         <GameLayoutContext.Provider value={{ ...viewport, panel, setPanel }}>
             {children(viewport)}
-            {viewport.portrait && <TurnDevicePrompt />}
         </GameLayoutContext.Provider>
     );
 };

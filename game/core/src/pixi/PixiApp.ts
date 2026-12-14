@@ -17,6 +17,7 @@ import { renderResolutionForViewport, renderTexturePoolBucket, shouldUseRenderAn
 import { ensureCanvasContextUsable, recordContextAboutToBeLost } from "./webglContextGuard";
 import { MAX_FPS } from "../statics";
 import type { TouchBoardView } from "./TouchBoardInput";
+import { getTouchGameRotation, pointInGameElement } from "../viewport/gameViewport";
 import { touchViewStageTransform } from "./touchView";
 
 /** The warm-up waits for the game's own start-up downloads and first draws. */
@@ -67,6 +68,7 @@ export class PixiApp {
             accessibilityOptions: { activateOnTab: false },
         });
         this.renderTexturePoolBucket = renderTexturePoolBucket(width, height, DPR);
+        this.mapPointerThroughQuarterTurn();
         // Dev-only handle for headless probes (walk the stage after a render error); never set in builds.
         if (import.meta.env.DEV) {
             (globalThis as { __hocPixiApp?: Application }).__hocPixiApp = this.app;
@@ -140,6 +142,27 @@ export class PixiApp {
         }, SHADER_WARMUP_DELAY_MS);
     }
     private readonly stepShaderWarmup = (): void => this.shaderWarmer?.step();
+    /** Pixi's own pointer events (the units overlay's scroll bar and hover) map a screen point through the canvas's
+     *  on-screen box, which an upright touch page's quarter turn swaps (viewport/gameViewport.ts). */
+    private mapPointerThroughQuarterTurn(): void {
+        const events = this.app.renderer.events;
+        const mapPositionToPoint = events.mapPositionToPoint.bind(events);
+        events.mapPositionToPoint = (point, x, y) => {
+            const rotation = getTouchGameRotation();
+            const canvas = this.app.canvas as HTMLCanvasElement;
+            if (!rotation || !canvas.isConnected) return mapPositionToPoint(point, x, y);
+            const mapped = pointInGameElement(
+                x,
+                y,
+                canvas.getBoundingClientRect(),
+                canvas.width / events.resolution,
+                canvas.height / events.resolution,
+                rotation,
+            );
+            point.x = mapped.x;
+            point.y = mapped.y;
+        };
+    }
     private setupRendering(width: number, height: number): void {
         const c = this.app.canvas as HTMLCanvasElement;
         c.style.position = "absolute";
