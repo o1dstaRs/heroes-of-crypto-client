@@ -429,12 +429,15 @@ body[data-hoc-touch-game="true"] {
         }
     }
 
-    &:is([data-hoc-touch-action-columns="1"], [data-hoc-touch-action-columns="2"]):has(
-            .hoc-touch-actionbar[data-combat="true"]
+    // Combat actions dock beside the floor where the gutter has room. A landscape (side dock) view docks the placement
+    // actions there too: its grid starts near the top of the screen, so a top bar would cover the first rows.
+    &:is([data-hoc-touch-action-columns="1"], [data-hoc-touch-action-columns="2"]):is(
+            :has(.hoc-touch-actionbar[data-combat="true"]),
+            [data-hoc-touch-side-dock="true"]
         ) {
         --hoc-touch-top-actions-clearance: 0px;
 
-        .hoc-touch-actionbar[data-combat="true"] {
+        .hoc-touch-actionbar {
             top: auto;
             right: calc(4px + var(--hoc-safe-right));
             bottom: calc(4px + var(--hoc-safe-bottom));
@@ -446,6 +449,52 @@ body[data-hoc-touch-game="true"] {
                 max-width: none;
                 height: auto;
                 overflow: visible;
+
+                // Placement: Ready / Play Ranked / Start battle span the column under Deselect, where End turn sits
+                // in combat.
+                > :is(.hoc-touch-primary-slot, .hoc-touch-primary) {
+                    grid-column: 1 / -1;
+                    order: 1;
+                }
+
+                .hoc-touch-primary-content {
+                    flex-direction: column;
+                    align-items: stretch;
+
+                    > *,
+                    .hoc-sandbox-footer-badges > * {
+                        width: 100%;
+                        min-width: 0;
+                    }
+
+                    .hoc-sandbox-footer-badges {
+                        flex-direction: column !important;
+                    }
+
+                    // The ranked Ready plate stacks its countdown under the label in the narrow column.
+                    .hoc-ready-placement {
+                        flex-direction: column;
+                        height: auto;
+                        min-height: 52px;
+                        font-size: 12px;
+
+                        > .hoc-ready-placement-timer {
+                            flex: 0 0 auto;
+                            width: 100%;
+                            padding: 1px 0 3px;
+                            font-size: 14px;
+
+                            &::before {
+                                top: 0;
+                                right: 18%;
+                                bottom: auto;
+                                left: 18%;
+                                width: auto;
+                                height: 1px;
+                            }
+                        }
+                    }
+                }
 
                 > button {
                     width: 100%;

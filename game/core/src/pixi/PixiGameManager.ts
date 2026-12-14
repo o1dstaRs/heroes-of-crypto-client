@@ -821,6 +821,31 @@ export class PixiGameManager {
                 const overlay = !this.started ? getUnitsOverlayFromScene(this.m_scene) : undefined;
                 return !!overlay?.container.visible && overlay.handleWheel(point.x, point.y, -delta.x, -delta.y);
             },
+            onDragStart: (client) => {
+                const scene = this.m_scene;
+                if (!scene || scene.isMapLoading?.() || this.touchInspectMode) return false;
+                const point = canvasPoint(client.x, client.y);
+                if (!scene.beginTouchDrag(this.screenToWorld(point.x, point.y))) return false;
+                this.CancelTouchAction();
+                this.m_hoveringCanvas = true;
+                this.UpdateHoverInfo();
+                return true;
+            },
+            onDrag: (client) => {
+                const point = canvasPoint(client.x, client.y);
+                const world = this.screenToWorld(point.x, point.y);
+                this.updateBattlefieldPointer({ x: client.x, y: client.y }, world);
+                this.m_scene?.MouseMove(world, false);
+            },
+            onDrop: (client) => {
+                const point = canvasPoint(client.x, client.y);
+                this.m_scene?.endTouchDrag(this.screenToWorld(point.x, point.y));
+                this.UpdateHoverInfo();
+            },
+            onDragCancel: () => {
+                // The stack stays picked up; the next tap on a cell drops it, as after a tap.
+                this.updateBattlefieldPointer();
+            },
             onTap: (client, inspect) => {
                 const scene = this.m_scene;
                 if (!scene || scene.isMapLoading?.()) return;
@@ -1033,7 +1058,6 @@ export class PixiGameManager {
         else this.activateScene(this.flatScenes[index]);
     }
     public StartGame(): void {
-        if (this.deferTouchAction("Start battle?", () => this.StartGame())) return;
         if (this.m_scene?.isMapLoading?.()) return;
         if (this.m_scene && this.m_scene.startScene()) this.started = true;
         this.emitHasStarted(this.started);
@@ -1316,11 +1340,9 @@ export class PixiGameManager {
         }
     }
     public Delete(): void {
-        if (this.deferTouchAction("Remove selected stack?", () => this.Delete())) return;
         if (this.m_scene?.sc_selectedUnitProperties && !this.started) this.m_scene.deleteObject();
     }
     public Split(newAmount: number): void {
-        if (this.deferTouchAction("Split selected stack?", () => this.Split(newAmount))) return;
         if (this.m_scene?.sc_selectedUnitProperties && !this.started) {
             const isCloned = this.m_scene.cloneObject(newAmount);
             if (isCloned) {

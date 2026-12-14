@@ -11,10 +11,13 @@ export interface TouchBoardView {
 
 interface Contact {
     start: TouchPoint;
+    startClient: TouchPoint;
     point: TouchPoint;
     client: TouchPoint;
     time: number;
     moved: boolean;
+    /** This finger carries something across the board (placement) instead of panning it. */
+    dragging: boolean;
 }
 
 interface TouchBoardOptions {
@@ -25,6 +28,15 @@ interface TouchBoardOptions {
     onView: (view: TouchBoardView) => void;
     onGesture: () => void;
     onScroll?: (client: TouchPoint, delta: TouchPoint) => boolean;
+    /**
+     * A one-finger drag starting at `client` picks up what lies there (a placed stack before the fight) when this
+     * returns true; the finger then moves it (`onDrag`) and drops it on release (`onDrop`). Otherwise the drag pans.
+     */
+    onDragStart?: (client: TouchPoint) => boolean;
+    onDrag?: (client: TouchPoint) => void;
+    onDrop?: (client: TouchPoint) => void;
+    /** A second finger or a cancelled pointer abandoned the drag before the drop. */
+    onDragCancel?: () => void;
 }
 
 const distance = (a: TouchPoint, b: TouchPoint) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -45,9 +57,18 @@ export class TouchBoardInput {
     }
     public down(id: number, client: TouchPoint, now = performance.now()): void {
         const point = this.options.toPoint(client);
-        this.contacts.set(id, { start: point, point, client, time: now, moved: false });
+        this.contacts.set(id, {
+            start: point,
+            startClient: client,
+            point,
+            client,
+            time: now,
+            moved: false,
+            dragging: false,
+        });
         this.touchOwnsMouse = true;
         if (this.contacts.size > 1) {
+            this.cancelDrags();
             this.gesture = true;
             this.options.onGesture();
         }
@@ -62,7 +83,17 @@ export class TouchBoardInput {
         const beforeDistance = pair.length === 2 ? distance(pair[0].point, pair[1].point) : 0;
         contact.point = point;
         contact.client = client;
-        contact.moved ||= distance(contact.start, point) > 9;
+        const startedMoving = !contact.moved && distance(contact.start, point) > 9;
+        contact.moved ||= startedMoving;
+        if (contact.dragging) {
+            this.options.onDrag?.(client);
+            return;
+        }
+        if (startedMoving && pair.length === 1 && !this.gesture && this.options.onDragStart?.(contact.startClient)) {
+            contact.dragging = true;
+            this.options.onDrag?.(client);
+            return;
+        }
         if (pair.length === 2) {
             const center = midpoint(pair[0].point, pair[1].point);
             const zoom =
@@ -82,10 +113,12 @@ export class TouchBoardInput {
         const contact = this.contacts.get(id);
         if (!contact) return;
         this.contacts.delete(id);
-        if (!this.gesture && !contact.moved) this.options.onTap(contact.client, now - contact.time >= 500);
+        if (contact.dragging) this.options.onDrop?.(contact.client);
+        else if (!this.gesture && !contact.moved) this.options.onTap(contact.client, now - contact.time >= 500);
         if (this.contacts.size === 0) this.gesture = false;
     }
     public cancel(notify = true): void {
+        this.cancelDrags();
         this.contacts.clear();
         this.gesture = false;
         this.touchOwnsMouse = true;
@@ -99,6 +132,13 @@ export class TouchBoardInput {
     public reset(notify = true): void {
         this.cancel(notify);
         this.setView({ zoom: 1, x: 0, y: 0 });
+    }
+    private cancelDrags(): void {
+        for (const contact of this.contacts.values()) {
+            if (!contact.dragging) continue;
+            contact.dragging = false;
+            this.options.onDragCancel?.();
+        }
     }
     private zoomAt(requestedZoom: number, anchor: TouchPoint, destination = anchor): void {
         const { width, height } = this.options.size();

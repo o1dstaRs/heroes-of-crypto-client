@@ -109,3 +109,52 @@ describe("touch battlefield gestures", () => {
         expect(gestures).not.toHaveBeenCalled();
     });
 });
+
+describe("touch drags that carry a stack", () => {
+    const dragFixture = (pickUp: boolean) => {
+        const calls: string[] = [];
+        let view: TouchBoardView = { zoom: 1, x: 0, y: 0 };
+        const input = new TouchBoardInput({
+            size: () => ({ width: 400, height: 300 }),
+            toPoint: (point) => point,
+            onTap: () => calls.push("tap"),
+            onGesture: () => calls.push("gesture"),
+            onView: (next) => {
+                view = next;
+            },
+            onDragStart: (client) => {
+                calls.push(`start ${client.x},${client.y}`);
+                return pickUp;
+            },
+            onDrag: (client) => calls.push(`drag ${client.x},${client.y}`),
+            onDrop: (client) => calls.push(`drop ${client.x},${client.y}`),
+            onDragCancel: () => calls.push("cancel"),
+        });
+        return { input, calls, view: () => view };
+    };
+    test("a picked-up stack follows the finger and drops where it lifts, never as a tap", () => {
+        const { input, calls } = dragFixture(true);
+        input.down(1, { x: 100, y: 100 }, 0);
+        input.move(1, { x: 104, y: 100 });
+        input.move(1, { x: 130, y: 120 });
+        input.move(1, { x: 160, y: 150 });
+        input.up(1, 500);
+        expect(calls).toEqual(["start 100,100", "drag 130,120", "drag 160,150", "drop 160,150"]);
+    });
+    test("a second finger abandons the drag and becomes a pinch", () => {
+        const { input, calls } = dragFixture(true);
+        input.down(1, { x: 100, y: 100 }, 0);
+        input.move(1, { x: 130, y: 120 });
+        input.down(2, { x: 200, y: 200 }, 50);
+        input.up(1, 200);
+        input.up(2, 210);
+        expect(calls).toEqual(["start 100,100", "drag 130,120", "cancel", "gesture"]);
+    });
+    test("nothing to pick up: the drag pans as before", () => {
+        const { input, calls } = dragFixture(false);
+        input.down(1, { x: 100, y: 100 }, 0);
+        input.move(1, { x: 130, y: 120 });
+        input.up(1, 200);
+        expect(calls).toEqual(["start 100,100", "gesture"]);
+    });
+});

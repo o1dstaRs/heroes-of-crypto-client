@@ -253,7 +253,11 @@ export default function TouchBattleHud() {
                     </button>
                     {autoButton && renderCombatButton(autoButton)}
                 </div>
-                {!started && <p className="hoc-touch-hint">{t("Tap a stack, then its destination. Pinch to zoom.")}</p>}
+                {!started && (
+                    <p className="hoc-touch-hint">
+                        {t("Drag a stack, or tap it and then its destination. Pinch to zoom.")}
+                    </p>
+                )}
             </div>
             {inspect && (
                 <p className="hoc-touch-inspect-hint" role="status">

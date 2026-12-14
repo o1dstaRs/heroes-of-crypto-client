@@ -9,7 +9,7 @@
  * -----------------------------------------------------------------------------
  */
 
-import { getTouchGameInsets, isTouchGameActive } from "../viewport/gameViewport";
+import { getTouchGameInsets, hasTouchSideDock, isTouchGameActive } from "../viewport/gameViewport";
 import {
     BATTLEFIELD_ARTWORK,
     BATTLEFIELD_HORIZONTAL_BIAS,
@@ -55,6 +55,15 @@ export const battleSidebarWidth = (width: number, height: number): number =>
               Math.min(BATTLE_SIDEBAR_MIN_WIDTH_PX, Math.floor(width / 4)),
           );
 
+/**
+ * Landscape touch screens (the side dock) give the grid the full height instead of the painted wall: the grid starts this
+ * many average rows below the top, which keeps the front row's figures (a mounted Knight's too) and counts on screen (owner, 2026-12-13:
+ * "scale window to have top line aligned where grid actually starts because phone is tiny").
+ */
+export const TOUCH_BOARD_HEADROOM_ROWS = 1.5;
+/** Each side keeps this much beside the floor for the touch rails: navigation left, two 44px action columns right. */
+export const TOUCH_SIDE_GUTTER_PX = 100;
+
 /** Fit one uniformly scaled painting to the device safe area. The touch HUD floats above it. */
 const touchBoardFit = (width: number, height: number): { width: number; height: number } => {
     const field = BATTLEFIELD_ARTWORK.field;
@@ -62,10 +71,19 @@ const touchBoardFit = (width: number, height: number): { width: number; height: 
     const fieldHeight = field.bottomLeft.y - field.topLeft.y;
     const insets = getTouchGameInsets();
     const safeWidth = Math.max(0, width - 2 * Math.max(insets.left, insets.right));
-    // Include the painted floor's bleed and bias so its outer corners fit in either board orientation.
-    const maxWidth = safeWidth / paintedFloorWidthFactor;
     const maxHeight = Math.max(0, height - insets.top - insets.bottom);
-    const scale = Math.min((maxWidth * BATTLEFIELD_HORIZONTAL_OVERSCAN) / fieldWidth, maxHeight / field.bottomLeft.y);
+    // Include the painted floor's bleed and bias so its outer corners fit in either board orientation.
+    const widthScale = (gutter: number) =>
+        ((Math.max(0, safeWidth - 2 * gutter) / paintedFloorWidthFactor) * BATTLEFIELD_HORIZONTAL_OVERSCAN) /
+        fieldWidth;
+    // The whole painting from the top of the wall, with the top bar over the wall.
+    const painting = Math.min(widthScale(0), maxHeight / field.bottomLeft.y);
+    // Side dock: the grid plus its headroom fills the height, the wall above it is cropped, and the rails keep their
+    // gutters. Never smaller than the whole painting (a wide tablet is bound by its width either way).
+    const grid = hasTouchSideDock(width, height)
+        ? Math.min(widthScale(TOUCH_SIDE_GUTTER_PX), maxHeight / (fieldHeight * (1 + TOUCH_BOARD_HEADROOM_ROWS / 16)))
+        : 0;
+    const scale = Math.max(painting, grid);
     return { width: (fieldWidth * scale) / BATTLEFIELD_HORIZONTAL_OVERSCAN, height: fieldHeight * scale };
 };
 

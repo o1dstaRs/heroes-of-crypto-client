@@ -2473,23 +2473,15 @@ export const RankedPlacementStackActions: React.FC<RankedPlacementStackActionsPr
     userTeam,
     immediateDelete = false,
 }) => {
-    const manager = usePixiManager();
     const canSubmit = submissionEnabled && !!selectedUnit;
     const selectedUnitId = selectedUnit?.id ?? "";
     const requestStackAction = useCallback(
         (action: GameAction) => {
-            if (!canSubmit) return;
-            const run = () => {
-                void submitGameAction(action);
-            };
-            if (readGameViewport().touch)
-                manager.RequestTouchConfirmation(
-                    action.type === "split_unit" ? "Split selected stack?" : "Remove selected stack?",
-                    run,
-                );
-            else run();
+            // Placement edits need no touch confirmation: a split can be dropped back on its stack, and Delete
+            // already asks "Sure?" on its own button.
+            if (canSubmit) void submitGameAction(action);
         },
-        [canSubmit, manager, submitGameAction],
+        [canSubmit, submitGameAction],
     );
     const amountAlive = Math.max(0, Math.floor(selectedUnit?.amountAlive ?? 0));
     const maxSplitAmount = Math.max(0, amountAlive - 1);
@@ -3428,6 +3420,7 @@ export const RankedReadyPlacementButton: React.FC<{
 
     return (
         <Button
+            className="hoc-ready-placement"
             variant="plain"
             disabled={disabled}
             aria-busy={submitting}
@@ -3461,6 +3454,7 @@ export const RankedReadyPlacementButton: React.FC<{
             </Box>
             {secondsLeft >= 0 && (
                 <Box
+                    className="hoc-ready-placement-timer"
                     component="span"
                     sx={{
                         position: "relative",

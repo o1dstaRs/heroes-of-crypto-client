@@ -104,9 +104,14 @@ function touchFixture(zoom: number, label: string | null, physical = TABLET) {
         getTouchConfirmationLabel: () => label,
         isTouchInspectionOnly: () => false,
         clearLocalAimTarget: () => {},
-        MouseMove: mock(() => {}),
+        MouseMove: mock((_point: { x: number; y: number }, _drag: boolean) => {}),
         MouseDown: mock((_point: { x: number; y: number }) => {}),
         MouseUp: mock(() => {}),
+        beginTouchDrag: mock((_point: { x: number; y: number }) => true),
+        endTouchDrag: mock((_point: { x: number; y: number }) => {}),
+        sc_selectedUnitProperties: { amount_alive: 0 },
+        deleteObject: mock(() => {}),
+        cloneObject: mock((_amount: number) => false),
     };
     const manager = new PixiGameManager();
     Object.assign(manager, {
@@ -124,6 +129,7 @@ function touchFixture(zoom: number, label: string | null, physical = TABLET) {
         anchor,
         viewport,
         window,
+        canvas,
         tap: () => {
             input.down(1, anchor, 0);
             input.up(1, 50);
@@ -185,3 +191,55 @@ test.each(["zoom", "resize", "orientation"])(
         }
     },
 );
+
+test("a finger dragging a placed stack carries it to the drop cell without panning or confirming", () => {
+    const f = touchFixture(1, null, PHONE);
+    try {
+        const end = { x: f.anchor.x - 60, y: f.anchor.y + 40 };
+        f.input.down(1, f.anchor, 0);
+        f.input.move(1, { x: f.anchor.x - 20, y: f.anchor.y + 10 });
+        f.input.move(1, end);
+        f.input.up(1, 400);
+        expect(f.scene.beginTouchDrag).toHaveBeenCalledTimes(1);
+        const start = f.scene.beginTouchDrag.mock.calls[0][0];
+        expect(start.x).toBeCloseTo(f.anchor.x);
+        expect(start.y).toBeCloseTo(f.anchor.y);
+        const drop = f.scene.endTouchDrag.mock.calls[0][0];
+        expect([drop.x, drop.y]).toEqual([end.x, end.y]);
+        expect(f.scene.endTouchDrag).toHaveBeenCalledTimes(1);
+        expect(f.scene.MouseMove.mock.calls.at(-1)![0]).toEqual(end);
+        expect(f.scene.MouseDown).not.toHaveBeenCalled();
+        expect(f.manager.GetTouchActionPreview()).toBeNull();
+        expect((f.canvas.style as { transform?: string }).transform ?? "").toBe("");
+    } finally {
+        f.restore();
+    }
+});
+
+test("a drag that starts on nothing the scene can pick up stays a board gesture", () => {
+    const f = touchFixture(1, null, PHONE);
+    try {
+        f.scene.beginTouchDrag.mockImplementation(() => false);
+        f.input.down(1, f.anchor, 0);
+        f.input.move(1, { x: f.anchor.x - 40, y: f.anchor.y });
+        f.input.up(1, 300);
+        expect(f.scene.beginTouchDrag).toHaveBeenCalledTimes(1);
+        expect(f.scene.endTouchDrag).not.toHaveBeenCalled();
+        expect(f.scene.MouseDown).not.toHaveBeenCalled();
+    } finally {
+        f.restore();
+    }
+});
+
+test("pre-fight stack edits run at once on touch: no confirmation for splitting or removing", () => {
+    const f = touchFixture(1, null, PHONE);
+    try {
+        f.manager.Split(3);
+        f.manager.Delete();
+        expect(f.scene.cloneObject).toHaveBeenCalledWith(3);
+        expect(f.scene.deleteObject).toHaveBeenCalledTimes(1);
+        expect(f.manager.GetTouchActionPreview()).toBeNull();
+    } finally {
+        f.restore();
+    }
+});

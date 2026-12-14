@@ -1,8 +1,23 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { BATTLEFIELD_ARTWORK, battlefieldArtworkLayout } from "../scenes/sandbox/BattlefieldVisualGrid";
-import { setTouchGameActive, setTouchGameInsets } from "../viewport/gameViewport";
-import { battleSidebarWidth, boardFitHeight, boardFitVerticalShift, boardFitWidth } from "./boardFit";
+import { hasTouchSideDock, setTouchGameActive, setTouchGameInsets } from "../viewport/gameViewport";
+import {
+    battleSidebarWidth,
+    boardFitHeight,
+    boardFitSideGutter,
+    boardFitVerticalShift,
+    boardFitWidth,
+    TOUCH_SIDE_GUTTER_PX,
+} from "./boardFit";
+
+/** The whole painting's fit (the wall included), which no touch fit may undercut. */
+const paintingHeight = (width: number, height: number) => {
+    const field = BATTLEFIELD_ARTWORK.field;
+    const fieldWidth = field.bottomRight.x - field.bottomLeft.x;
+    const scale = Math.min(((width / (1.03 + 0.022)) * 1.03) / fieldWidth, height / field.bottomLeft.y);
+    return (field.bottomLeft.y - field.topLeft.y) * scale;
+};
 
 afterEach(() => {
     setTouchGameActive(false);
@@ -46,13 +61,27 @@ describe("touch battlefield fit", () => {
         expect(boardWidth).toBeLessThan(width);
         expect(bottom).toBeCloseTo(height, 6);
         expect(paintedBottom).toBeCloseTo(bottom, 6);
-        expect(art.y - art.height / 2).toBeGreaterThanOrEqual(-1e-6);
+        // The grid itself always fits; only a landscape (side dock) view may crop the painted wall above it.
+        expect(bottom - boardHeight).toBeGreaterThanOrEqual(-1e-6);
+        expect(boardHeight).toBeGreaterThanOrEqual(paintingHeight(width, height) - 1e-6);
+        if (!hasTouchSideDock(width, height)) expect(art.y - art.height / 2).toBeGreaterThanOrEqual(-1e-6);
+    });
+    test("a phone in landscape starts the grid 1.5 rows below the top, larger than the whole painting", () => {
+        setTouchGameActive(true);
+        const [width, height] = [844, 390];
+        const boardHeight = boardFitHeight(width, height);
+        const top = height / 2 - boardFitVerticalShift(width, height) - boardHeight / 2;
+        expect(top).toBeCloseTo((1.5 * boardHeight) / 16, 6);
+        expect(boardHeight / paintingHeight(width, height)).toBeGreaterThan(1.2);
+        // Both rails keep their gutters beside the widest (bottom) edge of the floor.
+        expect(boardFitSideGutter(width, height)).toBeGreaterThanOrEqual(TOUCH_SIDE_GUTTER_PX - 1e-6);
     });
     test("uses the available height for the wall and floor after allowing for top and bottom insets", () => {
         setTouchGameActive(true);
         setTouchGameInsets({ top: 24, bottom: 21 });
-        const width = 844,
-            height = 390;
+        // A portrait-shaped view keeps the whole painting (a landscape one crops the wall; see above).
+        const width = 660,
+            height = 580;
         const boardHeight = boardFitHeight(width, height);
         const art = battlefieldArtworkLayout(width, height, boardFitWidth(width, height), boardHeight);
         expect(art.y - art.height / 2).toBeCloseTo(24, 6);

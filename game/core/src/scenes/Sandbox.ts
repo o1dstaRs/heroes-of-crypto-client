@@ -9867,6 +9867,27 @@ export class Sandbox extends PixiScene {
         // Placement drops commit immediately; combat alone previews a board action before confirmation.
         return null;
     }
+    public override beginTouchDrag(point: HoCMath.XY): boolean {
+        if (this.sc_renderSpellBookOverlay || this.splitDragActive || this.pendingBarrelPlacement) return false;
+        if (FightStateManager.getInstance().getFightProperties().hasFightStarted() || this.isTouchInspectionOnly()) {
+            return false;
+        }
+        // The stack whose CELL the finger landed on (selection never goes by the drawn body; owner, 2026-08-28).
+        const unit = this.getGridUnitAtPosition(this.getLogicalBattlefieldPoint(point));
+        if (!unit || !this.canSelectUnitForPlacement(unit)) return false;
+        if (!this.hasActiveSelection || this.draggingUnitId !== unit.getId()) {
+            this.MouseMove(point, false);
+            this.MouseDown(point);
+            this.MouseUp();
+        }
+        return this.hasActiveSelection && this.draggingUnitId === unit.getId();
+    }
+    public override endTouchDrag(point: HoCMath.XY): void {
+        // Dropping is the second click of click-to-place: a valid cell moves the stack, any other cell puts it back.
+        this.MouseMove(point, false);
+        this.MouseDown(point);
+        this.MouseUp();
+    }
     public override InspectTouchUnit(point: HoCMath.XY): void {
         const unit = this.getInspectableUnitAtPosition(this.getLogicalBattlefieldPoint(point));
         if (!(unit instanceof RenderableUnit)) return;

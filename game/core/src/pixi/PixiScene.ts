@@ -416,6 +416,14 @@ export abstract class PixiScene {
     public getTouchConfirmationLabel(_point: HoCMath.XY): string | null {
         return null;
     }
+    /**
+     * Touch: a one-finger drag that starts at `point` picks up what lies there (a placed stack before the fight). Returns
+     * whether it did; otherwise the drag pans the board. The finger then moves it with MouseMove, and endTouchDrag drops it.
+     */
+    public beginTouchDrag(_point: HoCMath.XY): boolean {
+        return false;
+    }
+    public endTouchDrag(_point: HoCMath.XY): void {}
     public InspectTouchUnit(_point: HoCMath.XY): void {}
     public isTouchInspectionOnly(): boolean {
         return false;
