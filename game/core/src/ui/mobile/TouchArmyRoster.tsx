@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 
-import { t } from "../../i18n/i18n";
+import { t, tf } from "../../i18n/i18n";
 import { usePixiManager } from "../../pixi/PixiGameManager";
 import { CreaturePortraitImage } from "../CreaturePortraitImage";
 import { useGameLayout } from "./GameViewport";
@@ -16,7 +16,7 @@ export default function TouchArmyRoster() {
             <div className="hoc-touch-roster-levels" role="group" aria-label={t("Creature level")}>
                 {[1, 2, 3, 4].map((value) => (
                     <button key={value} aria-pressed={value === level} onClick={() => setLevel(value)}>
-                        L{value}
+                        {tf("L{level}", { level: value })}
                     </button>
                 ))}
             </div>

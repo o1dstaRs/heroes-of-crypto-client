@@ -8,9 +8,11 @@ import { creatureCatalogEntry, startingStackAmount } from "../creatureCatalog";
 import { UNIT_ID_TO_NAME } from "../unit_ui_constants";
 import { hocColors } from "../hocTheme";
 
-// Creature names stay in English on purpose: they are content data from the shared configs, and the
-// pick phase already shows them untranslated. Only the chrome around them is localized.
-export const creatureName = (creatureId: number): string => UNIT_ID_TO_NAME[creatureId] ?? `#${creatureId}`;
+// Creature names come from the shared configs in English; the game-name dictionaries translate them.
+export const creatureName = (creatureId: number): string => {
+    const name = UNIT_ID_TO_NAME[creatureId];
+    return name ? t(name) : `#${creatureId}`;
+};
 
 export const winRatePct = (wins: number, games: number): number => (games > 0 ? Math.round((wins / games) * 100) : 0);
 
@@ -135,11 +137,14 @@ export const creatureInfo = (creatureId: number): CreatureInfo | undefined => {
     ]
         .filter(Boolean)
         .join(" · ");
+    // Translated before the lines are joined: the description dictionaries match the card's own lines.
     const abilities = (c.abilities ?? []).filter(Boolean).map((name) => ({
-        name,
-        description: (getAbilityDisplayMetadata(name)?.description ?? "").replace(/\s*\n\s*/g, " ").trim(),
+        name: t(name),
+        description: t(getAbilityDisplayMetadata(name)?.description ?? "")
+            .replace(/\s*\n\s*/g, " ")
+            .trim(),
     }));
-    return { abilities, name: c.name, stats, subtitle };
+    return { abilities, name: t(c.name), stats, subtitle };
 };
 
 /** The creature hover card: stats in two columns, then every ability with what it does. */

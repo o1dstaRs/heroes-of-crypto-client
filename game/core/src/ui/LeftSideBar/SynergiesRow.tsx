@@ -4,6 +4,7 @@ import Box from "@mui/joy/Box";
 import { Tooltip } from "../primitives/Tooltip";
 import React, { useMemo } from "react";
 
+import { t, tf } from "../../i18n/i18n";
 import { SynergyLevelDots } from "../SynergyLevelDots";
 import { useSidebarMetrics } from "./sidebarMetrics";
 
@@ -86,12 +87,18 @@ const SynergiesRow = ({
                         }}
                     >
                         <Tooltip
-                            title={`Level ${level}: ${(
-                                SYNERGY_NAME_TO_DESCRIPTION[synergyKey as keyof typeof SYNERGY_NAME_TO_DESCRIPTION] ||
-                                "Unknown Synergy"
-                            )
-                                .replace(/\{\}/, SynergyKeysToPower[synergyKey]?.[0]?.toString() || "0")
-                                .replace(/\{\}/, SynergyKeysToPower[synergyKey]?.[1]?.toString() || "0")}`}
+                            title={tf("Level {level}: {description}", {
+                                level,
+                                description: t(
+                                    (
+                                        SYNERGY_NAME_TO_DESCRIPTION[
+                                            synergyKey as keyof typeof SYNERGY_NAME_TO_DESCRIPTION
+                                        ] || "Unknown Synergy"
+                                    )
+                                        .replace(/\{\}/, SynergyKeysToPower[synergyKey]?.[0]?.toString() || "0")
+                                        .replace(/\{\}/, SynergyKeysToPower[synergyKey]?.[1]?.toString() || "0"),
+                                ),
+                            })}
                             placement="bottom"
                         >
                             <Box

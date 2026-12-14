@@ -179,7 +179,7 @@ describe("opponentConnectionLabel", () => {
     test("a seat back in control is the one good tone, and says nothing else", () => {
         expect(opponentConnectionLabel(notice({ state: "back", connected: true }), "Green player")).toEqual({
             full: "Green player is back",
-            short: "Back",
+            short: "Reconnected",
             tone: "good",
         });
     });

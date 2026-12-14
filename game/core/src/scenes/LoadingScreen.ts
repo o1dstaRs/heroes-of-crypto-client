@@ -12,6 +12,7 @@ import {
     Ticker,
 } from "pixi.js";
 import { HOC_NUMERIC_ARIAL_FONT_FAMILY } from "../fontFamilies";
+import { tf } from "../i18n/i18n";
 import { images } from "../generated/image_imports";
 import {
     advanceLoadingProgress,
@@ -269,7 +270,7 @@ export class LoadingScreen extends Container {
         this.dragonMedallion.height = LOADING_SCREEN_MEDALLION_ASSET_SIZE;
 
         this.loadingLabel = new Text({
-            text: "FORGING THE BATTLEFIELD   0%",
+            text: tf("FORGING THE BATTLEFIELD   {percent}%", { percent: 0 }),
             style: new TextStyle({
                 fontFamily: HOC_NUMERIC_ARIAL_FONT_FAMILY,
                 fontSize: 27,
@@ -757,7 +758,9 @@ export class LoadingScreen extends Container {
         // Restore the original two full rotations over the complete loading path. Rotation changes only
         // the sprite angle; its configured width and height remain untouched.
         this.dragonMedallion.rotation = travelProgress * Math.PI * 4;
-        this.loadingLabel.text = `FORGING THE BATTLEFIELD   ${Math.round(this.progress * 100)}%`;
+        this.loadingLabel.text = tf("FORGING THE BATTLEFIELD   {percent}%", {
+            percent: Math.round(this.progress * 100),
+        });
     }
     public resize(screenWidth: number, screenHeight: number): void {
         this.viewportBackground.clear();

@@ -77,7 +77,7 @@ export default function BarrelPlacementControls({ team, barrels, disabled = fals
                                 if (manager.BeginBarrelPlacement(team, index)) setPlacing(index);
                             }}
                         >
-                            {barrel ? "Move" : "Place"}
+                            {barrel ? t("Move barrel") : t("Place barrel")}
                         </Button>
                         {barrel && (
                             <Button

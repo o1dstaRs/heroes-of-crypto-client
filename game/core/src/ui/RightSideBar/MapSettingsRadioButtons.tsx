@@ -86,7 +86,7 @@ const MapSettingsRadioButtons: React.FC = () => {
             <Box sx={{ width: "100%" }}>
                 <FormControl>
                     <RadioGroup
-                        aria-label="map-settings"
+                        aria-label={t("Map settings")}
                         name="map-settings"
                         value={mapSetting}
                         onChange={handleMapSettingChange}
@@ -164,7 +164,7 @@ const MapSettingsRadioButtons: React.FC = () => {
                         />
                         <Radio
                             value={TEST_MAP_VALUE}
-                            label="TEST"
+                            label={t("TEST")}
                             sx={{
                                 color: "rgba(255, 143, 0, 0.5)",
                                 "&.Mui-checked": {
@@ -208,7 +208,7 @@ const MapSettingsRadioButtons: React.FC = () => {
                                 {t("NARROWING LEVEL")}
                             </Typography>
                             <RadioGroup
-                                aria-label="test-narrowing-level"
+                                aria-label={t("Narrowing level")}
                                 name="test-narrowing-level"
                                 orientation="horizontal"
                                 value={String(testNarrowingLevel)}

@@ -10,6 +10,7 @@ import type { IExitRulesInfo } from "./exitRulesModel";
 import { LeaveRulesDialog } from "./LeaveRulesDialog";
 import { useRankedExitRules } from "./useRankedExitRules";
 import { t, useTranslation } from "../../i18n/i18n";
+import { translateServerMessage } from "../../api/serverMessage";
 import { hocColors, hocPanelSx, hocSoftButtonSx } from "../hocTheme";
 
 /** Shown before a player's first ranked search, and again whenever the rules version changes (plan §10). */
@@ -59,7 +60,7 @@ export const RankedRulesCard: React.FC<{
                     <ExitRulesPreviewNote rules={rules} />
                     {error && (
                         <Typography level="body-sm" color="danger">
-                            {error}
+                            {translateServerMessage(error)}
                         </Typography>
                     )}
                     <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1.5 }}>

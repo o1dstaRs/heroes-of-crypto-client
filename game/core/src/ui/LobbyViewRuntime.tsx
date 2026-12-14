@@ -16,7 +16,7 @@ import {
     type LobbyShoutStatus,
 } from "../api/lobby_client";
 import { fetchPublicPlayerStats, socialErrorMessage, type PublicPlayerStats } from "../api/social_client";
-import { t } from "../i18n/i18n";
+import { intlLocale, t, useTranslation } from "../i18n/i18n";
 import { standingLabel } from "../i18n/standing";
 import { useAuthContext } from "./auth/context/auth_context";
 import { ArenaNavBar } from "./ArenaNavBar";
@@ -68,7 +68,7 @@ const PlayerCard: React.FC<{
     const wealth = placed ? whole(stats.wealth) : 0;
     const standing = placed
         ? standingLabel(wealth, stats?.wealthName ?? "", stats?.leagueName ?? stats?.standingTitle ?? "")
-        : player.league || t("Unranked");
+        : t(player.league || "Unranked");
 
     return (
         <Sheet
@@ -102,12 +102,12 @@ const PlayerCard: React.FC<{
                     {stats ? (
                         <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 0.6 }}>
                             <Typography level="body-xs" sx={{ color: hocColors.muted }}>
-                                {whole(stats.mmr).toLocaleString()} MMR
+                                {whole(stats.mmr).toLocaleString(intlLocale())} MMR
                             </Typography>
                             <Stack direction="row" spacing={0.3} alignItems="center">
                                 <CurrencyIcon iconSvg={currency.iconSvg} size={13} />
                                 <Typography level="body-xs" sx={{ color: hocColors.gold, fontWeight: 800 }}>
-                                    {whole(stats.gold).toLocaleString()} {currency.symbol}
+                                    {whole(stats.gold).toLocaleString(intlLocale())} {currency.symbol}
                                 </Typography>
                             </Stack>
                         </Stack>
@@ -127,6 +127,7 @@ const PlayerCard: React.FC<{
 };
 
 export const LobbyView: React.FC = () => {
+    useTranslation();
     const { lobbyId } = useParams<{ lobbyId: string }>();
     const navigate = useNavigate();
     const { user } = useAuthContext();
@@ -380,7 +381,7 @@ export const LobbyView: React.FC = () => {
                 <Box aria-hidden="true" sx={arenaWashSx} />
                 <ArenaNavBar current="lobbies" />
                 <Stack alignItems="center" sx={{ position: "relative", zIndex: 1, py: 8 }}>
-                    {error ? <Alert sx={hocDangerAlertSx}>{error}</Alert> : <CircularProgress />}
+                    {error ? <Alert sx={hocDangerAlertSx}>{t(error)}</Alert> : <CircularProgress />}
                 </Stack>
             </Box>
         );
@@ -443,7 +444,7 @@ export const LobbyView: React.FC = () => {
                     </Button>
                 </Stack>
 
-                {error ? <Alert sx={hocDangerAlertSx}>{error}</Alert> : null}
+                {error ? <Alert sx={hocDangerAlertSx}>{t(error)}</Alert> : null}
 
                 {shareLink ? (
                     <Sheet
@@ -578,7 +579,7 @@ export const LobbyView: React.FC = () => {
                 {isMember && status === LobbyStatus.LOBBY_FULL ? (
                     <Stack direction="row" spacing={1} justifyContent="flex-end">
                         <Button sx={hocSoftButtonSx} loading={busy} onClick={() => void toggleReady()}>
-                            {me?.ready ? "Cancel ready" : "Ready"}
+                            {t(me?.ready ? "Cancel ready" : "Ready")}
                         </Button>
                         <Button
                             sx={hocPrimaryButtonSx}

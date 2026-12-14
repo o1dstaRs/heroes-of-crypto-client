@@ -6,16 +6,20 @@ import { getMapDisplay } from "../ui/PickAndBan/mapDisplay";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import { DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES, getLanguage, setLanguage, t, tf } from "./i18n";
+import { DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES, getLanguage, hasTranslation, setLanguage, t, tf } from "./i18n";
 import { localizeAbilityDescription } from "./abilityDescription";
 import { RU_TRANSLATIONS } from "./ru";
 import { standingLabel } from "./standing";
 
-const IDENTITY_TRANSLATION_ALLOWLIST = new Set(["FIRE PIT"]);
-
 afterEach(() => {
     setLanguage(DEFAULT_LANGUAGE);
 });
+
+/** Keys without their own text in any shipped language besides English. */
+const untranslated = (keys: readonly string[]): string[] =>
+    SUPPORTED_LANGUAGES.filter(({ code }) => code !== "en").flatMap(({ code }) =>
+        keys.filter((key) => !hasTranslation(key, code)).map((key) => `${code}: ${key}`),
+    );
 
 /** Every literal key handed to t()/tf() in a directory — dynamic keys (t(variable)) are invisible here. */
 const literalKeysUnder = (path: string): string[] => {
@@ -47,7 +51,7 @@ const literalKeysAcross = (paths: string[]): string[] => [...new Set(paths.flatM
 describe("game-client i18n", () => {
     it("registers at least English and Russian, English first as the default", () => {
         expect(SUPPORTED_LANGUAGES[0].code).toBe("en");
-        expect(SUPPORTED_LANGUAGES.map((l) => l.code)).toContain("ru");
+        expect(SUPPORTED_LANGUAGES.map((l) => l.code)).toEqual(["en", "ru", "zh"]);
         expect(DEFAULT_LANGUAGE).toBe("en");
     });
 
@@ -74,7 +78,12 @@ describe("game-client i18n", () => {
         expect(localizeAbilityDescription(name, description)).toBe(description);
         setLanguage("ru");
         expect(t("Troglodyte")).toBe("Троглодит");
-        expect(localizeAbilityDescription(name, description)).toContain("19.5% ран");
+        expect(localizeAbilityDescription(name, description)).toContain("«Глубокие раны»");
+        expect(localizeAbilityDescription(name, description)).toContain("19.5%");
+        setLanguage("zh");
+        expect(t("Troglodyte")).toBe("穴居人");
+        expect(localizeAbilityDescription(name, description)).toContain("深度创伤");
+        expect(localizeAbilityDescription(name, description)).toContain("19.5%");
     });
 
     it("localizes visible battle log values while preserving an unknown line", () => {
@@ -82,16 +91,15 @@ describe("game-client i18n", () => {
         expect(fightLogDisplay(hit)).toBe(hit);
         setLanguage("ru");
         expect(fightLogDisplay(hit)).toBe(` получает 82.5 урона от «${t("Fire Wall")}» 💀 4`);
-        expect(fightLogDisplay(" moved TO (3, 9)")).toBe(" перемещается в (3, 9)");
+        expect(fightLogDisplay(" moved TO (3, 9)")).toBe(" перемещается на (3, 9)");
         expect(fightLogDisplay("Unrecognized event")).toBe("Unrecognized event");
     });
 
     it("has no empty or accidental identity Russian entries", () => {
         for (const [english, russian] of Object.entries(RU_TRANSLATIONS)) {
             expect(russian.trim().length).toBeGreaterThan(0);
-            if (!IDENTITY_TRANSLATION_ALLOWLIST.has(english)) {
-                expect(russian).not.toBe(english);
-            }
+            // Only a template of bare slots ("{amount} {creature}") may read the same in Russian.
+            if (/[A-Za-z]/.test(english.replace(/\{\w*\}/g, ""))) expect(russian).not.toBe(english);
         }
     });
 });
@@ -100,8 +108,12 @@ describe("tf interpolation", () => {
     it("fills named slots and lets a translation reorder them", () => {
         expect(tf("{count} games", { count: 7 })).toBe("7 games");
         setLanguage("ru");
-        // The Russian entry moves {count} to the end — the slot travels with it.
-        expect(tf("{count} games", { count: 7 })).toBe("партий: 7");
+        // The Russian noun agrees with the filled number through its {one|few|many} group.
+        expect(tf("{count} games", { count: 7 })).toBe("7 партий");
+        expect(tf("{count} games", { count: 1 })).toBe("1 партия");
+        expect(tf("{count} games", { count: 22 })).toBe("22 партии");
+        setLanguage("zh");
+        expect(tf("{count} games", { count: 7 })).toBe("7 场");
     });
 
     it("leaves unsupplied slots verbatim instead of dropping them", () => {
@@ -114,7 +126,7 @@ describe("player portal localization", () => {
     it("has a Russian entry for every literal key the portal renders", () => {
         const keys = literalKeysUnder(join(import.meta.dir, "..", "ui", "PlayerPortal"));
         expect(keys.length).toBeGreaterThan(50);
-        expect(keys.filter((key) => !(key in RU_TRANSLATIONS))).toEqual([]);
+        expect(untranslated(keys)).toEqual([]);
     });
 });
 
@@ -155,16 +167,14 @@ describe("ranked flow localization", () => {
             join(import.meta.dir, "..", "scenes", "sandbox", "CombatVisuals.ts"),
         ]);
         expect(keys.length).toBeGreaterThan(190);
-        expect(keys.filter((key) => !(key in RU_TRANSLATIONS))).toEqual([]);
+        expect(untranslated(keys)).toEqual([]);
     });
 
     // The army-colour presets are rendered through t(preset.label), so the literal scan above cannot see
     // them; an untranslated swatch name would otherwise ship silently.
     it("has a Russian entry for every army colour preset name", () => {
         expect(ARMY_COLOR_PRESETS.length).toBe(11);
-        expect(ARMY_COLOR_PRESETS.map((preset) => preset.label).filter((label) => !(label in RU_TRANSLATIONS))).toEqual(
-            [],
-        );
+        expect(untranslated(ARMY_COLOR_PRESETS.map((preset) => preset.label))).toEqual([]);
     });
 
     it("covers data-driven doctrine, map, and hazard copy", () => {
@@ -188,16 +198,15 @@ describe("ranked flow localization", () => {
             "No spells to cast",
             "Cannot cast spells right now",
         ];
-        expect(dynamicKeys.filter((key) => !(key in RU_TRANSLATIONS))).toEqual([]);
+        expect(untranslated(dynamicKeys)).toEqual([]);
     });
 
     it("has Russian for every map name and blurb the map reveal shows", () => {
         // The reveal reads these from getMapDisplay at runtime, outside the literal key scan.
         const missing = [GridVals.NORMAL, GridVals.LAVA_CENTER, GridVals.BLOCK_CENTER, GridVals.WATER_CENTER]
             .map((mapType) => getMapDisplay(mapType))
-            .flatMap((display) => (display ? [display.name, display.blurb] : ["<no display>"]))
-            .filter((key) => !(key in RU_TRANSLATIONS));
-        expect(missing).toEqual([]);
+            .flatMap((display) => (display ? [display.name, display.blurb] : ["<no display>"]));
+        expect(untranslated(missing)).toEqual([]);
     });
 
     it("covers the league and wealth names the server renders into a standing", () => {
@@ -205,7 +214,7 @@ describe("ranked flow localization", () => {
         // worst -> best) and reach t() as a variable, so the literal scan above cannot see them.
         const leagueNames = ["Aspirant", "Vanguard", "Marshal", "Overlord", "Demigod", "Unranked"];
         const wealthNames = ["Ragged", "Stacked", "Whale"];
-        expect([...leagueNames, ...wealthNames].filter((key) => !(key in RU_TRANSLATIONS))).toEqual([]);
+        expect(untranslated([...leagueNames, ...wealthNames])).toEqual([]);
     });
 });
 
@@ -217,6 +226,9 @@ describe("standing label", () => {
         setLanguage("ru");
         expect(standingLabel(1, "Ragged", "Aspirant")).toBe("Нищий Новобранец");
         expect(standingLabel(3, "Whale", "Marshal")).toBe("Маршал Кит");
+        setLanguage("zh");
+        expect(standingLabel(1, "Ragged", "Aspirant")).toBe("落魄新秀");
+        expect(standingLabel(3, "Whale", "Demigod")).toBe("半神巨鲸");
     });
 
     it("shows no wealth standing while the player has no league cohort", () => {

@@ -49,8 +49,8 @@ export const GameCornerExitButton: React.FC<{
     disabled?: boolean;
     label?: string;
 }> = ({ onClick, disabled = false, label = "Exit fight" }) => (
-    <Tooltip title={label} variant="soft" size="sm" placement="left">
-        <IconButton aria-label={label} disabled={disabled} onClick={onClick} sx={pickExitCloseButtonSx} />
+    <Tooltip title={t(label)} variant="soft" size="sm" placement="left">
+        <IconButton aria-label={t(label)} disabled={disabled} onClick={onClick} sx={pickExitCloseButtonSx} />
     </Tooltip>
 );
 

@@ -1,8 +1,9 @@
 import { useSyncExternalStore } from "react";
 
 import { onMacPreferenceChange } from "../settings/macPreferences";
-import { RU_TRANSLATIONS } from "./ru";
-import { RU_NAMES } from "./ruGameNames";
+import { applyPlurals, hasTranslationIn, localeTag, translateTo } from "./translate";
+
+export { translateTo } from "./translate";
 
 /**
  * Lightweight game-client i18n (owner 2026-08-06): the player picks a language in their profile and
@@ -22,6 +23,7 @@ export interface SupportedLanguage {
 export const SUPPORTED_LANGUAGES: readonly SupportedLanguage[] = [
     { code: "en", label: "English" },
     { code: "ru", label: "Русский" },
+    { code: "zh", label: "简体中文" },
 ];
 
 export const DEFAULT_LANGUAGE = "en";
@@ -48,9 +50,16 @@ const listeners = new Set<() => void>();
 
 export const getLanguage = (): string => currentLanguage;
 
+/** Intl locale for dates and numbers in the picked (or given) language. */
+export const intlLocale = (language: string = currentLanguage): string => localeTag(language);
+
+/** The marketing site has English and Russian pages; other languages open the English ones. */
+export const siteLanguagePrefix = (language: string = currentLanguage): string => (language === "ru" ? "/ru" : "");
+
 const updateDocumentLanguage = (): void => {
     const root = globalThis.document?.documentElement;
-    if (root) root.lang = currentLanguage;
+    // zh-CN, not zh: the lang attribute picks Simplified glyph shapes and a Simplified Chinese system font.
+    if (root) root.lang = currentLanguage === "zh" ? intlLocale(currentLanguage) : currentLanguage;
 };
 updateDocumentLanguage();
 
@@ -93,12 +102,12 @@ const subscribe = (listener: () => void): (() => void) => {
     };
 };
 
-/** Translate an English chrome string; unknown keys (or English itself) render verbatim. */
-export const t = (english: string): string => {
-    if (currentLanguage !== "ru") return english;
-    if (Object.hasOwn(RU_TRANSLATIONS, english)) return RU_TRANSLATIONS[english];
-    return Object.hasOwn(RU_NAMES, english) ? RU_NAMES[english] : english;
-};
+/** Translate an English string; unknown keys (or English itself) render verbatim. */
+export const t = (english: string): string => translateTo(currentLanguage, english);
+
+/** True when the language has its own text for this English string: exact, through a template, or line by line. */
+export const hasTranslation = (english: string, language: string = currentLanguage): boolean =>
+    hasTranslationIn(language, english);
 
 /**
  * Translate a template carrying `{slot}` placeholders, then fill them. The English template stays the
@@ -107,7 +116,9 @@ export const t = (english: string): string => {
  * in a key shows up as `{count}` on screen instead of silently vanishing.
  */
 export const tf = (english: string, params: Record<string, string | number>): string =>
-    t(english).replace(/\{(\w+)\}/g, (slot, name: string) => (name in params ? String(params[name]) : slot));
+    applyPlurals(
+        t(english).replace(/\{(\w+)\}/g, (slot, name: string) => (name in params ? String(params[name]) : slot)),
+    );
 
 /** React binding: re-renders the caller when the language changes and returns the live `t`. */
 export const useTranslation = (): { t: (english: string) => string; language: string } => {

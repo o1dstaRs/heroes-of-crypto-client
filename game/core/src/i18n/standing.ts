@@ -1,4 +1,4 @@
-import { t } from "./i18n";
+import { getLanguage, t } from "./i18n";
 
 /** The richest third of a league — its name is a noun, so it trails the league name. */
 export const TOP_WEALTH = 3;
@@ -6,7 +6,7 @@ export const TOP_WEALTH = 3;
 /**
  * A ranked standing as one label: the player's gold third joined to their league. The two lower
  * tiers are adjectives and lead ("Ragged Aspirant", "Stacked Marshal"); the top tier is a noun and
- * trails ("Demigod Whale") — the natural order in Russian too ("Маршал Кит").
+ * trails ("Demigod Whale") — the natural order in Russian and Chinese too ("Маршал Кит", "半神巨鲸").
  *
  * Both halves arrive from the server already rendered in English (its LEAGUE_NAMES / WEALTH_NAMES
  * tables), so each is localized on its own through the dictionary; an unknown value passes through
@@ -22,5 +22,7 @@ export const standingLabel = (wealth: number, wealthName: string, leagueName: st
     if (!tier) {
         return league;
     }
-    return wealth === TOP_WEALTH ? `${league} ${tier}` : `${tier} ${league}`;
+    // Chinese writes the two words together: 落魄新秀, 半神巨鲸.
+    const space = getLanguage() === "zh" ? "" : " ";
+    return wealth === TOP_WEALTH ? `${league}${space}${tier}` : `${tier}${space}${league}`;
 };

@@ -1,5 +1,7 @@
 import { Augment } from "@heroesofcrypto/common";
 
+import { tf } from "../../i18n/i18n";
+
 /** One line per augment kind, level-agnostic — what the pick card and the portal's hover cards both open with. */
 export const AUGMENT_DESCRIPTIONS: Record<Augment.AugmentType["type"], string> = {
     Placement: "Expands the deployment zone before battle.",
@@ -12,5 +14,5 @@ export const AUGMENT_DESCRIPTIONS: Record<Augment.AugmentType["type"], string> =
 
 export const armorAugmentLabel = (augment: Augment.ArmorAugment): string => {
     const power = Augment.getArmorPower(augment);
-    return `+${power}% Armor & +${power} Magic Armor`;
+    return tf("+{power}% Armor & +{power} Magic Armor", { power });
 };

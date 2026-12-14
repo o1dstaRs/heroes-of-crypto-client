@@ -2,8 +2,9 @@ import { Box, Typography } from "@mui/joy";
 import React from "react";
 
 import type { PremiumEvidence } from "../../api/premium_client";
-import { t } from "../../i18n/i18n";
+import { intlLocale, t, tf } from "../../i18n/i18n";
 
+/** English keys, translated where shown; a metric the client does not know keeps the server's description. */
 const metricLabels: Record<string, string> = {
     damageHp: "Damage taken (HP)",
     damageHpWithSource: "Damage taken from known sources (HP)",
@@ -75,31 +76,42 @@ export const EvidenceText: React.FC<{ evidence?: PremiumEvidence }> = ({ evidenc
         <Box sx={{ "& .MuiTypography-root": { color: "#ceb399" } }}>
             <Typography level="body-xs">
                 {evidence.independentFamilies
-                    ? `${evidence.independentFamilies} matched training families · observed unit averages`
-                    : "No matching measurements in this snapshot."}
+                    ? tf("{count} matched training families · observed unit averages", {
+                          count: evidence.independentFamilies,
+                      })
+                    : t("No matching measurements in this snapshot.")}
             </Typography>
             {evidence.independentFamilies > 0 &&
                 Object.entries(evidence.metrics).map(([key, metric]) => (
                     <Typography key={key} level="body-xs" sx={{ mt: 0.5 }}>
-                        {metricLabels[key] ?? metric.description}:{" "}
+                        {t(metricLabels[key] ?? metric.description)}:{" "}
                         {metric.mean === null
-                            ? "unknown"
+                            ? t("unknown")
                             : metric.mean > 0 && metric.mean < 0.01
-                              ? "<0.01"
-                              : metric.mean.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                              ? `<${(0.01).toLocaleString(intlLocale())}`
+                              : metric.mean.toLocaleString(intlLocale(), { maximumFractionDigits: 2 })}
                     </Typography>
                 ))}
         </Box>
     ) : (
         <Box sx={{ color: "#ceb399" }}>
             {evidence.independentFamilies > 0 && evidence.label && (
-                <Typography level="body-xs">{evidence.label}</Typography>
+                <Typography level="body-xs">{t(evidence.label)}</Typography>
             )}
             <Typography level="body-xs">
                 {evidence.independentFamilies
-                    ? `${evidence.independentFamilies} matched training families · ${evidence.scoreRate === null ? "observed score unavailable" : `observed score ${Math.round(evidence.scoreRate * 100)}% · 95% interval ${evidence.interval95.map((n) => `${Math.round(n * 100)}%`).join("–")}`}`
-                    : "No exact matches in this snapshot."}
-                {evidence.independentFamilies > 0 && " · Observed association."}
+                    ? tf("{count} matched training families · {score}", {
+                          count: evidence.independentFamilies,
+                          score:
+                              evidence.scoreRate === null
+                                  ? t("observed score unavailable")
+                                  : tf("observed score {score}% · 95% interval {interval}", {
+                                        score: Math.round(evidence.scoreRate * 100),
+                                        interval: evidence.interval95.map((n) => `${Math.round(n * 100)}%`).join("–"),
+                                    }),
+                      })
+                    : t("No exact matches in this snapshot.")}
+                {evidence.independentFamilies > 0 && ` · ${t("Observed association.")}`}
             </Typography>
         </Box>
     );

@@ -38,7 +38,7 @@ test("partial scouting never adds future-level headers, unknown identities or du
 test("the sidebar preserves translated names and accessible level labels", () => {
     setLanguage("ru");
     const html = render([CreatureLevelList[4][0]]);
-    expect(html).toContain("Забаненные существа");
+    expect(html).toContain("Запрещённые существа");
     expect(html).toContain('aria-label="Уровень 4"');
 });
 

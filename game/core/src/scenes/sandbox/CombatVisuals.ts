@@ -28,6 +28,7 @@ import {
     SLASH_DROP,
 } from "./BloodImpactVfx";
 import { WindSpears } from "./WindSpear";
+import { t, tf } from "../../i18n/i18n";
 import { bitterExperienceTriggered } from "../bitterExperienceFlagEffects";
 import { OVERHEAD_EFFECT_DURATION_MS } from "../../settings/statusEffectTiming";
 import { FLOATING_RESULT } from "./floatingCombatResult";
@@ -844,7 +845,7 @@ export class CombatVisuals {
         // The engine keeps fractional health (a 0.5 multiplier, Mass Heal's 2.5 per creature), so the pop shows it
         // the way the sidebar shows health: to hundredths, trailing zeroes dropped, never a raw float tail.
         const healText = new PixiText({
-            text: `+${formatSidebarStat(amount)} HP`,
+            text: tf("+{amount} HP", { amount: formatSidebarStat(amount) }),
             style: this.getDamageStyle("#4dff9e", "#0b4d26"),
         });
         healText.anchor.set(0.5);
@@ -967,7 +968,7 @@ export class CombatVisuals {
         if (!this.context.legacyEffectsEnabled) return;
         const container = new Container();
         const label = new PixiText({
-            text: "RESISTED",
+            text: t("RESISTED"),
             style: new TextStyle({
                 fontFamily: HOC_NUMERIC_ARIAL_FONT_FAMILY,
                 fontSize: 28,
@@ -992,7 +993,7 @@ export class CombatVisuals {
         if (!this.context.legacyEffectsEnabled) return;
         const container = new Container();
         const label = new PixiText({
-            text: "LUCKY!",
+            text: t("LUCKY!"),
             style: new TextStyle({
                 fontFamily: HOC_NUMERIC_ARIAL_FONT_FAMILY,
                 fontSize: 32,
@@ -1015,7 +1016,7 @@ export class CombatVisuals {
     public showResurrectedCount(pos: HoCMath.XY, amount: number): void {
         const container = new Container();
         const caption = new PixiText({
-            text: "RAISED",
+            text: t("RAISED"),
             style: new TextStyle({
                 fontFamily: HOC_NUMERIC_ARIAL_FONT_FAMILY,
                 fontSize: 26,
@@ -1036,7 +1037,7 @@ export class CombatVisuals {
     public showCraftFail(pos: HoCMath.XY): void {
         const container = new Container();
         const label = new PixiText({
-            text: "No effect!",
+            text: t("No effect!"),
             style: new TextStyle({
                 fontFamily: HOC_NUMERIC_ARIAL_FONT_FAMILY,
                 fontSize: 30,
@@ -1073,7 +1074,7 @@ export class CombatVisuals {
             this.spawnCommonFlagPop(unit, "absorb");
         }
         const container = new Container();
-        const label = new PixiText({ text: "ABSORBED", style: this.getAbsorbedLabelStyle() });
+        const label = new PixiText({ text: t("ABSORBED"), style: this.getAbsorbedLabelStyle() });
         label.anchor.set(0.5);
         label.position.set(0, -34);
 
@@ -1621,14 +1622,18 @@ export class CombatVisuals {
             payload.addChild(icon, frame);
         }
 
-        const abilityLabel = new PixiText({ text: abilityName, style: this.getStolenAbilityNameStyle() });
+        const shownAbilityName = t(abilityName);
+        const abilityLabel = new PixiText({ text: shownAbilityName, style: this.getStolenAbilityNameStyle() });
         abilityLabel.anchor.set(0.5);
         abilityLabel.position.set(0, iconTexture ? iconSize * 0.82 : 0);
         const maxLabelWidth = cellSize * 1.75;
         // Avoid asking Pixi to rasterize/measure the text here (which would make the rare first steal
         // pay that cost on its impact frame and breaks headless tests). Arial Black at 20px averages
         // roughly 11px per character; this estimate is only used to cap unusually long names.
-        const estimatedLabelWidth = abilityName.length * 11;
+        const estimatedLabelWidth = [...shownAbilityName].reduce(
+            (width, glyph) => width + (glyph.charCodeAt(0) >= 0x2e80 ? 20 : 11),
+            0,
+        );
         if (estimatedLabelWidth > maxLabelWidth) {
             abilityLabel.scale.set(maxLabelWidth / estimatedLabelWidth);
         }
@@ -1637,7 +1642,7 @@ export class CombatVisuals {
         container.addChild(payload);
 
         const labelPosition = presentation.labelAtDestination ? to : from;
-        const stolenLabel = new PixiText({ text: presentation.label, style: this.getStolenLabelStyle() });
+        const stolenLabel = new PixiText({ text: t(presentation.label), style: this.getStolenLabelStyle() });
         stolenLabel.anchor.set(0.5);
         stolenLabel.position.set(labelPosition.x, labelPosition.y + cellSize * 0.62);
         stolenLabel.scale.set(glyphScaleX(0.5), -0.5);
@@ -1849,7 +1854,7 @@ export class CombatVisuals {
         const count = new PixiText({ text: "0", style: this.getCountStyle() });
         count.anchor.set(0.5);
         count.position.set(0, 55);
-        const absorbedLabel = new PixiText({ text: "ABSORBED", style: this.getAbsorbedLabelStyle() });
+        const absorbedLabel = new PixiText({ text: t("ABSORBED"), style: this.getAbsorbedLabelStyle() });
         absorbedLabel.anchor.set(0.5);
         absorbedLabel.position.set(0, 165);
         const absorbedValue = new PixiText({
@@ -1858,10 +1863,10 @@ export class CombatVisuals {
         });
         absorbedValue.anchor.set(0.5);
         absorbedValue.position.set(0, 210);
-        const stolenLabel = new PixiText({ text: "STOLEN", style: this.getStolenLabelStyle() });
+        const stolenLabel = new PixiText({ text: t("STOLEN"), style: this.getStolenLabelStyle() });
         stolenLabel.anchor.set(0.5);
         stolenLabel.position.set(0, 255);
-        const stolenName = new PixiText({ text: "Ability", style: this.getStolenAbilityNameStyle() });
+        const stolenName = new PixiText({ text: t("Ability"), style: this.getStolenAbilityNameStyle() });
         stolenName.anchor.set(0.5);
         stolenName.position.set(0, 300);
         container.addChild(dmg, count, absorbedLabel, absorbedValue, stolenLabel, stolenName);
@@ -4370,7 +4375,7 @@ export class CombatVisuals {
     public showCleanse(pos: HoCMath.XY): void {
         const container = new Container();
         const label = new PixiText({
-            text: "CLEANSED",
+            text: t("CLEANSED"),
             style: this.getDamageStyle("#fff3c4", "#625012"),
         });
         label.anchor.set(0.5);

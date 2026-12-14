@@ -187,12 +187,13 @@ export default function RightSideBar({
         const unitStats: IDamageStatistic[] = [];
         let maxDmg = Number.MIN_SAFE_INTEGER;
         for (const s of unitDamageStatistics) {
-            let { unitName } = s;
-            if (s.unitName.includes(" ")) {
-                const stringParts = s.unitName.split(/\s/);
+            const shownName = t(s.unitName);
+            let unitName = shownName;
+            if (shownName.includes(" ")) {
+                const stringParts = shownName.split(/\s/);
                 unitName = `${stringParts[0][0]}. ${stringParts[1]}`;
             }
-            unitStats.push({ unitName: unitName.toUpperCase(), damage: s.damage, team: s.team, lap: s.lap });
+            unitStats.push({ unitName: unitName.toLocaleUpperCase(), damage: s.damage, team: s.team, lap: s.lap });
             maxDmg = Math.max(maxDmg, s.damage);
         }
 

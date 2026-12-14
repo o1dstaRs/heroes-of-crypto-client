@@ -26,7 +26,7 @@ import { SPELL_BOOK_FURNITURE, spellIconTextureKey } from "../../core/src/scenes
 import { ARMY_COLOR_PRESETS } from "../../core/src/settings/playerArmyColor";
 import { FIGHT_RESULTS_TIMING } from "../../core/src/settings/fightResultsTiming";
 import { SYNERGY_KEY_TO_IMAGE } from "../../core/src/ui/LeftSideBar/SynergiesConstants";
-import { RU_TRANSLATIONS } from "../../core/src/i18n/ru";
+import { applyPlurals, translateTo } from "../../core/src/i18n/translate";
 import { synergyEffectAtLevel } from "../../core/src/ui/LeftSideBar/synergyLadder";
 import spellSounds from "../../core/src/ui/audio/spellSoundManifest.json";
 import { battlePortraitFacingScale } from "../../core/src/ui/battlePortraitFacing";
@@ -70,7 +70,7 @@ import { exportBattleState } from "../../heroes-of-crypto-common/zig/parity/stat
 
 import { bundleAnimations } from "./bundle-animations";
 import { bundleStartOverControl } from "./bundle-corner-control";
-import { bundleInspection, inspectionSpellNames } from "./bundle-inspection";
+import { INSPECTION_LANGUAGES, bundleInspection, inspectionSpellNames } from "./bundle-inspection";
 import { bundlePlacementFrames } from "./bundle-placement-frames";
 import { bundleProjectiles } from "./bundle-projectiles";
 import { bundleSidebarPortraits } from "./bundle-sidebar-portraits";
@@ -362,11 +362,15 @@ if (images) {
                         {
                             icon: resourceName(link).replace(/\.webp$/, ""),
                             description: synergyEffectAtLevel(faction, variant, Number(level)),
-                            descriptionRu: synergyEffectAtLevel(
-                                faction,
-                                variant,
-                                Number(level),
-                                (text) => RU_TRANSLATIONS[text] ?? text,
+                            translations: Object.fromEntries(
+                                INSPECTION_LANGUAGES.map((language) => [
+                                    language,
+                                    applyPlurals(
+                                        synergyEffectAtLevel(faction, variant, Number(level), (text) =>
+                                            translateTo(language, text),
+                                        ),
+                                    ),
+                                ]),
                             ),
                         },
                     ];

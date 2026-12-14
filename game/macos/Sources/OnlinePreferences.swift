@@ -48,7 +48,8 @@ final class OnlinePreferences {
         let url = bundle.url(forResource: "online-preferences", withExtension: "json")
         let data = url.flatMap { try? Data(contentsOf: $0) }
         choices = data.flatMap { try? JSONDecoder().decode(Choices.self, from: $0) } ??
-            Choices(languages: [.init(code: "en", label: "English"), .init(code: "ru", label: "Русский")],
+            Choices(languages: [.init(code: "en", label: "English"), .init(code: "ru", label: "Русский"),
+                                .init(code: "zh", label: "简体中文")],
                     armyColors: [])
         for key in Setting.allCases {
             let value = defaults.string(forKey: key.rawValue) ?? key.defaultValue

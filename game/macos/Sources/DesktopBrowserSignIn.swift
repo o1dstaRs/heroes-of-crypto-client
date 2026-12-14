@@ -14,7 +14,7 @@ struct DesktopSignInAttempt {
     init(language: String = "en") throws {
         verifier = try Self.makeSecret()
         state = try Self.makeSecret()
-        self.language = language == "ru" ? "ru" : "en"
+        self.language = ["ru", "zh"].contains(language) ? language : "en"
     }
 
     var startURL: URL {

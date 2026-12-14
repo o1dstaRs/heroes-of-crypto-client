@@ -81,6 +81,7 @@ import { SocialProvider } from "./social/SocialProvider";
 import { draftRoutePrefightMusic, setPrefightMusicActive } from "./audio/prefightMusic";
 import type { SceneGameActionTransport } from "../game_action_transport";
 import { fetchPickObserveSnapshot, fetchRankedPlaySnapshot } from "../api/ranked_play_client";
+import { translateServerMessage } from "../api/serverMessage";
 import ObserverPickView from "./PickAndBan/ObserverPickView";
 import { t, useTranslation } from "../i18n/i18n";
 import { useStopWatching } from "./useStopWatching";
@@ -1240,7 +1241,9 @@ const GameRoute: React.FC<{ windowSize: IWindowSize }> = ({ windowSize }) => {
                     return;
                 }
                 setShowOverlay(true);
-                setErrorMessage((err as Error).message || t("An unexpected error occurred"));
+                setErrorMessage(
+                    translateServerMessage((err as Error).message || "") || t("An unexpected error occurred"),
+                );
             }
         };
 

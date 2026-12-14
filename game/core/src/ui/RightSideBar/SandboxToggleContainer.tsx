@@ -252,7 +252,9 @@ const MightToggler = ({
                         <Radio value={Augment.MightAugment.NO_AUGMENT} label={t("None")} />
                         <Radio
                             value={Augment.MightAugment.LEVEL_1}
-                            label={`+${Augment.getMightPower(Augment.MightAugment.LEVEL_1)}% Melee attack`}
+                            label={tf("+{power}% Melee attack", {
+                                power: Augment.getMightPower(Augment.MightAugment.LEVEL_1),
+                            })}
                             disabled={
                                 totalPoints + (currentSelection ?? 0) < Augment.MightAugment.LEVEL_1 &&
                                 currentSelection !== Augment.MightAugment.LEVEL_1
@@ -260,7 +262,9 @@ const MightToggler = ({
                         />
                         <Radio
                             value={Augment.MightAugment.LEVEL_2}
-                            label={`+${Augment.getMightPower(Augment.MightAugment.LEVEL_2)}% Melee attack`}
+                            label={tf("+{power}% Melee attack", {
+                                power: Augment.getMightPower(Augment.MightAugment.LEVEL_2),
+                            })}
                             disabled={
                                 totalPoints + (currentSelection ?? 0) < Augment.MightAugment.LEVEL_2 &&
                                 currentSelection !== Augment.MightAugment.LEVEL_2
@@ -268,7 +272,9 @@ const MightToggler = ({
                         />
                         <Radio
                             value={Augment.MightAugment.LEVEL_3}
-                            label={`+${Augment.getMightPower(Augment.MightAugment.LEVEL_3)}% Melee attack`}
+                            label={tf("+{power}% Melee attack", {
+                                power: Augment.getMightPower(Augment.MightAugment.LEVEL_3),
+                            })}
                             disabled={
                                 totalPoints + (currentSelection ?? 0) < Augment.MightAugment.LEVEL_3 &&
                                 currentSelection !== Augment.MightAugment.LEVEL_3
@@ -318,7 +324,9 @@ const EmpowerToggler = ({
                         <Radio value={Augment.EmpowerAugment.NO_AUGMENT} label={t("None")} />
                         <Radio
                             value={Augment.EmpowerAugment.LEVEL_1}
-                            label={`+${Augment.getEmpowerPower(Augment.EmpowerAugment.LEVEL_1)}% Magic damage`}
+                            label={tf("+{power}% Magic damage", {
+                                power: Augment.getEmpowerPower(Augment.EmpowerAugment.LEVEL_1),
+                            })}
                             disabled={
                                 totalPoints + (currentSelection ?? 0) < Augment.EmpowerAugment.LEVEL_1 &&
                                 currentSelection !== Augment.EmpowerAugment.LEVEL_1
@@ -326,7 +334,9 @@ const EmpowerToggler = ({
                         />
                         <Radio
                             value={Augment.EmpowerAugment.LEVEL_2}
-                            label={`+${Augment.getEmpowerPower(Augment.EmpowerAugment.LEVEL_2)}% Magic damage`}
+                            label={tf("+{power}% Magic damage", {
+                                power: Augment.getEmpowerPower(Augment.EmpowerAugment.LEVEL_2),
+                            })}
                             disabled={
                                 totalPoints + (currentSelection ?? 0) < Augment.EmpowerAugment.LEVEL_2 &&
                                 currentSelection !== Augment.EmpowerAugment.LEVEL_2
@@ -334,7 +344,9 @@ const EmpowerToggler = ({
                         />
                         <Radio
                             value={Augment.EmpowerAugment.LEVEL_3}
-                            label={`+${Augment.getEmpowerPower(Augment.EmpowerAugment.LEVEL_3)}% Magic damage`}
+                            label={tf("+{power}% Magic damage", {
+                                power: Augment.getEmpowerPower(Augment.EmpowerAugment.LEVEL_3),
+                            })}
                             disabled={
                                 totalPoints + (currentSelection ?? 0) < Augment.EmpowerAugment.LEVEL_3 &&
                                 currentSelection !== Augment.EmpowerAugment.LEVEL_3
@@ -382,9 +394,10 @@ const SniperToggler = ({
                         <Radio value={Augment.SniperAugment.NO_AUGMENT} label={t("None")} />
                         <Radio
                             value={Augment.SniperAugment.LEVEL_1}
-                            label={`+${Augment.getSniperPower(Augment.SniperAugment.LEVEL_1)[0]}% attack/+${
-                                Augment.getSniperPower(Augment.SniperAugment.LEVEL_1)[1]
-                            }% distance`}
+                            label={tf("+{attack}% attack/+{distance}% distance", {
+                                attack: Augment.getSniperPower(Augment.SniperAugment.LEVEL_1)[0],
+                                distance: Augment.getSniperPower(Augment.SniperAugment.LEVEL_1)[1],
+                            })}
                             disabled={
                                 totalPoints + (currentSelection ?? 0) < Augment.SniperAugment.LEVEL_1 &&
                                 currentSelection !== Augment.SniperAugment.LEVEL_1
@@ -392,9 +405,10 @@ const SniperToggler = ({
                         />
                         <Radio
                             value={Augment.SniperAugment.LEVEL_2}
-                            label={`+${Augment.getSniperPower(Augment.SniperAugment.LEVEL_2)[0]}% attack/+${
-                                Augment.getSniperPower(Augment.SniperAugment.LEVEL_2)[1]
-                            }% distance`}
+                            label={tf("+{attack}% attack/+{distance}% distance", {
+                                attack: Augment.getSniperPower(Augment.SniperAugment.LEVEL_2)[0],
+                                distance: Augment.getSniperPower(Augment.SniperAugment.LEVEL_2)[1],
+                            })}
                             disabled={
                                 totalPoints + (currentSelection ?? 0) < Augment.SniperAugment.LEVEL_2 &&
                                 currentSelection !== Augment.SniperAugment.LEVEL_2
@@ -402,9 +416,10 @@ const SniperToggler = ({
                         />
                         <Radio
                             value={Augment.SniperAugment.LEVEL_3}
-                            label={`+${Augment.getSniperPower(Augment.SniperAugment.LEVEL_3)[0]}% attack/+${
-                                Augment.getSniperPower(Augment.SniperAugment.LEVEL_3)[1]
-                            }% distance`}
+                            label={tf("+{attack}% attack/+{distance}% distance", {
+                                attack: Augment.getSniperPower(Augment.SniperAugment.LEVEL_3)[0],
+                                distance: Augment.getSniperPower(Augment.SniperAugment.LEVEL_3)[1],
+                            })}
                             disabled={
                                 totalPoints + (currentSelection ?? 0) < Augment.SniperAugment.LEVEL_3 &&
                                 currentSelection !== Augment.SniperAugment.LEVEL_3
@@ -452,7 +467,9 @@ const MovementToggler = ({
                         <Radio value={Augment.MovementAugment.NO_AUGMENT} label={t("None")} />
                         <Radio
                             value={Augment.MovementAugment.LEVEL_1}
-                            label={`+${Augment.getMovementPower(Augment.MovementAugment.LEVEL_1)} Movement steps`}
+                            label={tf("+{count} Movement steps", {
+                                count: Augment.getMovementPower(Augment.MovementAugment.LEVEL_1),
+                            })}
                             disabled={
                                 totalPoints + (currentSelection ?? 0) < Augment.MovementAugment.LEVEL_1 &&
                                 currentSelection !== Augment.MovementAugment.LEVEL_1
@@ -460,7 +477,9 @@ const MovementToggler = ({
                         />
                         <Radio
                             value={Augment.MovementAugment.LEVEL_2}
-                            label={`+${Augment.getMovementPower(Augment.MovementAugment.LEVEL_2)} Movement steps`}
+                            label={tf("+{count} Movement steps", {
+                                count: Augment.getMovementPower(Augment.MovementAugment.LEVEL_2),
+                            })}
                             disabled={
                                 totalPoints + (currentSelection ?? 0) < Augment.MovementAugment.LEVEL_2 &&
                                 currentSelection !== Augment.MovementAugment.LEVEL_2
@@ -666,7 +685,7 @@ const SandboxToggleContainer = ({
                             return (
                                 <Tooltip
                                     key={kind}
-                                    title={title}
+                                    title={t(title)}
                                     placement="right"
                                     style={{ zIndex: AUGMENT_TOOLTIP_Z }}
                                 >
@@ -722,11 +741,11 @@ const SandboxToggleContainer = ({
                                             "&:hover img": { transform: "scale(1.15)" },
                                         }}
                                         onClick={() => handleAugmentClick(kind)}
-                                        title={title}
+                                        title={t(title)}
                                     >
                                         <img
                                             src={img}
-                                            alt={alt}
+                                            alt={t(alt)}
                                             style={{
                                                 filter: selected ? "brightness(1.2)" : "brightness(0.6)",
                                                 width: "100%",

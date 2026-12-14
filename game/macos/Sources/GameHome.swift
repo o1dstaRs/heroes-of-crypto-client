@@ -393,7 +393,7 @@ private struct AccountPanel: View {
             let language = locale.language.languageCode?.identifier ?? "en"
             googleSignIn = Task { await controller.signInWithGoogle(window: window, language: language) }
         } label: {
-            if locale.language.languageCode?.identifier != "ru",
+            if GameLocalization.code(locale) == "en",
                let url = Bundle.main.url(forResource: "google-sign-in", withExtension: "png"),
                let image = NSImage(contentsOf: url) {
                 Image(nsImage: image).resizable().scaledToFit().frame(width: 180, height: 40)

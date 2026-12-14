@@ -1,7 +1,9 @@
-import { getLanguage } from "./i18n";
-import { russianAbilityDescription } from "./russianAbilityDescription";
+import { t } from "./i18n";
 
-/** Use the game’s live values when its description follows the shared ability template. */
-export function localizeAbilityDescription(name: string, english: string): string {
-    return getLanguage() === "ru" ? russianAbilityDescription(name, english) : english;
+/**
+ * An ability card in the picked language. The card carries the game's live numbers; the description dictionaries
+ * key each ability by its English template, so the numbers move into the translation (see translate.ts).
+ */
+export function localizeAbilityDescription(_name: string, english: string): string {
+    return t(english);
 }

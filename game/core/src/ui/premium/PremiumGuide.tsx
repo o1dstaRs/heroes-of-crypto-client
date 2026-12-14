@@ -32,7 +32,8 @@ import type { PremiumSearchPrompt } from "./PremiumSearch";
 import { premiumSourceHref } from "./premiumSourceHref";
 import { usePremiumCapability } from "./usePremiumPreference";
 import { usePremiumSandboxState } from "./usePremiumSandboxState";
-import { t } from "../../i18n/i18n";
+import { translateServerMessage } from "../../api/serverMessage";
+import { tf, useTranslation } from "../../i18n/i18n";
 
 interface BriefingRequest {
     question: string;
@@ -58,6 +59,7 @@ export const PremiumGuide: React.FC<{
     prompt?: PremiumSearchPrompt;
     onAvailabilityChange?: (available: boolean) => void;
 }> = ({ anchor, compact, prompt, onAvailabilityChange }) => {
+    const { t } = useTranslation();
     const access = usePremiumAccess();
     const enabled = usePremiumCapability("chat");
     const available = Boolean(access?.active) && enabled;
@@ -78,6 +80,7 @@ export const PremiumGuide: React.FC<{
     const [focus, setFocus] = useState<PremiumInspectionFocus>();
     const [answer, setAnswer] = useState("");
     const [busy, setBusy] = useState(false);
+    // English keys (or the server's own words), translated where they are shown.
     const [error, setError] = useState("");
     const [status, setStatus] = useState("");
     const [evidenceAvailable, setEvidenceAvailable] = useState<boolean>();
@@ -364,12 +367,15 @@ export const PremiumGuide: React.FC<{
                             >
                                 {focus
                                     ? focus.moveNumber
-                                        ? `Move ${focus.moveNumber} · ${focus.name}`
-                                        : focus.name
+                                        ? tf("Move {number} · {name}", {
+                                              number: focus.moveNumber,
+                                              name: t(focus.name),
+                                          })
+                                        : t(focus.name)
                                     : plan.title}
                             </Typography>
                             <Typography level="body-xs" sx={{ color: "#b99b7c", mt: 0.4 }}>
-                                {focus ? "Premium explanation" : plan.subtitle}
+                                {focus ? t("Premium explanation") : plan.subtitle}
                             </Typography>
                         </Box>
                         <IconButton
@@ -406,7 +412,7 @@ export const PremiumGuide: React.FC<{
                                         }
                                         sx={{ minHeight: 26, p: 0, fontSize: 12 }}
                                     >
-                                        Update {focus ? "explanation" : "plan"}
+                                        {t(focus ? "Update explanation" : "Update plan")}
                                     </PremiumButton>
                                 </Box>
                             )}
@@ -417,13 +423,13 @@ export const PremiumGuide: React.FC<{
                                         sx={{ width: 5, height: 5, borderRadius: "50%", bgcolor: "#d9ad72" }}
                                     />
                                     <Typography level="body-sm" sx={{ color: "#c5ab8d", fontSize: 12 }}>
-                                        {status}
+                                        {t(status)}
                                     </Typography>
                                 </Box>
                             )}
                             {error && (
                                 <Typography role="alert" sx={{ fontSize: 12, color: "#e1b294" }}>
-                                    {error}
+                                    {translateServerMessage(error)}
                                 </Typography>
                             )}
                             <Box aria-busy={busy} sx={{ fontSize: 13, lineHeight: 1.6, color: "#e9d7c1" }}>
@@ -441,7 +447,7 @@ export const PremiumGuide: React.FC<{
                                     }
                                     sx={{ alignSelf: "flex-start", px: 0, minHeight: 28, fontSize: 12 }}
                                 >
-                                    {error ? "Try again" : "Prepare strategy"}
+                                    {t(error ? "Try again" : "Prepare strategy")}
                                 </PremiumButton>
                             )}
                             {busy && (
@@ -515,12 +521,12 @@ export const PremiumGuide: React.FC<{
                                             sx={{ borderTop: "1px solid #96714d33", mt: 1, pt: 1 }}
                                         >
                                             <summary>
-                                                {packet.label ?? "Recorded battles"} · {packet.independentFamilies}{" "}
-                                                paired samples
+                                                {t(packet.label ?? "Recorded battles")} ·{" "}
+                                                {tf("{count} paired samples", { count: packet.independentFamilies })}
                                             </summary>
                                             <EvidenceText evidence={packet} />
                                             <Typography level="body-xs" sx={{ mt: 0.5, overflowWrap: "anywhere" }}>
-                                                {packet.caveat}
+                                                {t(packet.caveat)}
                                             </Typography>
                                             <Typography level="body-xs" sx={{ mt: 0.5, overflowWrap: "anywhere" }}>
                                                 {packet.evidenceId}

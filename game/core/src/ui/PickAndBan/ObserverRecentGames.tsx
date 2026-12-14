@@ -95,7 +95,7 @@ export const ObserverRecentGames: React.FC<{ playerId: string; isBot: boolean }>
                                         fontWeight: 800,
                                     }}
                                 >
-                                    {result.label}
+                                    {t(result.label)}
                                 </Box>
                                 <Typography
                                     level="body-xs"
@@ -111,7 +111,11 @@ export const ObserverRecentGames: React.FC<{ playerId: string; isBot: boolean }>
                                         <CreaturePortraitImage
                                             key={`${game.gameId}-${index}`}
                                             creatureId={creatureId}
-                                            alt={UNIT_ID_TO_NAME[creatureId] ?? `#${creatureId}`}
+                                            alt={
+                                                UNIT_ID_TO_NAME[creatureId]
+                                                    ? t(UNIT_ID_TO_NAME[creatureId])
+                                                    : `#${creatureId}`
+                                            }
                                             sx={{
                                                 width: 26,
                                                 height: 26,

@@ -4,6 +4,7 @@ import { Box, Typography } from "@mui/joy";
 import { Tooltip } from "../primitives/Tooltip";
 
 import { images, type ImageKey } from "../../generated/image_imports";
+import { t, tf } from "../../i18n/i18n";
 import { spellIconTextureKey } from "../../scenes/spellIcons";
 import { creatureCatalogEntryByName } from "../creatureCatalog";
 
@@ -23,7 +24,8 @@ const parseSpell = (entry: string): { faction: string; name: string } => {
 const describeSpell = (faction: string, name: string): string => {
     try {
         const config = HoCConfig.getSpellConfig(faction, name);
-        return `${config.desc.join(" ")} Requires stack power ${config.minimal_caster_stack_power}.`;
+        const lines = config.desc.map((line) => t(line)).join(" ");
+        return `${lines} ${tf("Requires stack power {power}.", { power: config.minimal_caster_stack_power })}`;
     } catch {
         return "";
     }
@@ -67,12 +69,18 @@ export function UnitSpells({ unitName, spells, size }: { unitName: string; spell
     const rowWidth = ROW_SLOTS * size + (ROW_SLOTS - 1) * GAP_PX;
     const tile = crowded ? Math.floor((rowWidth - (entries.length - 1) * GAP_PX) / entries.length) : size;
     return (
-        <Box aria-label={`${unitName} magic spells`} sx={{ display: "flex", gap: `${GAP_PX}px`, py: "4px" }}>
+        <Box
+            aria-label={tf("{name} magic spells", { name: t(unitName) })}
+            sx={{ display: "flex", gap: `${GAP_PX}px`, py: "4px" }}
+        >
             {entries.map(({ name, icon, description, remaining }) => (
-                <Tooltip key={name} title={`${name}: ${description ? `${description} ` : ""}Remaining: ${remaining}.`}>
+                <Tooltip
+                    key={name}
+                    title={`${t(name)}: ${description ? `${description} ` : ""}${tf("Remaining: {count}.", { count: remaining })}`}
+                >
                     <Box
                         tabIndex={0}
-                        aria-label={`${name}, ${remaining} remaining`}
+                        aria-label={tf("{name}, {count} remaining", { name: t(name), count: remaining })}
                         data-help-cursor
                         sx={{ width: tile, minWidth: 0, textAlign: "center", opacity: remaining ? 1 : 0.4 }}
                     >
@@ -81,7 +89,7 @@ export function UnitSpells({ unitName, spells, size }: { unitName: string; spell
                                 <Box
                                     component="img"
                                     src={icon}
-                                    alt={name}
+                                    alt={t(name)}
                                     sx={{
                                         width: "100%",
                                         height: "100%",
@@ -123,7 +131,7 @@ export function UnitSpells({ unitName, spells, size }: { unitName: string; spell
                             <Typography
                                 sx={{ mt: "4px", fontSize: Math.max(8, Math.round(tile * 0.15)), color: "#dcc69e" }}
                             >
-                                {name}
+                                {t(name)}
                             </Typography>
                         )}
                     </Box>

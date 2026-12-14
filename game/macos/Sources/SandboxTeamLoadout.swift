@@ -69,7 +69,7 @@ struct SandboxTeamLoadout: View {
         let name = "\(factionName) · \(synergyName)"
         let unlock = level == 0 ? GameLocalization.format("Deploy two distinct %@ creatures to unlock.", locale: locale, factionName) :
             GameLocalization.format("Level %lld", locale: locale, level)
-        let description = art.map { locale.language.languageCode?.identifier == "ru" ? $0.descriptionRu ?? $0.description : $0.description }
+        let description = art.map { $0.translations?[GameLocalization.code(locale)] ?? $0.description }
         return Button {
             if level > 0 && !selected { model.editLoadout(for: preview.team) { $0.synergies[faction] = variant } }
         } label: {

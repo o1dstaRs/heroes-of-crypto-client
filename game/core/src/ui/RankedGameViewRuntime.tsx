@@ -63,6 +63,7 @@ import {
     toAuthoritativeGameSnapshot,
 } from "../api/ranked_play_client";
 import { JournalTailBook } from "../api/journalTailBook";
+import { translateServerMessage } from "../api/serverMessage";
 import {
     PlayActionType,
     PlayEventKind,
@@ -2131,12 +2132,14 @@ export const RankedGameView: React.FC<Props> = ({
             >
                 <Stack spacing={1.5} alignItems="center" sx={{ textAlign: "center", maxWidth: 460 }}>
                     <Typography sx={{ color: "#f6d87c", fontWeight: 800, fontSize: "1.5rem" }}>
-                        {replayOnly ? "Replay unavailable" : "Game is not available"}
+                        {replayOnly ? t("Replay unavailable") : t("Game is not available")}
                     </Typography>
                     <Typography sx={{ opacity: 0.75 }}>
                         {replayOnly
-                            ? "This older match does not have a complete stored replay."
-                            : "This match has ended or is no longer on the server. It may have been cleaned up or the server was restarted."}
+                            ? t("This older match does not have a complete stored replay.")
+                            : t(
+                                  "This match has ended or is no longer on the server. It may have been cleaned up or the server was restarted.",
+                              )}
                     </Typography>
                     {replayOnly && (
                         <Button variant="soft" sx={hocSoftButtonSx} onClick={() => navigate("/portal")}>
@@ -2168,7 +2171,7 @@ export const RankedGameView: React.FC<Props> = ({
                     <Typography sx={{ color: hocColors.parchment }}>{t("Loading ranked fight")}</Typography>
                     {error && (
                         <Alert variant="soft" sx={hocDangerAlertSx}>
-                            {error}
+                            {translateServerMessage(error)}
                         </Alert>
                     )}
                 </Stack>
@@ -2342,7 +2345,7 @@ export const RankedGameView: React.FC<Props> = ({
                         <FightFinishedOverlay
                             backLabel={
                                 replayOnly
-                                    ? "Match History"
+                                    ? t("Match History")
                                     : sandboxCoop
                                       ? t("Back to sandbox")
                                       : isObserver
@@ -2457,7 +2460,7 @@ const CoopMapPicker: React.FC<{ disabled: boolean }> = ({ disabled }) => {
                             fontSize: "0.68rem",
                         }}
                     >
-                        {option.label}
+                        {t(option.label)}
                     </Button>
                 ))}
             </Stack>
@@ -2703,7 +2706,7 @@ const ArtifactTierIcons: React.FC<{ tier1Id: number; tier2Id: number }> = ({ tie
                             {tf("Tier-{tier} artifact", { tier })}
                         </Typography>
                         <Typography level="body-xs" textColor={hocColors.parchment}>
-                            {Artifact.formatArtifactDescription(art)}
+                            {t(Artifact.formatArtifactDescription(art))}
                         </Typography>
                     </Box>
                 ) : (
@@ -2800,14 +2803,21 @@ const RankedArtifactsPanel: React.FC<{ snapshot: PlaySnapshot; userTeam: TeamTyp
 // server reveals them (opponent artifacts at fight start, synergies once the fight begins).
 const observerDoctrineName = (doctrineId?: number): string => {
     if (!doctrineId) {
-        return "None";
+        return t("None");
+    }
+    const name = Doctrine.getDoctrineProperties(doctrineId as Doctrine.Doctrine)?.name;
+    if (name) {
+        return t(name);
     }
     const raw = (Doctrine.Doctrine as unknown as Record<number, string>)[doctrineId] ?? `#${doctrineId}`;
     const pretty = raw.replaceAll("_", " ").toLowerCase();
     return pretty.charAt(0).toUpperCase() + pretty.slice(1);
 };
 
-const observerSynergyLabel = (key: string): string => key.replaceAll(":", " · ");
+const observerSynergyLabel = (key: string): string => {
+    const [faction, ...rest] = key.split(":");
+    return [t(faction), ...rest].join(" · ");
+};
 
 const ObserverTeamSetup: React.FC<{
     label: string;
@@ -2878,7 +2888,7 @@ const ObserverTeamSetup: React.FC<{
             ) : (
                 <>
                     <Typography level="body-xs" textColor={hocColors.mutedStrong}>
-                        {`Doctrine: ${observerDoctrineName(doctrineId)}`}
+                        {tf("Doctrine: {name}", { name: observerDoctrineName(doctrineId) })}
                     </Typography>
                     {(tier1 > 0 || tier2 > 0) && <ArtifactTierIcons tier1Id={tier1} tier2Id={tier2} />}
                     {augments.length > 0 && (
@@ -2892,12 +2902,12 @@ const ObserverTeamSetup: React.FC<{
                                             <Box
                                                 component="img"
                                                 src={src}
-                                                alt={category}
+                                                alt={t(category)}
                                                 sx={{ width: 18, height: 18, borderRadius: "4px" }}
                                             />
                                         )}
                                         <Typography level="body-xs" textColor={hocColors.mutedStrong}>
-                                            {`${category} ${level}`}
+                                            {`${t(category)} ${level}`}
                                         </Typography>
                                     </Stack>
                                 );
@@ -2906,7 +2916,7 @@ const ObserverTeamSetup: React.FC<{
                     )}
                     {synergies.length > 0 && (
                         <Typography level="body-xs" textColor={hocColors.muted}>
-                            {`Synergies: ${synergies.map(observerSynergyLabel).join(", ")}`}
+                            {tf("Synergies: {list}", { list: synergies.map(observerSynergyLabel).join(", ") })}
                         </Typography>
                     )}
                 </>
@@ -2972,7 +2982,11 @@ const observerIdentityLine = (identity: IObserverIdentity | undefined): string =
         return "";
     }
     return identity.placed
-        ? `${identity.username} · ${identity.mmr} MMR (${identity.leagueName})`
+        ? tf("{name} · {mmr} MMR ({league})", {
+              name: identity.username,
+              mmr: identity.mmr,
+              league: t(identity.leagueName),
+          })
         : `${identity.username} · ${t("Calibrating")}`;
 };
 
@@ -2996,13 +3010,13 @@ const ObserverSetupPanel: React.FC<{ snapshot: PlaySnapshot }> = ({ snapshot }) 
             {/* useFlexGap: plain spacing is a left margin, so a wrapped second team kept it and sat indented. */}
             <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap>
                 <ObserverTeamSetup
-                    label={teamLabel(TeamVals.LEFT)}
+                    label={t(teamLabel(TeamVals.LEFT))}
                     identityLine={identityLineFor(TeamVals.LEFT)}
                     snapshot={snapshot}
                     side="left"
                 />
                 <ObserverTeamSetup
-                    label={teamLabel(TeamVals.RIGHT)}
+                    label={t(teamLabel(TeamVals.RIGHT))}
                     identityLine={identityLineFor(TeamVals.RIGHT)}
                     snapshot={snapshot}
                     side="right"
@@ -3028,21 +3042,23 @@ const AUGMENT_SIDEBAR_IMAGES: Record<string, keyof typeof images> = {
 const augmentEffectText = (label: string, level: number): string => {
     switch (label) {
         case "Placement":
-            return ["Height 3 partial", "Height 4 full", "Height 6 full + edge line"][level] ?? "Height 3 partial";
+            return t(["Height 3 partial", "Height 4 full", "Height 6 full + edge line"][level] ?? "Height 3 partial");
         case "Armor":
-            return `+${Augment.getArmorPower(level as Augment.ArmorAugment)}% Armor, +${Augment.getArmorPower(
-                level as Augment.ArmorAugment,
-            )} Magic Armor`;
+            return tf("+{amount}% Armor, +{amount} Magic Armor", {
+                amount: Augment.getArmorPower(level as Augment.ArmorAugment),
+            });
         case "Might":
-            return `+${Augment.getMightPower(level as Augment.MightAugment)}% Melee attack`;
+            return tf("+{amount}% Melee attack", { amount: Augment.getMightPower(level as Augment.MightAugment) });
         case "Empower":
-            return `+${Augment.getEmpowerPower(level as Augment.EmpowerAugment)}% Magic damage`;
+            return tf("+{amount}% Magic damage", { amount: Augment.getEmpowerPower(level as Augment.EmpowerAugment) });
         case "Sniper": {
             const [attack, distance] = Augment.getSniperPower(level as Augment.SniperAugment);
-            return `+${attack}% attack/+${distance}% distance`;
+            return tf("+{attack}% attack/+{distance}% distance", { attack, distance });
         }
         case "Movement":
-            return `+${Augment.getMovementPower(level as Augment.MovementAugment)} Movement steps`;
+            return tf("+{amount} Movement steps", {
+                amount: Augment.getMovementPower(level as Augment.MovementAugment),
+            });
         default:
             return "";
     }
@@ -3124,7 +3140,7 @@ const RankedAugmentSummary: React.FC<{
                                     <Box
                                         component="img"
                                         src={images[AUGMENT_SIDEBAR_IMAGES[r.label]]}
-                                        alt={`${r.label} augment`}
+                                        alt={t(`Augment ${r.label}`)}
                                         sx={{ width: 36, height: 36, objectFit: "contain", borderRadius: 4 }}
                                     />
                                     <Box
@@ -3203,10 +3219,16 @@ const RankedRosterRow: React.FC<{
                 {ROSTER_LEVEL_SLOTS.map((level, index) => {
                     const creatureId = creatureIds[index] ?? 0;
                     const name = creatureId
-                        ? (UNIT_ID_TO_NAME[creatureId] ?? `Creature ${creatureId}`)
-                        : "Not revealed";
+                        ? UNIT_ID_TO_NAME[creatureId]
+                            ? t(UNIT_ID_TO_NAME[creatureId])
+                            : tf("Creature {id}", { id: creatureId })
+                        : t("Not revealed");
                     return (
-                        <Tooltip key={`${title}-slot-${index}`} title={`${name} · Lvl ${level}`} variant="soft">
+                        <Tooltip
+                            key={`${title}-slot-${index}`}
+                            title={`${name} · ${tf("Lvl {level}", { level })}`}
+                            variant="soft"
+                        >
                             <Box
                                 sx={{
                                     width: 38,
@@ -3404,7 +3426,7 @@ export const RankedReadyPlacementButton: React.FC<{
     const secondsLeft =
         snapshot.placementDeadlineMs > 0 ? Math.max(0, Math.ceil((snapshot.placementDeadlineMs - nowMs) / 1000)) : -1;
     const disabled = !canSubmit || submitting || (coop ? !ready && !coop.hasPlacedUnits : ready);
-    const readyLabel = ready ? (coop ? t("Cancel ready") : "READY") : "READY PLACEMENT";
+    const readyLabel = ready ? (coop ? t("Cancel ready") : t("READY")) : t("READY PLACEMENT");
     const label = submitting && (!ready || coop) ? t(coop ? "Submitting" : "Locking in…") : readyLabel;
     const submit = async () => {
         setSubmitting(true);
@@ -3665,7 +3687,7 @@ const RankedOverlay: React.FC<RankedOverlayProps> = ({
     }, [augmentOverlayOpen, cancelAugmentInspectEnd]);
 
     if (replayOnly) {
-        if (error) return <Alert sx={hocDangerAlertSx}>{error}</Alert>;
+        if (error) return <Alert sx={hocDangerAlertSx}>{translateServerMessage(error)}</Alert>;
         if (gameStarted) return null;
         return (
             <Stack direction="row" spacing={1} alignItems="center" role="status" sx={{ p: 1.25 }}>
@@ -3783,7 +3805,7 @@ const RankedOverlay: React.FC<RankedOverlayProps> = ({
                             letterSpacing: hocDisplayLetterSpacing,
                         }}
                     >
-                        {phaseLabel(snapshot.phase)}
+                        {t(phaseLabel(snapshot.phase))}
                     </Typography>
                 </Stack>
 
@@ -3811,7 +3833,10 @@ const RankedOverlay: React.FC<RankedOverlayProps> = ({
                 )}
                 {currentUnit && (
                     <Typography level="body-sm" textColor={hocColors.mutedStrong}>
-                        {`${t("Active")}: ${currentUnit.name} (${teamLabel(currentUnit.team)})`}
+                        {tf("Active: {name} ({team})", {
+                            name: t(currentUnit.name),
+                            team: t(teamLabel(currentUnit.team)),
+                        })}
                     </Typography>
                 )}
 
@@ -4082,7 +4107,9 @@ const RankedOverlay: React.FC<RankedOverlayProps> = ({
                                         <Box data-touch-draft-commit sx={{ display: "contents" }}>
                                             <PickCommitButton
                                                 label={
-                                                    inSetupStage && ready ? "Waiting for opponent…" : "Lock in augments"
+                                                    inSetupStage && ready
+                                                        ? t("Waiting for opponent…")
+                                                        : t("Lock in augments")
                                                 }
                                                 armed={
                                                     !(
@@ -4094,9 +4121,15 @@ const RankedOverlay: React.FC<RankedOverlayProps> = ({
                                                 tone={setupComplete ? "green" : "gold"}
                                                 blockedHint={
                                                     augmentReady.pointsRemaining > 0
-                                                        ? `You still have ${augmentReady.pointsRemaining} upgrade point${
-                                                              augmentReady.pointsRemaining === 1 ? "" : "s"
-                                                          } to spend — pick augments until the budget is empty.`
+                                                        ? augmentReady.pointsRemaining === 1
+                                                            ? tf(
+                                                                  "You still have {count} upgrade point to spend — pick augments until the budget is empty.",
+                                                                  { count: augmentReady.pointsRemaining },
+                                                              )
+                                                            : tf(
+                                                                  "You still have {count} upgrade points to spend — pick augments until the budget is empty.",
+                                                                  { count: augmentReady.pointsRemaining },
+                                                              )
                                                         : undefined
                                                 }
                                                 seconds={augmentSecondsLeft}
@@ -4177,7 +4210,7 @@ const RankedOverlay: React.FC<RankedOverlayProps> = ({
                 )}
                 {error && (
                     <Alert variant="soft" sx={hocDangerAlertSx}>
-                        {error}
+                        {translateServerMessage(error)}
                     </Alert>
                 )}
 

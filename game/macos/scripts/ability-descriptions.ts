@@ -1,4 +1,4 @@
-import { russianAbilityDescription } from "../../core/src/i18n/russianAbilityDescription";
+import { translateTo } from "../../core/src/i18n/translate";
 import { refreshLiveAbilityDescriptions } from "../../core/src/scenes/abilityDescriptions";
 import { getCreatureConfig } from "../../heroes-of-crypto-common/src/configuration/config_provider";
 import { PBTypes } from "../../heroes-of-crypto-common/src/generated/protobuf/v1/types";
@@ -34,7 +34,7 @@ interface NativeStack {
     abilities: string[];
     buffs: NativeStatus[];
     debuffs: NativeStatus[];
-    /** "ru" turns each card into the web's Russian card with the same numbers. */
+    /** "ru" or "zh" turns each card into the web's card in that language, with the same numbers. */
     language: string;
 }
 
@@ -102,7 +102,7 @@ class DescribedUnit extends Unit {
         props.abilities.forEach((name, index) => {
             const description = props.abilities_descriptions[index];
             if (!description) return;
-            cards[name] = stack.language === "ru" ? russianAbilityDescription(name, description) : description;
+            cards[name] = translateTo(stack.language, description);
         });
         return cards;
     }

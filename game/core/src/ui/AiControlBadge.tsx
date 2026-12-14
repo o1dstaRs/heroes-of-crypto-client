@@ -78,7 +78,7 @@ export const AiControlBadge: React.FC<{ left?: number; label?: string; hint?: st
                 }}
             />
             <span style={{ display: "grid", gap: 2 }}>
-                <span>{label}</span>
+                <span>{t(label)}</span>
                 {hint && (
                     <span style={{ fontWeight: 500, fontSize: 12.5, letterSpacing: 0.2, opacity: 0.85 }}>{hint}</span>
                 )}

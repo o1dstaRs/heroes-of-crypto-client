@@ -1,5 +1,5 @@
 import type { RankedAppealState, RankedConductLock, RankedLockGame } from "../../api/ranked_conduct_client";
-import { t, tf } from "../../i18n/i18n";
+import { intlLocale, t, tf } from "../../i18n/i18n";
 
 /**
  * How the client words a ranked lock (docs/ranked-match-integrity.html §7, phase 3). The server decides the lock; this
@@ -26,7 +26,7 @@ export const temporaryRestrictionText = (
     language: string,
     durationMs?: number,
 ): string => {
-    const date = new Intl.DateTimeFormat(language === "ru" ? "ru-RU" : "en-US", {
+    const date = new Intl.DateTimeFormat(intlLocale(language), {
         year: "numeric",
         month: "short",
         day: "numeric",

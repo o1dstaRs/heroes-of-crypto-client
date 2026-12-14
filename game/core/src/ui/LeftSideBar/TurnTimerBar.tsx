@@ -6,7 +6,7 @@ import React from "react";
 import { hocColors } from "../hocTheme";
 import { getTeamFlagBackground, getTeamFlagCloth } from "../TeamAmountFlag";
 import { useSidebarMetrics } from "./sidebarMetrics";
-import { t } from "../../i18n/i18n";
+import { t, tf } from "../../i18n/i18n";
 
 // The turn timer ticks every 500ms (see Sandbox.updateVisibleTurnTimer), so matching the bar's
 // width transition to that cadence makes it drain continuously instead of stepping twice a second.
@@ -174,7 +174,7 @@ export const TurnTimerBar: React.FC<TurnTimerBarProps> = ({
                         textShadow: "0 1px 2px rgba(0,0,0,0.7)",
                     }}
                 >
-                    {secondsLeft}s
+                    {tf("{seconds}s", { seconds: secondsLeft })}
                 </Typography>
             </Box>
 

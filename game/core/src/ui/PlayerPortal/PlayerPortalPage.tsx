@@ -13,7 +13,8 @@ import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 
 import { displayedGold } from "../../api/goldDisplay";
-import { tf, useTranslation } from "../../i18n/i18n";
+import { intlLocale, tf, useTranslation } from "../../i18n/i18n";
+import { translateServerMessage } from "../../api/serverMessage";
 
 import { images } from "../../generated/image_imports";
 import { useAuthContext } from "../auth/context/auth_context";
@@ -311,7 +312,7 @@ export const PlayerPortalPage: React.FC = () => {
     const games = data?.total_games_played ?? 0;
     const wins = data?.wins ?? 0;
     const overallPct = winRatePct(wins, games);
-    const numbers = new Intl.NumberFormat(language);
+    const numbers = new Intl.NumberFormat(intlLocale(language));
     const form = renderProfileForm(
         matches.map((match) => {
             const result = matchResultPresentation(match);
@@ -416,7 +417,7 @@ export const PlayerPortalPage: React.FC = () => {
                                 __html: renderProfileSummaryStats(
                                     { games, wins, losses: data.losses ?? 0, winRate: overallPct },
                                     { games: t("Games"), wins: t("Wins"), losses: t("Losses"), winRate: t("Win rate") },
-                                    language,
+                                    intlLocale(language),
                                 ),
                             }}
                         />
@@ -430,7 +431,7 @@ export const PlayerPortalPage: React.FC = () => {
             {loading && !data && <PlayerPortalContentSkeleton />}
             {!loading && error && (
                 <Sheet variant="outlined" sx={{ p: 2, mb: 2, ...hocPanelSx }}>
-                    <Typography textColor={hocColors.danger}>{error}</Typography>
+                    <Typography textColor={hocColors.danger}>{translateServerMessage(error)}</Typography>
                 </Sheet>
             )}
 
@@ -443,7 +444,7 @@ export const PlayerPortalPage: React.FC = () => {
                         wrap={(body) => (
                             <Section
                                 featured
-                                title={language === "ru" ? "Стиль игры" : "Playstyle"}
+                                title={t("Playstyle")}
                                 headingAction={
                                     <a className="hoc-profile-section-link" href={`#${PROFILE_MATCH_HISTORY_ID}`}>
                                         {t("Match history")}

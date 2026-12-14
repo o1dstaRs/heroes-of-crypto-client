@@ -13,6 +13,7 @@ import { Container, Graphics, Text } from "pixi.js";
 
 import type { PremiumTurnAdvice } from "../api/premium_client";
 import { HOC_GAME_FONT_FAMILY } from "../fontFamilies";
+import { t } from "../i18n/i18n";
 import { glyphScaleX } from "../pixi/boardMirror";
 import { inheritedAbsoluteScaleOf, legacyBoardChildScaleCompensation } from "../pixi/boardFit";
 import { projectBattlefieldPoint, projectedCellPoints, projectedPolyline } from "./sandbox/BattlefieldVisualGrid";
@@ -337,7 +338,7 @@ export class PremiumTurnOverlay {
             }
             const point = projectBattlefieldPoint(drawing.point, gs);
             const text = new Text({
-                text: `${index + 1} · ${drawing.label}`,
+                text: `${index + 1} · ${t(drawing.label)}`,
                 resolution: 2,
                 style: {
                     fontFamily: HOC_GAME_FONT_FAMILY,

@@ -101,7 +101,8 @@ import {
     hocSpinnerSx,
 } from "../hocTheme";
 import { systemNoticeText } from "../exitRules/lockModel";
-import { t } from "../../i18n/i18n";
+import { translateServerMessage } from "../../api/serverMessage";
+import { intlLocale, t, tf } from "../../i18n/i18n";
 
 /**
  * Floating social dock: notification bell, friends list, and direct messages mounted once above
@@ -167,31 +168,33 @@ const instantDockLabelSx = {
 /** " · accepted" / " · closed" after an invite line, so the state reads without a second glance. */
 const inviteSuffix = (notification: SocialNotification): string => {
     const state = inviteStateLabel(notification);
-    return state ? ` · ${state}` : "";
+    return state ? ` · ${t(state)}` : "";
 };
 
 const notificationText = (notification: SocialNotification): string => {
+    const name = notification.fromUsername ?? t("Someone");
     switch (notification.type) {
         case "friend_request":
-            return `${notification.fromUsername ?? "Someone"} sent you a friend request`;
+            return tf("{name} sent you a friend request", { name });
         case "friend_accepted":
-            return `${notification.fromUsername ?? "Someone"} accepted your friend request`;
+            return tf("{name} accepted your friend request", { name });
         case "friend_message":
-            return `${notification.fromUsername ?? "Someone"}: ${notification.body ?? "New message"}`;
+            return `${name}: ${notification.body ?? t("New message")}`;
         case "lobby_invite":
-            return `${notification.fromUsername ?? "Someone"} invited you to a lobby${inviteSuffix(notification)}`;
+            return `${tf("{name} invited you to a lobby", { name })}${inviteSuffix(notification)}`;
         case "sandbox_invite":
-            return `${notification.fromUsername ?? "Someone"} invited you into their sandbox${inviteSuffix(notification)}`;
+            return `${tf("{name} invited you into their sandbox", { name })}${inviteSuffix(notification)}`;
         case "chat_mention":
-            return `${notification.fromUsername ?? "Someone"} mentioned you in the Arena chat: ${notification.body ?? ""}`;
+            return tf("{name} mentioned you in the Arena chat: {message}", { name, message: notification.body ?? "" });
         case "chat_reply":
-            return `${notification.fromUsername ?? "Someone"} replied to you in the Arena chat: ${notification.body ?? ""}`;
+            return tf("{name} replied to you in the Arena chat: {message}", { name, message: notification.body ?? "" });
         case "system":
             return (
-                systemNoticeText(notification.systemKind, notification.params) ?? notification.body ?? "Notification"
+                systemNoticeText(notification.systemKind, notification.params) ??
+                (notification.body ? translateServerMessage(notification.body) : t("Notification"))
             );
         default:
-            return notification.body ?? "Notification";
+            return notification.body ? translateServerMessage(notification.body) : t("Notification");
     }
 };
 
@@ -238,8 +241,8 @@ const GoldBadge: React.FC<{ amount?: number }> = ({ amount }) => {
             direction="row"
             spacing={0.3}
             alignItems="center"
-            aria-label={`${currency.name}: ${whole}`}
-            title={`${currency.name} (${currency.symbol})`}
+            aria-label={`${t(currency.name)}: ${whole}`}
+            title={`${t(currency.name)} (${currency.symbol})`}
             sx={{
                 px: 0.7,
                 py: 0.3,
@@ -253,7 +256,7 @@ const GoldBadge: React.FC<{ amount?: number }> = ({ amount }) => {
         >
             <CurrencyIcon iconSvg={currency.iconSvg} size={13} />
             <Typography level="body-xs" sx={{ color: "inherit", fontWeight: 800 }}>
-                {whole.toLocaleString("en-US")} {currency.symbol}
+                {whole.toLocaleString(intlLocale())} {currency.symbol}
             </Typography>
         </Stack>
     );
@@ -293,7 +296,7 @@ const FriendAvatar: React.FC<{ friend: Pick<FriendEntry, "online" | "username"> 
     >
         {friend.username.trim().charAt(0).toUpperCase() || "?"}
         <Box
-            aria-label={friend.online ? "Online" : "Offline"}
+            aria-label={t(friend.online ? "Online" : "Offline")}
             sx={{
                 position: "absolute",
                 right: -1,
@@ -409,7 +412,7 @@ const NotificationsTray: React.FC<NotificationsTrayProps> = ({ open, onClose, on
         if (notification.type === "friend_message" && notification.fromPlayerId) {
             onMessage({
                 playerId: notification.fromPlayerId,
-                username: notification.fromUsername ?? "Friend",
+                username: notification.fromUsername ?? t("Friend"),
                 online: false,
                 lastOnlineAt: 0,
                 muted: false,
@@ -493,10 +496,14 @@ const NotificationsTray: React.FC<NotificationsTrayProps> = ({ open, onClose, on
                 title={t("Notifications")}
                 subtitle={
                     history
-                        ? `${items.length} earlier ${items.length === 1 ? "update" : "updates"}`
+                        ? tf(items.length === 1 ? "{count} earlier update" : "{count} earlier updates", {
+                              count: items.length,
+                          })
                         : items.length
-                          ? `${items.length} new ${items.length === 1 ? "update" : "updates"}`
-                          : "Invites, messages, and mentions"
+                          ? tf(items.length === 1 ? "{count} new update" : "{count} new updates", {
+                                count: items.length,
+                            })
+                          : t("Invites, messages, and mentions")
                 }
                 leading={<NotificationsRoundedIcon sx={{ color: hocColors.gold, fontSize: 21 }} />}
                 onClose={onClose}
@@ -508,8 +515,8 @@ const NotificationsTray: React.FC<NotificationsTrayProps> = ({ open, onClose, on
             ) : items.length === 0 ? (
                 <Typography level="body-sm" sx={{ color: hocColors.muted, py: 2 }}>
                     {history
-                        ? "Nothing here yet. Friend requests and updates will appear in this tray."
-                        : "You're all caught up. New invites, messages and mentions land here."}
+                        ? t("Nothing here yet. Friend requests and updates will appear in this tray.")
+                        : t("You're all caught up. New invites, messages and mentions land here.")}
                 </Typography>
             ) : (
                 <Stack spacing={0.65} sx={{ maxHeight: "55vh", overflowY: "auto", pr: 0.35 }}>
@@ -702,8 +709,8 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({ open, onClose, onMessage, p
             const result = await sendFriendRequest(username);
             setMessage(
                 result.status === "accepted"
-                    ? { kind: "ok", text: `You and ${result.username} are now friends` }
-                    : { kind: "ok", text: `Friend request sent to ${result.username}` },
+                    ? { kind: "ok", text: tf("You and {name} are now friends", { name: result.username }) }
+                    : { kind: "ok", text: tf("Friend request sent to {name}", { name: result.username }) },
             );
             setQuery("");
             setSuggestions([]);
@@ -724,7 +731,7 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({ open, onClose, onMessage, p
         setMessage(null);
         try {
             await sendLobbyInvite(friend.playerId, currentLobbyId);
-            setMessage({ kind: "ok", text: `Lobby invite sent to ${friend.username}` });
+            setMessage({ kind: "ok", text: tf("Lobby invite sent to {name}", { name: friend.username }) });
         } catch (err) {
             setMessage({ kind: "error", text: socialErrorMessage(err, "Could not send the lobby invite") });
         } finally {
@@ -750,7 +757,7 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({ open, onClose, onMessage, p
         } catch (err) {
             setMessage({
                 kind: "error",
-                text: sandboxCoopErrorMessage(err, "Could not open a sandbox with this friend"),
+                text: sandboxCoopErrorMessage(err, t("Could not open a sandbox with this friend")),
             });
         } finally {
             setBusy(false);
@@ -806,8 +813,11 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({ open, onClose, onMessage, p
                 title={t("Friends")}
                 subtitle={
                     overview
-                        ? `${overview.friends.filter((friend) => friend.online).length} online · ${overview.friends.length} total`
-                        : "Find friends and jump into a game"
+                        ? tf("{online} online · {total} total", {
+                              online: overview.friends.filter((friend) => friend.online).length,
+                              total: overview.friends.length,
+                          })
+                        : t("Find friends and jump into a game")
                 }
                 leading={<GroupsRoundedIcon sx={{ color: hocColors.gold, fontSize: 22 }} />}
                 onClose={onClose}
@@ -840,8 +850,11 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({ open, onClose, onMessage, p
                 <Stack spacing={0.5}>
                     {sectionTitle(
                         searching
-                            ? `Searching for “${query.trim()}”…`
-                            : `Players matching “${query.trim()}” (${suggestions.length})`,
+                            ? tf("Searching for “{query}”…", { query: query.trim() })
+                            : tf("Players matching “{query}” ({count})", {
+                                  query: query.trim(),
+                                  count: suggestions.length,
+                              }),
                     )}
                     {suggestions.length === 0 ? (
                         searching ? null : (
@@ -892,7 +905,7 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({ open, onClose, onMessage, p
                                                 level="body-xs"
                                                 sx={{ color: hocColors.mutedStrong, whiteSpace: "nowrap" }}
                                             >
-                                                {relation === "friend" ? "Friend" : "Requested"}
+                                                {t(relation === "friend" ? "Friend" : "Requested")}
                                             </Typography>
                                         )}
                                     </Stack>
@@ -927,7 +940,7 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({ open, onClose, onMessage, p
                 <Stack spacing={0.75} sx={{ maxHeight: "52vh", overflowY: "auto", pr: 0.5 }}>
                     {overview.incoming.length > 0 ? (
                         <>
-                            {sectionTitle(`Requests (${overview.incoming.length})`)}
+                            {sectionTitle(tf("Requests ({count})", { count: overview.incoming.length }))}
                             {overview.incoming.map((request) => (
                                 <Stack key={request.requestId} direction="row" alignItems="center" spacing={1}>
                                     <Typography level="body-sm" sx={{ color: hocColors.parchment, flex: 1 }}>
@@ -955,7 +968,7 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({ open, onClose, onMessage, p
                         </>
                     ) : null}
 
-                    {sectionTitle(`Friends (${overview.friends.length})`)}
+                    {sectionTitle(tf("Friends ({count})", { count: overview.friends.length }))}
                     {overview.friends.length === 0 ? (
                         <Typography level="body-sm" sx={{ color: hocColors.muted }}>
                             {t("No friends yet — send a request by username above.")}
@@ -992,7 +1005,7 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({ open, onClose, onMessage, p
                                             }}
                                         >
                                             {friendActivityLabel(friend) ??
-                                                (friend.online ? "Online" : formatLastSeen(friend.lastOnlineAt))}
+                                                (friend.online ? t("Online") : formatLastSeen(friend.lastOnlineAt))}
                                         </Typography>
                                     </Box>
                                     {friend.unreadCount > 0 ? (
@@ -1096,11 +1109,11 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({ open, onClose, onMessage, p
                                             variant="outlined"
                                             sx={{ ...hocSoftButtonSx, minHeight: 32 }}
                                             disabled={busy}
-                                            title={
+                                            title={t(
                                                 friend.gameStage === "pick"
                                                     ? "Watch their draft live"
-                                                    : "Watch their fight live"
-                                            }
+                                                    : "Watch their fight live",
+                                            )}
                                             onClick={() => {
                                                 onClose();
                                                 navigate(`/game/${friend.inGameId}`, { state: { from: "friends" } });
@@ -1142,7 +1155,9 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({ open, onClose, onMessage, p
                                                     variant: "plain",
                                                     color: "neutral",
                                                     disabled: busy,
-                                                    "aria-label": `More actions for ${friend.username}`,
+                                                    "aria-label": tf("More actions for {name}", {
+                                                        name: friend.username,
+                                                    }),
                                                     sx: {
                                                         color: hocColors.muted,
                                                         borderRadius: "50%",
@@ -1172,7 +1187,7 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({ open, onClose, onMessage, p
                                                     void act(() => setFriendMuted(friend.playerId, !friend.muted))
                                                 }
                                             >
-                                                {friend.muted ? "Unmute alerts" : "Mute alerts"}
+                                                {t(friend.muted ? "Unmute alerts" : "Mute alerts")}
                                             </MenuItem>
                                             <MenuItem
                                                 disabled={busy}
@@ -1196,7 +1211,7 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({ open, onClose, onMessage, p
 
                     {overview.outgoing.length > 0 ? (
                         <>
-                            {sectionTitle(`Sent (${overview.outgoing.length})`)}
+                            {sectionTitle(tf("Sent ({count})", { count: overview.outgoing.length }))}
                             {overview.outgoing.map((request) => (
                                 <Stack key={request.requestId} direction="row" alignItems="center" spacing={1}>
                                     <Typography level="body-sm" sx={{ color: hocColors.muted, flex: 1 }}>
@@ -1212,7 +1227,7 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({ open, onClose, onMessage, p
 
                     {overview.blocked.length > 0 ? (
                         <>
-                            {sectionTitle(`Blocked (${overview.blocked.length})`)}
+                            {sectionTitle(tf("Blocked ({count})", { count: overview.blocked.length }))}
                             {overview.blocked.map((blocked) => (
                                 <Stack key={blocked.playerId} direction="row" alignItems="center" spacing={1}>
                                     <Typography level="body-sm" sx={{ color: hocColors.muted, flex: 1 }}>
@@ -1373,9 +1388,12 @@ export const SocialDock: React.FC = () => {
     const inviteToast = social.inviteToast;
     const inviteToastTarget = inviteToast ? (inviteTarget(inviteToast) ?? null) : null;
     const inviteToastText = inviteToast
-        ? `${inviteToast.fromUsername ?? "A friend"} invited you ${
-              inviteToast.type === "sandbox_invite" ? "into their sandbox" : "to a lobby"
-          }`
+        ? tf(
+              inviteToast.type === "sandbox_invite"
+                  ? "{name} invited you into their sandbox"
+                  : "{name} invited you to a lobby",
+              { name: inviteToast.fromUsername ?? t("A friend") },
+          )
         : "";
     const dockControls = (
         <Stack
@@ -1452,13 +1470,17 @@ export const SocialDock: React.FC = () => {
                 <IconButton
                     aria-label={t("Friends")}
                     aria-pressed={friendsOpen}
-                    title={social.friendsOnline > 0 ? `Friends · ${social.friendsOnline} online` : "Friends"}
+                    title={
+                        social.friendsOnline > 0
+                            ? tf("Friends · {count} online", { count: social.friendsOnline })
+                            : t("Friends")
+                    }
                     sx={dockButtonSx(dockButtonImages.friends, friendsOpen)}
                     onClick={toggleFriends}
                 />
                 {social.friendsOnline > 0 ? (
                     <Box
-                        aria-label={`${social.friendsOnline} friends online`}
+                        aria-label={tf("{count} friends online", { count: social.friendsOnline })}
                         sx={{
                             position: "absolute",
                             top: -4,
@@ -1705,9 +1727,9 @@ export const SocialDock: React.FC = () => {
                             }}
                         >
                             <IconButton
-                                aria-label={item.label}
+                                aria-label={t(item.label)}
                                 disabled={!active}
-                                title={!active ? "Sign in to use social controls" : undefined}
+                                title={!active ? t("Sign in to use social controls") : undefined}
                                 aria-pressed={item.active}
                                 sx={{
                                     ...dockButtonSx(item.image, item.active),
@@ -1856,7 +1878,7 @@ export const SocialDock: React.FC = () => {
                             transform: "translate(-100%, -50%)",
                         }}
                     >
-                        {systemMenuLabel.text}
+                        {t(systemMenuLabel.text)}
                     </Box>
                 ) : null}
             </Box>

@@ -1,5 +1,6 @@
 import { PortalMatchKind, type ResponsePlayerPortalObject } from "@heroesofcrypto/common";
 import { siteUrlBase } from "../../api/site_origin";
+import { getLanguage, intlLocale, siteLanguagePrefix, tf } from "../../i18n/i18n";
 import { casualtyPercent } from "../exitRules/exitRulesModel";
 
 type PortalMatchBase = NonNullable<ResponsePlayerPortalObject["recent_matches"]>[number];
@@ -253,22 +254,30 @@ export const formatMatchDuration = (durationMs: number | undefined): string => {
         return "";
     }
     if (totalSeconds < 60) {
-        return `${totalSeconds}s`;
+        return tf("{seconds}s", { seconds: totalSeconds });
     }
     const totalMinutes = Math.floor(totalSeconds / 60);
     const seconds = totalSeconds % 60;
     if (totalMinutes < 60) {
-        return seconds ? `${totalMinutes}m ${seconds}s` : `${totalMinutes}m`;
+        return seconds
+            ? tf("{minutes}m {seconds}s", { minutes: totalMinutes, seconds })
+            : tf("{minutes}m", { minutes: totalMinutes });
     }
     const hours = Math.floor(totalMinutes / 60);
     const minutes = totalMinutes % 60;
-    return minutes ? `${hours}h ${minutes}m` : `${hours}h`;
+    return minutes ? tf("{hours}h {minutes}m", { hours, minutes }) : tf("{hours}h", { hours });
 };
 
-export const formatMatchDamage = (damage: number | undefined): string => {
+export const formatMatchDamage = (damage: number | undefined, language: string = getLanguage()): string => {
     const normalized = Math.round(finiteNonNegative(damage));
     if (normalized < 1000) {
         return String(normalized);
+    }
+    if (language !== "en") {
+        // "12,3 тыс." / "1.2万": each language abbreviates large numbers its own way (Chinese counts in 万).
+        return new Intl.NumberFormat(intlLocale(language), { notation: "compact", maximumFractionDigits: 1 }).format(
+            normalized,
+        );
     }
     if (normalized < 1_000_000) {
         const value = normalized / 1000;
@@ -298,8 +307,7 @@ export const matchOpponentProfileHref = (match: PortalMatchData, language: strin
         return "";
     }
 
-    const path = language === "ru" ? "/ru/profile/" : "/profile/";
-    const url = new URL(path, siteUrlBase());
+    const url = new URL(`${siteLanguagePrefix(language)}/profile/`, siteUrlBase());
     url.searchParams.set("playerId", playerId);
     const username = (match.opponent_username ?? "").trim();
     if (username) {

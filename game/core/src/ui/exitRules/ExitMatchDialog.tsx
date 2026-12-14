@@ -11,6 +11,7 @@ import type { ExitRulesPhase, IExitRulesInfo, IExitStanding, LeaveOutcome } from
 import { LeaveRulesDialog } from "./LeaveRulesDialog";
 import { useRankedExitRules } from "./useRankedExitRules";
 import { t, useTranslation } from "../../i18n/i18n";
+import { translateServerMessage } from "../../api/serverMessage";
 import { hocColors, hocPanelSx, hocSoftButtonSx } from "../hocTheme";
 
 export interface ExitMatchDialogProps {
@@ -121,7 +122,7 @@ export const ExitMatchDialog: React.FC<ExitMatchDialogProps> = ({
                         <ExitRulesPreviewNote rules={rules} />
                         {error && (
                             <Typography level="body-sm" color="danger">
-                                {error}
+                                {translateServerMessage(error)}
                             </Typography>
                         )}
                         <Stack direction="row" spacing={1} alignItems="center">

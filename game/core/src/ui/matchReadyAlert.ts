@@ -24,6 +24,8 @@
  * there.
  */
 
+import { t, tf } from "../i18n/i18n";
+
 /** One tag for the whole session so a re-fire replaces the old toast instead of stacking a second one. */
 export const MATCH_READY_NOTIFICATION_TAG = "hoc-match-ready";
 
@@ -51,8 +53,8 @@ export const isFreshMatchReady = (
 /** The attention-grabbing half of the flashing tab title. */
 export const matchReadyTitle = (secondsRemaining: number | null): string =>
     secondsRemaining !== null && secondsRemaining > 0
-        ? `(${Math.ceil(secondsRemaining)}s) ⚔ Match ready — accept!`
-        : "⚔ Match ready — accept!";
+        ? tf("({seconds}s) ⚔ Match ready — accept!", { seconds: Math.ceil(secondsRemaining) })
+        : t("⚔ Match ready — accept!");
 
 const canNotify = (): boolean => typeof Notification !== "undefined" && Notification.permission === "granted";
 
@@ -104,11 +106,13 @@ export const signalMatchReady = (secondsRemaining: number | null, notify: boolea
         return;
     }
     try {
-        liveNotification = new Notification("Heroes of Crypto — match ready", {
+        liveNotification = new Notification(t("Heroes of Crypto — match ready"), {
             body:
                 secondsRemaining !== null && secondsRemaining > 0
-                    ? `Your ranked opponent is waiting. Accept within ${Math.ceil(secondsRemaining)}s.`
-                    : "Your ranked opponent is waiting — accept now.",
+                    ? tf("Your ranked opponent is waiting. Accept within {seconds}s.", {
+                          seconds: Math.ceil(secondsRemaining),
+                      })
+                    : t("Your ranked opponent is waiting — accept now."),
             tag: MATCH_READY_NOTIFICATION_TAG,
             requireInteraction: true,
         });

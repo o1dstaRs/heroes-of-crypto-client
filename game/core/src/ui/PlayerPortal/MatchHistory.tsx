@@ -15,7 +15,7 @@ import React, { useId, useState } from "react";
 import type { MatchHistoryScope } from "../../api/player_portal_client";
 import { rankedSeasonCurrencyAt, type RankedSeasonCatalog } from "../../api/ranked_season_client";
 import { images } from "../../generated/image_imports";
-import { t, tf, useTranslation } from "../../i18n/i18n";
+import { intlLocale, t, tf, useTranslation } from "../../i18n/i18n";
 import { CurrencyIcon } from "../GoldCurrencyIcon";
 import { SYNERGY_KEY_TO_IMAGE, SYNERGY_NAME_TO_DESCRIPTION } from "../LeftSideBar/SynergiesConstants";
 import { hocColors } from "../hocTheme";
@@ -92,11 +92,13 @@ const synergyDescription = (key: string): string => {
         return synergyName(key);
     }
     let powerIndex = 0;
-    return template.replace(/\{\}/g, () => {
-        const power = SynergyKeysToPower[key]?.[powerIndex];
-        powerIndex += 1;
-        return power?.toString() ?? "0";
-    });
+    return t(
+        template.replace(/\{\}/g, () => {
+            const power = SynergyKeysToPower[key]?.[powerIndex];
+            powerIndex += 1;
+            return power?.toString() ?? "0";
+        }),
+    );
 };
 
 const artifactsForSetup = (setup: MatchTeamSetup): Artifact.ArtifactProperties[] =>
@@ -717,7 +719,7 @@ const MatchCard: React.FC<{
     );
     // Undefined keeps the browser default for English; Russian gets the day-first Russian ordering.
     const exactFinished = match.finished_time
-        ? new Date(match.finished_time).toLocaleString(language === "ru" ? "ru-RU" : undefined)
+        ? new Date(match.finished_time).toLocaleString(intlLocale(language))
         : t("Unknown");
     const playerSetup = normalizeMatchSetup(match.player_setup);
     const mmrBefore = Number.isFinite(match.mmr_before) ? Math.round(Number(match.mmr_before)) : 0;
@@ -887,7 +889,7 @@ const MatchCard: React.FC<{
                             {kind.showsGold && goldEarned > 0 && (
                                 <RewardBadge
                                     icon={<CurrencyIcon iconSvg={rewardCurrency.iconSvg} size={13} />}
-                                    label={`+${goldEarned.toLocaleString(language)}`}
+                                    label={`+${goldEarned.toLocaleString(intlLocale(language))}`}
                                     tone="gold"
                                 />
                             )}
@@ -952,7 +954,7 @@ const MatchCard: React.FC<{
                         {kind.showsGold && goldEarned > 0 && (
                             <RewardBadge
                                 icon={<CurrencyIcon iconSvg={rewardCurrency.iconSvg} size={13} />}
-                                label={`+${goldEarned.toLocaleString(language)}`}
+                                label={`+${goldEarned.toLocaleString(intlLocale(language))}`}
                                 tone="gold"
                             />
                         )}

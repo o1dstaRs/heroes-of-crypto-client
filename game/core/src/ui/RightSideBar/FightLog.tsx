@@ -7,10 +7,11 @@ import { TeamVals } from "@heroesofcrypto/common";
 
 import { drawnSideOf } from "../../pixi/boardMirror";
 import { personalArmyCssColor } from "../../scenes/personalArmyTint";
-import { t, useTranslation } from "../../i18n/i18n";
+import { getLanguage, t, useTranslation } from "../../i18n/i18n";
+import { translateSceneLogLine } from "../../scenes/sceneLogTranslation";
 import { fightLogDisplay } from "./fightLogDisplay";
 import { fightLogClipboardText, groupFightLogEntries } from "./fightLogGrouping";
-import { fightLogMarkTeam, fightLogSegments } from "./fightLogTeamNames";
+import { fightLogMarkTeam, fightLogSegments, type IFightLogSegment } from "./fightLogTeamNames";
 
 import { hocColors, hocDisplayFontFamily } from "../hocTheme";
 import { ImageScrollbar } from "./ImageScrollbar";
@@ -62,31 +63,55 @@ const MAX_ENTRIES = 5000;
 const splitLines = (text: string): string[] => (text ? text.split("\n").filter((l) => l.length > 0) : []);
 const formatFightLogLine = (text: string): string => text.replace(/\bto\s*\(/gi, "TO (");
 
+/** The actor's name in its army's colour, labelled with the side of the board it plays on. */
+const paintedName = (name: string, segment: IFightLogSegment, key: React.Key): React.ReactNode => {
+    const team = segment.mark ? fightLogMarkTeam(segment.mark) : undefined;
+    const personal = team === undefined ? undefined : personalArmyCssColor(team);
+    const drawnSide = team === undefined ? undefined : drawnSideOf(team);
+    return (
+        <span
+            key={key}
+            style={{ color: personal ?? segment.color, fontWeight: 700 }}
+            aria-label={
+                drawnSide === undefined
+                    ? undefined
+                    : `${name}, ${drawnSide === TeamVals.LEFT ? t("Left side") : t("Right side")}`
+            }
+        >
+            {name}
+        </span>
+    );
+};
+
+/**
+ * Another language translates the whole line, so its words can come in their own order, and then paints the
+ * actor's translated name wherever the translation put it. Undefined when no log template knows the line.
+ */
+const renderTranslatedFightLogRow = (segments: IFightLogSegment[]): React.ReactNode | undefined => {
+    const translated = translateSceneLogLine(segments.map((segment) => segment.text).join(""));
+    if (!translated) return undefined;
+    const marked = segments.find((segment) => segment.color);
+    const at = marked && translated.actor ? translated.text.indexOf(translated.actor) : -1;
+    if (!marked || !translated.actor || at < 0) return translated.text;
+    return [
+        translated.text.slice(0, at),
+        paintedName(translated.actor, marked, "actor"),
+        translated.text.slice(at + translated.actor.length),
+    ];
+};
+
 /**
  * Paint the actor's name in its army's colour and drop the bead that used to carry it. The emitted line
  * and the clipboard export are untouched — see fightLogTeamNames.
  */
-const renderFightLogMarkers = (text: string): React.ReactNode =>
-    fightLogSegments(text).map((segment, index) => {
-        if (!segment.color) return fightLogDisplay(segment.text);
-        const name = t(segment.text);
-        const team = segment.mark ? fightLogMarkTeam(segment.mark) : undefined;
-        const personal = team === undefined ? undefined : personalArmyCssColor(team);
-        const drawnSide = team === undefined ? undefined : drawnSideOf(team);
-        return (
-            <span
-                key={index}
-                style={{ color: personal ?? segment.color, fontWeight: 700 }}
-                aria-label={
-                    drawnSide === undefined
-                        ? undefined
-                        : `${name}, ${drawnSide === TeamVals.LEFT ? t("Left side") : t("Right side")}`
-                }
-            >
-                {name}
-            </span>
-        );
-    });
+const renderFightLogMarkers = (text: string): React.ReactNode => {
+    const segments = fightLogSegments(text);
+    const translated = getLanguage() === "en" ? undefined : renderTranslatedFightLogRow(segments);
+    if (translated !== undefined) return translated;
+    return segments.map((segment, index) =>
+        segment.color ? paintedName(t(segment.text), segment, index) : fightLogDisplay(segment.text),
+    );
+};
 
 const headerSx = {
     mx: "8px",

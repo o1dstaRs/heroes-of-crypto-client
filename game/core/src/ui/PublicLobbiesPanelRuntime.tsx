@@ -22,7 +22,7 @@ import {
     type LobbyPriceBreakdown,
 } from "../api/lobby_client";
 import { fetchFriends, fetchPublicPlayerStats, socialErrorMessage, type PublicPlayerStats } from "../api/social_client";
-import { t, tf, useTranslation } from "../i18n/i18n";
+import { intlLocale, t, tf, useTranslation } from "../i18n/i18n";
 import { useAuthContext } from "./auth/context/auth_context";
 import { hocColors, hocDangerAlertSx, hocPanelSx, hocPrimaryButtonSx, hocSoftButtonSx } from "./hocTheme";
 import { LobbyDiscoveryCard } from "./LobbyDiscoveryCard";
@@ -252,8 +252,8 @@ export const PublicLobbiesPanel: React.FC<PublicLobbiesPanelProps> = ({
         return tf(
             "The season holds {gold} G across {players} calibrated players — that gold spread over {slots} slots each sets the price, with a minimum of 1 G. If the lobby expires after 24 hours without starting, its opening fee is returned. Cancelling it yourself does not return the fee; game wagers are separate.",
             {
-                gold: quote.seasonGold.toLocaleString(),
-                players: quote.calibratedPlayers.toLocaleString(),
+                gold: quote.seasonGold.toLocaleString(intlLocale()),
+                players: quote.calibratedPlayers.toLocaleString(intlLocale()),
                 slots: quote.perCalibratedPlayer,
             },
         );

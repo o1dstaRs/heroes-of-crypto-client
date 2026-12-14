@@ -69,7 +69,7 @@
 
 html[data-hoc-touch-game="true"] {
     overflow: hidden;
-    font-family: "HoC Forge", Georgia, "Times New Roman", serif;
+    font-family: var(--hoc-font-display);
 }
 
 body[data-hoc-touch-game="true"] {
@@ -499,6 +499,13 @@ body[data-hoc-touch-game="true"] {
                 > button {
                     width: 100%;
                     padding-inline: 2px;
+
+                    // Two short lines instead of an ellipsis: "Ближний бой" and "Снять выбор" are wider than the cell.
+                    > span {
+                        white-space: normal;
+                        text-overflow: clip;
+                        text-align: center;
+                    }
                 }
 
                 > [data-action="Next"] {
@@ -516,6 +523,11 @@ body[data-hoc-touch-game="true"] {
         [data-battle-system-dock="menu"] {
             top: calc(56px + var(--hoc-safe-top) + var(--hoc-touch-top-clearance));
             bottom: auto !important;
+        }
+
+        // The menu medallion sits in the badge's corner here: the badge ends to its left instead of under it.
+        [data-ai-control-notice] {
+            right: calc(52px + var(--hoc-safe-right));
         }
 
         [data-battle-system-dock="guide"] {

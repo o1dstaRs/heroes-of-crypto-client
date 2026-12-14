@@ -3,12 +3,12 @@ import { Box, Button, Sheet, Stack, Typography } from "@mui/joy";
 import React from "react";
 
 import type { PublicPlayerStats } from "../api/social_client";
-import { t } from "../i18n/i18n";
+import { intlLocale, t, tf } from "../i18n/i18n";
 import { standingLabel } from "../i18n/standing";
 import { arenaBadgeSx } from "./arenaBackdrop";
 import { CurrencyIcon } from "./GoldCurrencyIcon";
 import { hocColors, hocSoftButtonSx } from "./hocTheme";
-import { lobbyAgeLabel } from "./lobbyDiscovery";
+import { lobbyAgeAgoLabel } from "./lobbyDiscovery";
 import { LeagueEmblem } from "./PlayerPortal/LeagueEmblem";
 import { useRankedSeason } from "./useRankedSeason";
 
@@ -36,8 +36,8 @@ export const LobbyDiscoveryCard: React.FC<LobbyDiscoveryCardProps> = ({
     const wealth = placed ? whole(stats.wealth) : 0;
     const standing = placed
         ? standingLabel(wealth, stats?.wealthName ?? "", stats?.leagueName ?? stats?.standingTitle ?? "")
-        : host?.league || t("Unranked");
-    const roomName = lobby.name || `${host?.username ?? t("Player")}'s lobby`;
+        : t(host?.league || "Unranked");
+    const roomName = lobby.name || tf("{player}'s lobby", { player: host?.username ?? t("Player") });
 
     return (
         <Sheet
@@ -94,7 +94,7 @@ export const LobbyDiscoveryCard: React.FC<LobbyDiscoveryCardProps> = ({
                         <Box component="span" sx={{ color: hocColors.gold, fontWeight: 700 }}>
                             {host?.username ?? t("Player")}
                         </Box>
-                        {` · ${standing} · ${lobbyAgeLabel(lobby.created_time)} ${t("ago")}`}
+                        {` · ${standing} · ${lobbyAgeAgoLabel(lobby.created_time)}`}
                     </Typography>
 
                     {!dense && stats ? (
@@ -106,12 +106,12 @@ export const LobbyDiscoveryCard: React.FC<LobbyDiscoveryCardProps> = ({
                         >
                             <Typography level="body-xs" sx={{ color: "inherit", fontVariantNumeric: "tabular-nums" }}>
                                 {whole(stats.leaderboardRank) > 0 ? `#${whole(stats.leaderboardRank)} · ` : ""}
-                                {whole(stats.mmr).toLocaleString()} MMR
+                                {whole(stats.mmr).toLocaleString(intlLocale())} MMR
                             </Typography>
                             <Stack direction="row" spacing={0.35} alignItems="center">
                                 <CurrencyIcon iconSvg={currency.iconSvg} size={14} />
                                 <Typography level="body-xs" sx={{ color: hocColors.gold, fontWeight: 800 }}>
-                                    {whole(stats.gold).toLocaleString()} {currency.symbol}
+                                    {whole(stats.gold).toLocaleString(intlLocale())} {currency.symbol}
                                 </Typography>
                             </Stack>
                         </Stack>

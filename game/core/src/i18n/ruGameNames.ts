@@ -4,7 +4,6 @@ export const RU_NAMES: Readonly<Record<string, string>> = {
     "Sylvan Focus Blessing": "Благословение лесной силы",
     "Wolf Trail Blessing": "Благословение волчьей тропы",
     "Tie up the Horses Blessing": "Благословение «Запрягай коней»",
-    // ---- Units: Chaos
     Orc: "Орк",
     Scavenger: "Падальщик",
     Troglodyte: "Троглодит",
@@ -19,7 +18,6 @@ export const RU_NAMES: Readonly<Record<string, string>> = {
     Abomination: "Мерзость",
     "Black Dragon": "Чёрный дракон",
     Hydra: "Гидра",
-    // ---- Units: Life
     Arbalester: "Арбалетчик",
     Blacksmith: "Кузнец",
     Peasant: "Крестьянин",
@@ -34,7 +32,6 @@ export const RU_NAMES: Readonly<Record<string, string>> = {
     Angel: "Ангел",
     Champion: "Чемпион",
     "Tsar Cannon": "Царь-пушка",
-    // ---- Units: Might
     Berserker: "Берсерк",
     Centaur: "Кентавр",
     Mermaid: "Русалка",
@@ -49,7 +46,6 @@ export const RU_NAMES: Readonly<Record<string, string>> = {
     Behemoth: "Бегемот",
     "Frenzied Boar": "Бешеный вепрь",
     Thunderbird: "Птица грома",
-    // ---- Units: Nature
     Dryad: "Дриада",
     Fairy: "Фея",
     Leprechaun: "Лепрекон",
@@ -65,8 +61,6 @@ export const RU_NAMES: Readonly<Record<string, string>> = {
     "Arachna Queen": "Королева арахн",
     Gargantuan: "Исполин",
     "Magic Dragon": "Волшебный дракон",
-
-    // ---- Abilities
     "Absolving Arrow": "Очищающая стрела",
     "Absorb Penalties Aura": "Аура поглощения штрафов",
     Aggr: "Агр",
@@ -177,14 +171,10 @@ export const RU_NAMES: Readonly<Record<string, string>> = {
     "Wind Element": "Стихия ветра",
     "Wind Flow": "Поток ветра",
     "Wolf Trail Aura": "Аура волчьей тропы",
-
-    // ---- Status effects that are not also ability names
     Freeze: "Заморозка",
     Poison: "Яд",
     "Deep Wounds": "Глубокие раны",
     Break: "Разлом",
-
-    // ---- Spells (those not already listed as abilities)
     Heal: "Лечение",
     "Spiritual Armor": "Духовная броня",
     Blessing: "Благословение",
@@ -225,8 +215,6 @@ export const RU_NAMES: Readonly<Record<string, string>> = {
     "Armor Rune": "Руна брони",
     Craft: "Ковка",
     "Weapon Rune": "Руна оружия",
-
-    // ---- Artifacts
     "Veteran Helm": "Шлем ветерана",
     "Amulet of Resolve": "Амулет решимости",
     "Keen Blade": "Острый клинок",
@@ -255,11 +243,41 @@ export const RU_NAMES: Readonly<Record<string, string>> = {
     Gravechain: "Могильная цепь",
     "Last Fuse": "Последний фитиль",
     "Aegis of the Arcane": "Эгида тайной магии",
-
-    // ---- Doctrines (the game's own Russian names)
     Scout: "Разведчик",
     Spymaster: "Мастер шпионажа",
     "Battle Trance": "Боевой транс",
+    "Absorb Penalties": "Поглощение штрафов",
+    "Archmages Ring": "Кольцо архимага",
+    "Armor Augment": "Усиление брони",
+    "Berserkers Bond": "Узы берсерка",
+    "Deep Wounds Level 0": "Глубокие раны, уровень 0",
+    Disguise: "Маскировка",
+    "Empower Augment": "Усиление магии",
+    "Faerie Dragon": "Сказочный дракон",
+    "Flesh Shield": "Щит из плоти",
+    "Giants Maul": "Молот великана",
+    "Guiding Winds": "Попутный ветер",
+    "Holy Cross": "Святой крест",
+    "Hunters Longbow": "Длинный лук охотника",
+    Luck: "Удача",
+    "Mages Ring": "Кольцо мага",
+    "Might Augment": "Усиление мощи",
+    "Movement Augment": "Усиление передвижения",
+    Order: "Порядок",
+    "Pegasus Might": "Мощь пегаса",
+    Phoenix: "Феникс",
+    "Range Null Field": "Подавление стрельбы",
+    "Sniper Augment": "Усиление стрельбы",
+    "Stun Aura": "Аура оглушения",
+    "Sylvan Focus": "Лесная сосредоточенность",
+    System: "Система",
+    "Tie up the Horses": "Запрягай коней",
+    Undead: "Нежить",
+    "Venom Cloud": "Ядовитое облако",
+    "War Anger": "Боевой гнев",
+    "Warlords Edge": "Клинок полководца",
+    Web: "Паутина",
+    "Wolf Trail": "Волчья тропа",
 };
 
 /** The Russian name of an English game name, if there is one. */

@@ -1,7 +1,10 @@
+import { t } from "../../i18n/i18n";
 import type { PremiumSearchMatchVersion } from "./premiumSearchFreshness";
 
 export interface PremiumQuestion {
+    /** The button's text, in the player's language. */
     label: string;
+    /** The prompt sent to the Premium model; it stays in English. */
     question: string;
 }
 
@@ -128,7 +131,7 @@ const questions: Record<NonNullable<PremiumSearchMatchVersion["stage"]> | "gener
 };
 
 export const premiumQuestions = (inMatch: boolean, stage?: PremiumSearchMatchVersion["stage"]): PremiumQuestion[] =>
-    questions[inMatch ? (stage ?? "match") : "general"];
+    questions[inMatch ? (stage ?? "match") : "general"].map((item) => ({ ...item, label: t(item.label) }));
 
 export const premiumUnitQuestion = (name: string, topic?: { kind: "ability" | "status"; name: string }): string =>
     topic?.kind === "status"

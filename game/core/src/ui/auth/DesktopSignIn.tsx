@@ -1,6 +1,7 @@
 import React, { useRef, useState, useSyncExternalStore } from "react";
 
 import { axiosAuthInstance, endpoints } from "../../api/axios";
+import { translateServerMessage } from "../../api/serverMessage";
 import { tf, useTranslation } from "../../i18n/i18n";
 import { AuthScreen } from "./AuthScreen";
 import { useAuthContext } from "./context/auth_context";
@@ -101,7 +102,7 @@ function BrowserSignIn({ fragment }: { fragment: string }) {
             )}
             {error && (
                 <p className="hoc-auth-status" role="alert" data-kind="error">
-                    {t(error)}
+                    {translateServerMessage(error)}
                 </p>
             )}
         </AuthScreen>

@@ -43,6 +43,7 @@ import {
 import type { UnitLevelId } from "@heroesofcrypto/common";
 import { BASE_UNIT_STACK_TO_SPAWN_EXP } from "@/statics";
 import { HOC_NUMERIC_FONT_FAMILY } from "../fontFamilies";
+import { tf } from "../i18n/i18n";
 import { boardFitHeight, boardFitWidth } from "../pixi/boardFit";
 import { BATTLEFIELD_ARTWORK, battlefieldArtworkLayout } from "./sandbox/BattlefieldVisualGrid";
 
@@ -54,6 +55,17 @@ const OVERLAY_LEVEL_LABEL_BASE_SIZE = 24;
 const LEVEL_LABEL_SIZE_FACTOR = 1.13;
 /** Distance between the L and its digit, expressed in em so it follows responsive label sizing. */
 const LEVEL_LABEL_LETTER_SPACING_FACTOR = 0.18;
+/** The level tab's short label: "L1" in English. */
+const levelTabLabel = (level: number): string => tf("L{level}", { level });
+/** A label's rough width in font sizes, letter spacing included, without measuring text (no canvas in tests). */
+const estimatedLabelEms = (label: string): number =>
+    [...label].reduce(
+        (ems, glyph) =>
+            ems +
+            (glyph.charCodeAt(0) >= 0x2e80 ? 1 : /[\s.,:1]/.test(glyph) ? 0.32 : 0.62) +
+            LEVEL_LABEL_LETTER_SPACING_FACTOR,
+        0,
+    );
 
 /** Collapse-toggle side, as a fraction of a board cell: 37.5% larger than the former round medallion. */
 export const TOGGLE_BUTTON_CELL_FRACTION = 0.88;
@@ -702,7 +714,7 @@ export class UnitsOverlay {
             const plate = new Graphics();
             const hoverLight = new Graphics();
             const label = new Text({
-                text: `L${i + 1}`,
+                text: levelTabLabel(i + 1),
                 style: new TextStyle({
                     fill: 0xdcb158,
                     fontSize: OVERLAY_LEVEL_LABEL_BASE_SIZE,
@@ -1136,8 +1148,16 @@ export class UnitsOverlay {
                 .fill({ color: 0xe0bd8c, alpha: 0.11 });
             tab.hoverLight.alpha = tab.hovered && !isSelected ? 1 : 0;
             const labelFontSize = Math.round(Math.max(10, plateH * 0.5) * LEVEL_LABEL_SIZE_FACTOR);
-            tab.label.style.fontSize = labelFontSize;
-            tab.label.style.letterSpacing = labelFontSize * LEVEL_LABEL_LETTER_SPACING_FACTOR;
+            const labelText = levelTabLabel(tab.level);
+            // "L1" fits the plate; a longer translated abbreviation shrinks to it instead of spilling over.
+            const labelEms = labelText === `L${tab.level}` ? 0 : estimatedLabelEms(labelText);
+            const fittedFontSize =
+                labelEms > 0
+                    ? Math.min(labelFontSize, Math.max(8, Math.floor((plateW * 0.8) / labelEms)))
+                    : labelFontSize;
+            tab.label.text = labelText;
+            tab.label.style.fontSize = fittedFontSize;
+            tab.label.style.letterSpacing = fittedFontSize * LEVEL_LABEL_LETTER_SPACING_FACTOR;
             tab.label.style.fill = isSelected ? 0xffd49a : 0xd2b58c;
             tab.cont.hitArea = new Rectangle(-plateW * 0.5 - pointer, -plateH * 0.5, plateW + pointer, plateH);
         }

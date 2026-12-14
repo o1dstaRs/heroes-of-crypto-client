@@ -2,15 +2,55 @@ import Foundation
 import JavaScriptCore
 
 enum GameLocalization {
-    private static let russian = Bundle.main.url(forResource: "ru", withExtension: "lproj").flatMap(Bundle.init(url:))
+    /// The app's languages besides English, by language code, with their strings tables (`*.lproj`).
+    static let folders = ["ru": "ru", "zh": "zh-Hans"]
+    private static let tables = folders.compactMapValues {
+        Bundle.main.url(forResource: $0, withExtension: "lproj").flatMap(Bundle.init(url:))
+    }
+
+    /// The SwiftUI locale for a language preference ("zh" reads its Simplified Chinese table).
+    static func locale(for language: String) -> Locale {
+        Locale(identifier: language == "zh" ? "zh-Hans" : language)
+    }
+
+    /// "ru", "zh" or "en": the language whose text a view shows.
+    static func code(_ locale: Locale) -> String {
+        let code = locale.language.languageCode?.identifier ?? "en"
+        return folders[code] == nil ? "en" : code
+    }
 
     static func text(_ key: String, locale: Locale) -> String {
-        guard locale.language.languageCode?.identifier == "ru", let russian else { return key }
-        return russian.localizedString(forKey: key, value: key, table: nil)
+        guard let table = tables[code(locale)] else { return key }
+        return table.localizedString(forKey: key, value: key, table: nil)
     }
 
     static func format(_ key: String, locale: Locale, _ arguments: CVarArg...) -> String {
         String(format: text(key, locale: locale), locale: locale, arguments: arguments)
+    }
+
+    /// Russian text agrees a noun with the number before it through `{one|few|many}`, as the web's translate.ts does:
+    /// "{} {круг|круга|кругов}" filled with 3 reads "3 круга". Other languages never write the group.
+    static func plurals(_ text: String) -> String {
+        guard text.contains("|") else { return text }
+        let pattern = /([0-9]+(?:[.,][0-9]+)?)(\s*)\{([^|{}]*)\|([^|{}]*)\|([^|{}]*)\}/
+        return text.replacing(pattern) { match in
+            let value = String(match.output.1)
+            let form: Substring
+            if value.contains(".") || value.contains(",") {
+                form = match.output.4
+            } else {
+                let count = abs(Int(value) ?? 0)
+                let mod10 = count % 10, mod100 = count % 100
+                if mod10 == 1 && mod100 != 11 {
+                    form = match.output.3
+                } else if (2...4).contains(mod10) && !(12...14).contains(mod100) {
+                    form = match.output.4
+                } else {
+                    form = match.output.5
+                }
+            }
+            return value + match.output.2 + form
+        }
     }
 }
 
@@ -28,13 +68,14 @@ enum UnitInspectionDescriptions {
     private struct Catalog: Decodable, Sendable {
         struct Ability: Decodable, Sendable {
             let description: String
-            let descriptionRu: String?
+            /// The card in each app language, by language code.
+            let translations: [String: String]?
             let stackPowered: Bool
         }
 
         struct Spell: Decodable, Sendable {
             let description: String
-            let descriptionRu: String?
+            let translations: [String: String]?
             let applied: String
             let stackPower: Int
         }
@@ -57,7 +98,7 @@ enum UnitInspectionDescriptions {
     static func ability(_ name: String, locale: Locale = Locale(identifier: "en"),
                         live: String? = nil) -> UnitInspectionDescription {
         let definition = catalog?.abilities[name]
-        let translated = locale.language.languageCode?.identifier == "ru" ? definition?.descriptionRu : nil
+        let translated = definition?.translations?[GameLocalization.code(locale)]
         return UnitInspectionDescription(title: name, description: live ?? translated ?? definition?.description ?? "",
                                          note: definition?.stackPowered == true
                                             ? GameLocalization.text("Scales with stack power.", locale: locale) : nil)
@@ -68,7 +109,7 @@ enum UnitInspectionDescriptions {
 
     static func spell(_ spell: StackSpell, locale: Locale = Locale(identifier: "en")) -> UnitInspectionDescription {
         let definition = catalog?.spells[spell.name]
-        let translated = locale.language.languageCode?.identifier == "ru" ? definition?.descriptionRu : nil
+        let translated = definition?.translations?[GameLocalization.code(locale)]
         let scrolls = GameLocalization.format(spell.charges == 1 ? "%lld scroll left." : "%lld scrolls left.",
                                                locale: locale, spell.charges)
         let requirement = definition.map { GameLocalization.format("Requires stack power %lld.", locale: locale, $0.stackPower) }
@@ -109,6 +150,7 @@ enum UnitInspectionDescriptions {
         description = description.replacingOccurrences(of: "{}", with: statusNumber(power, locale: locale))
             .replacingOccurrences(of: "[]", with: statusNumber(second, locale: locale))
             .replacingOccurrences(of: "<>", with: statusNumber(status.second.map(Double.init) ?? power, locale: locale))
+        description = GameLocalization.plurals(description)
         let note: String?
         if unlimited {
             note = isAura ? GameLocalization.text("While in aura range.", locale: locale) : nil
@@ -188,7 +230,7 @@ enum UnitAbilityCards {
                           abilityPower: stack.abilityPower ?? 0, abilities: stack.abilities,
                           buffs: stack.statuses.filter { $0.kind == .buff }.map(status),
                           debuffs: stack.statuses.filter { $0.kind == .debuff }.map(status),
-                          language: locale.language.languageCode?.identifier == "ru" ? "ru" : "en")
+                          language: GameLocalization.code(locale))
         guard let data = try? JSONEncoder().encode(input) else { return [:] }
         let key = String(decoding: data, as: UTF8.self)
         if let cached = cache[key] { return cached }

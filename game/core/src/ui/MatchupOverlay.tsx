@@ -7,6 +7,7 @@ import Typography from "@mui/joy/Typography";
 import React, { useEffect, useMemo, useState } from "react";
 
 import { fetchPickObserveSnapshot } from "../api/ranked_play_client";
+import { HOC_CJK_FONT_FAMILIES } from "../fontFamilies";
 import { fetchPublicPlayerStats, type PublicPlayerStats } from "../api/social_client";
 import { images } from "../generated/image_imports";
 import { battleSidebarWidth } from "../pixi/boardFit";
@@ -19,7 +20,8 @@ import type { OpponentConnectionLabel } from "./opponentConnection";
 import { LeagueEmblem } from "./PlayerPortal/LeagueEmblem";
 import { PlayerRankedRecord, rankedRecordText } from "./PlayerRankedRecord";
 import { useFullscreenActive } from "./useFullscreenActive";
-import { t } from "../i18n/i18n";
+import { t, tf } from "../i18n/i18n";
+import { standingLabel } from "../i18n/standing";
 
 export type MatchupPlayer = Readonly<{
     playerId?: string;
@@ -66,8 +68,8 @@ type MatchupProfile = Readonly<{
 }>;
 
 const fallbackProfile = (player: MatchupPlayer): MatchupProfile => ({
-    username: player.label || (player.isAi ? "AI" : player.team === MATCHUP_LEFT_TEAM ? "Green" : "Red"),
-    rank: player.isAi ? "AI" : "Ranked",
+    username: player.label || t(player.isAi ? "AI" : player.team === MATCHUP_LEFT_TEAM ? "Green" : "Red"),
+    rank: t(player.isAi ? "AI" : "Ranked"),
     ...rankedRecordText(),
 });
 
@@ -101,10 +103,15 @@ const profileFor = (player: MatchupPlayer, publicProfile?: PublicPlayerStats): M
     }
 
     const username = publicProfile.username || fallbackProfile(player).username;
+    // The server names the league and the wealth third in English; standingLabel localizes and joins them.
     const rank =
         publicProfile.state === "placed"
-            ? publicProfile.leagueName || publicProfile.standingTitle || publicProfile.wealthName || "Ranked"
-            : "Calibrating";
+            ? standingLabel(
+                  publicProfile.wealth ?? 0,
+                  publicProfile.wealthName ?? "",
+                  publicProfile.leagueName || publicProfile.standingTitle || "",
+              ) || t("Ranked")
+            : t("Calibrating");
     return { username, rank, ...rankedRecordText(publicProfile) };
 };
 
@@ -149,7 +156,7 @@ const Crest: React.FC<{ team: TeamType; tone: MatchupTeamTone; size?: number }> 
                     content: team === MATCHUP_LEFT_TEAM ? '\"✦\"' : '\"☾\"',
                     gridArea: "1 / 1",
                     color: "#fff2cb",
-                    fontFamily: "Georgia, serif",
+                    fontFamily: `Georgia, ${HOC_CJK_FONT_FAMILIES}, serif`,
                     fontSize: Math.round(size * 0.45),
                     fontWeight: 700,
                     lineHeight: 1,
@@ -190,7 +197,7 @@ const PlayerAvatar: React.FC<{
             sx={{ width: "100%", height: "100%", overflow: clipArtwork ? "hidden" : undefined, borderRadius: "50%" }}
         >
             {player.isAi ? (
-                <AiAvatar label={`${text.username} — AI`} size={size} />
+                <AiAvatar label={tf("{name} — AI", { name: text.username })} size={size} />
             ) : profile ? (
                 <LeagueEmblem
                     label={`${text.username} — ${text.rank}`}
@@ -251,8 +258,8 @@ const DetailStat: React.FC<{ label: string; value: string | number; color?: stri
 const PickPortrait: React.FC<{ creatureId: number; size?: number }> = ({ creatureId, size = 26 }) => (
     <CreaturePortraitImage
         creatureId={creatureId}
-        alt={creatureName(creatureId)}
-        title={creatureName(creatureId)}
+        alt={t(creatureName(creatureId))}
+        title={t(creatureName(creatureId))}
         highQualityArt
         sx={{
             width: size,
@@ -275,14 +282,14 @@ const MatchupPlayerCard: React.FC<{
     const popularPicks = (profile?.playstyle?.topCreatures ?? []).slice(0, 6);
     const streak =
         (profile?.winStreak ?? 0) > 0
-            ? `${profile?.winStreak}W`
+            ? tf("{count}W", { count: profile?.winStreak ?? 0 })
             : (profile?.lossStreak ?? 0) > 0
-              ? `${profile?.lossStreak}L`
+              ? tf("{count}L", { count: profile?.lossStreak ?? 0 })
               : "—";
     const streakColor =
         (profile?.winStreak ?? 0) > 0 ? "#8de3a1" : (profile?.lossStreak ?? 0) > 0 ? "#ee9a90" : undefined;
     const standing = [
-        profile?.standingTitle || text.rank,
+        profile?.standingTitle && profile.state !== "placed" ? t(profile.standingTitle) : text.rank,
         (profile?.leaderboardRank ?? 0) > 0 ? `#${profile?.leaderboardRank}` : "",
     ]
         .filter(Boolean)
@@ -330,7 +337,7 @@ const MatchupPlayerCard: React.FC<{
                             lineHeight: 1.2,
                         }}
                     >
-                        {player.isAi ? "AI opponent" : standing || "Rank unavailable"}
+                        {player.isAi ? t("AI opponent") : standing || t("Rank unavailable")}
                     </Typography>
                     {!player.isAi && (text.record || text.winRate) && (
                         <Typography
@@ -365,7 +372,10 @@ const MatchupPlayerCard: React.FC<{
                     <Box
                         sx={{ mt: 1.15, display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 0.55 }}
                     >
-                        <DetailStat label="MMR" value={(profile?.mmr ?? 0) > 0 ? Math.round(profile?.mmr ?? 0) : "—"} />
+                        <DetailStat
+                            label={t("MMR")}
+                            value={(profile?.mmr ?? 0) > 0 ? Math.round(profile?.mmr ?? 0) : "—"}
+                        />
                         <DetailStat
                             label={t("Peak")}
                             value={(profile?.peakMmr ?? 0) > 0 ? Math.round(profile?.peakMmr ?? 0) : "—"}
@@ -442,13 +452,13 @@ const MatchupPlayerCard: React.FC<{
                                                 }}
                                             >
                                                 {match.opponent?.username
-                                                    ? `vs ${match.opponent.username}`
-                                                    : "Ranked battle"}
+                                                    ? tf("vs {name}", { name: match.opponent.username })
+                                                    : t("Ranked battle")}
                                             </Typography>
                                             <Typography
                                                 sx={{ mt: "2px", color: "#857a69", fontSize: "0.52rem", lineHeight: 1 }}
                                             >
-                                                {timeAgo(match.finishedTime) || "Recently"}
+                                                {timeAgo(match.finishedTime) || t("Recently")}
                                             </Typography>
                                         </Box>
                                         {(match.creatureIds ?? []).slice(0, 6).map((creatureId, index) => (
@@ -614,7 +624,7 @@ const Side: React.FC<{
         >
             <Box
                 tabIndex={0}
-                aria-label={`Show ${text.username} details`}
+                aria-label={tf("Show {name} details", { name: text.username })}
                 sx={{
                     minWidth: 0,
                     display: "flex",
@@ -732,8 +742,8 @@ const MatchupToggle: React.FC<{
             component="button"
             type="button"
             aria-expanded={!collapsed}
-            aria-label={collapsed ? "Show matchup" : "Hide matchup"}
-            title={tone ? alert!.title : collapsed ? "Show matchup" : "Hide matchup"}
+            aria-label={t(collapsed ? "Show matchup" : "Hide matchup")}
+            title={tone ? alert!.title : t(collapsed ? "Show matchup" : "Hide matchup")}
             onClick={onClick}
             sx={{
                 "@keyframes hocMatchupAlertGlow": {
@@ -804,11 +814,11 @@ export const matchupScreenOrder = (
 ): readonly [MatchupPlayer, MatchupPlayer] => {
     const lower = players.find((player) => player.team === MATCHUP_LEFT_TEAM) ?? {
         team: MATCHUP_LEFT_TEAM,
-        label: "Green",
+        label: t("Green"),
     };
     const upper = players.find((player) => player.team === MATCHUP_RIGHT_TEAM) ?? {
         team: MATCHUP_RIGHT_TEAM,
-        label: "Red",
+        label: t("Red"),
     };
     return mirrored ? [upper, lower] : [lower, upper];
 };
@@ -972,7 +982,7 @@ export const MatchupOverlay: React.FC<MatchupOverlayProps> = ({
                                     lineHeight: 1,
                                 }}
                             >
-                                VS
+                                {t("VS")}
                             </Typography>
                             {status && (
                                 <Typography
@@ -988,7 +998,7 @@ export const MatchupOverlay: React.FC<MatchupOverlayProps> = ({
                                         whiteSpace: "nowrap",
                                     }}
                                 >
-                                    {status}
+                                    {t(status)}
                                 </Typography>
                             )}
                         </Box>

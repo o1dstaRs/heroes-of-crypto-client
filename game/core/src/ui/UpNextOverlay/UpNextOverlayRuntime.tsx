@@ -415,7 +415,7 @@ export const UpNextOverlay: React.FC<{ exitStanding?: IExitStanding }> = ({ exit
                                                 creatureId={UNIT_NAME_TO_ID[unit.name.trim()]}
                                                 unitId={unit.id}
                                                 unitTeam={unit.teamType}
-                                                alt={unit.name}
+                                                alt={t(unit.name)}
                                                 sx={{
                                                     width: "100%",
                                                     height: "100%",

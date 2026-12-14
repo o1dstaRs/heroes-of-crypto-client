@@ -15,7 +15,7 @@ import {
     submitPlayerReport,
     type ReportCategory,
 } from "../../api/report_client";
-import { t, tf, useTranslation } from "../../i18n/i18n";
+import { intlLocale, t, tf, useTranslation } from "../../i18n/i18n";
 import { hocColors, hocFantasyRadioSx, hocInputSx, hocPanelSx, hocPrimaryButtonSx, hocSoftButtonSx } from "../hocTheme";
 
 const categoryLabel = (category: ReportCategory): string => {
@@ -73,7 +73,7 @@ export const ReportPlayerDialog: React.FC<{
         }
     };
 
-    const date = new Intl.DateTimeFormat(language === "ru" ? "ru-RU" : "en-GB", {
+    const date = new Intl.DateTimeFormat(intlLocale(language), {
         day: "numeric",
         month: "short",
     }).format(new Date());

@@ -5,6 +5,7 @@ import { HOC_GAME_FONT_FAMILY } from "../../fontFamilies";
 import { usePixiManager } from "../../pixi/PixiGameManager";
 import { IHoverInfo, ISpellEffectSummary, SpellEffectSummaryKind } from "../../scenes/VisibleState";
 import { images } from "../../generated/image_imports";
+import { t, useTranslation } from "../../i18n/i18n";
 import { spellElementStyle, type SpellElementStyle } from "../spellElementStyle";
 import { usePointerPopover } from "./usePointerPopover";
 
@@ -49,7 +50,7 @@ const toLevelString = (hoverInfo: IHoverInfo): string => {
         return "";
     }
 
-    return `${getLevelEmoji(hoverInfo)} Level`;
+    return `${getLevelEmoji(hoverInfo)} ${t("Level")}`;
 };
 
 const toAttackString = (hoverInfo: IHoverInfo): string => {
@@ -110,7 +111,7 @@ const spellElementChip = (style: SpellElementStyle): React.JSX.Element => {
                 height={24}
                 style={{ objectFit: "contain", borderRadius: "4px", flexShrink: 0 }}
             />
-            {style.label}
+            {t(style.label)}
         </span>
     );
 };
@@ -239,11 +240,11 @@ const unitInfoElement = (hoverInfo: IHoverInfo): React.JSX.Element => {
     return (
         <>
             <span>
-                {getMovementEmojiByType(hoverInfo)} {hoverInfo.unitName}
+                {getMovementEmojiByType(hoverInfo)} {t(hoverInfo.unitName)}
             </span>
             <br />
             <span>
-                {attackTypeEmoji} {attackTypeStr}
+                {attackTypeEmoji} {t(attackTypeStr)}
             </span>
             <br />
             <span>{toLevelString(hoverInfo)}</span>
@@ -277,6 +278,8 @@ const unitAttackElement = (hoverInfo: IHoverInfo): React.JSX.Element => {
 
 const Popover: React.FC = () => {
     const [hoverInfo, setHoverInfo] = useState({} as IHoverInfo);
+    // Re-render on a language switch: the unit line, attack type and level read t().
+    useTranslation();
 
     const manager = usePixiManager();
 

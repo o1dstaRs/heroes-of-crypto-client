@@ -12,9 +12,9 @@ import { IFightDamageEntry } from "../../scenes/VisibleState";
 import { CreaturePortraitImage } from "../CreaturePortraitImage";
 import { UNIT_NAME_TO_ID } from "../unit_ui_constants";
 import { GOLD, PARCHMENT, WOOD_DARK, creatureImgSrc, teamColor, teamName } from "./CasualtyChart";
-import { t } from "../../i18n/i18n";
+import { intlLocale, t, tf } from "../../i18n/i18n";
 
-const fmt = (n: number): string => Math.round(n).toLocaleString("en-US");
+const fmt = (n: number): string => Math.round(n).toLocaleString(intlLocale());
 
 /** One creature: icon, name, share-of-the-best bar, damage number. */
 const DamageRow: React.FC<{ entry: IFightDamageEntry; max: number; index: number }> = ({ entry, max, index }) => {
@@ -27,7 +27,11 @@ const DamageRow: React.FC<{ entry: IFightDamageEntry; max: number; index: number
 
     return (
         <Tooltip
-            title={`${entry.name} (${teamName(entry.team)}): ${fmt(entry.damage)} damage dealt`}
+            title={tf("{name} ({team}): {amount} damage dealt", {
+                name: t(entry.name),
+                team: teamName(entry.team),
+                amount: fmt(entry.damage),
+            })}
             placement="top"
             sx={{
                 backgroundColor: "#2d1606",
@@ -40,7 +44,7 @@ const DamageRow: React.FC<{ entry: IFightDamageEntry; max: number; index: number
                 {creatureId !== undefined ? (
                     <CreaturePortraitImage
                         creatureId={creatureId}
-                        alt={entry.name}
+                        alt={t(entry.name)}
                         sx={{
                             width: 34,
                             height: 46,
@@ -81,7 +85,7 @@ const DamageRow: React.FC<{ entry: IFightDamageEntry; max: number; index: number
                             justifyContent: "center",
                         }}
                     >
-                        {entry.name.charAt(0).toUpperCase()}
+                        {t(entry.name).charAt(0).toLocaleUpperCase()}
                     </Box>
                 )}
 
@@ -97,7 +101,7 @@ const DamageRow: React.FC<{ entry: IFightDamageEntry; max: number; index: number
                                 whiteSpace: "nowrap",
                             }}
                         >
-                            {entry.name}
+                            {t(entry.name)}
                         </Typography>
                         <Typography
                             sx={{

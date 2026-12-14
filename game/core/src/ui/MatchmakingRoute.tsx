@@ -14,7 +14,8 @@ import { useNavigate, useSearchParams } from "react-router";
 import { buildApiUrl, endpoints, HOST_MATCHMAKING_API } from "../api/axios";
 import { createVsAiGame } from "../api/vs_ai_client";
 import { fetchPublicPlayerStats, type PublicPlayerStats } from "../api/social_client";
-import { tf, useTranslation } from "../i18n/i18n";
+import { translateServerMessage } from "../api/serverMessage";
+import { intlLocale, tf, useTranslation } from "../i18n/i18n";
 import { searchHeadline } from "./matchmakingHeadlines";
 import { searchHint } from "./matchmakingHints";
 import { reconcileArenaPopulation, type ArenaPopulation } from "./matchmakingPopulation";
@@ -285,7 +286,7 @@ export const MatchmakingRoute: React.FC = () => {
     const seasonMilestoneLabel = useMemo(
         () =>
             seasonMilestone > 0
-                ? new Intl.DateTimeFormat(language === "ru" ? "ru-RU" : "en-US", {
+                ? new Intl.DateTimeFormat(intlLocale(language), {
                       month: "short",
                       day: "numeric",
                       hour: "numeric",
@@ -1131,24 +1132,20 @@ export const MatchmakingRoute: React.FC = () => {
                             >
                                 {activeSeason ? (
                                     <>
-                                        {activeSeason.name} · {t("ENDS")}{" "}
+                                        {t(activeSeason.name)} · {t("ENDS")}{" "}
                                         <time
                                             dateTime={new Date(activeSeason.endsAt).toISOString()}
-                                            title={new Date(activeSeason.endsAt).toLocaleString(
-                                                language === "ru" ? "ru-RU" : "en-US",
-                                            )}
+                                            title={new Date(activeSeason.endsAt).toLocaleString(intlLocale(language))}
                                         >
                                             {seasonMilestoneLabel}
                                         </time>
                                     </>
                                 ) : nextSeason ? (
                                     <>
-                                        {t("PRESEASON")} · {nextSeason.name} {t("STARTS")}{" "}
+                                        {t("PRESEASON")} · {t(nextSeason.name)} {t("STARTS")}{" "}
                                         <time
                                             dateTime={new Date(nextSeason.startsAt).toISOString()}
-                                            title={new Date(nextSeason.startsAt).toLocaleString(
-                                                language === "ru" ? "ru-RU" : "en-US",
-                                            )}
+                                            title={new Date(nextSeason.startsAt).toLocaleString(intlLocale(language))}
                                         >
                                             {seasonMilestoneLabel}
                                         </time>
@@ -1352,7 +1349,11 @@ export const MatchmakingRoute: React.FC = () => {
                                         </>
                                     )}
                                     <Box
-                                        title={queueElapsedLabel ? `Searching for ${queueElapsedLabel}` : undefined}
+                                        title={
+                                            queueElapsedLabel
+                                                ? tf("Searching for {time}", { time: queueElapsedLabel })
+                                                : undefined
+                                        }
                                         sx={{
                                             position: "relative",
                                             zIndex: 1,
@@ -1759,7 +1760,7 @@ export const MatchmakingRoute: React.FC = () => {
 
                                 {error && !penalized && !abandonCooling && !rankedLock && !rankedSuspended && (
                                     <Alert variant="soft" color="danger" sx={{ textAlign: "left" }}>
-                                        {error}
+                                        {translateServerMessage(error)}
                                     </Alert>
                                 )}
 

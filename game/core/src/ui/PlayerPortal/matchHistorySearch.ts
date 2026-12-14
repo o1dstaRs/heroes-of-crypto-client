@@ -1,6 +1,7 @@
 import { Artifact } from "@heroesofcrypto/common";
 
 import type { MatchHistoryScope } from "../../api/player_portal_client";
+import { getLanguage, t } from "../../i18n/i18n";
 import { UNIT_ID_TO_NAME } from "../unit_ui_constants";
 import type { PortalMatchData } from "./matchHistoryModel";
 
@@ -49,6 +50,42 @@ const catalogNames = [
             .map(([, name]) => normalizeHistorySearch(name)),
     ]),
 ];
+
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Per language: each catalogue name as the player reads it, paired with the English name, longest first. */
+const localizedNames = new Map<string, Array<{ pattern: RegExp; english: string }>>();
+
+/**
+ * The query with every artifact or creature name written in the player's language replaced by its English name:
+ * the history (here and on the server) is searched by the English catalogue names, while the box shows and
+ * suggests the translated ones. Returns the normalized query.
+ */
+export const englishHistoryQuery = (query: string, language: string = getLanguage()): string => {
+    const normalized = normalizeHistorySearch(query);
+    if (!normalized || language === "en") return normalized;
+    let names = localizedNames.get(language);
+    if (!names) {
+        const english = [
+            ...new Set([
+                ...artifacts.map((artifact) => artifact.name),
+                ...Object.entries(UNIT_ID_TO_NAME)
+                    .filter(([id]) => Number(id) > 0)
+                    .map(([, name]) => name),
+            ]),
+        ];
+        names = english
+            .map((name) => ({ local: normalizeHistorySearch(t(name)), english: normalizeHistorySearch(name) }))
+            .filter(({ local, english: name }) => local && local !== name)
+            .sort((a, b) => b.local.length - a.local.length)
+            .map(({ local, english: name }) => ({
+                pattern: new RegExp(`(?<=^| )${escapeRegExp(local)}(?= |$)`, "gu"),
+                english: name,
+            }));
+        localizedNames.set(language, names);
+    }
+    return names.reduce((text, { pattern, english }) => text.replace(pattern, english), normalized);
+};
 
 const searchClauses = (query: string): Array<{ text: string; names: string[] }> => {
     const words = normalizeHistorySearch(query).split(/\s+/).filter(Boolean);

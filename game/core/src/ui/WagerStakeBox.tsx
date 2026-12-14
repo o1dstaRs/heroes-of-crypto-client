@@ -2,8 +2,9 @@ import { Box, Button, Input, Sheet, Stack, Typography } from "@mui/joy";
 import React, { useCallback, useEffect, useState } from "react";
 
 import { isInsufficientSeasonCurrencyError, type RankedSeasonCurrency } from "../api/ranked_season_client";
+import { translateServerMessage } from "../api/serverMessage";
 import { fetchWagerIntent, setWagerIntent } from "../api/social_client";
-import { t, tf } from "../i18n/i18n";
+import { intlLocale, t, tf } from "../i18n/i18n";
 import { playCallSound } from "./audio/chipSounds";
 import { CurrencyIcon } from "./GoldCurrencyIcon";
 import {
@@ -73,7 +74,7 @@ export const WagerStakeBox: React.FC<{ currency: Readonly<RankedSeasonCurrency> 
             setError(
                 isInsufficientSeasonCurrencyError(err)
                     ? tf("Not enough {currency}", { currency: t(currency.name) })
-                    : (err as Error).message || t("Could not set the wager"),
+                    : translateServerMessage((err as Error).message || "") || t("Could not set the wager"),
             );
         } finally {
             setBusy(false);
@@ -150,7 +151,7 @@ export const WagerStakeBox: React.FC<{ currency: Readonly<RankedSeasonCurrency> 
                                     level="h2"
                                     sx={{ color: hocColors.parchment, fontFamily: hocDisplayFontFamily, lineHeight: 1 }}
                                 >
-                                    {armed.toLocaleString()}
+                                    {armed.toLocaleString(intlLocale())}
                                 </Typography>
                                 <Typography level="title-sm" sx={{ color: hocColors.gold, fontWeight: 800 }}>
                                     {currency.symbol}
@@ -186,7 +187,7 @@ export const WagerStakeBox: React.FC<{ currency: Readonly<RankedSeasonCurrency> 
                             >
                                 <CurrencyIcon iconSvg={currency.iconSvg} prominent size={26} />
                                 <Typography level="title-lg" sx={{ color: hocColors.parchment, fontWeight: 700 }}>
-                                    {gold.toLocaleString()}
+                                    {gold.toLocaleString(intlLocale())}
                                 </Typography>
                                 <Typography level="body-xs" sx={{ color: hocColors.gold, fontWeight: 800 }}>
                                     {currency.symbol}
@@ -237,7 +238,7 @@ export const WagerStakeBox: React.FC<{ currency: Readonly<RankedSeasonCurrency> 
                             </Typography>
                             <CurrencyIcon iconSvg={currency.iconSvg} prominent size={26} />
                             <Typography level="title-lg" sx={{ color: hocColors.parchment, fontWeight: 700 }}>
-                                {gold.toLocaleString()}
+                                {gold.toLocaleString(intlLocale())}
                             </Typography>
                             <Typography level="body-xs" sx={{ color: hocColors.gold, fontWeight: 800 }}>
                                 {currency.symbol}

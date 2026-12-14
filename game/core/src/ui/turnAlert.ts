@@ -1,4 +1,5 @@
 import { PlayPhase, type PlaySnapshot } from "../api/play_protocol";
+import { t, tf } from "../i18n/i18n";
 
 /**
  * "It's your turn" for a player who is no longer looking at the tab. Same two signals as the match-ready
@@ -42,17 +43,19 @@ export const signalYourTurn = (unitName: string): void => {
         let showingAlert = false;
         flashTimer = setInterval(() => {
             showingAlert = !showingAlert;
-            document.title = showingAlert ? YOUR_TURN_TITLE : (restoreTitle ?? document.title);
+            document.title = showingAlert ? t(YOUR_TURN_TITLE) : (restoreTitle ?? document.title);
         }, FLASH_INTERVAL_MS);
-        document.title = YOUR_TURN_TITLE;
+        document.title = t(YOUR_TURN_TITLE);
     }
     if (!canNotify() || !isTabUnwatched()) {
         return;
     }
     try {
         liveNotification?.close();
-        liveNotification = new Notification("Heroes of Crypto — your turn", {
-            body: unitName ? `${unitName} is waiting for your order.` : "Your unit is waiting for your order.",
+        liveNotification = new Notification(t("Heroes of Crypto — your turn"), {
+            body: unitName
+                ? tf("{unit} is waiting for your order.", { unit: t(unitName) })
+                : t("Your unit is waiting for your order."),
             tag: YOUR_TURN_NOTIFICATION_TAG,
             silent: true,
         });

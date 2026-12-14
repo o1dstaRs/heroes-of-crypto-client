@@ -1,4 +1,5 @@
 import { formatCombatRange } from "./combatRange";
+import { tf } from "../i18n/i18n";
 
 export interface PetrifyingGazePreview {
     killsMin: number;
@@ -87,5 +88,7 @@ export function petrifyingGazeForecast(
 export function petrifyingGazePreviewText(preview: PetrifyingGazePreview, multipleHits = false): string {
     const chance = formatCombatRange(Number(preview.chanceMin.toFixed(1)), Number(preview.chanceMax.toFixed(1)));
     const kills = formatCombatRange(preview.killsMin, preview.killsMax);
-    return `Gaze: ${chance}% · +${kills} kills${multipleHits ? " (first hit)" : ""}`;
+    return multipleHits
+        ? tf("Gaze: {chance}% · +{kills} kills (first hit)", { chance, kills })
+        : tf("Gaze: {chance}% · +{kills} kills", { chance, kills });
 }

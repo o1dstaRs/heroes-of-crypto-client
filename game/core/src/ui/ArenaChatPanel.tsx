@@ -23,8 +23,9 @@ import {
 } from "../api/social_client";
 import { fetchReputation } from "../api/reputation_client";
 import { siteUrlBase } from "../api/site_origin";
-import { t, tf, useTranslation } from "../i18n/i18n";
+import { intlLocale, siteLanguagePrefix, t, tf, useTranslation } from "../i18n/i18n";
 import { hocColors, hocInputSx } from "./hocTheme";
+import { localizedStandingTitle } from "./PlayerPortal/standingTitle";
 import { startVisibleInterval } from "./visibleInterval";
 
 const POLL_INTERVAL_MS = 4000;
@@ -57,7 +58,7 @@ const CONNECTION_COLORS: Record<ChatConnection, string> = {
 
 /** The site's full-profile page for a player, language-aware (same shape matchHistoryModel builds). */
 export const playerProfileHref = (playerId: string, username: string, language: string): string => {
-    const url = new URL(language === "ru" ? "/ru/profile/" : "/profile/", siteUrlBase());
+    const url = new URL(`${siteLanguagePrefix(language)}/profile/`, siteUrlBase());
     url.searchParams.set("playerId", playerId);
     if (username) {
         url.searchParams.set("username", username);
@@ -76,7 +77,7 @@ interface PlayerCardState {
 }
 
 const timeLabel = (createdAt: number): string =>
-    new Date(createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    new Date(createdAt).toLocaleTimeString(intlLocale(), { hour: "2-digit", minute: "2-digit" });
 
 /**
  * Give each speaker a stable colour so the room is skimmable without avatars — an avatar per row is
@@ -683,7 +684,7 @@ export const ArenaChatPanel: React.FC<{
                                     </Typography>
                                     {playerCard.stats?.standingTitle ? (
                                         <Typography level="body-xs" sx={{ color: hocColors.gold }}>
-                                            {playerCard.stats.standingTitle}
+                                            {localizedStandingTitle(playerCard.stats.standingTitle)}
                                         </Typography>
                                     ) : null}
                                     <Box sx={{ flex: 1 }} />

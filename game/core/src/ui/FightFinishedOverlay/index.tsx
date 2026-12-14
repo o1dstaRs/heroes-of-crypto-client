@@ -23,17 +23,21 @@ import { MatchupPlayerTooltip, type MatchupPlayer } from "../MatchupOverlay";
 import { matchupTeamTone } from "../matchupOverlayTone";
 import { LeagueEmblem } from "../PlayerPortal/LeagueEmblem";
 import { UNIT_NAME_TO_ID } from "../unit_ui_constants";
-import { GOLD, PARCHMENT, WOOD_DARK, creatureImgSrc, imgSrc, teamColor, teamName } from "../FightStats/CasualtyChart";
+import { GOLD, PARCHMENT, WOOD_DARK, creatureImgSrc, imgSrc, teamColor } from "../FightStats/CasualtyChart";
 import { CasualtyChartPanel } from "../FightStats/CasualtyChartPanel";
 import { DamageBreakdown } from "../FightStats/DamageBreakdown";
 import { ReportPlayerDialog } from "../Reputation/ReportPlayerDialog";
-import { getLanguage, t, tf } from "../../i18n/i18n";
+import { intlLocale, t, tf } from "../../i18n/i18n";
+import { standingLabel } from "../../i18n/standing";
 import { NextAiDoctrinePicker } from "./NextAiDoctrinePicker";
 import { activeArmySynergies, FightArmySetupIcons, FightArmySynergies } from "./FightSetupSummary";
 import { canShowFightResults, nextFinishedResultsView, type FinishedResultsView } from "./resultsVisibility";
 
 const LEFT_TEAM = TeamVals.LEFT as TeamType;
 const RIGHT_TEAM = TeamVals.RIGHT as TeamType;
+
+/** "GREEN ARMY" / "RED ARMY": one key per side, so each language words it naturally (Армия зелёных, 绿方军队). */
+const teamArmyLabel = (team: TeamType): string => t(team === LEFT_TEAM ? "Green army" : "Red army").toLocaleUpperCase();
 
 const RESULTS_PREVIEW_STATE: IVisibleState = {
     canBeStarted: false,
@@ -285,7 +289,7 @@ const CasualtyColumn: React.FC<{
                         lineHeight: 1,
                     }}
                 >
-                    {teamName(team).toUpperCase()} ARMY
+                    {teamArmyLabel(team)}
                 </Typography>
                 <Typography
                     sx={{
@@ -373,7 +377,11 @@ const CasualtyColumn: React.FC<{
                     {deaths.map((d) => (
                         <Tooltip
                             key={d.name}
-                            title={`${d.name}: ${d.died} of ${d.start} lost`}
+                            title={tf("{name}: {died} of {start} lost", {
+                                name: t(d.name),
+                                died: d.died,
+                                start: d.start,
+                            })}
                             placement="top"
                             sx={{
                                 backgroundColor: "#2d1606",
@@ -398,7 +406,7 @@ const CasualtyColumn: React.FC<{
                                 {UNIT_NAME_TO_ID[d.name.trim()] !== undefined ? (
                                     <CreaturePortraitImage
                                         creatureId={UNIT_NAME_TO_ID[d.name.trim()]}
-                                        alt={d.name}
+                                        alt={t(d.name)}
                                         sx={{
                                             width: "100%",
                                             height: "100%",
@@ -722,17 +730,19 @@ type ResultParticipant = Readonly<{
     profile?: PublicPlayerStats;
 }>;
 
-const signedResult = (value: number): string => `${value > 0 ? "+" : ""}${Math.round(value).toLocaleString("en-US")}`;
+const signedResult = (value: number): string =>
+    `${value > 0 ? "+" : ""}${Math.round(value).toLocaleString(intlLocale())}`;
 
 const participantStanding = (participant: ResultParticipant): string => {
-    if (participant.isAi) return "AI PLAYER";
-    if (participant.calibration || participant.profile?.state === "calibration") return "CALIBRATING";
-    return (
-        participant.profile?.standingTitle ||
-        participant.profile?.leagueName ||
-        participant.profile?.wealthName ||
-        "RANKED PLAYER"
-    );
+    if (participant.isAi) return t("AI PLAYER");
+    if (participant.calibration || participant.profile?.state === "calibration") return t("CALIBRATING");
+    const profile = participant.profile;
+    // The server sends each half of a standing in English; standingLabel localizes and orders them.
+    const standing =
+        profile?.leagueName || profile?.wealthName
+            ? standingLabel(profile.wealth ?? 0, profile.wealthName ?? "", profile.leagueName ?? "")
+            : t(profile?.standingTitle ?? "");
+    return standing || t("RANKED PLAYER");
 };
 
 export const ResultParticipantCard: React.FC<{
@@ -745,12 +755,12 @@ export const ResultParticipantCard: React.FC<{
     const won = participant.result === "win";
     const resultLabel =
         participant.result === "none"
-            ? "NO RESULT"
+            ? t("NO RESULT")
             : participant.result === "draw"
-              ? "DRAW"
+              ? t("DRAW")
               : won
-                ? "WINNER"
-                : "DEFEATED";
+                ? t("WINNER")
+                : t("DEFEATED");
     const visibleMmr = participant.calibration
         ? undefined
         : Number.isFinite(participant.mmrAfter)
@@ -770,7 +780,7 @@ export const ResultParticipantCard: React.FC<{
         <Box
             component="img"
             src={images.combat_toolbar_ember_ai}
-            alt={`${participant.username} — AI`}
+            alt={tf("{name} — AI", { name: participant.username })}
             sx={{
                 width: 76,
                 height: 76,
@@ -846,7 +856,7 @@ export const ResultParticipantCard: React.FC<{
             >
                 <Box
                     tabIndex={0}
-                    aria-label={`Show ${participant.username} details`}
+                    aria-label={tf("Show {name} details", { name: participant.username })}
                     sx={{
                         flexShrink: 0,
                         filter: won ? "none" : "saturate(.72) brightness(.82)",
@@ -924,12 +934,12 @@ export const ResultParticipantCard: React.FC<{
                             }}
                         >
                             {participant.isAi
-                                ? "RATING —"
+                                ? t("RATING —")
                                 : participant.calibration
-                                  ? "MMR HIDDEN"
+                                  ? t("MMR HIDDEN")
                                   : visibleMmr !== undefined
-                                    ? `${Math.round(visibleMmr).toLocaleString("en-US")} MMR`
-                                    : "MMR —"}
+                                    ? tf("{mmr} MMR", { mmr: Math.round(visibleMmr).toLocaleString(intlLocale()) })
+                                    : t("MMR —")}
                         </Typography>
                     </>
                 )}
@@ -948,7 +958,7 @@ export const ResultParticipantCard: React.FC<{
                 >
                     {!participant.showRewards ? (
                         <Typography sx={{ color: "#9d927e", fontSize: "0.61rem", fontWeight: 800 }}>
-                            {tf("{team} ARMY", { team: t(teamName(participant.team)).toUpperCase() })}
+                            {teamArmyLabel(participant.team)}
                         </Typography>
                     ) : participant.settled ? (
                         <>
@@ -967,7 +977,7 @@ export const ResultParticipantCard: React.FC<{
                                         whiteSpace: "nowrap",
                                     }}
                                 >
-                                    {signedResult(mmrDelta)} MMR
+                                    {tf("{mmr} MMR", { mmr: signedResult(mmrDelta) })}
                                 </Box>
                             )}
                             {!participant.isAi && (
@@ -985,7 +995,7 @@ export const ResultParticipantCard: React.FC<{
                                         whiteSpace: "nowrap",
                                     }}
                                 >
-                                    +{Math.round(goldEarned).toLocaleString(getLanguage())} {t("GOLD")}
+                                    +{Math.round(goldEarned).toLocaleString(intlLocale())} {t("GOLD")}
                                 </Box>
                             )}
                         </>
@@ -1196,9 +1206,9 @@ export const FightFinishedOverlay: React.FC<FightFinishedOverlayProps> = ({
     const matchExit = activeMatch?.exit ?? exit;
     const noResultLabel =
         matchExit?.kind === "void"
-            ? "VOIDED"
+            ? t("VOIDED")
             : matchExit && matchExit.enforced && !matchExit.scored
-              ? "UNSCORED"
+              ? t("UNSCORED")
               : undefined;
     const winnerColor = isDraw ? GOLD : teamColor(stats.winner);
     const canSandboxReplay = manager.CanPlayCurrentSandboxReplay();
@@ -1215,7 +1225,7 @@ export const FightFinishedOverlay: React.FC<FightFinishedOverlayProps> = ({
         const isAi = previewAi ? team === RIGHT_TEAM : !!seat?.isAi;
         const profile = !isAi && playerId ? profiles[playerId] : undefined;
         const fallbackResult = isDraw ? "draw" : stats.winner === team ? "win" : "loss";
-        const fallbackName = seat?.label || (team === LEFT_TEAM ? "Green Player" : "Red Player");
+        const fallbackName = seat?.label || t(team === LEFT_TEAM ? "Green Player" : "Red Player");
         return {
             team,
             playerId,
@@ -1502,7 +1512,7 @@ export const FightFinishedOverlay: React.FC<FightFinishedOverlayProps> = ({
                                 textShadow: `0 0 9px ${winnerColor}45, 0 2px 2px #000`,
                             }}
                         >
-                            {noResultLabel ?? (isDraw ? "DRAW" : "VICTORY")}
+                            {noResultLabel ?? t(isDraw ? "DRAW" : "VICTORY")}
                         </Typography>
                         <Typography
                             sx={{
@@ -1692,7 +1702,7 @@ export const FightFinishedOverlay: React.FC<FightFinishedOverlayProps> = ({
                         <Box>
                             <NextAiDoctrinePicker disabled={playAgainBusy} />
                             <ActionButton
-                                label={playAgainBusy ? "Starting…" : "⚔ Play Again vs AI"}
+                                label={playAgainBusy ? t("Starting…") : `⚔ ${t("Play Again vs AI")}`}
                                 primary
                                 disabled={playAgainBusy}
                                 onClick={() => {
@@ -1705,7 +1715,7 @@ export const FightFinishedOverlay: React.FC<FightFinishedOverlayProps> = ({
                                         .catch((err: unknown) => {
                                             setPlayAgainBusy(false);
                                             setPlayAgainError(
-                                                err instanceof Error ? err.message : "Unable to start an AI match",
+                                                err instanceof Error ? err.message : t("Unable to start an AI match"),
                                             );
                                         });
                                 }}
@@ -1714,7 +1724,7 @@ export const FightFinishedOverlay: React.FC<FightFinishedOverlayProps> = ({
                     )}
                     {!showSandboxActions && onRematch && (
                         <ActionButton
-                            label={playAgainBusy ? "Opening…" : "⚔ Rematch"}
+                            label={playAgainBusy ? t("Opening…") : `⚔ ${t("Rematch")}`}
                             primary
                             disabled={playAgainBusy}
                             onClick={() => {
@@ -1723,14 +1733,16 @@ export const FightFinishedOverlay: React.FC<FightFinishedOverlayProps> = ({
                                 setPlayAgainBusy(true);
                                 Promise.resolve(onRematch()).catch((err: unknown) => {
                                     setPlayAgainBusy(false);
-                                    setPlayAgainError(err instanceof Error ? err.message : "Unable to open a rematch");
+                                    setPlayAgainError(
+                                        err instanceof Error ? err.message : t("Unable to open a rematch"),
+                                    );
                                 });
                             }}
                         />
                     )}
                     {!showSandboxActions && onBackToLobby && (
                         <ActionButton
-                            label={backLabel}
+                            label={t(backLabel)}
                             primary={!onPlayAgainVsAi && !onRematch}
                             onClick={() => {
                                 clearReplayTimers();

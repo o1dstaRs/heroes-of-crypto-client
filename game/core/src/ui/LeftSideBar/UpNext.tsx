@@ -20,7 +20,7 @@ import { resolveUnitImage } from "../unitImage";
 import { useSidebarMetrics } from "./sidebarMetrics";
 import { nextStableQueue, NO_UNITS, selectUpNextVisibleState, type UpNextVisibleState } from "./upNextVisibleState";
 
-import { t } from "../../i18n/i18n";
+import { t, tf } from "../../i18n/i18n";
 
 const stopImg = new URL("../../../images/stop.webp", import.meta.url).toString();
 const hourglassImg = images.hourglass;
@@ -158,7 +158,7 @@ const QueueCard = React.memo(function QueueCard({
                     creatureId={creatureId}
                     unitId={id}
                     unitTeam={teamType}
-                    alt={name}
+                    alt={name && t(name)}
                     sx={{
                         width: `${avatarPx}px`,
                         height: `${portraitHeightPx}px`,
@@ -369,7 +369,7 @@ const UpNextView: React.FC<IUpNextProps> = ({ paintKey }) => {
 
     return (
         <>
-            <Tooltip title={`Hold ${FULL_QUEUE_KEY_LABEL} to see the full turn order`} placement="top">
+            <Tooltip title={tf("Hold {key} to see the full turn order", { key: FULL_QUEUE_KEY_LABEL })} placement="top">
                 {/* Container Box acts as the trigger, separated from Tooltip styles */}
                 <Box
                     data-help-cursor

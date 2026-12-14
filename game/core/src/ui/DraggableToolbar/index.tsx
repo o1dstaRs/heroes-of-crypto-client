@@ -1,4 +1,4 @@
-import { useTranslation } from "../../i18n/i18n";
+import { t as translate, tf, useTranslation } from "../../i18n/i18n";
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { Box } from "@mui/joy";
 import { Tooltip } from "../primitives/Tooltip";
@@ -22,6 +22,14 @@ import { IVisibleButton, VisibleButtonState } from "../../scenes/VisibleState";
 import { useButtonContext } from "../context/ButtonContext";
 
 let SCREEN_RATIO = Math.min(window.innerWidth / 1366, window.innerHeight / 768);
+
+const SELECTED_SPELL_PREFIX = "Selected spell: ";
+
+/** The scene keeps button text in English (other code compares it); only the tooltip reads translated. */
+const buttonTitle = (text: string): string =>
+    text.startsWith(SELECTED_SPELL_PREFIX)
+        ? tf("Selected spell: {name}", { name: translate(text.slice(SELECTED_SPELL_PREFIX.length)) })
+        : translate(text);
 
 const BUTTON_NAME_TO_ICON_IMAGE: Record<string, string> = {
     [`Spellbook${VisibleButtonState.FIRST}`]: spellbookIconImage,
@@ -273,7 +281,7 @@ const ButtonComponent: React.FC<ButtonComponentProps> = ({
                     zIndex: 3,
                 }}
             >
-                <Tooltip title={t(text)} placement="top">
+                <Tooltip title={buttonTitle(text)} placement="top">
                     {/* A disabled native button does not emit hover or click events. The wrapper keeps the
                         tooltip, and a greyed spellbook still receives the click so the scene can say why
                         the book will not open. pointer-events: none lets that click land on the wrapper;
@@ -286,7 +294,7 @@ const ButtonComponent: React.FC<ButtonComponentProps> = ({
                         <StyledIconButton
                             onClick={isDisabled && iconImage === spellbookIconImage ? undefined : handleClick}
                             disabled={isDisabled}
-                            aria-label={t(showDeniedSlash ? "Wait" : text)}
+                            aria-label={showDeniedSlash ? t("Wait") : buttonTitle(text)}
                             rotationDegrees={isHourglass ? rotationDegrees : initialRotation}
                             clickEffectNeeded={iconImage !== spellbookIconImage && iconImage !== hourglassIconImage}
                             style={
@@ -344,7 +352,7 @@ const ButtonComponent: React.FC<ButtonComponentProps> = ({
                             opacity: isDisabled ? 0.5 : 1,
                         }}
                     >
-                        ON
+                        {t("ON")}
                     </Box>
                 )}
             </Box>
@@ -380,7 +388,7 @@ const ButtonComponent: React.FC<ButtonComponentProps> = ({
                                         ? activeOptionIconImage
                                         : inactiveOptionIconImage
                                 }
-                                alt={`Option ${index + 1}`}
+                                alt={tf("Option {number}", { number: index + 1 })}
                                 style={{
                                     width: 9.1 * SCREEN_RATIO,
                                     height: 9.1 * SCREEN_RATIO,

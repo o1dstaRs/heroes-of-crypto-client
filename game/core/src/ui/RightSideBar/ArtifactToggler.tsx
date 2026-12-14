@@ -62,8 +62,10 @@ const ArtifactRow: React.FC<ArtifactRowProps> = ({ title, artifacts, selectedId,
                         // the real power values — the raw description would show literal "{}" otherwise.
                         title={
                             <Box sx={{ maxWidth: 240, py: 0.25 }}>
-                                <Typography level="title-sm">{artifact.name}</Typography>
-                                <Typography level="body-xs">{Artifact.formatArtifactDescription(artifact)}</Typography>
+                                <Typography level="title-sm">{t(artifact.name)}</Typography>
+                                <Typography level="body-xs">
+                                    {t(Artifact.formatArtifactDescription(artifact))}
+                                </Typography>
                             </Box>
                         }
                         variant="soft"
@@ -143,7 +145,7 @@ const ArtifactRow: React.FC<ArtifactRowProps> = ({ title, artifacts, selectedId,
                                 <Box
                                     component="img"
                                     src={src}
-                                    alt={artifact.name}
+                                    alt={t(artifact.name)}
                                     loading="lazy"
                                     decoding="async"
                                     sx={{
@@ -157,7 +159,7 @@ const ArtifactRow: React.FC<ArtifactRowProps> = ({ title, artifacts, selectedId,
                                     }}
                                 />
                             ) : (
-                                <Typography level="body-xs">{artifact.name}</Typography>
+                                <Typography level="body-xs">{t(artifact.name)}</Typography>
                             )}
                         </Box>
                     </Tooltip>

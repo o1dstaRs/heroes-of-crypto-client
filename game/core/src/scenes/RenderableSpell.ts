@@ -22,6 +22,7 @@ import {
     SpellPowerType,
 } from "@heroesofcrypto/common";
 import { HOC_NUMERIC_GEORGIA_FONT_FAMILY } from "../fontFamilies";
+import { t, tf } from "../i18n/i18n";
 import type { ISpellEffectSummary } from "./VisibleState";
 
 export enum BookPosition {
@@ -228,7 +229,7 @@ export class PixiRenderableSpell extends Spell {
         // book keeps its look. Fitted to the cell width in renderOnPage rather than wrapped, so a long
         // name ("Spiritual Armor") shrinks instead of spilling out of its cell or clipping.
         this.titleText = new Text({
-            text: spellParams.spellProperties.name,
+            text: t(spellParams.spellProperties.name),
             style: new TextStyle({
                 fill: SPELL_TITLE_FILL,
                 fontFamily: HOC_NUMERIC_GEORGIA_FONT_FAMILY,
@@ -393,9 +394,31 @@ export class PixiRenderableSpell extends Spell {
         casterHealingBonusPercentage = 0,
         casterTomeBuffPercentage = 0,
     ): ISpellHoverDetails {
-        const lines = [this.getName(), `Scrolls: ${this.amountRemaining}`];
+        const details = this.buildHoverDetails(
+            ownerStackPower,
+            casterAmountAlive,
+            casterCumulativeMaxHp,
+            casterLuck,
+            casterMagicDamageBonusPercentage,
+            casterHealingBonusPercentage,
+            casterTomeBuffPercentage,
+        );
+        // The name and the description lines are game data, filled with live numbers: the dictionary's
+        // templates translate them line by line. Lines written here are already translated.
+        return { ...details, information: details.information.map((line) => t(line)) };
+    }
+    private buildHoverDetails(
+        ownerStackPower: number,
+        casterAmountAlive: number,
+        casterCumulativeMaxHp: number,
+        casterLuck: number | undefined,
+        casterMagicDamageBonusPercentage: number,
+        casterHealingBonusPercentage: number,
+        casterTomeBuffPercentage: number,
+    ): ISpellHoverDetails {
+        const lines = [this.getName(), tf("Scrolls: {count}", { count: this.amountRemaining })];
         if (this.amountRemaining <= 0) {
-            lines.push("No scrolls left");
+            lines.push(t("No scrolls left"));
         }
         const minimalStackPower = this.getMinimalCasterStackPower();
         if (minimalStackPower > 1) {
@@ -404,11 +427,14 @@ export class PixiRenderableSpell extends Spell {
             // trivial requirement of 1 stays silent; an unmet one also states the caster's own power.
             lines.push(
                 ownerStackPower < minimalStackPower
-                    ? `Requires stack power ${minimalStackPower} — yours is ${ownerStackPower}`
-                    : `Requires stack power ${minimalStackPower}`,
+                    ? tf("Requires stack power {power} — yours is {own}", {
+                          power: minimalStackPower,
+                          own: ownerStackPower,
+                      })
+                    : tf("Requires stack power {power}", { power: minimalStackPower }),
             );
         } else if (ownerStackPower < minimalStackPower) {
-            lines.push(`Requires stack power ${minimalStackPower}`);
+            lines.push(tf("Requires stack power {power}", { power: minimalStackPower }));
         }
         // Use the same luck and Tome bonus for the card that the cast uses for its rolls.
         if (this.getName() === "Craft" && casterLuck !== undefined) {
@@ -416,30 +442,30 @@ export class PixiRenderableSpell extends Spell {
             return {
                 information: [
                     ...lines,
-                    "Craft allies in a 2x2 area. Each ally:",
-                    `Double Attack: ${c.double}%`,
-                    `Frozen weapon: ${c.frozen}%`,
-                    `Stun: ${c.stun}%`,
-                    `Nothing: ${c.nothing}%`,
+                    t("Craft allies in a 2x2 area. Each ally:"),
+                    tf("Double Attack: {value}%", { value: c.double }),
+                    tf("Frozen weapon: {value}%", { value: c.frozen }),
+                    tf("Stun: {value}%", { value: c.stun }),
+                    tf("Nothing: {value}%", { value: c.nothing }),
                 ],
             };
         }
         // Armor Rune / Weapon: the "{}" in the desc is the applied buff's running total (filled per-unit in
         // the Buffs section), not a cast-time value — show a clean spell blurb here instead of an empty "+ armor".
         if (this.getName() === "Armor Rune" || this.getName() === "Weapon Rune") {
-            const stat = this.getName() === "Armor Rune" ? "armor" : "attack";
+            const armor = this.getName() === "Armor Rune";
             return {
                 information: [
                     ...lines,
-                    `50% chance per cast to add +1 ${stat}.`,
-                    "The bonus stacks on the target.",
-                    "Failed casts add +0 and keep existing bonuses.",
+                    armor ? t("50% chance per cast to add +1 armor.") : t("50% chance per cast to add +1 attack."),
+                    t("The bonus stacks on the target."),
+                    t("Failed casts add +0 and keep existing bonuses."),
                 ],
                 effectSummary: {
                     kind: "buff",
-                    label: `${stat} rune`,
-                    value: "50% chance",
-                    detail: `Adds +1 ${stat}`,
+                    label: armor ? t("armor rune") : t("attack rune"),
+                    value: tf("{value}% chance", { value: 50 }),
+                    detail: armor ? t("Adds +1 armor") : t("Adds +1 attack"),
                 },
             };
         }
@@ -452,9 +478,9 @@ export class PixiRenderableSpell extends Spell {
                 information: [...lines, ...this.getDesc().map((line) => line.replace(/\{\}/g, reflected.toString()))],
                 effectSummary: {
                     kind: "buff",
-                    label: "Reflection",
+                    label: t("Reflection"),
                     value: `${reflected}%`,
-                    detail: "Damage and debuff reflection",
+                    detail: t("Damage and debuff reflection"),
                 },
             };
         }
@@ -467,9 +493,9 @@ export class PixiRenderableSpell extends Spell {
                 information: [...lines, ...this.getDesc().map((line) => line.replace(/\{\}/g, burn.toString()))],
                 effectSummary: {
                     kind: "damage",
-                    label: "Damage per cell",
-                    value: `${burn}% max HP`,
-                    detail: "Friend or foe",
+                    label: t("Damage per cell"),
+                    value: tf("{value}% max HP", { value: burn }),
+                    detail: t("Friend or foe"),
                 },
             };
         }
@@ -481,9 +507,9 @@ export class PixiRenderableSpell extends Spell {
                 information: [...lines, ...this.getDesc().map((line) => line.replace(/\{\}/g, bonus.toString()))],
                 effectSummary: {
                     kind: "buff",
-                    label: "Bonus fire damage",
-                    value: `${bonus}% of hit`,
-                    detail: "Melee, ranged and area",
+                    label: t("Bonus fire damage"),
+                    value: tf("{value}% of hit", { value: bonus }),
+                    detail: t("Melee, ranged and area"),
                 },
             };
         }
@@ -492,9 +518,9 @@ export class PixiRenderableSpell extends Spell {
                 information: [...lines, ...this.getDesc()],
                 effectSummary: {
                     kind: "debuff",
-                    label: "Ranged damage",
+                    label: t("Ranged damage"),
                     value: "−50%",
-                    detail: "When the shot crosses smoke",
+                    detail: t("When the shot crosses smoke"),
                 },
             };
         }
@@ -521,13 +547,17 @@ export class PixiRenderableSpell extends Spell {
             const paid = this.getPower();
             const body = this.withAmplifiedPowerText(this.getDesc(), casterTomeBuffPercentage);
             if (gift !== paid) {
-                body.splice(Math.max(0, body.length - 1), 0, `The caster still loses ${formatShownPower(paid)}%.`);
+                body.splice(
+                    Math.max(0, body.length - 1),
+                    0,
+                    tf("The caster still loses {value}%.", { value: formatShownPower(paid) }),
+                );
             }
             return {
                 information: [...lines, ...body],
                 effectSummary: {
                     kind: "buff",
-                    label: "Buff",
+                    label: t("Buff"),
                     value: `+${formatShownPower(gift)}%`,
                 },
             };
@@ -579,9 +609,9 @@ export class PixiRenderableSpell extends Spell {
             replaceBy = cardDamage.toString();
             effectSummary = {
                 kind: "damage",
-                label: "Spell damage",
+                label: t("Spell damage"),
                 value: cardDamage.toString(),
-                detail: "Before resistance and element",
+                detail: t("Before resistance and element"),
             };
             // ...and then says so. The figure above is PRE-DEFENCE — the target is not known until the player
             // aims — but it was printed bare, as though it were the damage. It is not even an upper bound:
@@ -591,9 +621,10 @@ export class PixiRenderableSpell extends Spell {
             // nothing at all against the element that shrugs it off (or a 100%-resistant target), half again
             // as much against the element it counters. The aim hover then names the exact figure per target.
             const elemental = this.getElement() !== SpellElement.NO_ELEMENT;
-            damageBand = `A target takes 0 to ${maximumElementalSpellDamage(cardDamage, this.getElement())} of it, by its ${
-                elemental ? "element and " : ""
-            }magic resistance.`;
+            const maximum = maximumElementalSpellDamage(cardDamage, this.getElement());
+            damageBand = elemental
+                ? tf("A target takes 0 to {maximum} of it, by its element and magic resistance.", { maximum })
+                : tf("A target takes 0 to {maximum} of it, by its magic resistance.", { maximum });
         }
         const desc = this.withAmplifiedPowerText(this.getDesc(), casterTomeBuffPercentage).map((descStr) =>
             descStr.replace(/\{\}/g, replaceBy),
@@ -601,14 +632,14 @@ export class PixiRenderableSpell extends Spell {
         if (this.getPowerType() === SpellPowerType.HEAL) {
             effectSummary = {
                 kind: "healing",
-                label: this.getName() === "Mass Heal" ? "Healing per ally" : "Healing",
-                value: `${replaceBy} HP`,
+                label: this.getName() === "Mass Heal" ? t("Healing per ally") : t("Healing"),
+                value: tf("{value} HP", { value: replaceBy }),
             };
         } else if (this.getPowerType() === SpellPowerType.RESURRECT) {
             effectSummary = {
                 kind: "healing",
-                label: "Resurrection",
-                value: `Up to ${replaceBy} HP`,
+                label: t("Resurrection"),
+                value: tf("Up to {value} HP", { value: replaceBy }),
             };
         } else if (
             !effectSummary &&
@@ -617,7 +648,7 @@ export class PixiRenderableSpell extends Spell {
         ) {
             effectSummary = {
                 kind: this.isBuff() ? "buff" : "debuff",
-                label: this.isBuff() ? "Buff" : "Debuff",
+                label: this.isBuff() ? t("Buff") : t("Debuff"),
                 value: `${this.isBuff() ? "+" : "−"}${formatShownPower(shownPower)}%`,
             };
         }
@@ -675,6 +706,12 @@ export class PixiRenderableSpell extends Spell {
         const hasStackPower = ownerStackPower >= this.getMinimalCasterStackPower();
         const enabled = hasScrolls && hasStackPower;
         this.pageVisible = true;
+        // The book outlives a language change; a renamed title has to be laid out again.
+        const title = t(this.getName());
+        if (this.titleText.text !== title) {
+            this.titleText.text = title;
+            this.lastFrameRender = undefined;
+        }
         const previousRender = this.lastFrameRender;
         if (
             previousRender?.cellX === cellX &&

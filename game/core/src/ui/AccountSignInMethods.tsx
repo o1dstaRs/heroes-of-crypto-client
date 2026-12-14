@@ -5,7 +5,8 @@ import { useAuthContext } from "./auth/context/auth_context";
 import type { GoogleAuthStatus } from "./auth/context/types";
 import { GoogleSignInButton } from "./auth/GoogleSignInButton";
 import { hocColors, hocInputSx, hocPanelSx, hocPrimaryButtonSx } from "./hocTheme";
-import { t } from "../i18n/i18n";
+import { translateServerMessage } from "../api/serverMessage";
+import { t, tf, useTranslation } from "../i18n/i18n";
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const passwordPattern = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,50}$/;
@@ -13,13 +14,13 @@ const passwordRequirements =
     "Password must be 8-50 characters and include uppercase, lowercase, number, and special character";
 
 const messageFromError = (error: unknown, fallback: string): string => {
-    if (typeof error === "string") {
-        return error;
+    if (typeof error === "string" && error) {
+        return translateServerMessage(error);
     }
     if (error instanceof Error && error.message) {
-        return error.message;
+        return translateServerMessage(error.message);
     }
-    return fallback;
+    return t(fallback);
 };
 
 interface AccountSignInMethodsProps {
@@ -29,6 +30,7 @@ interface AccountSignInMethodsProps {
 export const AccountSignInMethods: React.FC<AccountSignInMethodsProps> = ({ compact = false }) => {
     const { authenticated, user, requestEmailLink, confirmEmailLink, getGoogleAuthStatus, linkGoogle, unlinkGoogle } =
         useAuthContext();
+    useTranslation();
     const [googleStatus, setGoogleStatus] = useState<GoogleAuthStatus>({
         linked: false,
         email: "",
@@ -76,7 +78,11 @@ export const AccountSignInMethods: React.FC<AccountSignInMethodsProps> = ({ comp
         try {
             const status = await linkGoogle(credential);
             setGoogleStatus(status);
-            setNotice(`Google sign-in linked${status.email ? ` as ${status.email}` : ""}`);
+            setNotice(
+                status.email
+                    ? tf("Google sign-in linked as {email}", { email: status.email })
+                    : t("Google sign-in linked"),
+            );
         } catch (err: unknown) {
             setError(messageFromError(err, "Failed to link Google sign-in"));
         } finally {
@@ -86,7 +92,7 @@ export const AccountSignInMethods: React.FC<AccountSignInMethodsProps> = ({ comp
 
     const handleGoogleUnlink = async () => {
         if (!canUnlinkGoogle) {
-            setError("Add another sign-in method before unlinking Google");
+            setError(t("Add another sign-in method before unlinking Google"));
             return;
         }
         setError("");
@@ -94,7 +100,7 @@ export const AccountSignInMethods: React.FC<AccountSignInMethodsProps> = ({ comp
         setBusy(true);
         try {
             setGoogleStatus(await unlinkGoogle());
-            setNotice("Google sign-in unlinked");
+            setNotice(t("Google sign-in unlinked"));
         } catch (err: unknown) {
             setError(messageFromError(err, "Failed to unlink Google sign-in"));
         } finally {
@@ -108,11 +114,11 @@ export const AccountSignInMethods: React.FC<AccountSignInMethodsProps> = ({ comp
         setNotice("");
 
         if (!emailPattern.test(email)) {
-            setError("Enter a valid email");
+            setError(t("Enter a valid email"));
             return;
         }
         if (!passwordPattern.test(password)) {
-            setError(passwordRequirements);
+            setError(t(passwordRequirements));
             return;
         }
 
@@ -120,7 +126,7 @@ export const AccountSignInMethods: React.FC<AccountSignInMethodsProps> = ({ comp
         try {
             await requestEmailLink(email);
             setEmailCodeSent(true);
-            setNotice("Verification code sent");
+            setNotice(t("Verification code sent"));
         } catch (err: unknown) {
             setError(messageFromError(err, "Failed to send verification code"));
         } finally {
@@ -134,15 +140,15 @@ export const AccountSignInMethods: React.FC<AccountSignInMethodsProps> = ({ comp
         setNotice("");
 
         if (!emailPattern.test(email)) {
-            setError("Enter a valid email");
+            setError(t("Enter a valid email"));
             return;
         }
         if (!passwordPattern.test(password)) {
-            setError(passwordRequirements);
+            setError(t(passwordRequirements));
             return;
         }
         if (!code.trim()) {
-            setError("Enter the verification code");
+            setError(t("Enter the verification code"));
             return;
         }
 
@@ -153,7 +159,7 @@ export const AccountSignInMethods: React.FC<AccountSignInMethodsProps> = ({ comp
             setEmailCodeSent(false);
             setPassword("");
             setCode("");
-            setNotice("Email login enabled");
+            setNotice(t("Email login enabled"));
         } catch (err: unknown) {
             setError(messageFromError(err, "Failed to add email"));
         } finally {
@@ -182,7 +188,7 @@ export const AccountSignInMethods: React.FC<AccountSignInMethodsProps> = ({ comp
                             {t("Account")}
                         </Typography>
                         <Typography level="body-xs" textColor={hocColors.muted} noWrap>
-                            {accountEmail || "Email account"}
+                            {accountEmail || t("Email account")}
                         </Typography>
                     </Box>
                 </Box>
@@ -191,7 +197,7 @@ export const AccountSignInMethods: React.FC<AccountSignInMethodsProps> = ({ comp
                     <Box component="form" onSubmit={emailCodeSent ? handleConfirmEmail : handleRequestEmail}>
                         <Stack spacing={0.75}>
                             <Typography level="body-xs" textColor={hocColors.muted}>
-                                {accountEmail ? "Add password login" : "Add email login"}
+                                {t(accountEmail ? "Add password login" : "Add email login")}
                             </Typography>
                             <FormControl size="sm">
                                 <FormLabel sx={{ color: hocColors.mutedStrong }}>{t("Email")}</FormLabel>
@@ -228,7 +234,7 @@ export const AccountSignInMethods: React.FC<AccountSignInMethodsProps> = ({ comp
                                 </FormControl>
                             )}
                             <Button type="submit" size="sm" variant="solid" disabled={busy} sx={hocPrimaryButtonSx}>
-                                {emailCodeSent ? "Confirm Email" : "Send Code"}
+                                {t(emailCodeSent ? "Confirm Email" : "Send Code")}
                             </Button>
                             {emailCodeSent && (
                                 <Button
@@ -265,7 +271,7 @@ export const AccountSignInMethods: React.FC<AccountSignInMethodsProps> = ({ comp
                                 sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1 }}
                             >
                                 <Typography level="body-xs" textColor={hocColors.mutedStrong} noWrap>
-                                    {googleStatus.email || "Google account"}
+                                    {googleStatus.email || t("Google account")}
                                 </Typography>
                                 <Button
                                     size="sm"

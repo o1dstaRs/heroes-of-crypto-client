@@ -25,7 +25,7 @@ const MapThumb: React.FC<{ display: IMapDisplay; size: number; radius: number }>
         <Box
             component="img"
             src={thumb}
-            alt={`${display.name} map`}
+            alt={tf("{name} map", { name: t(display.name) })}
             sx={{
                 width: size,
                 height: size,

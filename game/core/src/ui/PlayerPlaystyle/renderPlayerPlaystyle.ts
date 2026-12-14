@@ -1,11 +1,16 @@
 import { STYLE_AXES, type PlayerMetricsSummary } from "../../api/player_metrics_contract";
 
+/**
+ * The chart's wording in every client language. Kept inline rather than read through the game's i18n
+ * dictionaries: the marketing site renders this same markup on its profile page and must not pull the
+ * client's dictionaries into its bundle. `{n}` is the number the line is about.
+ */
 const copy = {
     en: {
         axes: ["Melee", "Ranged", "Magic", "Area damage", "Flying", "Support"],
         style: "Army preferences",
-        window: "most recent ranked games",
-        coverage: "with recorded battle data",
+        window: "{n} most recent ranked games",
+        coverage: "{n} with recorded battle data",
         weight: "Share of starting army investment. Roles overlap.",
         versatility: "Versatility",
         variety: "Different creatures",
@@ -13,23 +18,23 @@ const copy = {
         minimum: "Available after 5 recorded battles",
         habits: "Battle habits",
         choices: ["Attack", "Support", "Advance / move", "Hold", "Utility"],
-        decisions: "human decisions",
-        automation: "AI decisions excluded",
-        advance: "moves closed the distance to an enemy",
+        decisions: "{n} human decisions",
+        automation: "{n} AI decisions excluded",
+        advance: "{n} moves closed the distance to an enemy",
         damage: "Damage dealt",
         heal: "Healing delivered",
         raised: "Units resurrected",
         hp: "HP",
         health: "Combat totals include human and AI turns. Unattributed damage is excluded from damage dealt.",
-        missing: "games without usable battle data",
+        missing: "{n} games without usable battle data",
         loading: "Loading playstyle…",
         unavailable: "Playstyle is temporarily unavailable.",
     },
     ru: {
         axes: ["Ближний бой", "Дальний бой", "Магия", "Урон по области", "Полёт", "Поддержка"],
         style: "Предпочтения армии",
-        window: "последних рейтинговых игр",
-        coverage: "с данными боя",
+        window: "{n} последних рейтинговых игр",
+        coverage: "{n} с данными боя",
         weight: "Доля вложений в стартовую армию. Роли пересекаются.",
         versatility: "Разнообразие",
         variety: "Разных существ",
@@ -37,19 +42,50 @@ const copy = {
         minimum: "Доступно после 5 записанных боёв",
         habits: "Тактика в бою",
         choices: ["Атака", "Поддержка", "Перемещение", "Ожидание", "Контроль"],
-        decisions: "решений игрока",
-        automation: "решений ИИ исключено",
-        advance: "перемещений сократили дистанцию до врага",
+        decisions: "{n} решений игрока",
+        automation: "{n} решений ИИ исключено",
+        advance: "{n} перемещений сократили дистанцию до врага",
         damage: "Нанесено урона",
         heal: "Восстановлено здоровья",
         raised: "Воскрешено существ",
         hp: "ОЗ",
         health: "Итоги боя включают ходы игрока и ИИ. Урон без известного источника не включён в нанесённый урон.",
-        missing: "игр без доступных данных боя",
+        missing: "{n} игр без доступных данных боя",
         loading: "Загрузка стиля игры…",
         unavailable: "Стиль игры временно недоступен.",
     },
+    zh: {
+        axes: ["近战", "远程", "魔法", "范围伤害", "飞行", "辅助"],
+        style: "军队偏好",
+        window: "最近{n}场排位赛",
+        coverage: "{n}场有战斗记录",
+        weight: "按初始军队投入计算的占比。各角色可重叠。",
+        versatility: "灵活度",
+        variety: "不同生物",
+        change: "各局之间军队风格的变化程度",
+        minimum: "记录5场战斗后可用",
+        habits: "战斗习惯",
+        choices: ["攻击", "辅助", "推进/移动", "坚守", "功能"],
+        decisions: "{n}次玩家决策",
+        automation: "已排除{n}次AI决策",
+        advance: "{n}次移动拉近了与敌人的距离",
+        damage: "造成伤害",
+        heal: "治疗量",
+        raised: "复活单位",
+        hp: "生命值",
+        health: "战斗统计包含玩家与AI的回合。来源不明的伤害不计入造成伤害。",
+        missing: "{n}场缺少可用战斗数据",
+        loading: "正在加载游戏风格…",
+        unavailable: "游戏风格暂时无法显示。",
+    },
 };
+/** Dates and numbers follow the same language: the BCP 47 tags the client uses (see i18n intlLocale). */
+const LOCALES = { en: "en-US", ru: "ru-RU", zh: "zh-CN" } as const;
+const copyLanguage = (language: string): keyof typeof copy => {
+    const code = language.toLowerCase();
+    return code.startsWith("ru") ? "ru" : code.startsWith("zh") ? "zh" : "en";
+};
+const fill = (template: string, n: string | number): string => template.replace("{n}", String(n));
 export type PlaystyleState = "ready" | "loading" | "error";
 const safe = (value: number): number => (Number.isFinite(value) ? Math.max(0, value) : 0);
 export function renderPlayerPlaystyle(
@@ -58,15 +94,15 @@ export function renderPlayerPlaystyle(
     state: PlaystyleState = "ready",
     compact = false,
 ): string {
-    const russian = language.toLowerCase().startsWith("ru");
-    const c = russian ? copy.ru : copy.en;
+    const lang = copyLanguage(language);
+    const c = copy[lang];
     if (state !== "ready")
         return `<div class="hoc-playstyle hoc-playstyle--empty" role="status">${state === "loading" ? c.loading : c.unavailable}</div>`;
     // No recorded battles yet: render nothing. Callers hide the surrounding "Playstyle" heading with this.
     if (!metrics?.recordedGames || !metrics.stylePct) return "";
     const pct = (value: number) => Math.round(Math.min(100, safe(value)));
     const number = (value: number) =>
-        new Intl.NumberFormat(russian ? "ru" : "en", { maximumFractionDigits: 0 }).format(safe(value));
+        new Intl.NumberFormat(LOCALES[lang], { maximumFractionDigits: 0 }).format(safe(value));
     const point = (index: number, ratio: number, radius = 106) => {
         const angle = -Math.PI / 2 + (index * Math.PI) / 3;
         return [190 + Math.cos(angle) * radius * ratio, 165 + Math.sin(angle) * radius * ratio];
@@ -99,10 +135,10 @@ export function renderPlayerPlaystyle(
             <div>
                 <span>${c.variety}</span>
                 <strong>${metrics.uniqueCreatures ?? "—"}</strong>
-                <p>${metrics.recordedGames} ${c.coverage}</p>
+                <p>${fill(c.coverage, metrics.recordedGames)}</p>
             </div>
         </div>`;
-    return `<div class="hoc-playstyle${compact ? " hoc-playstyle--compact" : ""}${compact && metrics.versatility === null ? " hoc-playstyle--pending" : ""}"><div class="hoc-playstyle__coverage"><span>${compact ? `${metrics.recordedGames}/${metrics.gamesConsidered} ${c.coverage}` : `${metrics.gamesConsidered} ${c.window}`}</span><span>${metrics.recordedGames}/${metrics.gamesConsidered} ${c.coverage}</span></div>${compact ? "" : scores}<div class="hoc-playstyle__layout"><div><h3>${c.style}</h3>${radar}<p class="hoc-playstyle__note">${c.weight}</p></div><div class="hoc-playstyle__details">${compact ? scores : ""}<h3>${c.habits}</h3><div class="hoc-playstyle__habits">${habits}</div><p class="hoc-playstyle__note">${number(total)} ${c.decisions}${aiTotal ? ` · ${number(aiTotal)} ${c.automation}` : ""}</p>${metrics.human?.moves ? `<p class="hoc-playstyle__note">${number(metrics.human.advances)}/${number(metrics.human.moves)} ${c.advance}</p>` : ""}</div></div><div class="hoc-playstyle__combat">${[
+    return `<div class="hoc-playstyle${compact ? " hoc-playstyle--compact" : ""}${compact && metrics.versatility === null ? " hoc-playstyle--pending" : ""}"><div class="hoc-playstyle__coverage"><span>${compact ? fill(c.coverage, `${metrics.recordedGames}/${metrics.gamesConsidered}`) : fill(c.window, metrics.gamesConsidered)}</span><span>${fill(c.coverage, `${metrics.recordedGames}/${metrics.gamesConsidered}`)}</span></div>${compact ? "" : scores}<div class="hoc-playstyle__layout"><div><h3>${c.style}</h3>${radar}<p class="hoc-playstyle__note">${c.weight}</p></div><div class="hoc-playstyle__details">${compact ? scores : ""}<h3>${c.habits}</h3><div class="hoc-playstyle__habits">${habits}</div><p class="hoc-playstyle__note">${fill(c.decisions, number(total))}${aiTotal ? ` · ${fill(c.automation, number(aiTotal))}` : ""}</p>${metrics.human?.moves ? `<p class="hoc-playstyle__note">${fill(c.advance, `${number(metrics.human.advances)}/${number(metrics.human.moves)}`)}</p>` : ""}</div></div><div class="hoc-playstyle__combat">${[
         [c.damage, metrics.health?.damageDealtHp, c.hp],
         [c.heal, metrics.health?.healingDoneHp, c.hp],
         [c.raised, metrics.health?.resurrectedUnits, ""],
@@ -113,5 +149,5 @@ export function renderPlayerPlaystyle(
         )
         .join(
             "",
-        )}</div><p class="hoc-playstyle__note">${c.health}${metrics.missingGames ? ` · ${metrics.missingGames} ${c.missing}` : ""}</p></div>`;
+        )}</div><p class="hoc-playstyle__note">${c.health}${metrics.missingGames ? ` · ${fill(c.missing, metrics.missingGames)}` : ""}</p></div>`;
 }

@@ -81,14 +81,21 @@ export const MatchHistorySearchControls: React.FC<MatchHistorySearchControlsProp
                 inputValue={query}
                 options={matchHistorySuggestions}
                 groupBy={(option) => (option.kind === "artifact" ? t("Artifacts") : t("Creatures"))}
-                getOptionLabel={(option) => (typeof option === "string" ? option : option.label)}
+                getOptionLabel={(option) => (typeof option === "string" ? option : t(option.label))}
                 filterOptions={(options, state) => {
                     const words = normalizeHistorySearch(state.inputValue).split(/\s+/).filter(Boolean);
+                    // Suggestions read in the player's language; the English name still matches.
                     const filtered = options.filter((option) =>
-                        words.every((word) => normalizeHistorySearch(option.label).includes(word)),
+                        words.every(
+                            (word) =>
+                                normalizeHistorySearch(t(option.label)).includes(word) ||
+                                normalizeHistorySearch(option.label).includes(word),
+                        ),
                     );
-                    const exact = filtered.find(
-                        (option) => normalizeHistorySearch(option.label) === normalizeHistorySearch(state.inputValue),
+                    const exact = filtered.find((option) =>
+                        [t(option.label), option.label].some(
+                            (label) => normalizeHistorySearch(label) === normalizeHistorySearch(state.inputValue),
+                        ),
                     );
                     return exact
                         ? [
@@ -101,7 +108,7 @@ export const MatchHistorySearchControls: React.FC<MatchHistorySearchControlsProp
                 onInputChange={(_, value, reason) => {
                     if (reason !== "reset") onQueryChange(value);
                 }}
-                onChange={(_, value) => onQueryChange(typeof value === "string" ? value : (value?.label ?? ""))}
+                onChange={(_, value) => onQueryChange(typeof value === "string" ? value : value ? t(value.label) : "")}
                 placeholder={t("Search artifacts, creatures or opponents…")}
                 clearText={t("Clear history search")}
                 startDecorator={<SearchRoundedIcon sx={{ color: hocColors.gold, fontSize: 21 }} />}
@@ -190,7 +197,7 @@ export const MatchHistorySearchControls: React.FC<MatchHistorySearchControlsProp
                                 )}
                             </Box>
                             <Typography level="body-sm" sx={{ color: hocColors.parchment, flex: 1, minWidth: 0 }}>
-                                {option.label}
+                                {t(option.label)}
                             </Typography>
                         </AutocompleteOption>
                     );
@@ -242,7 +249,7 @@ export const MatchHistorySearchControls: React.FC<MatchHistorySearchControlsProp
                         key={example}
                         size="sm"
                         variant="plain"
-                        onClick={() => onQueryChange(example)}
+                        onClick={() => onQueryChange(t(example))}
                         sx={{
                             minHeight: 24,
                             py: 0.25,
@@ -254,7 +261,7 @@ export const MatchHistorySearchControls: React.FC<MatchHistorySearchControlsProp
                             "&:hover": { color: hocColors.gold, bgcolor: "rgba(220,177,88,0.1)" },
                         }}
                     >
-                        {example}
+                        {t(example)}
                     </Button>
                 ))}
                 <Typography level="body-xs" textColor={hocColors.muted} sx={{ fontSize: "0.69rem" }}>

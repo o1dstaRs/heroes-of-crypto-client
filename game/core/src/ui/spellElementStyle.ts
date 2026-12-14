@@ -1,6 +1,7 @@
 import { SpellElement } from "@heroesofcrypto/common";
 
 import type { ImageKey } from "../generated/image_imports";
+import { t } from "../i18n/i18n";
 
 /**
  * How a spell's ELEMENT is presented on its spell-book card.
@@ -55,5 +56,8 @@ const STYLES: Readonly<Partial<Record<SpellElement, SpellElementStyle>>> = {
 };
 
 /** The card presentation for a spell's element, or undefined for the elementless majority. */
-export const spellElementStyle = (element?: SpellElement): SpellElementStyle | undefined =>
-    element === undefined || element === SpellElement.NO_ELEMENT ? undefined : STYLES[element];
+export const spellElementStyle = (element?: SpellElement): SpellElementStyle | undefined => {
+    const style = element === undefined || element === SpellElement.NO_ELEMENT ? undefined : STYLES[element];
+    // The label is read on the card, so it follows the picked language; the table keeps the English key.
+    return style && { ...style, label: t(style.label) };
+};

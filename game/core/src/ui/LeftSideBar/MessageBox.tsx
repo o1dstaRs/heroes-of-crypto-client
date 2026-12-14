@@ -36,7 +36,7 @@ import { TurnTimerBar } from "./TurnTimerBar";
 import { stonePlateSx } from "./stonePlateStyles";
 import { useSidebarMetrics } from "./sidebarMetrics";
 
-import { t } from "../../i18n/i18n";
+import { t, tf } from "../../i18n/i18n";
 
 // Exact crop supplied for the new command-panel direction. Only the frame and stone surface remain baked
 // into the high-resolution 432x114 plate; START is live HoC Forge text, so the same type system can be used
@@ -569,7 +569,7 @@ export const MessageBox = ({ gameStarted, windowSize }: { gameStarted: boolean; 
                                     textShadow: "0 1px 0 #000",
                                 }}
                             >
-                                AI
+                                {t("AI")}
                             </Typography>
                             {[
                                 {
@@ -587,9 +587,9 @@ export const MessageBox = ({ gameStarted, windowSize }: { gameStarted: boolean; 
                                     team: TeamVals.RIGHT,
                                 },
                             ].map(({ key, color, label, checked, team }) => (
-                                <Tooltip key={key} title={label} placement="top" variant="solid">
+                                <Tooltip key={key} title={t(label)} placement="top" variant="solid">
                                     <Checkbox
-                                        aria-label={label}
+                                        aria-label={t(label)}
                                         size="md"
                                         color={color}
                                         variant="outlined"
@@ -683,7 +683,9 @@ export const MessageBox = ({ gameStarted, windowSize }: { gameStarted: boolean; 
                         <TimelapseRoundedIcon />
                     </Stack>
                     <Typography level="body-xs" sx={{ fontSize: `${0.7 * metrics.fontScale}rem` }}>
-                        {remainingSeconds > 0 ? `${remainingSeconds}s until auto-start` : "Starting fight."}
+                        {remainingSeconds > 0
+                            ? tf("{seconds}s until auto-start", { seconds: remainingSeconds })
+                            : t("Starting fight.")}
                     </Typography>
                     <LinearProgress
                         variant="outlined"
@@ -730,8 +732,8 @@ export const MessageBox = ({ gameStarted, windowSize }: { gameStarted: boolean; 
 
     if (visibleState.hasFinished) {
         messageBoxColor = "neutral";
-        messageBoxTitle = "Fight finished";
-        messageBoxText = "Refresh the page to start a new one";
+        messageBoxTitle = t("Fight finished");
+        messageBoxText = t("Refresh the page to start a new one");
     } else {
         // The panel colour tracks the clock independently of the extra-time control.
         if (messageBoxProgressValue <= 45 && !countdown) {
@@ -743,14 +745,14 @@ export const MessageBox = ({ gameStarted, windowSize }: { gameStarted: boolean; 
         }
         // The lap now lives in the timer medallion, so the heading carries whose turn it is.
         if (!visibleState.teamTypeTurn) {
-            messageBoxTitle = "Calculating next turn";
+            messageBoxTitle = t("Calculating next turn");
         } else if (perspectiveTeam !== undefined) {
             // Frame the turn from the watcher's side instead of by absolute team colours. On the other
             // side's turn the heading is left EMPTY on purpose — the button below says "Enemy turn" for
             // the whole of it, and printing it twice was the only thing in this card saying the same word
             // to itself. The header row keeps its height either way: the hazard icon beside it sits in a
             // fixed slot.
-            messageBoxTitle = visibleState.teamTypeTurn === perspectiveTeam ? "Your turn" : "";
+            messageBoxTitle = visibleState.teamTypeTurn === perspectiveTeam ? t("Your turn") : "";
         } else {
             // Sandbox/observer: the side on the clock is already named by the board, the Up Next queue and
             // the timer's own fill, and the heading was the one line of chrome costing the card a whole row
@@ -925,7 +927,7 @@ export const MessageBox = ({ gameStarted, windowSize }: { gameStarted: boolean; 
                                             sx={{ fontSize: `${Math.round(15 * metrics.fontScale)}px` }}
                                         />
                                     ) : (
-                                        "More time"
+                                        t("More time")
                                     )}
                                 </Button>
                             ) : undefined

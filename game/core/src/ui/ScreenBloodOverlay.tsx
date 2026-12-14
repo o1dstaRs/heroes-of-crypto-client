@@ -94,7 +94,7 @@ export const ScreenBloodOverlay: React.FC = () => {
                         whiteSpace: "nowrap",
                     }}
                 >
-                    {touch ? t("Swipe to wipe away the blood") : "Move your mouse to wipe away the blood"}
+                    {touch ? t("Swipe to wipe away the blood") : t("Move your mouse to wipe away the blood")}
                 </div>
             )}
         </div>

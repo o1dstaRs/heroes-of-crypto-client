@@ -1,5 +1,6 @@
 import { portraitArtUrl } from "./portrait";
-import { abilityDescriptionRuTemplates } from "../../../game/core/src/i18n/ruAbilityDescriptions";
+import { applyPlurals } from "../../../game/core/src/i18n/plural";
+import { RU_DESCRIPTIONS } from "../../../game/core/src/i18n/ruDescriptions";
 import { catalogIconUrl } from "./catalog-icon";
 import creaturesJson from "@heroesofcrypto/common/src/configuration/creatures.json";
 import abilitiesJson from "@heroesofcrypto/common/src/configuration/abilities.json";
@@ -121,13 +122,21 @@ const abilityDescriptionOverridesEn: Record<string, string[]> = {
 const notStackScaled = new Set(["Dulling Defense", "Pegasus Light"]);
 
 export function abilityDescription(name: string, language: "en" | "ru" = "en"): string {
+    const text = filledAbilityDescription(name, language);
+    // The game's Russian agrees nouns with the filled number: "{} {круг|круга|кругов}".
+    return language === "ru" ? applyPlurals(text) : text;
+}
+
+function filledAbilityDescription(name: string, language: "en" | "ru"): string {
     const ability = (abilitiesJson as Record<string, RawAbility>)[name];
     if (!ability || !ability.desc?.length) {
         return "";
     }
+    // The game client's Russian card, keyed by the game data's English template.
+    const russian = RU_DESCRIPTIONS[ability.desc.join("\n")];
     const descriptionTemplate =
         language === "ru"
-            ? (abilityDescriptionRuTemplates[name] ?? ability.desc)
+            ? (russian?.split("\n") ?? ability.desc)
             : (abilityDescriptionOverridesEn[name] ?? ability.desc);
     const joined = descriptionTemplate.join("\n");
     if (ability.power === null || ability.power === undefined) {

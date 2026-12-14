@@ -1,4 +1,6 @@
+import { t } from "../i18n/i18n";
 import { axiosMMInstance, endpoints } from "./axios";
+import { translateServerMessage } from "./serverMessage";
 
 /** The published exit rules' numbers (server exitRulesSummary), plus the version this player acknowledged. */
 export interface RankedExitRules {
@@ -201,9 +203,9 @@ export const submitRankedAppeal = async (message: string): Promise<void> => {
 export const rankedRequestErrorMessage = (err: unknown, fallback: string): string => {
     const data = (err as { response?: { data?: unknown } })?.response?.data;
     if (typeof data === "string" && data.trim()) {
-        return data.trim();
+        return translateServerMessage(data);
     }
     const body = record(data);
     const text = body?.message ?? body?.error;
-    return typeof text === "string" && text.trim() ? text.trim() : fallback;
+    return typeof text === "string" && text.trim() ? translateServerMessage(text) : t(fallback);
 };

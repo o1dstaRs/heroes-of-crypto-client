@@ -13,7 +13,8 @@ import { useNavigate } from "react-router";
 import { rankedSeasonCurrencyAt } from "../../api/ranked_season_client";
 import { availableGold, displayedGold } from "../../api/goldDisplay";
 import { fetchPublicPlayerStats, type PublicPlayerStats } from "../../api/social_client";
-import { t, tf, useTranslation } from "../../i18n/i18n";
+import { translateServerMessage } from "../../api/serverMessage";
+import { intlLocale, t, tf, useTranslation } from "../../i18n/i18n";
 import { useAuthContext } from "../auth/context/auth_context";
 import { CurrencyIcon } from "../GoldCurrencyIcon";
 import { hocColors, hocPanelSx, hocSoftButtonSx } from "../hocTheme";
@@ -30,6 +31,7 @@ import {
     type PortalMatchData,
 } from "./matchHistoryModel";
 import { CreatureIcon, timeAgo, winRateColor, winRatePct } from "./portalFormat";
+import { localizedStandingTitle } from "./standingTitle";
 import { usePlayerPortal } from "./usePlayerPortal";
 import { portalRevealSx } from "./PlayerPortalLoading";
 import { useRankedStandingState } from "./useRankedStanding";
@@ -120,7 +122,7 @@ const SidebarRecentFormDot: React.FC<{
     const resultLabel = t(result.label);
     const opponentName = match.opponent_username || t("Unknown rival");
     const finishedAt = match.finished_time
-        ? new Intl.DateTimeFormat(language === "ru" ? "ru-RU" : "en-US", {
+        ? new Intl.DateTimeFormat(intlLocale(language), {
               dateStyle: "medium",
               timeStyle: "short",
           }).format(new Date(match.finished_time))
@@ -138,7 +140,7 @@ const SidebarRecentFormDot: React.FC<{
     }, [playerId, rankState]);
 
     const rankParts = [
-        stats?.standingTitle,
+        localizedStandingTitle(stats?.standingTitle),
         (stats?.leaderboardRank ?? 0) > 0 ? `#${stats?.leaderboardRank}` : "",
         (stats?.mmr ?? 0) > 0 ? `${stats?.mmr} ${t("MMR")}` : "",
     ].filter(Boolean);
@@ -369,7 +371,7 @@ const RecentMatchRow: React.FC<{
                                 direction="row"
                                 spacing={0.25}
                                 alignItems="center"
-                                title={`${rewardCurrency.name} (${rewardCurrency.symbol})`}
+                                title={`${t(rewardCurrency.name)} (${rewardCurrency.symbol})`}
                                 sx={{ color: hocColors.gold }}
                             >
                                 <CurrencyIcon iconSvg={rewardCurrency.iconSvg} size={12} />
@@ -508,7 +510,7 @@ export const PlayerPortalSidebar = React.memo(function PlayerPortalSidebar({
     // so putting gold into a wager or prediction never makes the balance look smaller.
     const gold = availableGold({ gold: Number(data?.gold ?? 0) });
     const shownGold = displayedGold({ gold, totalGold: standing?.totalGold }) ?? gold;
-    const localizedGold = shownGold.toLocaleString(language === "ru" ? "ru-RU" : "en-US");
+    const localizedGold = shownGold.toLocaleString(intlLocale(language));
 
     return (
         <Box
@@ -633,7 +635,7 @@ export const PlayerPortalSidebar = React.memo(function PlayerPortalSidebar({
                         >
                             <HistoryRoundedIcon sx={{ color: hocColors.danger, fontSize: 36 }} />
                             <Typography level="body-sm" sx={{ color: hocColors.muted, textAlign: "center" }}>
-                                {error}
+                                {translateServerMessage(error)}
                             </Typography>
                             <Button size="sm" variant="soft" sx={hocSoftButtonSx} onClick={reload}>
                                 {t("Try again")}
@@ -668,7 +670,7 @@ export const PlayerPortalSidebar = React.memo(function PlayerPortalSidebar({
                                 wrap={(body) => (
                                     <Box sx={{ minWidth: 0, color: hocColors.parchment }}>
                                         <Typography level="title-sm" sx={{ color: hocColors.gold, mb: 1 }}>
-                                            {language === "ru" ? "Стиль игры" : "Playstyle"}
+                                            {t("Playstyle")}
                                         </Typography>
                                         {body}
                                     </Box>

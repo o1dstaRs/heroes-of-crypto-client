@@ -1,7 +1,8 @@
 import React, { useId, useRef, useState } from "react";
 import { Link } from "react-router";
 
-import { setLanguage, tf, useTranslation } from "../../i18n/i18n";
+import { translateServerMessage } from "../../api/serverMessage";
+import { intlLocale, setLanguage, SUPPORTED_LANGUAGES, tf, useTranslation } from "../../i18n/i18n";
 import { AuthScreen } from "../auth/AuthScreen";
 import { useAuthContext } from "../auth/context/auth_context";
 import { GoogleSignInButton, googleSignInConfigured } from "../auth/GoogleSignInButton";
@@ -27,7 +28,8 @@ export const LoginScreen: React.FC = () => {
     const currentMode = mustVerify ? "verify" : mode;
     const verifyEmail = user?.email || email.trim();
     const registration = currentMode === "register";
-    const otherLanguage = language === "ru" ? "en" : "ru";
+    // Every other language, each under its own native name, so a player who can't read this one still finds theirs.
+    const otherLanguages = SUPPORTED_LANGUAGES.filter((entry) => entry.code !== language);
     const showGoogle = googleSignInConfigured && (currentMode === "login" || registration);
     const titles = {
         login: t("Sign in"),
@@ -53,7 +55,7 @@ export const LoginScreen: React.FC = () => {
             await action();
         } catch (err: unknown) {
             const message = typeof err === "string" ? err : err instanceof Error ? err.message : fallback;
-            setNotice({ kind: "error", message: t(message || fallback) });
+            setNotice({ kind: "error", message: translateServerMessage(message || fallback) });
         } finally {
             pending.current = false;
             setBusy(false);
@@ -106,14 +108,19 @@ export const LoginScreen: React.FC = () => {
                         <span aria-hidden="true">←</span>
                         {t("Back to game")}
                     </Link>
-                    <button
-                        type="button"
-                        className="hoc-auth-link"
-                        lang={otherLanguage}
-                        onClick={() => setLanguage(otherLanguage)}
-                    >
-                        {otherLanguage === "ru" ? "Русский" : "English"}
-                    </button>
+                    <span className="hoc-auth-languages">
+                        {otherLanguages.map((entry) => (
+                            <button
+                                key={entry.code}
+                                type="button"
+                                className="hoc-auth-link"
+                                lang={intlLocale(entry.code)}
+                                onClick={() => setLanguage(entry.code)}
+                            >
+                                {entry.label}
+                            </button>
+                        ))}
+                    </span>
                 </>
             }
         >

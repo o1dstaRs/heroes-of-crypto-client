@@ -50,7 +50,8 @@ enum BattleResources {
     struct SynergyArt: Decodable {
         let icon: String
         let description: String
-        let descriptionRu: String?
+        /// The synergy's effect in each app language, by language code.
+        let translations: [String: String]?
     }
 
     static let synergies: [String: SynergyArt] = {

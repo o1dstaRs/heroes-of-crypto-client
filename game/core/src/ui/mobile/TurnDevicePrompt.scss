@@ -13,7 +13,7 @@
     box-sizing: border-box;
     padding: calc(24px + env(safe-area-inset-top, 0px)) calc(28px + env(safe-area-inset-right, 0px))
         calc(24px + env(safe-area-inset-bottom, 0px)) calc(28px + env(safe-area-inset-left, 0px));
-    font-family: "HoC Forge", Georgia, "Times New Roman", serif;
+    font-family: var(--hoc-font-display);
     color: $hoc-parchment;
     text-align: center;
     background:

@@ -1,5 +1,6 @@
 import type { PremiumSearchMatchVersion } from "./premiumSearchFreshness";
 import type { PresenceActivityKind } from "../social/presenceActivity";
+import { t } from "../../i18n/i18n";
 
 export interface PremiumSandboxState {
     left: number;
@@ -33,35 +34,43 @@ export function premiumBriefingPlan(
     if (location && location !== "sandbox" && location !== "coop") {
         if (location === "arena") {
             return {
-                title: "Ranked arena",
-                subtitle: "Ranked · choose your next match",
+                title: t("Ranked arena"),
+                subtitle: t("Ranked · choose your next match"),
                 steps: [
                     {
-                        title: "Choose your scouting doctrine",
-                        text: "Pick A, B or C before you queue. Each doctrine trades draft visibility for upgrade points.",
+                        title: t("Choose your scouting doctrine"),
+                        text: t(
+                            "Pick A, B or C before you queue. Each doctrine trades draft visibility for upgrade points.",
+                        ),
                     },
                     {
-                        title: "Choose how to play",
-                        text: "Queue for a ranked opponent or start a game against AI.",
+                        title: t("Choose how to play"),
+                        text: t("Queue for a ranked opponent or start a game against AI."),
                     },
                     {
-                        title: "Get advice during the match",
-                        text: "Premium follows your draft, army setup, placement and battle. Open it there for advice based on the information visible to you.",
+                        title: t("Get advice during the match"),
+                        text: t(
+                            "Premium follows your draft, army setup, placement and battle. Open it there for advice based on the information visible to you.",
+                        ),
                     },
                 ],
             };
         }
         return {
-            title: "Premium guide",
-            subtitle: "Guidance for your next match",
+            title: t("Premium guide"),
+            subtitle: t("Guidance for your next match"),
             steps: [
                 {
-                    title: "Choose a game",
-                    text: "Use the ranked arena to find an opponent or play against AI, or join a custom-game lobby.",
+                    title: t("Choose a game"),
+                    text: t(
+                        "Use the ranked arena to find an opponent or play against AI, or join a custom-game lobby.",
+                    ),
                 },
                 {
-                    title: "Advice follows your match",
-                    text: "During a game, Premium can explain your draft, army setup, placement and battle using the information visible to you.",
+                    title: t("Advice follows your match"),
+                    text: t(
+                        "During a game, Premium can explain your draft, army setup, placement and battle using the information visible to you.",
+                    ),
                 },
             ],
         };
@@ -71,20 +80,24 @@ export function premiumBriefingPlan(
             const empty = sandbox.left + sandbox.right === 0;
             const missing = sandbox.left === 0 || sandbox.right === 0;
             return {
-                title: empty ? "Set up a fight" : missing ? "Add the other army" : "Before you start",
-                subtitle: "Sandbox · try armies and formations",
+                title: t(empty ? "Set up a fight" : missing ? "Add the other army" : "Before you start"),
+                subtitle: t("Sandbox · try armies and formations"),
                 steps: [
                     {
-                        title: empty ? "Pick your creatures" : "Build both armies",
-                        text: "Choose creatures from the roster and place them on each side of the board.",
+                        title: t(empty ? "Pick your creatures" : "Build both armies"),
+                        text: t("Choose creatures from the roster and place them on each side of the board."),
                     },
                     {
-                        title: "Try a standard matchup",
-                        text: "Ranked normally drafts six creature stacks per side: two level 1, two level 2, one level 3 and one level 4. Sandbox lets you try other lineups.",
+                        title: t("Try a standard matchup"),
+                        text: t(
+                            "Ranked normally drafts six creature stacks per side: two level 1, two level 2, one level 3 and one level 4. Sandbox lets you try other lineups.",
+                        ),
                     },
                     {
-                        title: "Start when ready",
-                        text: "Set the stack sizes, artifacts and upgrades, then start the fight. Suggested moves can help you compare actions during combat.",
+                        title: t("Start when ready"),
+                        text: t(
+                            "Set the stack sizes, artifacts and upgrades, then start the fight. Suggested moves can help you compare actions during combat.",
+                        ),
                     },
                 ],
             };
@@ -97,34 +110,34 @@ export function premiumBriefingPlan(
             queue.push(next);
         }
         return {
-            title: sandbox.finished ? "Practice review" : "Practice strategy",
-            subtitle: "Sandbox · based on the visible turn queue",
+            title: t(sandbox.finished ? "Practice review" : "Practice strategy"),
+            subtitle: t("Sandbox · based on the visible turn queue"),
             question: prefix + (queue.join("; ") || "no named stacks available"),
         };
     }
     const phases = {
         draft: {
-            title: "Draft plan",
+            title: t("Draft plan"),
             instruction:
                 "Compare the currently legal offers in the context of my army and the revealed opponent. Describe the army plan and the biggest remaining role gap.",
         },
         setup: {
-            title: "Army setup",
+            title: t("Army setup"),
             instruction:
                 "Explain the army's plan through its actual artifacts, faction bonuses and legal upgrade budget. Distinguish selected upgrades from proposed changes.",
         },
         board: {
-            title: "Placement plan",
+            title: t("Placement plan"),
             instruction:
                 "Explain how to deploy my current army to support its damage dealers and support units against revealed threats. Use my visible formation and leave hidden enemy positions unknown.",
         },
         fight: {
-            title: "Battle strategy",
+            title: t("Battle strategy"),
             instruction:
                 "Use the current visible armies, actual artifacts and effects. Explain engagement, target priorities, protection and resources rather than only the acting unit's next move. If it is not my turn, give a conditional plan.",
         },
         finished: {
-            title: "Battle review",
+            title: t("Battle review"),
             instruction:
                 "Review only the final visible position and explain one practical lesson for a future game. Do not reconstruct unobserved turns or issue a next-turn command.",
         },
@@ -132,12 +145,12 @@ export function premiumBriefingPlan(
     const phase = stage
         ? phases[stage]
         : {
-              title: "Match plan",
+              title: t("Match plan"),
               instruction: "Explain the plan for the current authorized stage of my match and its legal choices.",
           };
     return {
         title: phase.title,
-        subtitle: "For your current match",
+        subtitle: t("For your current match"),
         question: `${concise} ${phase.instruction} ${evidence}`,
     };
 }

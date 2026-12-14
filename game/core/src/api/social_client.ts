@@ -1,5 +1,7 @@
 import { v4 as uuidv4 } from "uuid";
 
+import { t, tf } from "../i18n/i18n";
+import { translateServerMessage } from "./serverMessage";
 import { axiosMMInstance, buildApiUrl, endpoints, HOST_MATCHMAKING_API } from "./axios";
 import { normalizePlayerMetrics, type PlayerMetricsMode, type PlayerMetricsSummary } from "./player_metrics_contract";
 import type { PresenceActivity } from "../ui/social/presenceActivity";
@@ -138,21 +140,21 @@ export const friendActivityLabel = (
         return undefined;
     }
     if (friend.inQueue) {
-        return "In the queue";
+        return t("In the queue");
     }
     switch (friend.activity?.kind) {
         case "lobby":
-            return "In a lobby";
+            return t("In a lobby");
         case "lobbies":
-            return "Browsing lobbies";
+            return t("Browsing lobbies");
         case "sandbox":
-            return "In the sandbox";
+            return t("In the sandbox");
         case "coop":
-            return "In a co-op sandbox";
+            return t("In a co-op sandbox");
         case "arena":
-            return "In the arena";
+            return t("In the arena");
         case "game":
-            return "Spectating";
+            return t("Spectating");
         default:
             return undefined;
     }
@@ -180,11 +182,11 @@ export const friendGameLabel = (friend: Pick<FriendEntry, "inGameId" | "gameStag
     }
     switch (friend.gameStage) {
         case "play":
-            return "In game · Fighting";
+            return t("In game · Fighting");
         case "pick":
-            return "In game · Drafting";
+            return t("In game · Drafting");
         default:
-            return "In game · Starting";
+            return t("In game · Starting");
     }
 };
 
@@ -483,32 +485,32 @@ export const searchPlayers = async (query: string): Promise<PlayerSearchHit[]> =
 export const socialErrorMessage = (err: unknown, fallback: string): string => {
     const data = (err as { response?: { data?: unknown } })?.response?.data;
     if (typeof data === "string" && data.length > 0 && data.length < 200) {
-        return data;
+        return translateServerMessage(data);
     }
     if (data && typeof data === "object" && typeof (data as { message?: unknown }).message === "string") {
-        return (data as { message: string }).message;
+        return translateServerMessage((data as { message: string }).message);
     }
-    return fallback;
+    return t(fallback);
 };
 
 /** "Online" / "5m ago" / "3h ago" / "12d ago" — the friends list's last-seen phrasing. */
 export const formatLastSeen = (lastOnlineAt: number, now: number = Date.now()): string => {
     if (!lastOnlineAt) {
-        return "never";
+        return t("never");
     }
     const deltaMs = Math.max(0, now - lastOnlineAt);
     const minutes = Math.floor(deltaMs / 60_000);
     if (minutes < 1) {
-        return "just now";
+        return t("just now");
     }
     if (minutes < 60) {
-        return `${minutes}m ago`;
+        return tf("{count}m ago", { count: minutes });
     }
     const hours = Math.floor(minutes / 60);
     if (hours < 24) {
-        return `${hours}h ago`;
+        return tf("{count}h ago", { count: hours });
     }
-    return `${Math.floor(hours / 24)}d ago`;
+    return tf("{count}d ago", { count: Math.floor(hours / 24) });
 };
 
 /**
@@ -524,7 +526,7 @@ export const searchHitPresenceLabel = (hit: PlayerSearchHit, now: number = Date.
     if (hit.online === undefined) {
         return undefined;
     }
-    return hit.online ? "Online" : formatLastSeen(hit.lastOnlineAt ?? 0, now);
+    return hit.online ? t("Online") : formatLastSeen(hit.lastOnlineAt ?? 0, now);
 };
 
 /* ------------------------------------------------------------- ranked wagers */

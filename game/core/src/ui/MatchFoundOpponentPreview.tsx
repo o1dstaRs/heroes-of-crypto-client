@@ -3,7 +3,7 @@ import React from "react";
 
 import type { RankedSeasonCurrency } from "../api/ranked_season_client";
 import type { PublicPlayerStats } from "../api/social_client";
-import { t } from "../i18n/i18n";
+import { intlLocale, t, tf } from "../i18n/i18n";
 import { standingLabel } from "../i18n/standing";
 import { CurrencyIcon } from "./GoldCurrencyIcon";
 import { hocColors, hocDisplayFontFamily } from "./hocTheme";
@@ -76,7 +76,7 @@ export const MatchFoundOpponentPreview = React.memo(function MatchFoundOpponentP
     loading,
     stats,
 }: MatchFoundOpponentPreviewProps) {
-    const locale = language === "ru" ? "ru-RU" : "en-US";
+    const locale = intlLocale(language);
     const number = new Intl.NumberFormat(locale);
 
     const placed = stats?.state === "placed";
@@ -218,8 +218,10 @@ export const MatchFoundOpponentPreview = React.memo(function MatchFoundOpponentP
                         <Typography level="body-xs" noWrap sx={{ mt: 0.45, color: hocColors.muted }}>
                             {stats ? (
                                 <>
-                                    {number.format(whole(stats.totalGames))} {t("Ranked games")} ·{" "}
-                                    {winRate.toFixed(1).replace(/\.0$/, "")}% {t("Win rate").toLowerCase()}
+                                    {tf("{count} Ranked games · {rate}% win rate", {
+                                        count: number.format(whole(stats.totalGames)),
+                                        rate: winRate.toFixed(1).replace(/\.0$/, ""),
+                                    })}
                                 </>
                             ) : loading ? (
                                 <Skeleton animation={false} variant="text" width="80%" sx={dossierSkeletonSx} />
@@ -266,7 +268,7 @@ export const MatchFoundOpponentPreview = React.memo(function MatchFoundOpponentP
                             </Stack>,
                         )}
                     </MatchMetric>
-                    <MatchMetric label={`${t("Record")} · W–L–D`}>
+                    <MatchMetric label={`${t("Record")} · ${t("W–L–D")}`}>
                         {metric(
                             <Typography level="title-lg" sx={{ color: hocColors.parchment, fontWeight: 800 }}>
                                 {wins}–{losses}–{draws}

@@ -2,7 +2,7 @@ import { KeyboardArrowDown as KeyboardArrowDownIcon } from "../icons";
 import { Box, Stack, Switch, Typography } from "@mui/joy";
 import React, { useId, useState } from "react";
 
-import { t } from "../../i18n/i18n";
+import { useTranslation } from "../../i18n/i18n";
 import { setPremiumPreference, type PremiumPreference } from "../../settings/premiumPreferences";
 import { hocColors } from "../hocTheme";
 import { usePremiumPreference } from "./usePremiumPreference";
@@ -47,6 +47,7 @@ const PremiumSetting: React.FC<{
 };
 
 export const PremiumSettings: React.FC<{ reason: string }> = ({ reason }) => {
+    const { t } = useTranslation();
     const enabled = usePremiumPreference("enabled");
     const [open, setOpen] = useState(false);
     const panelId = useId();

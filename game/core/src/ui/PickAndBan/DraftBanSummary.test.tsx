@@ -52,7 +52,7 @@ test("empty or invalid ban data leaves no empty strip and valid entries are dedu
 test("the ban summary retains its Russian label without level headings", () => {
     setLanguage("ru");
     const html = render(bans);
-    expect(html).toContain("Забаненные существа");
+    expect(html).toContain("Запрещённые существа");
     for (const level of [1, 2, 3, 4]) expect(html).not.toContain(`Уровень ${level}`);
 });
 

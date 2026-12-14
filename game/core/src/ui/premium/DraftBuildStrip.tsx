@@ -6,7 +6,8 @@ import { images } from "../../generated/image_imports";
 import { DoctrineIcon } from "../DoctrineIcon";
 import { SYNERGY_KEY_TO_IMAGE } from "../LeftSideBar/SynergiesConstants";
 import type { DraftUpgradeSource, projectPremiumDraft } from "./premiumDraftProjection";
-import { t, tf } from "../../i18n/i18n";
+import { t, tf, useTranslation } from "../../i18n/i18n";
+import { joinSentences } from "./premiumText";
 
 type Projection = ReturnType<typeof projectPremiumDraft>;
 
@@ -18,6 +19,7 @@ const UPGRADE_IMAGE_KEYS: Record<string, string> = {
     Sniper: "sniper_augment_256",
     Movement: "movement_augment_256",
 };
+/** English keys, translated where shown. */
 const UPGRADE_EFFECTS: Record<string, string> = {
     Placement: "deeper deployment zone and more stack slots",
     Armor: "physical armor and magic defense for the army",
@@ -82,7 +84,16 @@ const Group: React.FC<{ name: string; children: React.ReactNode }> = ({ name, ch
 );
 
 const sourceLabel = (source: DraftUpgradeSource | undefined) =>
-    source === "selected" ? "Your upgrades" : "Premium's upgrade plan";
+    t(source === "selected" ? "Your upgrades" : "Premium's upgrade plan");
+
+/** "Planned: Movement 2, movement steps for the army." in the player's language. */
+const upgradeTitle = (planned: boolean, augment: string, level: number, effect: string | undefined): string => {
+    const values = { augment: t(augment), level, effect: effect ?? "" };
+    const line = planned
+        ? tf(effect ? "Planned: {augment} {level}, {effect}." : "Planned: {augment} {level}.", values)
+        : tf(effect ? "Selected: {augment} {level}, {effect}." : "Selected: {augment} {level}.", values);
+    return planned ? joinSentences(line, t("The board is drawn as this plan would leave it.")) : line;
+};
 
 /**
  * The army's build at a glance, directly above the board: doctrine, artifacts (a Tier-2 Premium recommends
@@ -97,6 +108,7 @@ export const DraftBuildStrip: React.FC<{
     pendingArtifactTier?: 1 | 2;
     forecast?: boolean;
 }> = ({ plan, doctrine, projectedTier2, pendingArtifactTier, forecast = false }) => {
+    useTranslation();
     const pickedTier2 = plan.artifacts.some((artifact) => artifact.tier === 2);
     const projectedArtifact =
         !pickedTier2 && projectedTier2 ? Artifact.getTier2ArtifactProperties(projectedTier2) : undefined;
@@ -119,7 +131,7 @@ export const DraftBuildStrip: React.FC<{
             }}
         >
             {(!!doctrine || plan.artifacts.length > 0 || projectedArtifact) && (
-                <Group name="Artifacts">
+                <Group name={t("Artifacts")}>
                     {!!doctrine && (
                         <Box title={t("Doctrine")} sx={{ display: "inline-flex" }}>
                             <DoctrineIcon doctrineId={doctrine} size={26} />
@@ -133,11 +145,15 @@ export const DraftBuildStrip: React.FC<{
                             projected={artifact.tier === pendingArtifactTier}
                             label={
                                 <span style={{ color: "#bfa78f" }}>
-                                    T{artifact.tier}
+                                    {tf("T{tier}", { tier: artifact.tier })}
                                     {artifact.tier === pendingArtifactTier && "?"}
                                 </span>
                             }
-                            title={`Tier ${artifact.tier}: ${artifact.name}. ${Artifact.formatArtifactDescription(artifact)}`}
+                            title={tf("Tier {tier}: {name}. {description}", {
+                                tier: artifact.tier,
+                                name: t(artifact.name),
+                                description: t(Artifact.formatArtifactDescription(artifact)),
+                            })}
                         />
                     ))}
                     {projectedArtifact && (
@@ -145,8 +161,11 @@ export const DraftBuildStrip: React.FC<{
                             testId="artifact-t2"
                             projected
                             src={image(projectedArtifact.imageKey)}
-                            label={<span style={{ color: "#bfa78f" }}>T2?</span>}
-                            title={`Premium's Tier-2 pick: ${projectedArtifact.name}. ${Artifact.formatArtifactDescription(projectedArtifact)}`}
+                            label={<span style={{ color: "#bfa78f" }}>{tf("T{tier}", { tier: 2 })}?</span>}
+                            title={tf("Premium's Tier-2 pick: {name}. {description}", {
+                                name: t(projectedArtifact.name),
+                                description: t(Artifact.formatArtifactDescription(projectedArtifact)),
+                            })}
                         />
                     )}
                 </Group>
@@ -162,7 +181,7 @@ export const DraftBuildStrip: React.FC<{
                         const depth = upgrade.kind === "Placement" ? plan.placementDepth : 0;
                         const effect = range
                             ? tf("+{attack}% ranged attack and +{range}% range", { attack, range })
-                            : UPGRADE_EFFECTS[upgrade.kind];
+                            : UPGRADE_EFFECTS[upgrade.kind] && t(UPGRADE_EFFECTS[upgrade.kind]);
                         return (
                             <Chip
                                 key={upgrade.kind}
@@ -176,14 +195,14 @@ export const DraftBuildStrip: React.FC<{
                                           ? tf("{count} columns", { count: depth })
                                           : upgrade.value
                                 }
-                                title={`${projectedUpgrades ? "Planned" : "Selected"}: ${upgrade.kind} ${upgrade.value}${effect ? `, ${effect}` : ""}.${projectedUpgrades ? " The board is drawn as this plan would leave it." : ""}`}
+                                title={upgradeTitle(projectedUpgrades, upgrade.kind, upgrade.value, effect)}
                             />
                         );
                     })}
                 </Group>
             )}
             {synergies.length > 0 && (
-                <Group name="Synergies">
+                <Group name={t("Synergies")}>
                     {synergies.map((item) => {
                         const src = item.variant
                             ? (SYNERGY_KEY_TO_IMAGE as Record<string, string>)[
@@ -196,8 +215,20 @@ export const DraftBuildStrip: React.FC<{
                                 key={item.faction}
                                 testId={`synergy-${item.faction}`}
                                 src={src}
-                                label={`L${item.level}`}
-                                title={`${item.faction} ${item.label}: level ${item.level}, ${item.effect}.${toNext ? ` ${toNext} more for level ${item.next!.level}.` : ""}`}
+                                label={tf("L{level}", { level: item.level })}
+                                title={joinSentences(
+                                    tf("{faction} {synergy}: level {level}, {effect}.", {
+                                        faction: t(item.faction),
+                                        synergy: t(item.label),
+                                        level: item.level,
+                                        effect: t(item.effect),
+                                    }),
+                                    !!toNext &&
+                                        tf("{count} more for level {level}.", {
+                                            count: toNext,
+                                            level: item.next!.level,
+                                        }),
+                                )}
                             />
                         );
                     })}

@@ -38,6 +38,7 @@ import { abilityImage } from "../abilityImage";
 import { images as rawImages } from "../../generated/image_imports";
 import { t, tf, useTranslation } from "../../i18n/i18n";
 import { localizeAbilityDescription } from "../../i18n/abilityDescription";
+import { translateServerMessage } from "../../api/serverMessage";
 import { getPreGameDoctrine } from "../../utils/preGameDoctrine";
 import { runDraftSubmission, type DraftCommit } from "./draftSubmission";
 import { usePickBanEvents } from "../context/PickBanContext";
@@ -122,7 +123,10 @@ const Tooltip: React.FC<React.ComponentProps<typeof JoyTooltip>> = ({ sx, ...pro
     />
 );
 
-const creatureName = (creatureId: number): string => UNIT_ID_TO_NAME[creatureId] ?? `Creature ${creatureId}`;
+const creatureName = (creatureId: number): string => {
+    const name = UNIT_ID_TO_NAME[creatureId];
+    return name ? t(name) : tf("Creature {id}", { id: creatureId });
+};
 const creatureImage = (creatureId: number): string | undefined => UNIT_ID_TO_IMAGE[creatureId];
 
 // ---- Creature stats + abilities lookup (shared creatures.json / abilities.json) ------------------
@@ -375,7 +379,7 @@ export const CreatureDetailPanel: React.FC<{ creatureId: number }> = ({ creature
                     {abilities.map((ability, i) => (
                         <Tooltip
                             key={ability ?? `empty-${i}`}
-                            title={ability ? `${ability}: ${abilityDescription(ability)}` : ""}
+                            title={ability ? `${t(ability)}: ${abilityDescription(ability)}` : ""}
                             variant="soft"
                             placement="top"
                         >
@@ -399,7 +403,7 @@ export const CreatureDetailPanel: React.FC<{ creatureId: number }> = ({ creature
                                         <Box
                                             component="img"
                                             src={abilityImage(ability)}
-                                            alt={ability}
+                                            alt={t(ability)}
                                             sx={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }}
                                         />
                                     </>
@@ -477,7 +481,7 @@ export const ArtifactDetailPanel: React.FC<{ artifact: Artifact.ArtifactProperti
                     {t("Effect")}
                 </Typography>
                 <Typography sx={{ fontSize: 20, lineHeight: 1.38, color: "#efe4cc" }}>
-                    {Artifact.formatArtifactDescription(artifact)}
+                    {t(Artifact.formatArtifactDescription(artifact))}
                 </Typography>
             </Box>
         </Sheet>
@@ -644,7 +648,7 @@ const phaseAction = (phase: number, level: number): string => {
             return t("Pick one starting bundle.");
         case PickPhaseVals.PICK:
             return level > 0
-                ? `Pick one Level ${level} creature for your army.`
+                ? tf("Pick one Level {level} creature for your army.", { level })
                 : t("Pick one creature for your army.");
         case PickPhaseVals.ARTIFACT_2:
             return t("Pick one Tier-2 artifact for your whole army.");
@@ -1062,7 +1066,7 @@ const CreaturePortrait: React.FC<{
         <Box
             role={reordering ? "button" : undefined}
             tabIndex={reordering ? 0 : undefined}
-            aria-label={reordering ? `Поменять местами: ${creatureName(creatureId)}` : undefined}
+            aria-label={reordering ? tf("Swap places: {name}", { name: creatureName(creatureId) }) : undefined}
             aria-pressed={reordering ? reorderSelected : undefined}
             onKeyDown={
                 reordering
@@ -1518,7 +1522,7 @@ export const PickCommitButton: React.FC<{
                         zIndex: 2,
                     }}
                 >
-                    {waiting ? COMMIT_WAITING_LABEL : label}
+                    {waiting ? t(COMMIT_WAITING_LABEL) : label}
                 </Box>
                 {extra !== undefined && (
                     <Box
@@ -1643,13 +1647,13 @@ const DoctrinePanel: React.FC<{ disabled: boolean; selected: number; onSelect: (
                                 >
                                     <DoctrineIcon doctrineId={p.id} />
                                 </Box>
-                                <Typography level="title-md">{p.name}</Typography>
+                                <Typography level="title-md">{t(p.name)}</Typography>
                             </Box>
                             <Chip size="sm" color="warning" variant="soft">
                                 {tf("{count} upgrade points", { count: p.upgradePoints })}
                             </Chip>
                             <Typography level="body-sm" sx={{ minHeight: 60 }}>
-                                {p.description}
+                                {t(p.description)}
                             </Typography>
                             <Button
                                 disabled={disabled}
@@ -2134,7 +2138,7 @@ export const ArtifactPanel: React.FC<{
                                     <Box
                                         component="img"
                                         src={images[a.imageKey]}
-                                        alt={a.name}
+                                        alt={t(a.name)}
                                         sx={{
                                             width: "154px",
                                             height: "154px",
@@ -2153,7 +2157,7 @@ export const ArtifactPanel: React.FC<{
                                         textAlign: "center",
                                     }}
                                 >
-                                    {a.name}
+                                    {t(a.name)}
                                 </Typography>
                                 <Typography
                                     sx={{
@@ -2394,20 +2398,23 @@ const DraftArtifactSlots: React.FC<{
                             a ? (
                                 <Box sx={{ maxWidth: 300 }}>
                                     <Typography level="title-sm" textColor="inherit">
-                                        {a.name}
+                                        {t(a.name)}
                                     </Typography>
                                     <Typography level="body-sm" textColor="inherit">
-                                        {Artifact.formatArtifactDescription(a)}
+                                        {t(Artifact.formatArtifactDescription(a))}
                                     </Typography>
                                 </Box>
                             ) : (
-                                `Tier-${tier + 1} artifact — none picked`
+                                tf("Tier-{tier} artifact — none picked", { tier: tier + 1 })
                             )
                         }
                         variant="soft"
                     >
                         <Box
-                            aria-label={`Tier-${tier + 1} artifact: ${a?.name ?? "none picked"}`}
+                            aria-label={tf("Tier-{tier} artifact: {name}", {
+                                tier: tier + 1,
+                                name: a ? t(a.name) : t("none picked"),
+                            })}
                             onMouseEnter={a ? () => onArtifactInspect?.(a) : undefined}
                             onMouseLeave={a ? () => onInspectEnd?.() : undefined}
                             sx={{
@@ -2425,7 +2432,7 @@ const DraftArtifactSlots: React.FC<{
                             {img && (
                                 <img
                                     src={img}
-                                    alt={a?.name ?? ""}
+                                    alt={a ? t(a.name) : ""}
                                     style={{
                                         width: "100%",
                                         height: "100%",
@@ -2532,14 +2539,14 @@ export const MyDraftBar: React.FC<{
                     title={
                         <Box sx={{ width: 330, maxWidth: "78vw", p: 0.45, display: "grid", gap: 0.65 }}>
                             <Typography level="title-sm" sx={{ color: "#efe4cc" }}>
-                                {doctrineName(visibleDoctrine)}
+                                {t(doctrineName(visibleDoctrine))}
                             </Typography>
                             <Typography level="body-xs" sx={{ color: "rgba(255,255,255,.88)", lineHeight: 1.35 }}>
-                                {visibleDoctrineCopy?.detail}
+                                {visibleDoctrineCopy && t(visibleDoctrineCopy.detail)}
                             </Typography>
                             {visibleDoctrineCopy && (
                                 <Typography level="body-xs" sx={{ color: "#dcb158", lineHeight: 1.3 }}>
-                                    {visibleDoctrineCopy.budget}
+                                    {t(visibleDoctrineCopy.budget)}
                                 </Typography>
                             )}
                         </Box>
@@ -2598,7 +2605,11 @@ export const MyDraftBar: React.FC<{
                         }
                         // Empty slot: show the level it will hold, so the layout reads as 6 ordered slots.
                         return (
-                            <Tooltip key={`empty-${i}`} title={`Level ${slot.level} slot`} variant="soft">
+                            <Tooltip
+                                key={`empty-${i}`}
+                                title={tf("Level {level} slot", { level: slot.level })}
+                                variant="soft"
+                            >
                                 <Box
                                     sx={{
                                         width: 38,
@@ -2763,7 +2774,10 @@ export const OpponentDraftBar: React.FC<{
                             return (
                                 <Tooltip
                                     key={`opp-eye-${i}`}
-                                    title={`Level ${slot.level} — revealed by your doctrine (flips to the unit once your opponent picks here)`}
+                                    title={tf(
+                                        "Level {level} — revealed by your doctrine (flips to the unit once your opponent picks here)",
+                                        { level: slot.level },
+                                    )}
                                     variant="soft"
                                 >
                                     <Box
@@ -2795,7 +2809,11 @@ export const OpponentDraftBar: React.FC<{
                         }
                         // Not revealed by your doctrine -> face-down slot.
                         return (
-                            <Tooltip key={`opp-hidden-${i}`} title={`Level ${slot.level} — hidden`} variant="soft">
+                            <Tooltip
+                                key={`opp-hidden-${i}`}
+                                title={tf("Level {level} — hidden", { level: slot.level })}
+                                variant="soft"
+                            >
                                 <Box
                                     sx={{
                                         width: 36,
@@ -3090,9 +3108,9 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
             const msg = (err as Error)?.message ?? "";
             if (status === 409 || /already taken|already picked/i.test(msg)) {
                 setCollided((prev) => (prev.includes(id) ? prev : [...prev, id]));
-                setPickError("Already picked by your opponent — choose another.");
+                setPickError(t("Already picked by your opponent — choose another."));
             } else {
-                setPickError(msg || t("Pick rejected — choose another."));
+                setPickError(msg ? translateServerMessage(msg) : t("Pick rejected — choose another."));
             }
             return false;
         } finally {
@@ -3192,18 +3210,20 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
     // while the opponent is choosing, so the two lines can never disagree about whose turn it is.
     const commitLabel = !isYourTurn
         ? pickPhase === PickPhaseVals.PICK && requiredLevel > 0
-            ? `Opponent's turn — Lvl ${requiredLevel}`
+            ? tf("Opponent's turn — Lvl {level}", { level: requiredLevel })
             : t("Opponent's turn")
         : pickPhase === PickPhaseVals.ARTIFACT_2
           ? pendingArtifact > 0
-              ? `Confirm ${Artifact.getTier2ArtifactProperties(pendingArtifact as Artifact.Tier2Artifact).name}`
+              ? tf("Confirm {name}", {
+                    name: t(Artifact.getTier2ArtifactProperties(pendingArtifact as Artifact.Tier2Artifact).name),
+                })
               : t("Pick an artifact")
           : pickPhase === PickPhaseVals.INITIAL_PICK
             ? pendingBundle >= 0
                 ? t("Confirm bundle")
                 : t("Pick a bundle")
             : pendingPick > 0
-              ? `Confirm ${creatureName(pendingPick)}`
+              ? tf("Confirm {name}", { name: creatureName(pendingPick) })
               : t("Pick a creature");
     // The same rule the commit plate applies to its own caption (PickCommitButton's `waiting`): the
     // opponent is choosing, or our own choice is already on its way / locked in for this phase. The
@@ -3221,7 +3241,7 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
     const headerTitle = isPreparing
         ? t("Preparing the draft…")
         : isCommitPhase && userTeam && commitWaiting
-          ? COMMIT_WAITING_LABEL
+          ? t(COMMIT_WAITING_LABEL)
           : title(pickPhase, requiredLevel);
     const adviceKind =
         pickPhase === PickPhaseVals.PICK
@@ -3248,7 +3268,7 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
             !banned.includes(pendingPick) &&
             !opponentTaken.includes(pendingPick)
         ) {
-            pendingDraftPick = { creatureIds: [pendingPick], label: t(creatureName(pendingPick)) };
+            pendingDraftPick = { creatureIds: [pendingPick], label: creatureName(pendingPick) };
         } else if (adviceKind === "bundle" && !bundleLocked) {
             const bundle = initialBundles[pendingBundle];
             if (bundle) {
@@ -3256,7 +3276,7 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
                 pendingDraftPick = {
                     creatureIds: [first, second],
                     artifact: { tier: 1, id },
-                    label: `${t(creatureName(first))} + ${t(creatureName(second))}`,
+                    label: `${creatureName(first)} + ${creatureName(second)}`,
                 };
             }
         } else if (adviceKind === "artifact" && pendingArtifact > 0 && !artifactTier2) {
@@ -3483,7 +3503,7 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
                         }}
                     >
                         <Chip color={isYourTurn ? "success" : "warning"} variant="soft">
-                            {isYourTurn ? t("Your turn") : `${opponentLabel}'s turn`}
+                            {isYourTurn ? t("Your turn") : tf("{opponent}'s turn", { opponent: t(opponentLabel) })}
                         </Chip>
                         {upgradePoints > 0 && (
                             <Tooltip title={t("Points you can spend on upgrades before placement")} variant="soft">
@@ -3669,7 +3689,7 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
                                               ? t("Choose one of the three artifacts first.")
                                               : pickPhase === PickPhaseVals.INITIAL_PICK
                                                 ? t("Choose one of the two bundles first.")
-                                                : "Choose a creature first — click a portrait, then confirm."
+                                                : t("Choose a creature first — click a portrait, then confirm.")
                                     }
                                     seconds={secondsRemaining}
                                     submissionKey={phaseIdentity}
@@ -3747,20 +3767,21 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
     );
 };
 
+// English keys; title() translates them when it runs, so a language switch reaches the header too.
 const PHASE_NAME: Record<number, string> = {
-    [PickPhaseVals.DOCTRINE]: t("Choose your doctrine"),
-    [PickPhaseVals.INITIAL_PICK]: t("Choose your starting bundle"),
-    [PickPhaseVals.PICK]: t("Pick a creature"),
-    [PickPhaseVals.ARTIFACT_2]: t("Choose a Tier-2 artifact"),
-    [PickPhaseVals.AUGMENTS]: t("Preparing placement…"),
-    [PickPhaseVals.AUGMENTS_SCOUT]: t("Preparing placement…"),
+    [PickPhaseVals.DOCTRINE]: "Choose your doctrine",
+    [PickPhaseVals.INITIAL_PICK]: "Choose your starting bundle",
+    [PickPhaseVals.PICK]: "Pick a creature",
+    [PickPhaseVals.ARTIFACT_2]: "Choose a Tier-2 artifact",
+    [PickPhaseVals.AUGMENTS]: "Preparing placement…",
+    [PickPhaseVals.AUGMENTS_SCOUT]: "Preparing placement…",
 };
 
 function title(phase: number, level = 0): string {
     if (phase === PickPhaseVals.PICK && level >= 1) {
-        return `Pick a Level ${level} creature`;
+        return tf("Pick a Level {level} creature", { level });
     }
-    return PHASE_NAME[phase] ?? t("Pick phase");
+    return t(PHASE_NAME[phase] ?? "Pick phase");
 }
 
 export default StainedGlassWindow;

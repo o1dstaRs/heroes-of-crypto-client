@@ -10,7 +10,7 @@ const valuePatterns = [
 
 /** Localize the rendered row while keeping the original line available for replay grouping and export. */
 export function fightLogDisplay(text: string): string {
-    if (getLanguage() !== "ru") return text;
+    if (getLanguage() === "en") return text;
     const value = text.trim();
     const translated = t(value);
     if (translated !== value) return text.replace(value, translated);

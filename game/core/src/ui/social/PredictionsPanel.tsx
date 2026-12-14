@@ -261,9 +261,9 @@ export const PredictionsPanel: React.FC<PredictionsPanelProps> = ({ open, onClos
 
             <Tabs defaultValue={0} sx={{ bgcolor: "transparent", mt: 0.5 }}>
                 <TabList sx={{ bgcolor: "transparent" }}>
-                    <Tab value={0}>{`${t("Open markets")} (${markets.length})`}</Tab>
-                    <Tab value={1}>{`${t("Active")} (${openBets.length})`}</Tab>
-                    <Tab value={2}>{`${t("History")} (${pastBets.length})`}</Tab>
+                    <Tab value={0}>{tf("Open markets ({count})", { count: markets.length })}</Tab>
+                    <Tab value={1}>{tf("Active predictions ({count})", { count: openBets.length })}</Tab>
+                    <Tab value={2}>{tf("History ({count})", { count: pastBets.length })}</Tab>
                 </TabList>
 
                 <TabPanel value={0} sx={{ px: 0, maxHeight: "52vh", overflowY: "auto" }}>

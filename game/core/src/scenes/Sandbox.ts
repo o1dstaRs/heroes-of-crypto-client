@@ -1,4 +1,6 @@
 import { FIRE_WALL_AFTERBURN_SEC } from "./sandbox/FireWallCrossingEffect";
+import { t, tf } from "../i18n/i18n";
+import { translateSceneLogText } from "./sceneLogTranslation";
 import { rosterPlacementHint, type RosterPlacementHint } from "./sandbox/rosterPlacementHint";
 import { publishBattleUnitFacings, releaseBattleUnitFacings } from "../pixi/battleUnitFacing";
 import { defaultSummonCell } from "./defaultSummonCell";
@@ -262,6 +264,7 @@ import {
     formatAggrBlockedActionHint,
     isAggrBlockedActionHint,
     isManualAttackBlockedByAggr,
+    isNamedHint,
     shouldResolveAggrAfterFirstDoubleShotObstacle,
 } from "./aggrBlockedActionHint";
 import {
@@ -821,10 +824,21 @@ type ObstacleAttackedEvent = Extract<GameEvent, { type: "obstacle_attacked" }>;
 type PresentDeepWounds = (source: RenderableUnit, victim: RenderableUnit | undefined) => void;
 type FireWallBurnedEvent = Extract<GameEvent, { type: "fire_wall_burned" }>;
 
+/**
+ * Hover captions are shown in the picked language, so each check below compares against the same translation
+ * instead of the English wording.
+ */
+const objectHitCaption = (): string => t("Hit the object");
+const paralyzedCaption = (): string => t("Paralyzed — can't move");
+const hiddenCaption = (): string => t("Hidden");
+const TERRIFYING_GAZE_HINT = "Terrifying Gaze — can't attack {name}";
+
 /** Hover caption for a strike that fells more than one tombstone at once (Double Shot, a pierce, a spin). */
-const multiTombstoneCaption = (count: number): string => `Hit ${count} tombstones`;
-const isMultiTombstoneCaption = (caption: string | undefined): boolean =>
-    !!caption && /^Hit \d+ tombstones$/.test(caption);
+const multiTombstoneCaption = (count: number): string => tf("Hit {count} tombstones", { count });
+const isMultiTombstoneCaption = (caption: string | undefined): boolean => {
+    const count = caption?.match(/\d+/)?.[0];
+    return !!count && caption === multiTombstoneCaption(Number(count));
+};
 
 /** A melee rider that lands a hit of its own on a unit beyond the swing — priced by projectMeleeRiderDamage. */
 type MeleeRiderSource = "Fire Breath" | "Skewer Strike" | "Lightning Spin";
@@ -1785,7 +1799,9 @@ export class Sandbox extends PixiScene {
                 this.combatVisuals?.spawnEnchantResult(position, gs.getCellSize(), {
                     tint: armor ? 0x59b6ff : 0xff7a3c,
                     iconTexture,
-                    label: `+${total ?? 2} ${armor ? "armor" : "attack"}`,
+                    label: armor
+                        ? tf("+{amount} armor", { amount: total ?? 2 })
+                        : tf("+{amount} attack", { amount: total ?? 2 }),
                     success: true,
                 });
                 return true;
@@ -9407,15 +9423,15 @@ export class Sandbox extends PixiScene {
             !this.currentActiveUnit?.cannotAttackUnitId(target.getId())
         )
             return false;
-        this.showBlockedAttackHint(`Terrifying Gaze — can't attack ${target.getName()}`);
+        this.showBlockedAttackHint(tf(TERRIFYING_GAZE_HINT, { name: t(target.getName()) }));
         return true;
     }
     private clearBlockedActionHint(includeMovement = false): void {
         const hint = this.sc_hoverInfoArr?.[0];
         if (
             !isAggrBlockedActionHint(hint) &&
-            !hint?.startsWith("Terrifying Gaze — can't attack ") &&
-            !(includeMovement && hint === "Paralyzed — can't move")
+            !isNamedHint(hint, TERRIFYING_GAZE_HINT) &&
+            !(includeMovement && hint === paralyzedCaption())
         ) {
             return;
         }
@@ -10989,7 +11005,9 @@ export class Sandbox extends PixiScene {
             {
                 tint: isArmor ? 0x59b6ff : 0xff7a3c,
                 iconTexture,
-                label: `+${success ? 1 : 0} ${isArmor ? "armor" : "attack"}`,
+                label: isArmor
+                    ? tf("+{amount} armor", { amount: success ? 1 : 0 })
+                    : tf("+{amount} attack", { amount: success ? 1 : 0 }),
                 success,
             },
         );
@@ -12864,7 +12882,7 @@ export class Sandbox extends PixiScene {
         const notHovering = (): boolean => {
             this.hoverManager.clearObstacleHighlight();
             this.dungeonVisuals.clearScatteredMountainHighlight();
-            if (this.sc_hoverInfoArr[0] === "Hit the object" || isMultiTombstoneCaption(this.sc_hoverInfoArr[0])) {
+            if (this.sc_hoverInfoArr[0] === objectHitCaption() || isMultiTombstoneCaption(this.sc_hoverInfoArr[0])) {
                 this.sc_hoverInfoArr = [];
                 this.sc_hoverTextUpdateNeeded = true;
                 this.hoverManager.hoverAttackFromCell = undefined;
@@ -12874,8 +12892,8 @@ export class Sandbox extends PixiScene {
             return false;
         };
         const showHit = (): void => {
-            if (this.sc_hoverInfoArr[0] !== "Hit the object") {
-                this.sc_hoverInfoArr = ["Hit the object"];
+            if (this.sc_hoverInfoArr[0] !== objectHitCaption()) {
+                this.sc_hoverInfoArr = [objectHitCaption()];
                 this.sc_hoverTextUpdateNeeded = true;
             }
         };
@@ -12963,7 +12981,7 @@ export class Sandbox extends PixiScene {
                 );
             }
             if (projectileHits.length > 1) {
-                this.sc_hoverInfoArr = ["Hit 2 tombstones"];
+                this.sc_hoverInfoArr = [multiTombstoneCaption(2)];
                 this.sc_hoverTextUpdateNeeded = true;
                 return true;
             }
@@ -13951,8 +13969,13 @@ export class Sandbox extends PixiScene {
         this.hoverManager.addTargetHighlight(impactUnit);
 
         const line = screened
-            ? `🎯1/${divisor}  ${shooter.getName()} → ${impactUnit.getName()} (screens ${hoveredUnit.getName()})`
-            : `🎯1/${divisor}  ${shooter.getName()} → ${hoveredUnit.getName()}`;
+            ? tf("🎯1/{divisor}  {shooter} → {target} (screens {screened})", {
+                  divisor,
+                  shooter: t(shooter.getName()),
+                  target: t(impactUnit.getName()),
+                  screened: t(hoveredUnit.getName()),
+              })
+            : `🎯1/${divisor}  ${t(shooter.getName())} → ${t(hoveredUnit.getName())}`;
         if (this.sc_hoverInfoArr[0] !== line) {
             this.sc_hoverInfoArr = [line];
             this.sc_hoverTextUpdateNeeded = true;
@@ -17575,11 +17598,11 @@ export class Sandbox extends PixiScene {
                     targetUnit.getTeam() !== this.currentActiveUnit.getTeam() &&
                     targetUnit.hasBuffActive("Hidden");
                 if (isHiddenEnemy) {
-                    if (this.sc_hoverInfoArr[0] !== "Hidden") {
-                        this.sc_hoverInfoArr = ["Hidden"];
+                    if (this.sc_hoverInfoArr[0] !== hiddenCaption()) {
+                        this.sc_hoverInfoArr = [hiddenCaption()];
                         this.sc_hoverTextUpdateNeeded = true;
                     }
-                } else if (this.sc_hoverInfoArr[0] === "Hidden") {
+                } else if (this.sc_hoverInfoArr[0] === hiddenCaption()) {
                     this.sc_hoverInfoArr = [];
                     this.sc_hoverTextUpdateNeeded = true;
                 }
@@ -18703,7 +18726,7 @@ export class Sandbox extends PixiScene {
                                 );
                             }
                             this.sc_hoverInfoArr = [
-                                projectedObstacleHits.length >= 2 ? "Hit 2 tombstones" : "Hit the object",
+                                projectedObstacleHits.length >= 2 ? multiTombstoneCaption(2) : objectHitCaption(),
                             ];
                             this.sc_hoverTextUpdateNeeded = true;
                             isAttacking = true;
@@ -18854,11 +18877,11 @@ export class Sandbox extends PixiScene {
                 targetUnit !== this.currentActiveUnit &&
                 this.currentActiveUnit.hasStatusApplied("Paralysis") &&
                 !this.currentActiveUnit.canMove() &&
-                this.sc_hoverInfoArr[0] !== "Hidden";
-            if (showParalyzedHint && this.sc_hoverInfoArr[0] !== "Paralyzed — can't move") {
-                this.sc_hoverInfoArr = ["Paralyzed — can't move"];
+                this.sc_hoverInfoArr[0] !== hiddenCaption();
+            if (showParalyzedHint && this.sc_hoverInfoArr[0] !== paralyzedCaption()) {
+                this.sc_hoverInfoArr = [paralyzedCaption()];
                 this.sc_hoverTextUpdateNeeded = true;
-            } else if (!showParalyzedHint && this.sc_hoverInfoArr[0] === "Paralyzed — can't move") {
+            } else if (!showParalyzedHint && this.sc_hoverInfoArr[0] === paralyzedCaption()) {
                 this.sc_hoverInfoArr = [];
                 this.sc_hoverTextUpdateNeeded = true;
             }
@@ -19408,7 +19431,7 @@ export class Sandbox extends PixiScene {
         const gs = this.sc_sceneSettings.getGridSettings();
         const pos = unit.getPosition();
         this.splitHintText = this.ensureSplitText(this.splitHintText, 20, 0xffe08a);
-        this.splitHintText.text = "⇧ Shift + drag to split";
+        this.splitHintText.text = t("⇧ Shift + drag to split");
         // Clear of the sprite's head: 0.95 cells above a one-cell-tall body, 1.35 above a two-cell one —
         // the same two offsets as before, now derived from the height rather than from `size`.
         const hintOffsetCells = 0.95 + (unit.getFootprintHeight() - 1) * 0.4;
@@ -19438,7 +19461,7 @@ export class Sandbox extends PixiScene {
             return;
         }
         this.fireWallRotateHintText = this.ensureSplitText(this.fireWallRotateHintText, 20, 0xffe08a);
-        this.fireWallRotateHintText.text = "⇧ Shift to rotate";
+        this.fireWallRotateHintText.text = t("⇧ Shift to rotate");
         // Below the footprint, clear of the line itself whichever way it currently lies.
         this.fireWallRotateHintText.position.set(pos.x, pos.y + gs.getCellSize() * 1.35);
         this.fireWallRotateHintText.visible = true;
@@ -23832,8 +23855,9 @@ export class Sandbox extends PixiScene {
             );
     }
     private tellPlayer(message: string): void {
+        // The log keeps the English journal line (it is translated where it is read); the notice is shown as is.
         this.sc_sceneLog.pushLine(message);
-        this.sc_playerNotice = message;
+        this.sc_playerNotice = translateSceneLogText(message);
     }
     private renderableForEffectPop(unitId: string): RenderableUnit | undefined {
         const live = this.unitsHolder.getAllUnits().get(unitId) as RenderableUnit | undefined;

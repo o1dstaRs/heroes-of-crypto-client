@@ -2,13 +2,14 @@ import { Box, Typography } from "@mui/joy";
 import React from "react";
 
 import type { PremiumDraftAssessment } from "./premiumDraftAssessment";
-import { t } from "../../i18n/i18n";
+import { tf, useTranslation } from "../../i18n/i18n";
 
 export const PremiumDraftRoutes: React.FC<Pick<PremiumDraftAssessment, "routes" | "remaining" | "routeWarning">> = ({
     routes,
     remaining,
     routeWarning,
 }) => {
+    const { t } = useTranslation();
     if (!routes.length) return null;
     return (
         <Box aria-label={t("Possible draft routes")} sx={{ mt: 1.25, pt: 1, borderTop: "1px solid #a9582555" }}>
@@ -47,7 +48,10 @@ export const PremiumDraftRoutes: React.FC<Pick<PremiumDraftAssessment, "routes" 
                         </Typography>
                     </Box>
                     <Box
-                        aria-label={`${route.count} of ${route.target} distinct creatures`}
+                        aria-label={tf("{count} of {total} distinct creatures", {
+                            count: route.count,
+                            total: route.target,
+                        })}
                         sx={{ display: "flex", gap: "4px", mt: 0.6 }}
                     >
                         {Array.from({ length: route.target }, (_, index) => (
@@ -64,8 +68,13 @@ export const PremiumDraftRoutes: React.FC<Pick<PremiumDraftAssessment, "routes" 
                     </Box>
                     <Typography level="body-xs" sx={{ color: route.reachable ? "#dcc3aa" : "#bda599", mt: 0.6 }}>
                         {route.reachable
-                            ? `${route.target - route.count} more distinct ${route.faction} creature${route.target - route.count === 1 ? "" : "s"} needed${route.uncertain ? " · future bans hidden" : ""}`
-                            : "Blocked by remaining levels, revealed bans or picks."}
+                            ? `${tf(
+                                  route.target - route.count === 1
+                                      ? "{count} more distinct {faction} creature needed"
+                                      : "{count} more distinct {faction} creatures needed",
+                                  { count: route.target - route.count, faction: t(route.faction) },
+                              )}${route.uncertain ? ` · ${t("future bans hidden")}` : ""}`
+                            : t("Blocked by remaining levels, revealed bans or picks.")}
                     </Typography>
                     {route.reachable && (
                         <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.4, mt: 0.6 }}>
@@ -85,7 +94,7 @@ export const PremiumDraftRoutes: React.FC<Pick<PremiumDraftAssessment, "routes" 
                                 >
                                     {unit.name}{" "}
                                     <Box component="span" sx={{ color: "#b79776" }}>
-                                        L{unit.level}
+                                        {tf("L{level}", { level: unit.level })}
                                     </Box>
                                 </Box>
                             ))}

@@ -14,7 +14,6 @@ import {
     AttackVals,
     MovementVals,
     TeamVals,
-    HoCLib,
     AttackType,
     TeamType,
     ToFactionName,
@@ -80,7 +79,7 @@ import { getTeamFlagBackground } from "../TeamAmountFlag";
 import { PremiumUnitInspectionContext, PremiumUnitQuestionButton } from "../premium/PremiumUnitInspection";
 import { UnitSpells, unitSpellEntries } from "./UnitSpells";
 import { CreatureNameFlag } from "./CreatureNameFlag";
-import { getLanguage, t, tf } from "../../i18n/i18n";
+import { intlLocale, t, tf } from "../../i18n/i18n";
 import { localizeAbilityDescription } from "../../i18n/abilityDescription";
 
 interface IAbilityStackProps {
@@ -134,11 +133,12 @@ function getFactionSynergyGroups(factionName: string): FactionSynergyItem[][] {
 }
 
 function getSynergyTooltip(synergyKey: string, level: number): string {
-    return `Level ${level}: ${(
+    const description = (
         SYNERGY_NAME_TO_DESCRIPTION[synergyKey as keyof typeof SYNERGY_NAME_TO_DESCRIPTION] || "Unknown Synergy"
     )
         .replace(/\{\}/, SynergyKeysToPower[synergyKey]?.[0]?.toString() || "0")
-        .replace(/\{\}/, SynergyKeysToPower[synergyKey]?.[1]?.toString() || "0")}`;
+        .replace(/\{\}/, SynergyKeysToPower[synergyKey]?.[1]?.toString() || "0");
+    return tf("Level {level}: {description}", { level, description: t(description) });
 }
 
 const AtlasAnimation: React.FC<{
@@ -301,7 +301,7 @@ const SidebarPortraitAnimation = ({
             </svg>
             {play && (
                 <Box
-                    aria-label={`${art.props.alt} animated portrait`}
+                    aria-label={tf("{name} animated portrait", { name: art.props.alt ?? "" })}
                     // Reuse the poster's complete placement at the first painted animation frame.
                     style={{
                         ...art.props.style,
@@ -487,9 +487,9 @@ const AbilityCell: React.FC<{
     const isDarkMode = true;
     const auraColor = isDarkMode ? "rgba(255, 255, 255, 0.75)" : "rgba(0, 0, 0, 0.75)";
     const disabledStatus = ability.isStolen
-        ? { label: "STOLEN", color: "#9acd32", tooltip: "ABILITY STOLEN PERMANENTLY!\n" }
+        ? { label: "STOLEN", color: "#9acd32", tooltip: "ABILITY STOLEN PERMANENTLY!" }
         : hasBreakApplied
-          ? { label: "BREAK", color: "#ff0000", tooltip: "BREAK APPLIED!\n" }
+          ? { label: "BREAK", color: "#ff0000", tooltip: "BREAK APPLIED!" }
           : undefined;
 
     // The stack-power pips and disabled-status overlay are pure CSS, so they'd otherwise pop in before the
@@ -519,9 +519,9 @@ const AbilityCell: React.FC<{
         <Tooltip
             title={
                 <>
-                    {disabledStatus?.tooltip}
+                    {disabledStatus ? `${t(disabledStatus.tooltip)}\n` : null}
                     {t(ability.name)}:&nbsp;
-                    {localizeAbilityDescription(ability.name, ability.description)
+                    {t(localizeAbilityDescription(ability.name, ability.description))
                         .split("\n")
                         .map((line, idx) => (
                             <React.Fragment key={idx}>
@@ -543,7 +543,10 @@ const AbilityCell: React.FC<{
                                 alt=""
                                 sx={{ width: 16, height: 16, borderRadius: "20%", flex: "none" }}
                             />
-                            {`includes +${ability.amplifiedBy.percent}% from ${ability.amplifiedBy.name}`}
+                            {tf("includes +{percent}% from {name}", {
+                                percent: ability.amplifiedBy.percent,
+                                name: t(ability.amplifiedBy.name),
+                            })}
                         </Box>
                     )}
                 </>
@@ -706,7 +709,11 @@ const StackCountBadge: React.FC<{ stacks?: number; minimum?: number; tileSize: n
     tileSize,
 }) =>
     stacks === undefined || stacks < minimum ? null : (
-        <StatusCornerBadge value={stacks} label={`Current stacks: ${stacks}`} tileSize={tileSize} />
+        <StatusCornerBadge
+            value={stacks}
+            label={tf("Current stacks: {count}", { count: stacks })}
+            tileSize={tileSize}
+        />
     );
 
 /**
@@ -767,7 +774,7 @@ const STAT_ROW_GAP = 8;
  * Effect tooltips append "(remaining …)" after the description, so its own closing period goes. Only a
  * period: "+1 attack" (Weapon Rune) has none, and dropping its last character read "+1 attac".
  */
-const withoutFinalPeriod = (description: string): string => description.replace(/\.\s*$/, "");
+const withoutFinalPeriod = (description: string): string => description.replace(/[.。]\s*$/, "");
 
 export const hocScrollSx = {
     "&::-webkit-scrollbar": { width: "6px", height: "6px" },
@@ -1158,7 +1165,7 @@ const EffectTiles: React.FC<{
                 {effects.map((effect, index) => (
                     <Tooltip
                         key={`${title}-${effect.name}-${effect.smallTextureName}-${index}`}
-                        title={`${t(effect.name)}: ${withoutFinalPeriod(effect.description)}${effect.laps > 0 && effect.laps !== Number.MAX_SAFE_INTEGER && effect.laps !== HoCConstants.NUMBER_OF_LAPS_TOTAL ? ` (remaining ${HoCLib.getLapString(effect.laps)})` : ""}`}
+                        title={`${t(effect.name)}: ${withoutFinalPeriod(t(effect.description))}${effect.laps > 0 && effect.laps !== Number.MAX_SAFE_INTEGER && effect.laps !== HoCConstants.NUMBER_OF_LAPS_TOTAL ? tf(effect.laps === 1 ? " (remaining {count} lap)" : " (remaining {count} laps)", { count: effect.laps }) : ""}`}
                         describeChild
                     >
                         <Box
@@ -1221,7 +1228,7 @@ const EffectTiles: React.FC<{
 };
 
 const BaseAttackLossBadge: React.FC<{ amount: number; tileSize: number }> = ({ amount, tileSize }) => {
-    const text = amount.toLocaleString(getLanguage(), { useGrouping: false, maximumFractionDigits: 1 });
+    const text = amount.toLocaleString(intlLocale(), { useGrouping: false, maximumFractionDigits: 1 });
     return (
         <StatusCornerBadge
             value={`−${text}`}
@@ -1389,9 +1396,9 @@ const StatItem: React.FC<{
                     transformOrigin: "center",
                 }}
             >
-                <Tooltip title={tooltip}>{first}</Tooltip>
+                <Tooltip title={t(tooltip)}>{first}</Tooltip>
                 {secondIcon && secondValue !== undefined && (
-                    <Tooltip title={secondTooltip ?? ""}>
+                    <Tooltip title={t(secondTooltip ?? "")}>
                         <StatValue
                             icon={secondIcon}
                             value={secondValue}
@@ -1512,7 +1519,7 @@ const SelectedUnitPortrait = React.memo(function SelectedUnitPortrait({
                     creatureId={displayedCreatureId}
                     unitId={unitId}
                     unitTeam={unitTeam}
-                    alt={portraitAlt}
+                    alt={t(portraitAlt)}
                     artScale={portraitArtScale * LEFT_SIDEBAR_ART_SCALE}
                     artScaleX={portraitArtScaleX}
                     backgroundFit="fill"
@@ -2203,7 +2210,7 @@ const AbilityStatusOverlay: React.FC<{ isAura?: boolean; label: string; color: s
                 userSelect: "none",
             }}
         >
-            {label}
+            {label === "BREAK" ? t("Break").toLocaleUpperCase() : t(label)}
         </Box>
     </Box>
 );
@@ -2353,7 +2360,7 @@ const UnitStatsListItemInner: React.FC<UnitStatsListItemProps> = ({
                                                                         overflowWrap: "anywhere",
                                                                     }}
                                                                 >
-                                                                    {synergy.label}
+                                                                    {t(synergy.label)}
                                                                 </Typography>
                                                                 <Typography
                                                                     sx={{
@@ -2434,7 +2441,7 @@ const UnitStatsListItemInner: React.FC<UnitStatsListItemProps> = ({
                     >
                         <CreatureNameFlag
                             team={unitProperties.team}
-                            title={unitProperties.name.toUpperCase()}
+                            title={t(unitProperties.name).toLocaleUpperCase()}
                             metrics={metrics}
                             unitId={unitProperties.id}
                             alive={unitProperties.amount_alive}

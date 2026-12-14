@@ -1,3 +1,4 @@
+import { applyPlurals } from "../../i18n/plural";
 import { SynergyKeysToPower } from "@heroesofcrypto/common";
 
 import { SYNERGY_NAME_TO_DESCRIPTION } from "./SynergiesConstants";
@@ -69,11 +70,13 @@ export function synergyEffectAtLevel(
     const template = (SYNERGY_NAME_TO_DESCRIPTION as Record<string, string>)[key] ?? "";
     const powers = (SynergyKeysToPower as Record<string, number[]>)[key] ?? [];
     let index = 0;
-    return translate(template).replace(/\{\}/g, () => {
+    const filled = translate(template).replace(/\{\}/g, () => {
         const value = powers[index];
         index += 1;
         return value === undefined ? "—" : `${value}`;
     });
+    // A Russian translation agrees its noun with the filled number: "{} {круг|круга|кругов}".
+    return applyPlurals(filled);
 }
 
 /** How many units of a faction the army needs for the next level, and which level that is; null at the top. */

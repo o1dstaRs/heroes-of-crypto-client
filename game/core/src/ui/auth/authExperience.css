@@ -78,6 +78,12 @@
     font:
         400 clamp(24px, 5vw, 30px)/1.15 "HoC Forge",
         Georgia,
+        "PingFang SC",
+        "Hiragino Sans GB",
+        "Microsoft YaHei",
+        "Noto Sans SC",
+        "Noto Sans CJK SC",
+        "Source Han Sans SC",
         serif;
     font-synthesis: none;
     letter-spacing: 0.02em;
@@ -198,6 +204,12 @@
 .hoc-auth-nav {
     margin-block-start: 3px;
     padding-inline: 4px;
+}
+
+.hoc-auth-languages {
+    display: inline-flex;
+    flex-wrap: wrap;
+    column-gap: 14px;
 }
 
 .hoc-auth-nav a {

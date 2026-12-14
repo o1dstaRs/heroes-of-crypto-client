@@ -1,6 +1,8 @@
 import { v4 as uuidv4 } from "uuid";
 
+import { t } from "../i18n/i18n";
 import { axiosGameInstance, endpoints } from "./axios";
+import { translateServerMessage } from "./serverMessage";
 
 /**
  * Client for the friend co-op sandbox (server: game role, `sandbox-create` / `sandbox-join`). Plain JSON
@@ -86,19 +88,19 @@ export const sandboxCoopErrorMessage = (err: unknown, fallback: string): string 
     const response = (err as { response?: { status?: number; data?: unknown } })?.response;
     const data = response?.data;
     if (typeof data === "string" && data.length > 0 && data.length < 200) {
-        return data;
+        return translateServerMessage(data);
     }
     if (data && typeof data === "object" && typeof (data as { message?: unknown }).message === "string") {
-        return (data as { message: string }).message;
+        return translateServerMessage((data as { message: string }).message);
     }
     if (response?.status === 409) {
-        return "One of you is already in a game — finish it first";
+        return t("One of you is already in a game — finish it first");
     }
     if (response?.status === 403) {
-        return "You can only invite friends into your sandbox";
+        return t("You can only invite friends into your sandbox");
     }
     if (response?.status === 404) {
-        return "This sandbox is no longer open";
+        return t("This sandbox is no longer open");
     }
-    return fallback;
+    return t(fallback);
 };

@@ -1,3 +1,5 @@
+import { t, tf } from "../i18n/i18n";
+
 export type ManualAttackIntent =
     | { kind: "melee" | "range" | "spell"; resolvedPrimaryTargetId?: string }
     /** A splash has no single target: it is judged by everything its blast actually catches. */
@@ -35,11 +37,22 @@ export const isManualAttackBlockedByAggr = (
     return intent.resolvedPrimaryTargetId !== liveForcedTargetId;
 };
 
+const AGGR_HINT = "Aggr — must attack {name}";
+const AGGR_HINT_UNNAMED = "Aggr — must attack the unit that provoked it";
+
+/** The hint names the provoker in the picked language; the checks below compare against the same text. */
 export const formatAggrBlockedActionHint = (forcedTargetName?: string): string =>
-    forcedTargetName ? `Aggr — must attack ${forcedTargetName}` : "Aggr — must attack the unit that provoked it";
+    forcedTargetName ? tf(AGGR_HINT, { name: t(forcedTargetName) }) : t(AGGR_HINT_UNNAMED);
+
+/** True when `value` is `template`, with its one {name} slot filled, in the picked language. */
+export const isNamedHint = (value: string | undefined, template: string): boolean => {
+    if (typeof value !== "string") return false;
+    const [before, after = ""] = tf(template, { name: "\u0000" }).split("\u0000");
+    return value.length > before.length + after.length && value.startsWith(before) && value.endsWith(after);
+};
 
 export const isAggrBlockedActionHint = (value: string | undefined): boolean =>
-    typeof value === "string" && value.startsWith("Aggr — must attack ");
+    isNamedHint(value, AGGR_HINT) || value === t(AGGR_HINT_UNNAMED);
 
 /** Double Shot's first projectile clears one scattered blocker; only its second ray reaches the Aggr gate. */
 export const shouldResolveAggrAfterFirstDoubleShotObstacle = (

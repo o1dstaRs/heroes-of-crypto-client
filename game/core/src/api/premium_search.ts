@@ -1,3 +1,4 @@
+import { getLanguage } from "../i18n/i18n";
 import { knowledgeAiAskUrl } from "./knowledge_ai";
 import type { PremiumSearchMessage } from "./premium_search_stream";
 export { readPremiumSearch } from "./premium_search_stream";
@@ -17,7 +18,8 @@ export const premiumSearchBody = (
     const body = {
         mode: "premium",
         question: question.trim(),
-        lang: "en",
+        // The page language: Premium answers a question in the language it is asked in, else in this one.
+        lang: getLanguage(),
         gameId,
         ...(gameId && inspectedUnitId ? { inspectedUnitId } : {}),
         ...(gameId && inspectedUnitId && inspectedOptionId ? { inspectedOptionId } : {}),

@@ -1,7 +1,7 @@
 import { Box, Stack, Tooltip, Typography } from "@mui/joy";
 import React from "react";
 
-import { t } from "../../i18n/i18n";
+import { t, tf } from "../../i18n/i18n";
 import { standingLabel } from "../../i18n/standing";
 import { hocColors } from "../hocTheme";
 import type { RankedStanding } from "../../api/social_client";
@@ -142,7 +142,7 @@ export const CalibrationProgress: React.FC<CalibrationProgressProps> = ({ standi
                     <Typography level="body-xs" sx={{ color: hocColors.muted }}>
                         {calibration.remaining === 1
                             ? t("1 calibration match left")
-                            : `${calibration.remaining} ${t("calibration matches left")}`}
+                            : tf("{count} calibration matches left", { count: calibration.remaining })}
                     </Typography>
                 )}
             </Stack>

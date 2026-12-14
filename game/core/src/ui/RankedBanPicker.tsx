@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { getFactionOf, getLevelOf, ToFactionName, type CreatureId } from "@heroesofcrypto/common";
 
 import { fetchRankedBan, setRankedBan } from "../api/social_client";
-import { useTranslation } from "../i18n/i18n";
+import { intlLocale, useTranslation } from "../i18n/i18n";
 import { CreaturePortraitImage } from "./CreaturePortraitImage";
 import { CREATURE_PORTRAIT_ASPECT } from "./creaturePortraitVisual";
 import { hocColors, hocInputSx, hocPanelSx, hocPrimaryButtonSx, hocSoftButtonSx } from "./hocTheme";
@@ -53,7 +53,7 @@ const FACTION_COLOR: Record<string, string> = {
 };
 
 export const RankedBanPicker: React.FC = () => {
-    const { t } = useTranslation();
+    const { t, language } = useTranslation();
     const [creatureId, setCreatureId] = useState(0);
     const [creatureName, setCreatureName] = useState("");
     const [open, setOpen] = useState(false);
@@ -94,12 +94,18 @@ export const RankedBanPicker: React.FC = () => {
     // drops its column rather than leaving a labelled gap.
     const columns = useMemo(() => {
         const needle = query.trim().toLowerCase();
-        const matching = ALL_CREATURES.filter((creature) => creature.name.toLowerCase().includes(needle));
+        // Players search in the language they read the names in; the English name still matches too.
+        const locale = intlLocale(language);
+        const matching = ALL_CREATURES.filter(
+            (creature) =>
+                creature.name.toLowerCase().includes(needle) ||
+                t(creature.name).toLocaleLowerCase(locale).includes(query.trim().toLocaleLowerCase(locale)),
+        ).sort((a, b) => t(a.name).localeCompare(t(b.name), locale));
         return FACTION_ORDER.map((faction) => ({
             faction,
             creatures: matching.filter((creature) => creature.faction === faction),
         })).filter((column) => column.creatures.length > 0);
-    }, [query]);
+    }, [query, language, t]);
 
     return (
         <>

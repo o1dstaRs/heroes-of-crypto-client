@@ -1,7 +1,7 @@
 import { TeamVals } from "@heroesofcrypto/common";
 
 import { PlayPhase, type PlayPlayerState, type PlaySnapshot } from "../api/play_protocol";
-import { t } from "../i18n/i18n";
+import { t, tf } from "../i18n/i18n";
 import { isAiSeatPlayerId } from "../utils/aiOpponent";
 
 export interface OpponentConnectionNotice {
@@ -86,7 +86,7 @@ export const formatCountdown = (ms: number): string => {
     const total = Math.max(0, Math.ceil(ms / 1000));
     const minutes = Math.floor(total / 60);
     const seconds = total % 60;
-    return minutes > 0 ? `${minutes}:${String(seconds).padStart(2, "0")}` : `${seconds}s`;
+    return minutes > 0 ? `${minutes}:${String(seconds).padStart(2, "0")}` : tf("{seconds}s", { seconds });
 };
 
 /** How to address the seat a notice is about: a player hears "Opponent", an observer hears the colour. */
@@ -112,10 +112,12 @@ export const opponentConnectionLabel = (
     seatName: string,
 ): OpponentConnectionLabel => {
     if (notice.state === "back") {
-        return { full: t("{seat} is back").replace("{seat}", seatName), short: t("Back"), tone: "good" };
+        return { full: t("{seat} is back").replace("{seat}", seatName), short: t("Reconnected"), tone: "good" };
     }
     const full = [
-        notice.connected ? t("{seat} is away").replace("{seat}", seatName) : `${seatName} ${t("disconnected")}`,
+        notice.connected
+            ? t("{seat} is away").replace("{seat}", seatName)
+            : t("{seat} disconnected").replace("{seat}", seatName),
     ];
     const short = [notice.connected ? t("Away") : t("Gone")];
     if (notice.state === "disconnected" && notice.takeoverInMs !== undefined) {

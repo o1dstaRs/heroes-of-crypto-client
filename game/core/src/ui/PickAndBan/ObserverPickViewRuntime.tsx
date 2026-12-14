@@ -53,8 +53,14 @@ const phaseLabel = (snapshot: PickObserveSnapshot): string => {
     return label ? t(label) : raw.replaceAll("_", " ").toLowerCase();
 };
 
+/** A creature's name in the picked language, or its id when the client does not know it. */
+const creatureLabel = (creatureId: number): string => {
+    const name = UNIT_ID_TO_NAME[creatureId];
+    return name ? t(name) : `#${creatureId}`;
+};
+
 const CreatureSlot: React.FC<{ creatureId: number; levelLabel: string }> = ({ creatureId, levelLabel }) => {
-    const name = creatureId ? (UNIT_ID_TO_NAME[creatureId] ?? `#${creatureId}`) : t("Hidden");
+    const name = creatureId ? creatureLabel(creatureId) : t("Hidden");
     return (
         <Stack spacing={0.5} alignItems="center" sx={{ width: 92 }}>
             {creatureId ? (
@@ -88,7 +94,7 @@ const CreatureSlot: React.FC<{ creatureId: number; levelLabel: string }> = ({ cr
                 </Box>
             )}
             <Typography level="body-xs" sx={{ color: "#9fb6d4" }}>
-                {levelLabel}
+                {tf("L{level}", { level: levelLabel.slice(1) })}
             </Typography>
             <Typography
                 level="body-xs"
@@ -108,14 +114,14 @@ const ArtifactSlot: React.FC<{ slot: ObservedDraftArtifactSlot }> = ({ slot }) =
             direction="row"
             spacing={0.75}
             alignItems="center"
-            title={artifact ? `${artifact.name} — ${Artifact.formatArtifactDescription(artifact)}` : undefined}
+            title={artifact ? `${t(artifact.name)} — ${t(Artifact.formatArtifactDescription(artifact))}` : undefined}
             sx={{ width: 132, minWidth: 0 }}
         >
             {image ? (
                 <Box
                     component="img"
                     src={image}
-                    alt={artifact?.name ?? `Tier-${tier} artifact`}
+                    alt={artifact ? t(artifact.name) : tf("Tier-{tier} artifact", { tier })}
                     sx={{
                         width: 44,
                         height: 44,
@@ -157,7 +163,7 @@ const ArtifactSlot: React.FC<{ slot: ObservedDraftArtifactSlot }> = ({ slot }) =
                         textOverflow: "ellipsis",
                     }}
                 >
-                    {artifact?.name ?? t("Hidden")}
+                    {artifact ? t(artifact.name) : t("Hidden")}
                 </Typography>
             </Stack>
         </Stack>
@@ -473,7 +479,7 @@ export const ObserverPickView: React.FC<IObserverPickViewProps> = ({
                                             {creatureId > 0 && (
                                                 <CreaturePortraitImage
                                                     creatureId={creatureId}
-                                                    alt={UNIT_ID_TO_NAME[creatureId] ?? `#${creatureId}`}
+                                                    alt={creatureLabel(creatureId)}
                                                     sx={{
                                                         width: 44,
                                                         height: 44,
@@ -506,7 +512,7 @@ export const ObserverPickView: React.FC<IObserverPickViewProps> = ({
                                                 lineHeight: 1.1,
                                             }}
                                         >
-                                            {UNIT_ID_TO_NAME[creatureId] ?? `#${creatureId}`}
+                                            {creatureLabel(creatureId)}
                                         </Typography>
                                     </Stack>
                                 ))}

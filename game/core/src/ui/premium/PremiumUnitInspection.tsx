@@ -5,6 +5,7 @@ import { PremiumButton } from "./PremiumButton";
 import { useAskPremiumQuestion, type PremiumInspectionFocus } from "./PremiumSearchPromptContext";
 import { premiumUnitQuestion } from "./premiumQuestions";
 import { PremiumIcon } from "../PremiumIcon";
+import { tf, useTranslation } from "../../i18n/i18n";
 
 export const PremiumUnitInspectionContext = createContext<PremiumInspectionFocus | undefined>(undefined);
 
@@ -14,8 +15,11 @@ export const PremiumUnitQuestionButton: React.FC<{
 }> = ({ topic, iconOnly = false }) => {
     const focus = useContext(PremiumUnitInspectionContext);
     const askQuestion = useAskPremiumQuestion();
+    const { t } = useTranslation();
     if (!focus || !askQuestion) return null;
-    const label = `Explain ${topic ? `${topic.name} on ` : ""}${focus.name} with Premium`;
+    const label = topic
+        ? tf("Explain {topic} on {unit} with Premium", { topic: t(topic.name), unit: t(focus.name) })
+        : tf("Explain {unit} with Premium", { unit: t(focus.name) });
     const button = (
         <PremiumButton
             size="sm"
@@ -36,7 +40,7 @@ export const PremiumUnitQuestionButton: React.FC<{
                 flexShrink: 0,
             }}
         >
-            {iconOnly ? <PremiumIcon size={16} /> : topic ? "Explain effect" : "Explain this unit"}
+            {iconOnly ? <PremiumIcon size={16} /> : t(topic ? "Explain effect" : "Explain this unit")}
         </PremiumButton>
     );
     return iconOnly ? (

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 
 import { images } from "../../generated/image_imports";
-import { t } from "../../i18n/i18n";
+import { t, tf } from "../../i18n/i18n";
 import { usePixiManager } from "../../pixi/PixiGameManager";
 import { VisibleButtonState, type IVisibleButton, type IVisibleState } from "../../scenes/VisibleState";
 import { useButtonContext } from "../context/ButtonContext";
@@ -34,6 +34,14 @@ const buttonLabel = (button: IVisibleButton): string => {
             return button.name;
     }
 };
+
+const SELECTED_SPELL_PREFIX = "Selected spell: ";
+
+/** The scene's button text stays English (it is compared above); only its reading is translated. */
+const buttonTitle = (text: string): string =>
+    text.startsWith(SELECTED_SPELL_PREFIX)
+        ? tf("Selected spell: {name}", { name: t(text.slice(SELECTED_SPELL_PREFIX.length)) })
+        : t(text);
 
 const buttonImage = (button: IVisibleButton): string | undefined => {
     if (button.customSpriteName) return images[button.customSpriteName as keyof typeof images];
@@ -123,7 +131,8 @@ export default function TouchBattleHud() {
     };
     const seconds = started ? visible?.secondsRemaining : undefined;
     const lap = started ? visible?.lapNumber : undefined;
-    const turnName = started ? (visible?.upNext?.[0]?.name ?? t("Battle")) : t("Placement");
+    const upNextName = visible?.upNext?.[0]?.name;
+    const turnName = started ? (upNextName ? t(upNextName) : t("Battle")) : t("Placement");
     const dockedConfirmation = pending && !pending.anchor ? pending : null;
     const visibleButtons = started ? buttons.filter((button) => button.isVisible) : [];
     const autoButton = visibleButtons.find((button) => button.name === "AI");
@@ -145,7 +154,7 @@ export default function TouchBattleHud() {
                 disabled={button.isDisabled}
                 aria-pressed={button.name === "AI" ? button.state === VisibleButtonState.SECOND : undefined}
                 aria-label={label}
-                title={t(button.text)}
+                title={buttonTitle(button.text)}
                 onClick={() => {
                     changeInspect(false);
                     propagateClick(button.name, button.state);
@@ -170,11 +179,11 @@ export default function TouchBattleHud() {
                 <div className="hoc-touch-turn" role="status">
                     <strong>{turnName}</strong>
                     <span>
-                        {lap ? `${t("Lap")} ${lap}` : null}
+                        {lap ? tf("Lap {number}", { number: lap }) : null}
                         {typeof seconds === "number" && seconds > 0 && (
                             <>
                                 {lap ? " · " : null}
-                                {Math.ceil(seconds)}s
+                                {tf("{seconds}s", { seconds: Math.ceil(seconds) })}
                             </>
                         )}
                     </span>

@@ -21,6 +21,7 @@ import { SceneSettings } from "./SceneSettings";
 import { PlacementManager } from "./PlacementManager";
 import { TextureType, unitToTextureName } from "@/pixi/PixiUnitsFactory";
 import { HOC_NUMERIC_ARIAL_FONT_FAMILY } from "../fontFamilies";
+import { t } from "../i18n/i18n";
 import { placementFootprintCandidates } from "./placementFootprintCandidates";
 import { projectBattlefieldPoint, projectedPolyline, projectedRectPoints } from "./sandbox/BattlefieldVisualGrid";
 import {
@@ -3449,7 +3450,7 @@ export class HoverManager {
             slot.icon = new Sprite(opts.iconTex);
             slot.icon.anchor.set(0.5);
             slot.text = new Text({
-                text: opts.label,
+                text: t(opts.label),
                 resolution: 2,
                 style: {
                     fontFamily: HOC_NUMERIC_ARIAL_FONT_FAMILY,
@@ -3470,7 +3471,7 @@ export class HoverManager {
         const text = slot.text;
         if (!this.isGraphicsUsable(ring) || !icon || !text) return;
 
-        text.text = opts.label;
+        text.text = t(opts.label);
         text.scale.set(1);
         text.scale.set(Math.min(1, 240 / Math.max(1, text.width)));
         const plateW = 12 + iconSize + 12 + text.width + 18;

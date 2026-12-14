@@ -32,7 +32,7 @@ import { PremiumSetupComparison } from "./PremiumSetupComparison";
 import { usePremiumAdviceView } from "./usePremiumAdviceView";
 import { PremiumPreviewContext } from "./PremiumPreviewContext";
 import { premiumDraftChoices } from "./premiumDraftChoices";
-import { t, tf } from "../../i18n/i18n";
+import { t, tf, useTranslation } from "../../i18n/i18n";
 import type { DraftPlanDock } from "../PickAndBan/draftPlanLayout";
 import type { PremiumDraftPickPreview } from "./premiumDraftForecast";
 
@@ -83,6 +83,29 @@ export { EvidenceText } from "./PremiumEvidenceText";
 
 export const PremiumContext = createContext<PremiumAdvice | undefined>(undefined);
 const orange = "var(--hoc-premium-accent)";
+
+/** The setup advice names a synergy by its game key (PLUS_FLY_ARMOR); the draft screens call it "Flying armor". */
+const SYNERGY_LABELS: Record<string, string> = {
+    PLUS_SUPPLY_PERCENTAGE: "Supply",
+    PLUS_MORALE_AND_LUCK: "Morale & luck",
+    MOVEMENT: "Movement",
+    BREAK_ON_ATTACK: "Break on attack",
+    PLUS_AURAS_RANGE: "Aura range",
+    PLUS_STACK_ABILITIES_POWER: "Abilities power",
+    INCREASE_BOARD_UNITS: "Board units",
+    PLUS_FLY_ARMOR: "Flying armor",
+};
+
+/** The recommendation button's spoken name: its medal or rank and the choice. */
+const premiumMarkLabel = (thumb: boolean, index: number, choice: string): string => {
+    const values = { rank: index + 1, choice: t(choice) };
+    if (thumb)
+        return tf(
+            index === 0 ? "Premium: gold, #{rank} {choice}. Why?" : "Premium: silver, #{rank} {choice}. Why?",
+            values,
+        );
+    return tf(index === 0 ? "Premium: preferred {choice}. Why?" : "Premium: alternative {choice}. Why?", values);
+};
 
 export const usePremiumAdvisor = (gameId?: string, refreshKey?: string | number, enabled = true) => {
     const preview = useContext(PremiumPreviewContext);
@@ -267,7 +290,7 @@ export const PremiumMark: React.FC<{ kind: PremiumChoice["kind"]; value: number 
                 <Box
                     component="button"
                     type="button"
-                    aria-label={`Premium: ${thumb ? `${medal}, #${index + 1}` : index === 0 ? "preferred" : "alternative"} ${choice.label}. Why?`}
+                    aria-label={premiumMarkLabel(thumb, index, choice.label)}
                     onClick={(event) => {
                         event.stopPropagation();
                     }}
@@ -312,7 +335,7 @@ export const PremiumMark: React.FC<{ kind: PremiumChoice["kind"]; value: number 
                     ) : (
                         <>
                             <PremiumIcon size={14} style={{ marginRight: 4 }} />
-                            {index === 0 ? "Preferred" : "Alternative"}
+                            {t(index === 0 ? "Preferred" : "Alternative")}
                         </>
                     )}
                 </Box>
@@ -323,16 +346,17 @@ export const PremiumMark: React.FC<{ kind: PremiumChoice["kind"]; value: number 
 
 export const PremiumShield: React.FC<{ testOnly?: boolean; size?: number }> = ({ testOnly = false, size = 24 }) => {
     const { advice } = usePremiumAdvisor();
+    const { t } = useTranslation();
     if (!advice || (testOnly && advice.entitlement.reason !== "test")) return null;
     return (
         <Tooltip
-            title={
+            title={t(
                 advice.entitlement.reason === "test"
                     ? "Premium · free during testing"
                     : advice.entitlement.reason === "calibration"
                       ? "Premium · included during calibration"
-                      : "Premium account"
-            }
+                      : "Premium account",
+            )}
         >
             <Box
                 aria-label={t("Premium account")}
@@ -570,6 +594,7 @@ export const PremiumSetupPanel: React.FC<{
 }> = ({ gameId, stageKey, auto = false, setupView = false, draft, plannerContainer, children }) => {
     const enabled = usePremiumCapability("setup");
     const { advice: currentAdvice, retainedAdvice, apply, busy, error } = usePremiumAdvisor(gameId, stageKey, enabled);
+    const { t } = useTranslation();
     // Between steps keep the previous advice on screen: dropping it re-parents the board and the planner,
     // which remounts them and flashes the whole view. Applying is refused until current advice lands.
     const advice = currentAdvice ?? retainedAdvice;
@@ -631,7 +656,7 @@ export const PremiumSetupPanel: React.FC<{
                     {advice.stage === "setup" || setupView ? (
                         <>
                             <Typography level="body-xs" sx={{ color: "#efcfaf", my: 0.6 }}>
-                                {advice.augments?.map((choice) => `${choice.kind} ${choice.value}`).join(" · ")}
+                                {advice.augments?.map((choice) => `${t(choice.kind)} ${choice.value}`).join(" · ")}
                             </Typography>
                             <Box sx={{ display: "flex", gap: 0.5, flexWrap: "wrap", mb: 0.5 }}>
                                 {advice.synergies
@@ -647,8 +672,12 @@ export const PremiumSetupPanel: React.FC<{
                                                 fontSize: 11,
                                             }}
                                         >
-                                            {choice.factionName}: {choice.name.replaceAll("_", " ").toLowerCase()} ·{" "}
-                                            {choice.level}
+                                            {t(choice.factionName)}:{" "}
+                                            {t(
+                                                SYNERGY_LABELS[choice.name] ??
+                                                    choice.name.replaceAll("_", " ").toLowerCase(),
+                                            )}{" "}
+                                            · {choice.level}
                                         </Box>
                                     ))}
                             </Box>
@@ -690,7 +719,7 @@ export const PremiumSetupPanel: React.FC<{
                             {t("Why this recommendation?")}
                         </summary>
                         {advice.reasons?.map((reason) => (
-                            <p key={reason}>{reason}</p>
+                            <p key={reason}>{t(reason)}</p>
                         ))}
                         <EvidenceText evidence={advice.evidence} />
                         {askQuestion && (
@@ -720,7 +749,7 @@ export const PremiumSetupPanel: React.FC<{
                     )}
                     {error && (
                         <Typography role="status" level="body-xs" sx={{ color: "#ffc289", mt: 0.5 }}>
-                            {error}
+                            {t(error)}
                         </Typography>
                     )}
                 </Sheet>

@@ -1,6 +1,6 @@
 import { extendTheme } from "@mui/joy/styles";
 
-import { HOC_NUMERIC_FONT_FAMILY } from "../fontFamilies";
+import { HOC_GAME_FONT_FAMILY, HOC_NUMERIC_FONT_FAMILY } from "../fontFamilies";
 import { images } from "../generated/image_imports";
 
 const sidebarSectionFrames = {
@@ -100,7 +100,7 @@ export const hocFontFamily = HOC_NUMERIC_FONT_FAMILY;
  * numerals and punctuation; use the family alone when colour belongs to the component, or spread
  * `hocEngravedTextSx` for the same bronze-on-stone finish as the START plate.
  */
-export const hocDisplayFontFamily = '"HoC Forge", Georgia, "Times New Roman", serif';
+export const hocDisplayFontFamily = HOC_GAME_FONT_FAMILY;
 export const hocDisplayLetterSpacing = "0.121em";
 
 export const hocEngravedTextSx = {

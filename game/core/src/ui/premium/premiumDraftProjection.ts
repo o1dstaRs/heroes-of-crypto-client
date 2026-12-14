@@ -20,9 +20,11 @@ import {
     type Point,
     type PublicInput,
 } from "../../../../heroes-of-crypto-common/src/ai/placement/layout";
+import { t, tf } from "../../i18n/i18n";
 import { synergyEffectAtLevel, synergyNextLevel } from "../LeftSideBar/synergyLadder";
 import type { PremiumDraftState } from "./premiumDraftAssessment";
 import { recommendPremiumDraftFormation } from "./premiumDraftFormation";
+import { listOf, nameList } from "./premiumText";
 
 export const DRAFT_PLANNER_FACTIONS = ["Life", "Nature", "Chaos", "Might"] as const;
 export type DraftProjectedStack = Body & {
@@ -32,6 +34,7 @@ export type DraftProjectedStack = Body & {
     split?: PremiumSplitRole;
 };
 export interface DraftPlanStep {
+    /** In the player's language, like `text`; the step's identity is its position. */
     title: string;
     text: string;
     unitIds: number[];
@@ -252,41 +255,61 @@ export function projectPremiumDraft(draft: PremiumDraftState, plannedUpgrades: r
     const steps: DraftPlanStep[] = [];
     if (carriers.length)
         steps.push({
-            title: "Protect your damage",
-            text: `${carriers.map((u) => u.name).join(", ")} behind the front line; preserve room to shoot.`,
+            title: t("Protect your damage"),
+            text: tf("{units} behind the front line; preserve room to shoot.", {
+                units: nameList(carriers.map((u) => u.name)),
+            }),
             unitIds: carriers.map((u) => u.creature),
         });
     if (guards.length)
         steps.push({
-            title: carriers.length ? "Screen and advance" : "Close the distance",
-            text: `${guards.map((u) => u.name).join(", ")} ${carriers.length ? "cover the approach to your back line, then contest the center" : "need contact; approach with cover and avoid bunching up"}.`,
+            title: t(carriers.length ? "Screen and advance" : "Close the distance"),
+            text: tf(
+                carriers.length
+                    ? "{units} cover the approach to your back line, then contest the center."
+                    : "{units} need contact; approach with cover and avoid bunching up.",
+                { units: nameList(guards.map((u) => u.name)) },
+            ),
             unitIds: guards.map((u) => u.creature),
         });
     if (supports.length)
         steps.push({
-            title: "Keep support safe",
-            text: `${supports.map((u) => u.name).join(", ")} start behind the screen. Keep useful spell targets in reach.`,
+            title: t("Keep support safe"),
+            text: tf("{units} start behind the screen. Keep useful spell targets in reach.", {
+                units: nameList(supports.map((u) => u.name)),
+            }),
             unitIds: supports.map((u) => u.creature),
         });
     const splitOff = ownStacks.filter((unit) => unit.split);
     if (splitOff.length) {
         const runeSplits = splitOff.filter((unit) => unit.split === "rune").length;
+        const splits = splitOff.map((u) => tf("{amount} {creature}", { amount: u.amount, creature: t(u.name) }));
         steps.push({
-            title: "Split stacks",
+            title: t("Split stacks"),
             text:
                 runeSplits === splitOff.length
-                    ? `Create ${runeSplits} one-model Blacksmith ${runeSplits === 1 ? "stack" : "stacks"} for Armor Rune and Weapon Rune.`
-                    : `Arrange army splits ${splitOff.map((u) => `${u.amount} ${u.name}`).join(", ")} into spare slots as separate stacks.${
-                          runeSplits ? " Use the Blacksmith splits for Armor Rune and Weapon Rune." : ""
-                      }`,
+                    ? tf(
+                          runeSplits === 1
+                              ? "Create {count} one-model Blacksmith stack for Armor Rune and Weapon Rune."
+                              : "Create {count} one-model Blacksmith stacks for Armor Rune and Weapon Rune.",
+                          { count: runeSplits },
+                      )
+                    : tf(
+                          runeSplits
+                              ? "Arrange army splits {splits} into spare slots as separate stacks. Use the Blacksmith splits for Armor Rune and Weapon Rune."
+                              : "Arrange army splits {splits} into spare slots as separate stacks.",
+                          { splits: listOf(splits) },
+                      ),
             unitIds: [...new Set(splitOff.map((u) => u.creature))],
             stackIds: splitOff.map((u) => u.id),
         });
     }
     if (threats.length)
         steps.push({
-            title: "Revealed threats",
-            text: `${threats.map((u) => u.name).join(", ")} provide enemy ranged pressure. Use cover or a safe approach.`,
+            title: t("Revealed threats"),
+            text: tf("{units} provide enemy ranged pressure. Use cover or a safe approach.", {
+                units: nameList(threats.map((u) => u.name)),
+            }),
             unitIds: threats.map((u) => u.id),
         });
     const center = (unit: DraftProjectedStack): Point => ({

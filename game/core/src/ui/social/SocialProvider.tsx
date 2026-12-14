@@ -11,6 +11,7 @@ import {
 } from "../../api/social_client";
 import { playFriendInviteSound, playNotificationSound } from "../audio/uiSounds";
 import { useAuthContext } from "../auth/context/auth_context";
+import { t, tf } from "../../i18n/i18n";
 import { activityForPath } from "./presenceActivity";
 import { currentPresenceAttention, presencePingIntervalMs } from "./presenceCadence";
 
@@ -144,8 +145,8 @@ export const SocialProvider: React.FC<{ children?: React.ReactNode }> = ({ child
                     if (!notifiedRequestIds.current.has(request.requestId)) {
                         notifiedRequestIds.current.add(request.requestId);
                         try {
-                            const notification = new Notification("Heroes of Crypto — friend request", {
-                                body: `${request.fromUsername} wants to add you as a friend`,
+                            const notification = new Notification(t("Heroes of Crypto — friend request"), {
+                                body: tf("{name} wants to add you as a friend", { name: request.fromUsername }),
                                 tag: request.requestId,
                             });
                             notification.onclick = () => window.focus();
@@ -157,7 +158,12 @@ export const SocialProvider: React.FC<{ children?: React.ReactNode }> = ({ child
                 if (result.unseenCount > lastUnseenRef.current && result.pendingIncoming.length === 0) {
                     try {
                         const notification = new Notification("Heroes of Crypto", {
-                            body: `You have ${result.unseenCount} new notification${result.unseenCount === 1 ? "" : "s"}`,
+                            body: tf(
+                                result.unseenCount === 1
+                                    ? "You have {count} new notification"
+                                    : "You have {count} new notifications",
+                                { count: result.unseenCount },
+                            ),
                             tag: "hoc-unseen",
                         });
                         notification.onclick = () => window.focus();

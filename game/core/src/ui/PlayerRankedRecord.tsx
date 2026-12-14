@@ -2,6 +2,7 @@ import Box from "@mui/joy/Box";
 import React from "react";
 
 import type { PublicPlayerStats } from "../api/social_client";
+import { t, tf, useTranslation } from "../i18n/i18n";
 
 type RecordProfile = Pick<PublicPlayerStats, "wins" | "draws" | "losses" | "totalGames" | "winRatePct">;
 
@@ -16,7 +17,7 @@ export const rankedRecordText = (profile?: RecordProfile) => {
     return {
         record:
             hasGames && wins !== undefined && draws !== undefined && losses !== undefined
-                ? `W${wins} T${draws} L${losses}`
+                ? tf("W{wins} T{draws} L{losses}", { wins, draws, losses })
                 : "",
         winRate:
             hasGames &&
@@ -35,12 +36,16 @@ export const PlayerRankedRecord: React.FC<{
     reversed?: boolean;
     compact?: boolean;
 }> = ({ profile, color, reversed = false, compact = true }) => {
+    useTranslation();
     const text = rankedRecordText(profile);
     if (!text.record && !text.winRate) return null;
     return (
         <Box
             data-player-ranked-record
-            aria-label={[text.record && `Ranked record: ${text.record}`, text.winRate && `Win rate: ${text.winRate}`]
+            aria-label={[
+                text.record && tf("Ranked record: {record}", { record: text.record }),
+                text.winRate && tf("Win rate: {rate}", { rate: text.winRate }),
+            ]
                 .filter(Boolean)
                 .join(". ")}
             sx={{
@@ -68,7 +73,7 @@ export const PlayerRankedRecord: React.FC<{
             {text.winRate && (
                 <Box component="span" data-player-win-rate sx={{ whiteSpace: "nowrap" }}>
                     {text.winRate}
-                    {!compact && " WIN RATE"}
+                    {!compact && ` ${t("WIN RATE")}`}
                 </Box>
             )}
         </Box>

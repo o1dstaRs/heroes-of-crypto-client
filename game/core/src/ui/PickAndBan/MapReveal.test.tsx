@@ -34,7 +34,7 @@ test("starting map preview shows only the terrain icon with accessible map detai
         expect(copy).toContain(
             lang === "en"
                 ? "The map is revealed with your starting bundle choices"
-                : "Карта открывается вместе с вариантами стартового бандла",
+                : "Карта открывается вместе с вариантами стартового набора",
         );
     }
 });

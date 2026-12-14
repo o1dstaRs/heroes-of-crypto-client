@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { fetchPlayerMatchHistory, type MatchHistoryScope } from "../../api/player_portal_client";
 import { filterPortalMatches, type MatchHistoryFilter, type PortalMatchData } from "./matchHistoryModel";
-import { matchHistoryPageCursor, normalizeHistorySearch, searchPortalMatches } from "./matchHistorySearch";
+import { englishHistoryQuery, matchHistoryPageCursor, searchPortalMatches } from "./matchHistorySearch";
 import { isMockPortalEnabled } from "./mockPortal";
 
 interface HistorySnapshot {
@@ -21,7 +21,8 @@ export const useMatchHistorySearch = (
     result: MatchHistoryFilter,
     enabled: boolean,
 ) => {
-    const normalizedQuery = normalizeHistorySearch(query);
+    // A name typed or picked in the player's language searches as the English catalogue name it stands for.
+    const normalizedQuery = englishHistoryQuery(query);
     const key = JSON.stringify([normalizedQuery, scope, result]);
     const currentKey = useRef(key);
     currentKey.current = key;

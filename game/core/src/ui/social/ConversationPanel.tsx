@@ -21,7 +21,7 @@ import {
 } from "../../api/social_client";
 import { hocColors, hocDangerAlertSx, hocInputSx, hocPrimaryButtonSx, hocSpinnerSx } from "../hocTheme";
 import { startVisibleInterval } from "../visibleInterval";
-import { t, tf } from "../../i18n/i18n";
+import { intlLocale, t, tf } from "../../i18n/i18n";
 
 interface ConversationPanelProps {
     friend: FriendEntry | null;
@@ -243,8 +243,8 @@ export const ConversationPanel: React.FC<ConversationPanelProps> = ({
     return (
         <DockPanelShell open={!!friend} onClose={onClose} width={500} anchorOffset={106}>
             <DockPanelHeader
-                title={activeFriend?.username ?? "Conversation"}
-                subtitle={activeFriend?.online ? "Online now" : formatLastSeen(activeFriend?.lastOnlineAt ?? 0)}
+                title={activeFriend?.username ?? t("Conversation")}
+                subtitle={activeFriend?.online ? t("Online now") : formatLastSeen(activeFriend?.lastOnlineAt ?? 0)}
                 leading={
                     <Box
                         sx={{
@@ -279,8 +279,8 @@ export const ConversationPanel: React.FC<ConversationPanelProps> = ({
                         size="sm"
                         variant="plain"
                         disabled={muting || !conversation}
-                        aria-label={activeFriend?.muted ? "Unmute alerts" : "Mute alerts"}
-                        title={activeFriend?.muted ? "Unmute alerts" : "Mute alerts"}
+                        aria-label={t(activeFriend?.muted ? "Unmute alerts" : "Mute alerts")}
+                        title={t(activeFriend?.muted ? "Unmute alerts" : "Mute alerts")}
                         onClick={() => void toggleMuted()}
                         sx={{
                             minWidth: 30,
@@ -367,11 +367,11 @@ export const ConversationPanel: React.FC<ConversationPanelProps> = ({
                                         level="body-xs"
                                         sx={{ color: hocColors.muted, textAlign: "right", mt: 0.25 }}
                                     >
-                                        {new Date(message.createdAt).toLocaleTimeString([], {
+                                        {new Date(message.createdAt).toLocaleTimeString(intlLocale(), {
                                             hour: "2-digit",
                                             minute: "2-digit",
                                         })}
-                                        {!incoming && message.readAt > 0 ? " · Read" : ""}
+                                        {!incoming && message.readAt > 0 ? ` · ${t("Read")}` : ""}
                                     </Typography>
                                 </Box>
                             );
@@ -394,7 +394,11 @@ export const ConversationPanel: React.FC<ConversationPanelProps> = ({
                     minRows={1}
                     maxRows={4}
                     slotProps={{ textarea: { maxLength: 500 } }}
-                    placeholder={`Message ${activeFriend?.username ?? "friend"}…`}
+                    placeholder={
+                        activeFriend?.username
+                            ? tf("Message {name}…", { name: activeFriend.username })
+                            : t("Message your friend…")
+                    }
                     value={draft}
                     disabled={!conversation || sending}
                     sx={{ ...hocInputSx, flex: 1 }}

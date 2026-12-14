@@ -1,4 +1,5 @@
 import { publishWebFireLights } from "../ArachnaWebLighting";
+import { t } from "../../i18n/i18n";
 import {
     ColorMatrixFilter,
     Container,
@@ -3959,7 +3960,7 @@ export class DungeonVisuals {
             cover.eventMode = "static";
             const backdrop = new Graphics();
             const label = new Text({
-                text: "Loading battlefield…",
+                text: t("Loading battlefield…"),
                 style: { fontFamily: HOC_NUMERIC_ARIAL_FONT_FAMILY, fontSize: 20, fill: 0xd9c7aa },
             });
             label.anchor.set(0.5);
@@ -3976,6 +3977,8 @@ export class DungeonVisuals {
             this.mapLoadingLabel!.position.set(width / 2, height / 2);
             this.mapLoadingViewport = { width, height };
         }
+        const loadingText = t("Loading battlefield…");
+        if (this.mapLoadingLabel && this.mapLoadingLabel.text !== loadingText) this.mapLoadingLabel.text = loadingText;
         this.mapLoadingCover.visible = true;
     }
     public clearBarrelPlacementPreview(): void {

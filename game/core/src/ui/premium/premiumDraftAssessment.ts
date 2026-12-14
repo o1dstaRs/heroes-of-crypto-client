@@ -11,7 +11,9 @@ import {
     type IDraftScoutingContext,
 } from "@heroesofcrypto/common";
 
+import { t, tf } from "../../i18n/i18n";
 import { synergyNextLevel } from "../LeftSideBar/synergyLadder";
+import { clauseList, countText, endSentence, joinSentences, listOf, nameList } from "./premiumText";
 
 export interface PremiumDraftState {
     gameId?: string;
@@ -56,6 +58,19 @@ const synergyNames: Record<string, readonly string[]> = {
     Nature: ["Board units", "Flying armor"],
 };
 
+/** The scouted map as the draft reads it; each line is one dictionary key. */
+const MAP_LINES: Record<number, string> = {
+    [GridVals.NORMAL]: "Map: Normal",
+    [GridVals.LAVA_CENTER]: "Map: Lava",
+    [GridVals.BLOCK_CENTER]: "Map: Block",
+};
+
+/** "Nature Flying armor level 2", or "Nature synergy level 2" while the match's variant is unknown. */
+const synergyLevelLabel = (faction: string, synergy: string | undefined, level: number): string =>
+    synergy
+        ? tf("{faction} {synergy} level {level}", { faction: t(faction), synergy: t(synergy), level })
+        : tf("{faction} synergy level {level}", { faction: t(faction), level });
+
 const rosterInfo = (ids: readonly number[]) => [...new Set(ids)].flatMap((id) => creatureInfo(id) ?? []);
 const totalPicks = CreaturePoolByLevel.reduce((total, count) => total + count, 0);
 
@@ -83,63 +98,79 @@ export const premiumDraftAssessment = (draft: PremiumDraftState): PremiumDraftAs
         : undefined;
     const remaining = scouting?.remainingPickLevels.length
         ? [...new Set(scouting.remainingPickLevels)]
-              .map((level) => `L${level} × ${scouting.remainingPickLevels.filter((entry) => entry === level).length}`)
+              .map((level) =>
+                  tf("L{level} × {count}", {
+                      level,
+                      count: scouting.remainingPickLevels.filter((entry) => entry === level).length,
+                  }),
+              )
               .join(" · ")
         : undefined;
-    const mapName =
-        scouting?.map === GridVals.NORMAL
-            ? "Normal"
-            : scouting?.map === GridVals.LAVA_CENTER
-              ? "Lava"
-              : scouting?.map === GridVals.BLOCK_CENTER
-                ? "Block"
-                : undefined;
+    const mapLine = scouting?.map !== undefined ? MAP_LINES[scouting.map] : undefined;
     const bansComplete = scouting?.knownBanLevels.length === 4;
     const scoutingLine = scouting
-        ? `${mapName ? `Map: ${mapName}` : "Map hidden"} · ${bansComplete ? "all bans known" : scouting.knownBanLevels.length ? `bans known for levels ${scouting.knownBanLevels.join(", ")}` : "bans hidden"}`
+        ? `${t(mapLine ?? "Map hidden")} · ${
+              bansComplete
+                  ? t("all bans known")
+                  : scouting.knownBanLevels.length
+                    ? tf("bans known for levels {levels}", { levels: listOf(scouting.knownBanLevels.map(String)) })
+                    : t("bans hidden")
+          }`
         : undefined;
     if (scouting) {
         const banned = rosterInfo(scouting.bannedCreatureIds).map((unit) => unit.name);
-        notes.push({ label: "Scouting", text: `${scoutingLine}. Information follows your doctrine.` });
         notes.push({
-            label: "Bans",
-            text: `${banned.length ? banned.join(", ") : "No bans revealed yet"}.${bansComplete ? "" : " Future-level bans are still hidden."}`,
+            label: t("Scouting"),
+            text: tf("{scouting}. Information follows your doctrine.", { scouting: scoutingLine ?? "" }),
+        });
+        notes.push({
+            label: t("Bans"),
+            text: joinSentences(
+                banned.length ? endSentence(nameList(banned)) : t("No bans revealed yet."),
+                !bansComplete && t("Future-level bans are still hidden."),
+            ),
         });
     }
     let headline: string;
     let focus: string;
     if (!own.length) {
-        headline = "Your army is still taking shape";
-        focus = "Start with a bundle whose creatures and artifact work together.";
+        headline = t("Your army is still taking shape");
+        focus = t("Start with a bundle whose creatures and artifact work together.");
     } else if (!hasRangedDamage) {
-        headline = "No ranged damage drafted yet";
-        focus =
+        headline = t("No ranged damage drafted yet");
+        focus = t(
             picksLeft && pressurePath?.maximumCount === 0
                 ? "No ranged damage remains in your draft levels under the revealed bans and picks. Plan how to close the gap."
                 : picksLeft
                   ? "Look for a shooter or ranged damage spell to add pressure before contact."
-                  : "Plan how to close the gap; your army needs contact to deal damage.";
+                  : "Plan how to close the gap; your army needs contact to deal damage.",
+        );
     } else if (!melee.length) {
-        headline = "Ranged pressure, little melee cover";
-        focus = picksLeft
-            ? "Consider a melee creature to help keep enemies off your damage dealers."
-            : "Keep your damage dealers protected when arranging the army.";
+        headline = t("Ranged pressure, little melee cover");
+        focus = t(
+            picksLeft
+                ? "Consider a melee creature to help keep enemies off your damage dealers."
+                : "Keep your damage dealers protected when arranging the army.",
+        );
     } else {
-        headline = "Melee and ranged options covered";
-        focus = "Build on your synergies while keeping your ranged damage protected.";
+        headline = t("Melee and ranged options covered");
+        focus = t("Build on your synergies while keeping your ranged damage protected.");
     }
 
     const roles = [
-        `${shooters.length} shooter${shooters.length === 1 ? "" : "s"}`,
-        `${melee.length} melee`,
-        `${own.filter((unit) => unit.caster).length} with spells`,
-        `${flyers.length} flyer${flyers.length === 1 ? "" : "s"}`,
+        countText(shooters.length, "{count} shooter", "{count} shooters"),
+        tf("{count} melee", { count: melee.length }),
+        tf("{count} with spells", { count: own.filter((unit) => unit.caster).length }),
+        countText(flyers.length, "{count} flyer", "{count} flyers"),
     ];
-    if (own.length) notes.push({ label: "Army", text: `${roles.join(" · ")}. Roles can overlap.` });
+    if (own.length)
+        notes.push({ label: t("Army"), text: tf("{roles}. Roles can overlap.", { roles: roles.join(" · ") }) });
     if (!shooters.length && rangedSpells.length) {
         notes.push({
-            label: "Spell pressure",
-            text: `${rangedSpells.map((unit) => unit.name).join(", ")} can deal damage at range with spells. Plan around their limited charges.`,
+            label: t("Spell pressure"),
+            text: tf("{units} can deal damage at range with spells. Plan around their limited charges.", {
+                units: nameList(rangedSpells.map((unit) => unit.name)),
+            }),
         });
     }
 
@@ -151,14 +182,18 @@ export const premiumDraftAssessment = (draft: PremiumDraftState): PremiumDraftAs
             const variant = variants?.[faction as keyof typeof variants];
             return {
                 faction,
-                label: `${faction} ${variant ? (synergyNames[faction]?.[variant - 1] ?? "synergy") : "synergy"} level ${path.nextThreshold / 2}`,
+                label: synergyLevelLabel(
+                    faction,
+                    variant ? synergyNames[faction]?.[variant - 1] : undefined,
+                    path.nextThreshold / 2,
+                ),
                 count: path.count,
                 target: path.nextThreshold,
                 reachable: path.reachable,
                 uncertain: path.uncertain,
                 targets: path.creatureIds.flatMap((id) => {
                     const unit = creatureInfo(id);
-                    return unit ? [{ id, name: unit.name, level: unit.level }] : [];
+                    return unit ? [{ id, name: t(unit.name), level: unit.level }] : [];
                 }),
             };
         });
@@ -172,7 +207,9 @@ export const premiumDraftAssessment = (draft: PremiumDraftState): PremiumDraftAs
             scouting,
             pending.map((path) => ({ faction: path.faction, count: path.nextThreshold })),
         ).reachable
-            ? `${pending.map((path) => ToFactionName[path.faction]).join(", ")} routes compete for the same remaining picks. They cannot all be completed.`
+            ? tf("{factions} routes compete for the same remaining picks. They cannot all be completed.", {
+                  factions: nameList(pending.map((path) => ToFactionName[path.faction])),
+              })
             : undefined;
     const factionCounts = new Map<string, number>();
     for (const unit of own) {
@@ -183,30 +220,47 @@ export const premiumDraftAssessment = (draft: PremiumDraftState): PremiumDraftAs
     const gaps: string[] = [];
     for (const [faction, count] of factionCounts) {
         const variant = variants?.[faction as keyof typeof variants];
-        const label = variant ? synergyNames[faction][variant - 1] : "synergy";
+        const synergy = variant ? synergyNames[faction][variant - 1] : undefined;
         const level = Math.min(Math.floor(count / 2), 3);
         if (level) {
-            synergyNotes.push(`${faction} ${label} level ${level}`);
+            synergyNotes.push(synergyLevelLabel(faction, synergy, level));
             if (faction === "Nature" && variant === 2 && !flyers.length)
-                gaps.push("Flying armor has no flying creature to benefit yet.");
+                gaps.push(t("Flying armor has no flying creature to benefit yet."));
             if (faction === "Might" && variant === 1 && !auras.length)
-                gaps.push("Aura range has no aura carrier to benefit yet.");
+                gaps.push(t("Aura range has no aura carrier to benefit yet."));
         }
         const next = synergyNextLevel(count);
         if (next?.unitsAway === 1 && picksLeft > 0) {
             const path = paths.find((entry) => ToFactionName[entry.faction] === faction);
             if (path && !path.reachable) {
-                gaps.push(`${faction} ${label} level ${next.level} cannot be reached in your remaining picks.`);
-            } else if (!scouting) {
-                synergyNotes.push(
-                    `one more distinct ${faction} creature reaches ${label} level ${next.level}${path?.uncertain ? " if it survives the hidden bans and opposing picks" : path ? " if the opponent leaves a matching creature available" : ""}`,
+                gaps.push(
+                    tf("{synergy} cannot be reached in your remaining picks.", {
+                        synergy: synergyLevelLabel(faction, synergy, next.level),
+                    }),
                 );
+            } else if (!scouting) {
+                const reach = synergy
+                    ? tf("one more distinct {faction} creature reaches {synergy} level {level}", {
+                          faction: t(faction),
+                          synergy: t(synergy),
+                          level: next.level,
+                      })
+                    : tf("one more distinct {faction} creature reaches synergy level {level}", {
+                          faction: t(faction),
+                          level: next.level,
+                      });
+                const condition = path?.uncertain
+                    ? " if it survives the hidden bans and opposing picks"
+                    : path
+                      ? " if the opponent leaves a matching creature available"
+                      : "";
+                synergyNotes.push(`${reach}${condition ? t(condition) : ""}`);
             }
         }
     }
-    if (synergyNotes.length) notes.push({ label: "Synergies", text: `${synergyNotes.join("; ")}.` });
+    if (synergyNotes.length) notes.push({ label: t("Synergies"), text: endSentence(clauseList(synergyNotes)) });
     if (gaps.length) {
-        notes.push({ label: "Synergy gap", text: gaps.join(" ") });
+        notes.push({ label: t("Synergy gap"), text: joinSentences(...gaps) });
         if (hasRangedDamage && melee.length) focus = gaps[0];
     }
     if (routeWarning && hasRangedDamage && melee.length && !gaps.length) focus = routeWarning;
@@ -216,17 +270,27 @@ export const premiumDraftAssessment = (draft: PremiumDraftState): PremiumDraftAs
     const threats: string[] = [];
     if (enemyRanged.length)
         threats.push(
-            `${enemyRanged.map((unit) => unit.name).join(", ")} can threaten from range; plan cover or a way to reach them.`,
+            tf("{units} can threaten from range; plan cover or a way to reach them.", {
+                units: nameList(enemyRanged.map((unit) => unit.name)),
+            }),
         );
     if (enemyFlyers.length)
         threats.push(
-            `${enemyFlyers.map((unit) => unit.name).join(", ")} can fly; ground obstacles alone will not protect your back line.`,
+            tf("{units} can fly; ground obstacles alone will not protect your back line.", {
+                units: nameList(enemyFlyers.map((unit) => unit.name)),
+            }),
         );
     notes.push({
-        label: "Opponent",
+        label: t("Opponent"),
         text: enemy.length
-            ? `${enemy.length} revealed creature${enemy.length === 1 ? "" : "s"}. ${threats.join(" ") || "No ranged damage or flyers among the revealed picks."}${enemy.length < totalPicks ? " Other picks may still be hidden." : " Full enemy roster revealed."}`
-            : "No enemy creatures revealed yet. Focus on your own composition until there is a matchup to assess.",
+            ? joinSentences(
+                  countText(enemy.length, "{count} revealed creature.", "{count} revealed creatures."),
+                  threats.length
+                      ? joinSentences(...threats)
+                      : t("No ranged damage or flyers among the revealed picks."),
+                  t(enemy.length < totalPicks ? "Other picks may still be hidden." : "Full enemy roster revealed."),
+              )
+            : t("No enemy creatures revealed yet. Focus on your own composition until there is a matchup to assess."),
     });
 
     const artifacts = [
@@ -234,12 +298,12 @@ export const premiumDraftAssessment = (draft: PremiumDraftState): PremiumDraftAs
         draft.artifactTier2 ? Artifact.getTier2ArtifactProperties(draft.artifactTier2) : undefined,
     ].filter((artifact) => artifact !== undefined);
     for (const artifact of artifacts)
-        notes.push({ label: artifact.name, text: Artifact.formatArtifactDescription(artifact) });
+        notes.push({ label: t(artifact.name), text: t(Artifact.formatArtifactDescription(artifact)) });
 
     return {
         headline,
         focus,
-        roster: `${own.length} of ${totalPicks} creatures locked in`,
+        roster: tf("{count} of {total} creatures locked in", { count: own.length, total: totalPicks }),
         scouting: scoutingLine,
         remaining,
         routes,

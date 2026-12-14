@@ -414,8 +414,8 @@ export const DraftPlannerBoard: React.FC<{
                         {side === "enemy"
                             ? t("No enemy stacks to show")
                             : plan.formationUnavailable
-                              ? "AI formation is unavailable for this army. Your picks are unchanged."
-                              : "Your projected army appears as you pick."}
+                              ? t("AI formation is unavailable for this army. Your picks are unchanged.")
+                              : t("Your projected army appears as you pick.")}
                     </Box>
                 )}
             </Box>
@@ -431,6 +431,8 @@ export const PremiumDraftPlanner: React.FC<{
     portalContainer?: HTMLElement | null;
 }> = ({ advice, draft, draftSides, children, portalContainer }) => {
     const inDraft = draftSides !== undefined;
+    // The plan's steps and notes are written in the picked language, so a language change re-plans.
+    const { language } = useTranslation();
     // Pick timers rerender the shell every second. Re-plan only when the public draft changes.
     const scouting = advice.scouting ?? draft.scouting;
     const sourceKey = JSON.stringify({
@@ -468,8 +470,13 @@ export const PremiumDraftPlanner: React.FC<{
     const gesture = useRef<
         { pointer: number; x: number; y: number; rect: DraftPanelRect; resize: boolean } | undefined
     >(undefined);
-    const plan = useMemo(() => projectPremiumDraft(source, plannedUpgrades), [source, plannedUpgrades]);
-    const assessment = useMemo(() => premiumDraftAssessment(source), [source]);
+    const plan = useMemo(
+        () => projectPremiumDraft(source, plannedUpgrades),
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- language: the plan's text is translated.
+        [source, plannedUpgrades, language],
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- language: the assessment's text is translated.
+    const assessment = useMemo(() => premiumDraftAssessment(source), [source, language]);
     // Picks out of six count creatures; a split adds a stack, never a pick.
     const ownCreatures = new Set(plan.own.map((unit) => unit.creature)).size;
     const selectedUnit = [
@@ -660,8 +667,9 @@ export const PremiumDraftPlanner: React.FC<{
                                 <Box sx={{ display: "flex", justifyContent: "space-between", gap: 0.5 }}>
                                     <strong>{t(item.faction)}</strong>
                                     <span style={{ fontSize: 10, color: muted }}>
-                                        {t("You")}: {item.level ? `L${item.level}` : "—"} · {t("Enemy")}:{" "}
-                                        {item.enemyLevel ? `≥L${item.enemyLevel}` : "—"}
+                                        {t("You")}: {item.level ? tf("L{level}", { level: item.level }) : "—"} ·{" "}
+                                        {t("Enemy")}:{" "}
+                                        {item.enemyLevel ? tf("≥L{level}", { level: item.enemyLevel }) : "—"}
                                     </span>
                                 </Box>
                                 <Box sx={{ color: item.level ? "#dec394" : muted, fontSize: 11 }}>{t(item.label)}</Box>
@@ -699,7 +707,7 @@ export const PremiumDraftPlanner: React.FC<{
             {plan.artifacts.map((item) => (
                 <Box
                     key={item.tier}
-                    title={`${t(item.name)}: ${Artifact.formatArtifactDescription(item)}`}
+                    title={`${t(item.name)}: ${t(Artifact.formatArtifactDescription(item))}`}
                     sx={{ display: "flex", gap: 0.5, alignItems: "center", flex: "1 1 100px" }}
                 >
                     <Box
@@ -709,7 +717,7 @@ export const PremiumDraftPlanner: React.FC<{
                         sx={{ width: 28, height: 28 }}
                     />
                     <Box sx={{ fontSize: 11 }}>
-                        <span style={{ color: muted }}>T{item.tier} </span>
+                        <span style={{ color: muted }}>{tf("T{tier}", { tier: item.tier })} </span>
                         {t(item.name)}
                     </Box>
                 </Box>
@@ -842,7 +850,7 @@ export const PremiumDraftPlanner: React.FC<{
                     <Box sx={detailsSx}>
                         {pendingPick && (
                             <Box sx={{ fontSize: 11, color: accent, mb: 0.6 }} data-draft-pick-preview>
-                                {tf("If you pick {choice}", { choice: pendingPick.label })}
+                                {tf("If you pick {choice}", { choice: t(pendingPick.label) })}
                             </Box>
                         )}
                         {build}
@@ -945,7 +953,7 @@ export const PremiumDraftPlanner: React.FC<{
                 </Box>
                 <PremiumIcon size={16} />
                 <Typography level="title-sm" sx={{ flex: 1, color: ink, fontSize: 13 }}>
-                    {source.setup ? "Army planner" : "Draft planner"}{" "}
+                    {t(source.setup ? "Army planner" : "Draft planner")}{" "}
                     <Box component="span" sx={{ color: muted, fontSize: 11 }}>
                         · {ownCreatures}/6
                     </Box>
@@ -970,7 +978,7 @@ export const PremiumDraftPlanner: React.FC<{
                 <IconButton
                     size="sm"
                     variant="plain"
-                    aria-label={collapsed ? "Expand draft planner" : "Collapse draft planner"}
+                    aria-label={t(collapsed ? "Expand draft planner" : "Collapse draft planner")}
                     aria-expanded={!collapsed}
                     onClick={() => {
                         setRect(fit(geometry(), !collapsed));

@@ -53,7 +53,7 @@ struct HeroesOfCrypto: App {
                         .accessibilityHidden(true)
                     }
                 }
-                .environment(\.locale, Locale(identifier: onlinePreferences.get(.language)))
+                .environment(\.locale, GameLocalization.locale(for: onlinePreferences.get(.language)))
                 .navigationTitle(screen == .skirmish ? GameWindow.sandboxTitle : GameWindow.title)
                 .frame(minWidth: 570, minHeight: 560)
                 .preferredColorScheme(.dark)
@@ -139,7 +139,7 @@ struct HeroesOfCrypto: App {
 
         Settings {
             GameSettings(notifications: appDelegate.notifications, audio: audio, online: onlinePreferences, account: account)
-                .environment(\.locale, Locale(identifier: onlinePreferences.get(.language)))
+                .environment(\.locale, GameLocalization.locale(for: onlinePreferences.get(.language)))
         }
     }
 

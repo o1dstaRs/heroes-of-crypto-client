@@ -6,7 +6,7 @@ import { motion } from "framer-motion";
 import React, { useId } from "react";
 
 import { IFightDeathEntry, IFightStatsSample } from "../../scenes/VisibleState";
-import { t, useTranslation } from "../../i18n/i18n";
+import { t, tf, useTranslation } from "../../i18n/i18n";
 import { CreaturePortraitImage } from "../CreaturePortraitImage";
 import { UNIT_NAME_TO_ID } from "../unit_ui_constants";
 import { creatureImgSrc, imgSrc } from "./creatureImage";
@@ -179,12 +179,27 @@ export const CasualtyChart: React.FC<{
             ))}
 
             {/* Lap ticks */}
-            {lapTicks.map((t, i) => (
-                <g key={`lap_${t.lap}`}>
-                    <line x1={t.x} y1={MT} x2={t.x} y2={BASE_Y} stroke={GOLD} strokeOpacity={0.08} strokeWidth={1} />
+            {lapTicks.map((tick, i) => (
+                <g key={`lap_${tick.lap}`}>
+                    <line
+                        x1={tick.x}
+                        y1={MT}
+                        x2={tick.x}
+                        y2={BASE_Y}
+                        stroke={GOLD}
+                        strokeOpacity={0.08}
+                        strokeWidth={1}
+                    />
                     {i % labelEvery === 0 && (
-                        <text x={t.x} y={BASE_Y + 18} textAnchor="middle" fontSize={11} fill={PARCHMENT} opacity={0.6}>
-                            L{t.lap}
+                        <text
+                            x={tick.x}
+                            y={BASE_Y + 18}
+                            textAnchor="middle"
+                            fontSize={11}
+                            fill={PARCHMENT}
+                            opacity={0.6}
+                        >
+                            {tf("L{lap}", { lap: tick.lap })}
                         </text>
                     )}
                 </g>
@@ -233,7 +248,10 @@ export const CasualtyChart: React.FC<{
             {/* A crossed portrait marks when every deployed stack of that creature type has fallen. */}
             {eliminationMarkers.map((marker, markerIndex) => {
                 const color = teamColor(marker.elimination.team);
-                const label = `${marker.elimination.name}: all stacks defeated on lap ${marker.lap}`;
+                const label = tf("{name}: all stacks defeated on lap {lap}", {
+                    name: t(marker.elimination.name),
+                    lap: marker.lap,
+                });
                 return (
                     <Tooltip
                         key={`${marker.sampleIndex}:${marker.elimination.creatureKey}:${marker.eliminationIndex}`}
@@ -289,7 +307,7 @@ export const CasualtyChart: React.FC<{
                                 >
                                     <CreaturePortraitImage
                                         creatureId={marker.creatureId}
-                                        alt={marker.elimination.name}
+                                        alt={t(marker.elimination.name)}
                                         sx={{ width: "100%", height: "100%", border: "none", borderRadius: "50%" }}
                                     />
                                 </foreignObject>

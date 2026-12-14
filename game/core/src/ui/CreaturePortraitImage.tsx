@@ -10,6 +10,7 @@ import {
 } from "./creaturePortraitBackgroundMotion";
 import { resolveCreaturePortraitArtPlacement, resolveCreaturePortraitVisual } from "./creaturePortraitVisual";
 import { UNIT_ID_TO_NAME } from "./unit_ui_constants";
+import { t } from "../i18n/i18n";
 import { CHAOS_PORTRAIT_BACKGROUND_FILTER } from "./creaturePortraitPalette";
 import { HydraPortraitPalette } from "./HydraPortraitPalette";
 
@@ -115,7 +116,7 @@ const CreaturePortraitImageBase = ({
         <img
             data-portrait-critical
             src={creatureSource}
-            alt={alt ?? UNIT_ID_TO_NAME[creatureId] ?? `Creature ${creatureId}`}
+            alt={alt ?? t(UNIT_ID_TO_NAME[creatureId] ?? `Creature ${creatureId}`)}
             decoding={highQualityArt ? "sync" : undefined}
             fetchPriority={highQualityArt ? "high" : undefined}
             style={{

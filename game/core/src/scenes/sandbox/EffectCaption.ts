@@ -2,6 +2,7 @@ import { Container, Rectangle, Text, TextStyle } from "pixi.js";
 import { glyphScaleX } from "../../pixi/boardMirror";
 import { HOC_NUMERIC_ARIAL_FONT_FAMILY } from "../../fontFamilies";
 import { effectCaption, type EffectFaction } from "../effectCaptions";
+import { t } from "../../i18n/i18n";
 
 const styles = new Map<string, TextStyle>();
 export interface EffectCaptionView {
@@ -47,12 +48,13 @@ export function addEffectCaption(
     root.position.set((bounds.minX + bounds.maxX) / 2, bounds.maxY + cell * 0.055);
     // Fixed caption metrics keep Pixi's flag-layout pass from forcing cold canvas/font measurements.
     root.boundsArea = new Rectangle(-width / 2 - 2, -2, width + 4, lineHeight * 2 + 5);
-    const text = new Text({ text: caption.name, style });
+    const shownName = t(caption.name);
+    const text = new Text({ text: shownName, style });
     text.anchor.set(0.5, 0);
     text.label = `effect-name:${caption.name}`;
     root.addChild(text);
     owner.addChild(root);
-    const view = { root, text, owner, baseText: caption.name };
+    const view = { root, text, owner, baseText: shownName };
     updateEffectCaption(view);
     return view;
 }

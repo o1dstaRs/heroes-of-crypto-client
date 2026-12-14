@@ -1,4 +1,5 @@
 import type { PlayExitResolution, PlaySnapshot } from "../../api/play_protocol";
+import { intlLocale } from "../../i18n/i18n";
 
 /**
  * How leaving counts, as the exit dialogs, the Alt meter, the away-time toast and the results banner read it. The
@@ -77,7 +78,7 @@ export const exitStandingFromSnapshot = (snapshot: PlaySnapshot, viewerPlayerId:
 /** Whole percent of the board destroyed, never rounded up across the 50% line. */
 export const casualtyPercent = (bp: number): number => Math.max(0, Math.min(100, Math.floor(bp / 100)));
 
-export const formatXp = (xp: number): string => Math.max(0, Math.round(xp)).toLocaleString("en-US");
+export const formatXp = (xp: number): string => Math.max(0, Math.round(xp)).toLocaleString(intlLocale());
 
 /** m:ss, rounding up so "0:00 left" only shows when nothing is left. */
 export const formatAwayClock = (ms: number): string => {
@@ -86,7 +87,7 @@ export const formatAwayClock = (ms: number): string => {
 };
 
 export const formatRulesDate = (ms: number, language: string): string =>
-    new Date(ms).toLocaleDateString(language === "ru" ? "ru-RU" : "en-GB", { day: "numeric", month: "long" });
+    new Date(ms).toLocaleDateString(intlLocale(language), { day: "numeric", month: "long" });
 
 /**
  * Whether the away-time notice should show for this snapshot: in a ranked match, while connected, when away time grew

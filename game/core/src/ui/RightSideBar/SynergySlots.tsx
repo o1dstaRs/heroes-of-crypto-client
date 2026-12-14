@@ -182,7 +182,7 @@ export const SynergySlots: React.FC<{ teamType: TeamType; size?: number | string
                             <Box
                                 component="img"
                                 src={src}
-                                alt={label}
+                                alt={`${t(faction)} ${t(label.slice(faction.length + 1))}`}
                                 sx={{
                                     width: size,
                                     height: "auto",

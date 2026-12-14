@@ -255,7 +255,7 @@ const AugmentCard = ({
                             component="label"
                             title={
                                 option.value === recommended
-                                    ? "Premium recommended level for your army and visible opponent roster"
+                                    ? t("Premium recommended level for your army and visible opponent roster")
                                     : undefined
                             }
                             data-touch-augment-option
