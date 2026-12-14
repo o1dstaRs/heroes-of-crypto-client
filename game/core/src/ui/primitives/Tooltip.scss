@@ -1,0 +1,135 @@
+@use "./tokens" as *;
+
+// Joy's tooltip as the theme dressed it: dark wood, a gold rim, parchment text. Sizes only change the padding,
+// the arrow and the icon size, exactly as Joy's did; colour variants all wore the theme's slab.
+.hoc-tooltip {
+    --Icon-fontSize: 1.125rem;
+    --hoc-tooltip-arrow-size: 10px;
+    --hoc-tooltip-variant-border: 0px;
+
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 10000;
+    box-sizing: border-box;
+    max-width: 360px;
+    padding: 4px 6px;
+    overflow-wrap: break-word;
+    font-family: var(--hoc-font-ui);
+    font-size: 0.85rem;
+    font-weight: 500;
+    line-height: 1.5;
+    color: $hoc-parchment;
+    background-color: $hoc-tooltip-wood;
+    border: 2px solid $hoc-gold;
+    border-radius: 8px;
+    box-shadow: 0 6px 12px rgb(0 0 0 / 80%);
+
+    // An invisible bridge over the gap, so the pointer can travel from the anchor onto the tooltip.
+    &::before {
+        content: "";
+        position: absolute;
+        display: block;
+    }
+
+    &[data-placement="top"]::before,
+    &[data-placement="bottom"]::before {
+        left: 0;
+        width: 100%;
+        height: calc(10px + var(--hoc-tooltip-variant-border));
+    }
+
+    &[data-placement="bottom"]::before {
+        top: 0;
+        transform: translateY(-100%);
+    }
+
+    &[data-placement="top"]::before {
+        bottom: 0;
+        transform: translateY(100%);
+    }
+
+    &[data-placement="left"]::before,
+    &[data-placement="right"]::before {
+        top: 0;
+        width: calc(10px + var(--hoc-tooltip-variant-border));
+        height: 100%;
+    }
+
+    &[data-placement="left"]::before {
+        right: 0;
+        transform: translateX(100%);
+    }
+
+    &[data-placement="right"]::before {
+        left: 0;
+        transform: translateX(-100%);
+    }
+}
+
+.hoc-tooltip--sm {
+    --Icon-fontSize: 1rem;
+    --hoc-tooltip-arrow-size: 8px;
+
+    padding: 2px 5px;
+}
+
+.hoc-tooltip--lg {
+    --Icon-fontSize: 1.25rem;
+    --hoc-tooltip-arrow-size: 12px;
+
+    padding: 6px 8px;
+}
+
+.hoc-tooltip--outlined {
+    --hoc-tooltip-variant-border: 1px;
+}
+
+.hoc-tooltip--passive {
+    pointer-events: none;
+}
+
+// The pointer wore the slab's colours too: dark wood inside a gold hairline.
+.hoc-tooltip__arrow {
+    --hoc-tooltip-arrow-rotation: 0;
+
+    position: absolute;
+    box-sizing: border-box;
+    width: var(--hoc-tooltip-arrow-size);
+    height: var(--hoc-tooltip-arrow-size);
+
+    &::before {
+        content: "";
+        position: absolute;
+        display: block;
+        width: 0;
+        height: 0;
+        background: $hoc-tooltip-wood;
+        border: 1px solid $hoc-gold;
+        border-radius: 0 2px 0 0;
+        transform-origin: center center;
+        transform: rotate(calc(-45deg + 90deg * var(--hoc-tooltip-arrow-rotation)));
+    }
+}
+
+.hoc-tooltip[data-placement="bottom"] .hoc-tooltip__arrow {
+    top: calc(0.5px + var(--hoc-tooltip-arrow-size) * -1 / 2);
+}
+
+.hoc-tooltip[data-placement="top"] .hoc-tooltip__arrow {
+    --hoc-tooltip-arrow-rotation: 2;
+
+    bottom: calc(0.5px + var(--hoc-tooltip-arrow-size) * -1 / 2);
+}
+
+.hoc-tooltip[data-placement="left"] .hoc-tooltip__arrow {
+    --hoc-tooltip-arrow-rotation: 1;
+
+    right: calc(0.5px + var(--hoc-tooltip-arrow-size) * -1 / 2);
+}
+
+.hoc-tooltip[data-placement="right"] .hoc-tooltip__arrow {
+    --hoc-tooltip-arrow-rotation: 3;
+
+    left: calc(0.5px + var(--hoc-tooltip-arrow-size) * -1 / 2);
+}

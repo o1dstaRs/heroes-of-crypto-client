@@ -7,7 +7,7 @@ import {
     TeamType,
 } from "@heroesofcrypto/common";
 import Box from "@mui/joy/Box";
-import Tooltip from "@mui/joy/Tooltip";
+import { Tooltip } from "../primitives/Tooltip";
 import Typography from "@mui/joy/Typography";
 import React, { useEffect, useState } from "react";
 
@@ -151,7 +151,7 @@ export const SynergySlots: React.FC<{ teamType: TeamType; size?: number | string
                         key={key}
                         variant="soft"
                         placement="top"
-                        sx={{ zIndex: 10000 }}
+
                         title={
                             <SynergySlotTip
                                 faction={faction}

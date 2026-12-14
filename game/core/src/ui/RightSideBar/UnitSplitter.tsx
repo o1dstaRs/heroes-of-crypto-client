@@ -8,7 +8,7 @@ import Stack from "@mui/joy/Stack";
 import Typography from "@mui/joy/Typography";
 import Slider from "@mui/joy/Slider";
 import Button from "@mui/joy/Button";
-import Tooltip from "@mui/joy/Tooltip";
+import { Tooltip } from "../primitives/Tooltip";
 import {
     hocDisplayFontFamily,
     hocSidebarCloneSplitButtonSx,
@@ -25,16 +25,8 @@ interface IUnitSplitterProps {
 // Half the 24px thumb, plus a little air so it never touches the panel wall.
 const SLIDER_INSET_PX = 16;
 
-const shortcutTooltipSx = {
-    backgroundColor: "#2d1606",
-    border: "2px solid #dcb158",
-    color: "#efe4cc",
-    borderRadius: "8px",
-    boxShadow: "0 6px 12px rgba(0,0,0,0.8)",
-    fontSize: "0.85rem",
-    fontWeight: 700,
-    zIndex: 10000,
-};
+/** The game's tooltip slab, in bold: these name keyboard shortcuts. */
+const SHORTCUT_TOOLTIP_STYLE = { fontWeight: 700 };
 
 function isEditableShortcutTarget(target: EventTarget | null): boolean {
     if (!(target instanceof HTMLElement)) return false;
@@ -138,7 +130,7 @@ const UnitSplitter = ({ totalUnits, onSplit }: IUnitSplitterProps) => {
                 )}
             </Stack>
             <Stack direction="row" spacing={2} sx={{ width: "93%", mx: "auto", marginTop: 2, marginBottom: 2 }}>
-                <Tooltip title={t("Split (S)")} placement="top" sx={shortcutTooltipSx}>
+                <Tooltip title={t("Split (S)")} placement="top" style={SHORTCUT_TOOLTIP_STYLE}>
                     <Button
                         variant="plain"
                         size="sm"
@@ -148,7 +140,7 @@ const UnitSplitter = ({ totalUnits, onSplit }: IUnitSplitterProps) => {
                         {t("Split")}
                     </Button>
                 </Tooltip>
-                <Tooltip title={t("Delete (D)")} placement="top" sx={shortcutTooltipSx}>
+                <Tooltip title={t("Delete (D)")} placement="top" style={SHORTCUT_TOOLTIP_STYLE}>
                     <Button
                         variant="plain"
                         size="sm"

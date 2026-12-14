@@ -3,7 +3,7 @@ import Box from "@mui/joy/Box";
 import Button from "@mui/joy/Button";
 import Input from "@mui/joy/Input";
 import Stack from "@mui/joy/Stack";
-import Tooltip from "@mui/joy/Tooltip";
+import { Tooltip } from "../primitives/Tooltip";
 import Typography from "@mui/joy/Typography";
 import { TeamVals, type TeamType } from "@heroesofcrypto/common";
 
@@ -14,16 +14,8 @@ import { hocDisplayFontFamily, hocSidebarCloneSplitButtonSx, hocSidebarImageButt
 
 const DEFAULT_NUMBER_OF_UNITS_TO_ACCEPT = 1;
 
-const shortcutTooltipSx = {
-    backgroundColor: "#2d1606",
-    border: "2px solid #dcb158",
-    color: "#efe4cc",
-    borderRadius: "8px",
-    boxShadow: "0 6px 12px rgba(0,0,0,0.8)",
-    fontSize: "0.85rem",
-    fontWeight: 700,
-    zIndex: 10000,
-};
+/** The game's tooltip slab, in bold: these name keyboard shortcuts. */
+const SHORTCUT_TOOLTIP_STYLE = { fontWeight: 700 };
 
 function isEditableShortcutTarget(target: EventTarget | null): boolean {
     if (!(target instanceof HTMLElement)) return false;
@@ -389,7 +381,7 @@ const UnitInputAndActions = ({
                         transform: "translateX(clamp(0px, calc((100vw - 1422px) * 0.04), 24px))",
                     }}
                 >
-                    <Tooltip title={t("Clone (C)")} placement="top" sx={shortcutTooltipSx}>
+                    <Tooltip title={t("Clone (C)")} placement="top" style={SHORTCUT_TOOLTIP_STYLE}>
                         <Button
                             variant="plain"
                             size="sm"
@@ -401,7 +393,7 @@ const UnitInputAndActions = ({
                             {t("Clone")}
                         </Button>
                     </Tooltip>
-                    <Tooltip title={t("Accept (A)")} placement="top" sx={shortcutTooltipSx}>
+                    <Tooltip title={t("Accept (A)")} placement="top" style={SHORTCUT_TOOLTIP_STYLE}>
                         <Button
                             variant="plain"
                             size="sm"

@@ -1,6 +1,6 @@
 import Box from "@mui/joy/Box";
 import IconButton from "@mui/joy/IconButton";
-import Tooltip from "@mui/joy/Tooltip";
+import { Tooltip } from "./primitives/Tooltip";
 import React from "react";
 import { createPortal } from "react-dom";
 

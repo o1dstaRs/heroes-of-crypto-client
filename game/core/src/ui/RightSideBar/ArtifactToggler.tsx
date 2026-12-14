@@ -1,6 +1,7 @@
 import { Artifact, FightStateManager, TeamType } from "@heroesofcrypto/common";
 import React, { useState } from "react";
-import { Box, Divider, Tooltip, Typography } from "@mui/joy";
+import { Box, Divider, Typography } from "@mui/joy";
+import { Tooltip } from "../primitives/Tooltip";
 
 import BarrelPlacementControls from "../BarrelPlacementControls";
 import { images } from "../../generated/image_imports";

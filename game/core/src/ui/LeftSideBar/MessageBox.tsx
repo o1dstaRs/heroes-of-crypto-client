@@ -6,7 +6,7 @@ import {
 } from "../icons";
 import Button from "@mui/joy/Button";
 import Checkbox from "@mui/joy/Checkbox";
-import Tooltip from "@mui/joy/Tooltip";
+import { Tooltip } from "../primitives/Tooltip";
 import Card from "@mui/joy/Card";
 import LinearProgress from "@mui/joy/LinearProgress";
 import Stack from "@mui/joy/Stack";
@@ -36,7 +36,6 @@ import { TurnTimerBar } from "./TurnTimerBar";
 import { stonePlateSx } from "./stonePlateStyles";
 import { useSidebarMetrics } from "./sidebarMetrics";
 
-import { commonTooltipSx } from "./tooltipStyles";
 import { t } from "../../i18n/i18n";
 
 // Exact crop supplied for the new command-panel direction. Only the frame and stone surface remain baked
@@ -148,7 +147,7 @@ const StartButton = ({ onClick, scale, disabled }: { onClick?: () => void; scale
     }
 
     return (
-        <Tooltip title={t("Place units for both teams to start")} placement="top" variant="solid" sx={commonTooltipSx}>
+        <Tooltip title={t("Place units for both teams to start")} placement="top" variant="solid">
             {/* Joy disables pointer events on a disabled Button, which would swallow the tooltip's hover. */}
             <Box sx={{ display: "flex", width: "100%", justifyContent: "center" }}>{button}</Box>
         </Tooltip>
@@ -588,7 +587,7 @@ export const MessageBox = ({ gameStarted, windowSize }: { gameStarted: boolean; 
                                     team: TeamVals.RIGHT,
                                 },
                             ].map(({ key, color, label, checked, team }) => (
-                                <Tooltip key={key} title={label} placement="top" variant="solid" sx={commonTooltipSx}>
+                                <Tooltip key={key} title={label} placement="top" variant="solid">
                                     <Checkbox
                                         aria-label={label}
                                         size="md"
@@ -773,11 +772,7 @@ export const MessageBox = ({ gameStarted, windowSize }: { gameStarted: boolean; 
 
     if (isArmageddonTurn) {
         footerIndicator = (
-            <Tooltip
-                title={t("Armageddon wave after this turn.")}
-                placement="top"
-                sx={{ ...commonTooltipSx, zIndex: 2 }}
-            >
+            <Tooltip title={t("Armageddon wave after this turn.")} placement="top" style={{ zIndex: 2 }}>
                 {/* Wrapped in a Box to separate styling context */}
                 <Box component="span" sx={{ display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
                     <Box component="img" src={meteorIconDataUrl} sx={{ width: 26, height: 26 }} />
@@ -786,11 +781,7 @@ export const MessageBox = ({ gameStarted, windowSize }: { gameStarted: boolean; 
         );
     } else if (isNarrowingTurn) {
         footerIndicator = (
-            <Tooltip
-                title={t("The map will narrow after this turn.")}
-                placement="top"
-                sx={{ ...commonTooltipSx, zIndex: 2 }}
-            >
+            <Tooltip title={t("The map will narrow after this turn.")} placement="top" style={{ zIndex: 2 }}>
                 {/* Wrapped in a Box so ZoomInMapIcon doesn't inherit Tooltip's SX */}
                 <Box component="span" sx={{ display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
                     <ZoomInMapIcon style={{ fontSize: "24px", color: "yellow" }} />

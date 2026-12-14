@@ -1,13 +1,11 @@
 import { SYNERGY_KEY_TO_IMAGE, SYNERGY_NAME_TO_DESCRIPTION } from "./SynergiesConstants";
 import { SynergyKeysToPower } from "@heroesofcrypto/common";
 import Box from "@mui/joy/Box";
-import Tooltip from "@mui/joy/Tooltip";
+import { Tooltip } from "../primitives/Tooltip";
 import React, { useMemo } from "react";
 
 import { SynergyLevelDots } from "../SynergyLevelDots";
 import { useSidebarMetrics } from "./sidebarMetrics";
-
-import { commonTooltipSx } from "./tooltipStyles";
 
 export const SYNERGY_LEVEL_INDICATOR_HEIGHT_PX = 8;
 
@@ -95,7 +93,6 @@ const SynergiesRow = ({
                                 .replace(/\{\}/, SynergyKeysToPower[synergyKey]?.[0]?.toString() || "0")
                                 .replace(/\{\}/, SynergyKeysToPower[synergyKey]?.[1]?.toString() || "0")}`}
                             placement="bottom"
-                            sx={commonTooltipSx}
                         >
                             <Box
                                 component="img"

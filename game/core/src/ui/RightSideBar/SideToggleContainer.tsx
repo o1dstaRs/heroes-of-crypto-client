@@ -2,7 +2,8 @@ import { PremiumContext } from "../premium/PremiumAdvisor";
 import { PremiumIcon } from "../PremiumIcon";
 import { Augment, HoCConstants, TeamType, FactionType } from "@heroesofcrypto/common";
 import React, { useContext, useEffect, useState } from "react";
-import { Sheet, Box, Radio, Tooltip, Typography } from "@mui/joy";
+import { Sheet, Box, Radio, Typography } from "@mui/joy";
+import { Tooltip } from "../primitives/Tooltip";
 import { usePixiManager } from "../../pixi/PixiGameManager";
 import { t, tf, useTranslation } from "../../i18n/i18n";
 import { hocFantasyRadioSx } from "../hocTheme";
@@ -175,9 +176,9 @@ const AugmentCard = ({
                 variant="soft"
                 arrow
                 enterDelay={240}
-                sx={{
+                style={{
                     maxWidth: "none",
-                    bgcolor: "#171a1c",
+                    backgroundColor: "#171a1c",
                     backgroundImage: "linear-gradient(145deg, rgba(31,34,36,.99), rgba(20,22,23,.99))",
                     border: "1px solid rgba(211,166,91,.18)",
                     boxShadow: "0 8px 22px rgba(0,0,0,.7)",

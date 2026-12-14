@@ -9,7 +9,8 @@
  */
 import { Augment, HoCConstants, TeamType } from "@heroesofcrypto/common";
 import React, { useEffect, useState } from "react";
-import { Box, FormControl, FormLabel, IconButton, Radio, RadioGroup, Sheet, Tooltip, Typography } from "@mui/joy";
+import { Box, FormControl, FormLabel, IconButton, Radio, RadioGroup, Sheet, Typography } from "@mui/joy";
+import { Tooltip } from "../primitives/Tooltip";
 import { usePixiManager } from "../../pixi/PixiGameManager";
 import { images } from "../../generated/image_imports";
 import { hocColors, hocDisplayFontFamily, hocFantasyRadioSx } from "../hocTheme";
@@ -663,7 +664,12 @@ const SandboxToggleContainer = ({
                         {AUGMENT_BUTTONS.map(({ kind, title, alt, img }) => {
                             const selected = togglerType === kind;
                             return (
-                                <Tooltip key={kind} title={title} placement="right" sx={{ zIndex: AUGMENT_TOOLTIP_Z }}>
+                                <Tooltip
+                                    key={kind}
+                                    title={title}
+                                    placement="right"
+                                    style={{ zIndex: AUGMENT_TOOLTIP_Z }}
+                                >
                                     <IconButton
                                         sx={{
                                             px: 0.25,

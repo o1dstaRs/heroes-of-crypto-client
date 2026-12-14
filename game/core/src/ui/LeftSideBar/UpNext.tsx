@@ -3,7 +3,7 @@ import { TeamType } from "@heroesofcrypto/common";
 import Avatar from "@mui/joy/Avatar";
 import Box from "@mui/joy/Box";
 import Stack from "@mui/joy/Stack";
-import Tooltip from "@mui/joy/Tooltip";
+import { Tooltip } from "../primitives/Tooltip";
 import { AnimatePresence, motion } from "framer-motion";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
@@ -20,7 +20,6 @@ import { resolveUnitImage } from "../unitImage";
 import { useSidebarMetrics } from "./sidebarMetrics";
 import { nextStableQueue, NO_UNITS, selectUpNextVisibleState, type UpNextVisibleState } from "./upNextVisibleState";
 
-import { commonTooltipSx } from "./tooltipStyles";
 import { t } from "../../i18n/i18n";
 
 const stopImg = new URL("../../../images/stop.webp", import.meta.url).toString();
@@ -370,11 +369,7 @@ const UpNextView: React.FC<IUpNextProps> = ({ paintKey }) => {
 
     return (
         <>
-            <Tooltip
-                title={`Hold ${FULL_QUEUE_KEY_LABEL} to see the full turn order`}
-                placement="top"
-                sx={commonTooltipSx}
-            >
+            <Tooltip title={`Hold ${FULL_QUEUE_KEY_LABEL} to see the full turn order`} placement="top">
                 {/* Container Box acts as the trigger, separated from Tooltip styles */}
                 <Box
                     data-help-cursor

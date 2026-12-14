@@ -1,6 +1,7 @@
 import { useTranslation } from "../../i18n/i18n";
 import React, { useState, useEffect, useCallback, useMemo } from "react";
-import { Box, Tooltip } from "@mui/joy";
+import { Box } from "@mui/joy";
+import { Tooltip } from "../primitives/Tooltip";
 import { styled } from "@mui/system";
 
 import { images } from "../../generated/image_imports";

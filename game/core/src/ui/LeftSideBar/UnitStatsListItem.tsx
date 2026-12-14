@@ -29,7 +29,7 @@ import ListItem from "@mui/joy/ListItem";
 import ListItemButton from "@mui/joy/ListItemButton";
 import ListItemContent from "@mui/joy/ListItemContent";
 import Stack from "@mui/joy/Stack";
-import Tooltip from "@mui/joy/Tooltip";
+import { Tooltip } from "../primitives/Tooltip";
 import Typography from "@mui/joy/Typography";
 import React, { useCallback, useEffect, useState } from "react";
 
@@ -68,7 +68,6 @@ import {
 import { orderSidebarBuffs, orderSidebarDebuffs } from "./effectOrder";
 import { formatSidebarStat, useSidebarMetrics, type ISidebarMetrics } from "./sidebarMetrics";
 
-import { commonTooltipSx } from "./tooltipStyles";
 import { areUnitStatsPropsEqual, getSidebarRangedStats, type UnitStatsListItemProps } from "./unitStatsMemo";
 import { getDefaultAnimationConfig, isAtlasReady, type SidebarAtlasMeta, warmAtlas } from "./unitAtlas";
 import { getDecodedImage } from "../decodedImageCache";
@@ -550,7 +549,6 @@ const AbilityCell: React.FC<{
                 </>
             }
             describeChild
-            sx={commonTooltipSx}
         >
             <Box
                 tabIndex={0}
@@ -1162,7 +1160,6 @@ const EffectTiles: React.FC<{
                         key={`${title}-${effect.name}-${effect.smallTextureName}-${index}`}
                         title={`${t(effect.name)}: ${withoutFinalPeriod(effect.description)}${effect.laps > 0 && effect.laps !== Number.MAX_SAFE_INTEGER && effect.laps !== HoCConstants.NUMBER_OF_LAPS_TOTAL ? ` (remaining ${HoCLib.getLapString(effect.laps)})` : ""}`}
                         describeChild
-                        sx={commonTooltipSx}
                     >
                         <Box
                             tabIndex={0}
@@ -1392,11 +1389,9 @@ const StatItem: React.FC<{
                     transformOrigin: "center",
                 }}
             >
-                <Tooltip title={tooltip} sx={commonTooltipSx}>
-                    {first}
-                </Tooltip>
+                <Tooltip title={tooltip}>{first}</Tooltip>
                 {secondIcon && secondValue !== undefined && (
-                    <Tooltip title={secondTooltip ?? ""} sx={commonTooltipSx}>
+                    <Tooltip title={secondTooltip ?? ""}>
                         <StatValue
                             icon={secondIcon}
                             value={secondValue}
@@ -2324,7 +2319,6 @@ const UnitStatsListItemInner: React.FC<UnitStatsListItemProps> = ({
                                                         key={synergy.key}
                                                         title={getSynergyTooltip(synergy.key, synergy.level)}
                                                         placement="bottom"
-                                                        sx={commonTooltipSx}
                                                     >
                                                         <Box
                                                             data-help-cursor

@@ -1,5 +1,5 @@
 import React, { createContext, useContext } from "react";
-import Tooltip from "@mui/joy/Tooltip";
+import { Tooltip } from "../primitives/Tooltip";
 
 import { PremiumButton } from "./PremiumButton";
 import { useAskPremiumQuestion, type PremiumInspectionFocus } from "./PremiumSearchPromptContext";

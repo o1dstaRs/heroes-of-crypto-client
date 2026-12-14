@@ -1,11 +1,11 @@
 import React, { useMemo } from "react";
 import { HoCConfig } from "@heroesofcrypto/common";
-import { Box, Tooltip, Typography } from "@mui/joy";
+import { Box, Typography } from "@mui/joy";
+import { Tooltip } from "../primitives/Tooltip";
 
 import { images, type ImageKey } from "../../generated/image_imports";
 import { spellIconTextureKey } from "../../scenes/spellIcons";
 import { creatureCatalogEntryByName } from "../creatureCatalog";
-import { commonTooltipSx } from "./tooltipStyles";
 
 export interface IUnitSpellEntry {
     name: string;
@@ -69,11 +69,7 @@ export function UnitSpells({ unitName, spells, size }: { unitName: string; spell
     return (
         <Box aria-label={`${unitName} magic spells`} sx={{ display: "flex", gap: `${GAP_PX}px`, py: "4px" }}>
             {entries.map(({ name, icon, description, remaining }) => (
-                <Tooltip
-                    key={name}
-                    title={`${name}: ${description ? `${description} ` : ""}Remaining: ${remaining}.`}
-                    sx={commonTooltipSx}
-                >
+                <Tooltip key={name} title={`${name}: ${description ? `${description} ` : ""}Remaining: ${remaining}.`}>
                     <Box
                         tabIndex={0}
                         aria-label={`${name}, ${remaining} remaining`}

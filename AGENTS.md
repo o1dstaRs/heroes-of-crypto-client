@@ -216,6 +216,10 @@ server README's **Matchmaking handoff** section documents the invariant and regr
   not stall 50-100 ms, and `stableShaderNames.ts` keeps that text independent of creation order. After adding or
   editing a shader, run `node game/core/scripts/record_shader_warmup.mjs` with the dev server up, then `bun fmt` the
   manifest. A missing entry only compiles on first draw, as before.
+- **New tooltips use `ui/primitives/Tooltip`, not Joy's.** It matches Joy's slab, Popper placement (flip, start/end
+  swap, tether) and hover/focus/touch timing to the pixel, but a closed tooltip renders nothing beyond its child, so
+  HUD panels that re-render every turn stop paying for Joy's styled roots. It is the first step of moving the HUD
+  off MUI. Its colours live in `ui/primitives/_tokens.scss`, which `tokens.test.ts` keeps in step with `hocTheme`.
 - The `@heroesofcrypto/common` submodule tracks `main`. Run `git submodule update --remote` to pull latest.
 - **No two tracked paths may differ only by letter case** (`ui/liveMatchBanner.ts` next to `ui/LiveMatchBanner.tsx`).
   macOS and Windows see one path, so bun and Vite resolve whichever they find first and Vite caches it until

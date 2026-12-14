@@ -1,6 +1,6 @@
 import React, { useCallback } from "react";
 import Box from "@mui/joy/Box";
-import Tooltip from "@mui/joy/Tooltip";
+import { Tooltip } from "../primitives/Tooltip";
 
 import { images as rawImages } from "../../generated/image_imports";
 import { t, useTranslation } from "../../i18n/i18n";
