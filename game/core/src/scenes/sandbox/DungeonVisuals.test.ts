@@ -537,22 +537,32 @@ describe("DungeonVisuals lifecycle", () => {
             }
             internals.updateMapLoadingCover();
             expect(cover.visible).toBe(true);
+            requested.length = 0;
             textures.set(LAVA_PIT_ASSETS.under, atlas);
             internals.updateMapLoadingCover();
             expect(cover.visible).toBe(false);
             expect(visuals.isMapLoading()).toBe(false);
             expect(internals.firePitOverlayTexture()?.source).toBe(atlas.source);
+            // Once the pit is on screen its dried layers download in the background lane, once.
+            const driedRequests = () => requested.filter(([key]) => lavaPitTextureKeys(true).includes(key));
+            expect(driedRequests()).toEqual(lavaPitTextureKeys(true).map((key) => [key, undefined]));
+            internals.updateMapLoadingCover();
+            expect(driedRequests()).toHaveLength(2);
 
-            // A newly-selected cold pit stays covered until BOTH replacement layers arrive.
+            // The centre drying mid-fight never covers the board: the burning pit stays drawn until BOTH dried
+            // layers arrive, then the pit switches in one go.
             internals.centerDried = true;
             internals.updateMapLoadingCover();
-            expect(cover.visible).toBe(true);
+            expect(cover.visible).toBe(false);
+            expect(visuals.getMapTextureKeys()).toEqual(expect.arrayContaining([...lavaPitTextureKeys(false)]));
             textures.set(LAVA_PIT_ASSETS.extinguished, still);
             internals.updateMapLoadingCover();
-            expect(cover.visible).toBe(true);
+            expect(cover.visible).toBe(false);
+            expect(visuals.getMapTextureKeys()).not.toContain(LAVA_PIT_ASSETS.extinguished);
             textures.set(LAVA_PIT_ASSETS.extinguishedGrate, still);
             internals.updateMapLoadingCover();
             expect(cover.visible).toBe(false);
+            expect(visuals.getMapTextureKeys()).toEqual(expect.arrayContaining([...lavaPitTextureKeys(true)]));
 
             // Switching away while a different pit state is pending releases the cover immediately.
             textures.delete(LAVA_PIT_ASSETS.under);

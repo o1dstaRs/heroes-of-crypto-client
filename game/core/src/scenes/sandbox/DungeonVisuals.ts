@@ -1000,6 +1000,35 @@ export class DungeonVisuals {
         this.centerDried = dried;
         this.ensureCenterTerrainSprite();
     }
+    /** The map whose art has been on screen: its background and centre type. */
+    private shownMapKey?: string;
+    private followUpRequestedFor?: string;
+    private currentMapKey(): string {
+        return `${this.backgroundKey()}|${FightStateManager.getInstance().getFightProperties().getGridType()}`;
+    }
+    /** The centre's art once it dries, which the battle can switch to at any lap. */
+    private driedCenterTextureKeys(): readonly string[] {
+        switch (FightStateManager.getInstance().getFightProperties().getGridType()) {
+            case GridVals.LAVA_CENTER:
+                return lavaPitTextureKeys(true);
+            case GridVals.WATER_CENTER:
+                return ["water_dry_256"];
+            default:
+                return [];
+        }
+    }
+    /**
+     * The dried state as drawn. Before a map first appears, the loading cover waits for its current state's art. Once
+     * it is on screen, a centre that dries keeps its old art until every dried layer has arrived. The board is not
+     * covered mid-fight (owner, 2026-12-14: "loading the battlefield on lava dry... can't we preload"), and the pit
+     * never mixes burning and dried layers.
+     */
+    private drawnCenterDried(): boolean {
+        if (!this.centerDried || this.shownMapKey !== this.currentMapKey()) return this.centerDried;
+        return this.driedCenterTextureKeys()
+            .map((key) => this.context.texAny(key, { priority: "visible" }))
+            .every(Boolean);
+    }
     private lavaAnimTexture(): Texture | undefined {
         if (!this.lavaAnimFrames) {
             const atlas = this.context.texAny(DungeonVisuals.LAVA_ANIM_KEY);
@@ -1992,7 +2021,7 @@ export class DungeonVisuals {
         const lavaVisualMode = lavaPitVisualModeForScene(lavaEditorActive, resolveLavaPitVisualMode());
         const lavaVisualState =
             gridType === GridVals.LAVA_CENTER
-                ? lavaPitVisualState(this.centerDried, lavaVisualMode)
+                ? lavaPitVisualState(this.drawnCenterDried(), lavaVisualMode)
                 : { liveFire: false, extinguishedPit: false };
         const liveLava = lavaVisualState.liveFire;
         const pitMeshEnabled = liveLava || lavaVisualState.extinguishedPit;
@@ -2033,7 +2062,7 @@ export class DungeonVisuals {
 
         switch (gridType) {
             case GridVals.WATER_CENTER:
-                texKey = this.centerDried ? "water_dry_256" : "water_256";
+                texKey = this.drawnCenterDried() ? "water_dry_256" : "water_256";
                 break;
             case GridVals.LAVA_CENTER:
                 // Still art is the fallback only; the live pool is the animated atlas resolved below. The
@@ -3933,7 +3962,7 @@ export class DungeonVisuals {
         if (this.context.isMapStateKnown?.() === false) return keys;
         if (FightStateManager.getInstance().getFightProperties().getGridType() === GridVals.LAVA_CENTER) {
             const mode = lavaPitVisualModeForScene(isLavaAnimationEditorActive(), resolveLavaPitVisualMode());
-            keys.push(...lavaPitTextureKeys(lavaPitVisualState(this.centerDried, mode).extinguishedPit));
+            keys.push(...lavaPitTextureKeys(lavaPitVisualState(this.drawnCenterDried(), mode).extinguishedPit));
         }
         return keys;
     }
@@ -3950,6 +3979,13 @@ export class DungeonVisuals {
         this.mapLoading = !ready;
         if (ready) {
             if (this.mapLoadingCover) this.mapLoadingCover.visible = false;
+            const map = this.currentMapKey();
+            this.shownMapKey = map;
+            // Preload the dried centre behind the creature images, so drying mid-fight has nothing to wait for.
+            if (this.followUpRequestedFor !== map) {
+                this.followUpRequestedFor = map;
+                for (const key of this.driedCenterTextureKeys()) this.context.texAny(key);
+            }
             return;
         }
         const root = this.context.getLoadingRoot?.();
