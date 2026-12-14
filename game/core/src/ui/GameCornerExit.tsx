@@ -54,6 +54,25 @@ export const GameCornerExitButton: React.FC<{
     </Tooltip>
 );
 
+/**
+ * A glyph plate beside the close button: the close artwork's outer 32px at its native 256px proportions
+ * framing a dark fill, so every corner control has the same visible frame as well as the same hit area.
+ */
+const cornerGlyphPlateSx = {
+    ...pickExitCloseButtonSx,
+    border: `${gameCornerStartOverArt.border}px solid transparent`,
+    borderImageSource: pickExitCloseButtonSx.backgroundImage,
+    borderImageSlice: gameCornerStartOverArt.slice,
+    backgroundImage: `linear-gradient(135deg, ${gameCornerStartOverArt.gradient.join(", ")})`,
+    color: gameCornerStartOverArt.glyphColor,
+};
+
+const CornerGlyph: React.FC<{ path: string; size?: number }> = ({ path, size = gameCornerStartOverArt.glyphSize }) => (
+    <SvgIcon sx={{ fontSize: size, color: "inherit" }}>
+        <path d={path} />
+    </SvgIcon>
+);
+
 export const GameCornerStartOverButton: React.FC<{ onClick: () => void }> = ({ onClick }) => (
     <Tooltip
         title={t("Clear the board and start a new sandbox")}
@@ -62,23 +81,31 @@ export const GameCornerStartOverButton: React.FC<{ onClick: () => void }> = ({ o
         size="sm"
         placement="bottom"
     >
-        <IconButton
-            aria-label={t("Start over")}
-            onClick={onClick}
-            sx={{
-                ...pickExitCloseButtonSx,
-                // Reuse the close artwork's outer 32px at its native 256px proportions.
-                // Both controls then have the same visible frame as well as the same hit area.
-                border: `${gameCornerStartOverArt.border}px solid transparent`,
-                borderImageSource: pickExitCloseButtonSx.backgroundImage,
-                borderImageSlice: gameCornerStartOverArt.slice,
-                backgroundImage: `linear-gradient(135deg, ${gameCornerStartOverArt.gradient.join(", ")})`,
-                color: gameCornerStartOverArt.glyphColor,
-            }}
-        >
-            <SvgIcon sx={{ fontSize: gameCornerStartOverArt.glyphSize, color: "inherit" }}>
-                <path d={gameCornerStartOverArt.glyphPath} />
-            </SvgIcon>
+        <IconButton aria-label={t("Start over")} onClick={onClick} sx={cornerGlyphPlateSx}>
+            <CornerGlyph path={gameCornerStartOverArt.glyphPath} />
         </IconButton>
     </Tooltip>
+);
+
+// Material Icons' Fullscreen Rounded and Fullscreen Exit Rounded glyphs on their 24px artboard. Their brackets span
+// 14 of its 24px against start over's 16, so they draw at 20px to match its visible size.
+const FULLSCREEN_GLYPH_SIZE = 20;
+const FULLSCREEN_GLYPH =
+    "M6 14c-.55 0-1 .45-1 1v3c0 .55.45 1 1 1h3c.55 0 1-.45 1-1s-.45-1-1-1H7v-2c0-.55-.45-1-1-1m0-4c.55 0 1-.45 1-1V7h2c.55 0 1-.45 1-1s-.45-1-1-1H6c-.55 0-1 .45-1 1v3c0 .55.45 1 1 1m11 7h-2c-.55 0-1 .45-1 1s.45 1 1 1h3c.55 0 1-.45 1-1v-3c0-.55-.45-1-1-1s-1 .45-1 1zM14 6c0 .55.45 1 1 1h2v2c0 .55.45 1 1 1s1-.45 1-1V6c0-.55-.45-1-1-1h-3c-.55 0-1 .45-1 1";
+const EXIT_FULLSCREEN_GLYPH =
+    "M6 16h2v2c0 .55.45 1 1 1s1-.45 1-1v-3c0-.55-.45-1-1-1H6c-.55 0-1 .45-1 1s.45 1 1 1m2-8H6c-.55 0-1 .45-1 1s.45 1 1 1h3c.55 0 1-.45 1-1V6c0-.55-.45-1-1-1s-1 .45-1 1zm7 11c.55 0 1-.45 1-1v-2h2c.55 0 1-.45 1-1s-.45-1-1-1h-3c-.55 0-1 .45-1 1v3c0 .55.45 1 1 1m1-11V6c0-.55-.45-1-1-1s-1 .45-1 1v3c0 .55.45 1 1 1h3c.55 0 1-.45 1-1s-.45-1-1-1z";
+
+/** The touch corner's fullscreen toggle, on the same plate as start over. Touch has no hover, so no tooltip. */
+export const GameCornerFullscreenButton: React.FC<{ fullscreen: boolean; onClick: () => void }> = ({
+    fullscreen,
+    onClick,
+}) => (
+    <IconButton
+        aria-label={t(fullscreen ? "Exit fullscreen" : "Fullscreen")}
+        aria-pressed={fullscreen}
+        onClick={onClick}
+        sx={cornerGlyphPlateSx}
+    >
+        <CornerGlyph path={fullscreen ? EXIT_FULLSCREEN_GLYPH : FULLSCREEN_GLYPH} size={FULLSCREEN_GLYPH_SIZE} />
+    </IconButton>
 );

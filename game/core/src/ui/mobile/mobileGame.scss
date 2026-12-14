@@ -835,11 +835,19 @@ body[data-hoc-touch-game="true"] {
         right: calc(8px + var(--hoc-safe-right)) !important;
     }
 
-    &:has(.hoc-touch-nav) [data-game-corner-slot] {
+    // The loading screen's corner is the battle's: its fullscreen plate stands where the corner plates will.
+    &:has(.hoc-touch-nav, [data-touch-loading-controls]) [data-game-corner-slot] {
         // Centred in the action bar's band, level with the 44px buttons beside it.
         top: calc(
             4px + var(--hoc-safe-top) + var(--hoc-touch-top-clearance) + (var(--hoc-touch-actionbar-height) - 48px) / 2
         ) !important;
+    }
+
+    // ...and the system medallion sits beneath that plate, at the battle's right edge.
+    &:has([data-touch-loading-controls]) [data-battle-system-dock="menu"] {
+        top: calc(56px + var(--hoc-safe-top) + var(--hoc-touch-top-clearance)) !important;
+        right: calc(8px + var(--hoc-safe-right)) !important;
+        bottom: auto !important;
     }
 
     &:has(.hoc-touch-nav) {

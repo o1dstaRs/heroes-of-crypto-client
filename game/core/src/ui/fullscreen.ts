@@ -30,6 +30,8 @@ const CHANGE_EVENTS = ["fullscreenchange", "webkitfullscreenchange", "mozfullscr
 export const FULLSCREEN_PRESENTATION_ATTRIBUTE = "data-hoc-fullscreen-active";
 
 export const getFullscreenElement = (): Element | null => {
+    // Nothing is fullscreen without a document: a server render, or a test.
+    if (typeof document === "undefined") return null;
     const doc = document as PrefixedDocument;
     return (
         doc.fullscreenElement ??
@@ -56,7 +58,8 @@ export const viewportFillsBrowserWindow = (
 
 /** Covers both HTML Fullscreen API and browser-level fullscreen presentation. */
 export const isFullscreenPresentationActive = (): boolean =>
-    isFullscreenActive() || viewportFillsBrowserWindow(window.innerHeight, window.outerHeight);
+    isFullscreenActive() ||
+    (typeof window !== "undefined" && viewportFillsBrowserWindow(window.innerHeight, window.outerHeight));
 
 /** Mirror the browser state onto <html>, giving fullscreen-only layout a synchronous CSS hook. */
 export const syncFullscreenPresentationAttribute = (nativeOnly = false): boolean => {
