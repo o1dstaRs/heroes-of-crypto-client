@@ -4,7 +4,7 @@ import type { PlaySnapshot } from "../../api/play_protocol";
 import { usePixiManager } from "../../pixi/PixiGameManager";
 import { usePremiumAccess } from "./PremiumAccess";
 import { canSuggestPremiumTurn, premiumFightTurnKey } from "./premiumFightState";
-import { startPremiumTurnPreview } from "./premiumTurnRequest";
+import { loadPremiumTurnBrain, startPremiumTurnPreview } from "./premiumTurnRequest";
 import { usePremiumSuggestedMoves } from "./usePremiumSuggestedMoves";
 
 export const PremiumFightOverlay: React.FC<{
@@ -25,8 +25,12 @@ export const PremiumFightOverlay: React.FC<{
             manager.SetPremiumTurnPreview(undefined);
             return;
         }
-        return startPremiumTurnPreview(latestSnapshot.current, (turn) => manager.SetPremiumTurnPreview(turn));
-    }, [enabled, key, manager]);
+        // Premium is active here, so the page may load its own Premium brain and search the turn itself.
+        return startPremiumTurnPreview(latestSnapshot.current, (turn) => manager.SetPremiumTurnPreview(turn), {
+            team: userTeam,
+            brain: loadPremiumTurnBrain,
+        });
+    }, [enabled, key, manager, userTeam]);
 
     return null;
 };

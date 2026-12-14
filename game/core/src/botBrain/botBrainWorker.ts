@@ -4,42 +4,20 @@
  * casual vs-AI fight's bot turns exactly as the game server's brain workers would. It runs off the page's thread, so the
  * fight keeps rendering while it thinks.
  */
-import { createWasmBotSeatBrain, startWasmBrainHost } from "@heroesofcrypto/common/zig/ffi/wasm_brain";
+import { createWasmBotSeatBrain } from "@heroesofcrypto/common/zig/ffi/wasm_brain";
 
-import type { BotBrainWorkerReply, BotBrainWorkerRequest } from "./protocol";
+import type { BotBrainWorkerReply, BotBrainWorkerRequest, BrainWorkerStarted } from "./protocol";
+import { startWorkerEngine } from "./workerEngine";
 
 type Brain = ReturnType<typeof createWasmBotSeatBrain>;
 
 /** A page plays one fight at a time; a second covers a fight opened in the same tab right after. */
 const MAX_BRAINS = 2;
 const brains = new Map<string, Brain>();
-let started: Promise<BotBrainWorkerReply & { op: "started" }> | undefined;
+let started: Promise<BrainWorkerStarted> | undefined;
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 const reply = (message: BotBrainWorkerReply): void => scope.postMessage(message);
 const quiet = { info: () => undefined, warn: console.warn, error: console.error };
-
-const start = async (request: BotBrainWorkerRequest & { op: "start" }) => {
-    try {
-        const [state, requests] = await Promise.all([
-            fetch(request.stateUrl).then((response) => response.text()),
-            fetch(request.requestsUrl).then((response) => response.json()),
-        ]);
-        const result = await startWasmBrainHost(fetch(request.wasmUrl), {
-            commonSha: request.commonSha,
-            benchmark: { state, requests },
-        });
-        return result.ok
-            ? ({ op: "started", ok: true, turnsPerMs: result.turnsPerMs } as const)
-            : ({
-                  op: "started",
-                  ok: false,
-                  reason: result.reason,
-                  ...(result.turnsPerMs === undefined ? {} : { turnsPerMs: result.turnsPerMs }),
-              } as const);
-    } catch (error) {
-        return { op: "started", ok: false, reason: (error as Error).message } as const;
-    }
-};
 
 const release = (gameId: string): void => {
     brains.get(gameId)?.end();
@@ -78,7 +56,7 @@ const decide = (request: BotBrainWorkerRequest & { op: "decide" }): BotBrainWork
 scope.onmessage = (event: MessageEvent<BotBrainWorkerRequest>) => {
     const request = event.data;
     if (request.op === "start") {
-        started ??= start(request);
+        started ??= startWorkerEngine(request);
         void started.then(reply);
     } else if (request.op === "decide") {
         reply(decide(request));

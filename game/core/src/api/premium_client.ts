@@ -15,7 +15,11 @@ export interface PremiumTurnAdvice {
     sequence: number;
     lap: number;
     unitId: string;
-    status: "ready" | "waiting" | "automatic" | "unavailable";
+    /** "browser": the server handed this page the battle to search itself (premiumBrain/premiumTurnBrain.ts). */
+    status: "ready" | "waiting" | "automatic" | "unavailable" | "browser";
+    /** A "browser" turn's battle and its brain's seed (common's capturePremiumTurnState, IPremiumTurnBrainSeed). */
+    state?: string;
+    seed?: { gridType: number; searchSeed: number };
     options: {
         id: string;
         label: string;
@@ -109,8 +113,39 @@ export interface PremiumAdvice {
 export type PremiumOperation = "setup" | "automatic" | "formation" | "undo";
 const premiumUrl = (id: string): string =>
     `${endpoints.game.playSnapshot.replace("play-snapshot", "premium")}/${encodeURIComponent(id)}`;
-export const fetchPremium = async (id = "account", signal?: AbortSignal): Promise<PremiumAdvice> =>
-    (await axiosGameInstance.get<PremiumAdvice>(premiumUrl(id), { signal })).data;
+/**
+ * What a read wants for a fight turn: nothing (`none`: a view that shows no turn, so the server does not search), or the
+ * battle for this page's Premium brain (`browser`, with the brain's `<state version>:<common commit>`). Omitted: the
+ * server's own suggestions.
+ */
+export type PremiumTurnRequest = { readonly mode: "none" } | { readonly mode: "browser"; readonly brain: string };
+export const fetchPremium = async (
+    id = "account",
+    signal?: AbortSignal,
+    turn?: PremiumTurnRequest,
+): Promise<PremiumAdvice> =>
+    (
+        await axiosGameInstance.get<PremiumAdvice>(premiumUrl(id), {
+            signal,
+            ...(turn
+                ? { params: turn.mode === "none" ? { turn: "none" } : { turn: "browser", brain: turn.brain } }
+                : {}),
+        })
+    ).data;
+
+/** The options this page's brain suggested for the player's turn, measured like the server's; resolves the advice id. */
+export const reportPremiumTurn = async (
+    gameId: string,
+    report: { sequence: number; lap: number; unitId: string; options: { id: string; actions: GameAction[] }[] },
+    signal?: AbortSignal,
+): Promise<string | undefined> =>
+    (
+        await axiosGameInstance.post<{ adviceId: string | null }>(
+            premiumUrl(gameId),
+            { operation: "turn", ...report },
+            { signal },
+        )
+    ).data.adviceId ?? undefined;
 export const applyPremium = async (
     gameId: string,
     revision: string,

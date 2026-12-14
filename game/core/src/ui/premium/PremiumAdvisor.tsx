@@ -101,7 +101,8 @@ export const usePremiumAdvisor = (gameId?: string, refreshKey?: string | number,
             const request = requests.current.begin("read");
             if (!request) return;
             try {
-                const next = await fetchPremium(gameId, signal);
+                // The panel shows no fight turn: ask for none, so the server spends no search on this read.
+                const next = await fetchPremium(gameId, signal, gameId ? { mode: "none" } : undefined);
                 if (requests.current.isCurrent(request) && !signal?.aborted) {
                     setAdvice(next.entitlement.active ? next : undefined);
                     setStale(false);
