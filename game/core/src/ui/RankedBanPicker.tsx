@@ -29,6 +29,8 @@ import { UNIT_ID_TO_NAME } from "./unit_ui_constants";
  */
 const BAN_CHIP_PORTRAIT_WIDTH = 26;
 const BAN_GRID_PORTRAIT_WIDTH = 52;
+/** A phone keeps all four faction columns side by side (owner, 2026-12-14), so its portraits are a little smaller. */
+const BAN_GRID_PHONE_PORTRAIT_WIDTH = 44;
 const banPortraitHeight = (width: number): number => Math.round(width / CREATURE_PORTRAIT_ASPECT);
 
 const ALL_CREATURES = Object.entries(UNIT_ID_TO_NAME)
@@ -197,7 +199,8 @@ export const RankedBanPicker: React.FC = () => {
                 </Stack>
             </Stack>
 
-            <Modal open={open} onClose={() => setOpen(false)}>
+            {/* Above the social dock (1400), which otherwise sits on the dialog's Close row on a phone. */}
+            <Modal open={open} onClose={() => setOpen(false)} sx={{ zIndex: 1410 }}>
                 <ModalDialog
                     variant="outlined"
                     aria-labelledby="ranked-ban-title"
@@ -230,12 +233,11 @@ export const RankedBanPicker: React.FC = () => {
                     <Box
                         sx={{
                             display: "grid",
-                            gridTemplateColumns: {
-                                xs: `repeat(${Math.min(2, Math.max(1, columns.length))}, minmax(0, 1fr))`,
-                                sm: `repeat(${Math.max(1, columns.length)}, minmax(0, 1fr))`,
-                            },
+                            // One column per faction at every width: on a phone, finding a creature by its faction
+                            // beats bigger portraits in two columns that hide half the roster below the fold.
+                            gridTemplateColumns: `repeat(${Math.max(1, columns.length)}, minmax(0, 1fr))`,
                             alignItems: "start",
-                            gap: 1,
+                            gap: { xs: 0.5, sm: 1 },
                             minHeight: 0,
                             maxHeight: "52dvh",
                             overflowY: "auto",
@@ -276,7 +278,7 @@ export const RankedBanPicker: React.FC = () => {
                                         onClick={() => void choose(creature.id)}
                                         sx={{
                                             cursor: "pointer",
-                                            p: 0.75,
+                                            p: { xs: 0.5, sm: 0.75 },
                                             borderRadius: "md",
                                             display: "flex",
                                             flexDirection: "column",
@@ -304,14 +306,35 @@ export const RankedBanPicker: React.FC = () => {
                                             creatureId={creature.id}
                                             alt=""
                                             sx={{
-                                                width: BAN_GRID_PORTRAIT_WIDTH,
-                                                height: banPortraitHeight(BAN_GRID_PORTRAIT_WIDTH),
+                                                width: {
+                                                    xs: BAN_GRID_PHONE_PORTRAIT_WIDTH,
+                                                    sm: BAN_GRID_PORTRAIT_WIDTH,
+                                                },
+                                                height: {
+                                                    xs: banPortraitHeight(BAN_GRID_PHONE_PORTRAIT_WIDTH),
+                                                    sm: banPortraitHeight(BAN_GRID_PORTRAIT_WIDTH),
+                                                },
                                                 borderRadius: 6,
                                             }}
                                         />
                                         <Typography
                                             level="body-xs"
-                                            sx={{ color: hocColors.parchment, textAlign: "center" }}
+                                            sx={{
+                                                color: hocColors.parchment,
+                                                textAlign: "center",
+                                                maxWidth: "100%",
+                                                overflowWrap: "anywhere",
+                                                // Below Joy's sm breakpoint. Two lines for every name, so the rows
+                                                // line up across the four narrow faction columns.
+                                                "@media (max-width: 599.95px)": {
+                                                    display: "flex",
+                                                    alignItems: "center",
+                                                    justifyContent: "center",
+                                                    minHeight: "2.4em",
+                                                    fontSize: "0.68rem",
+                                                    lineHeight: 1.2,
+                                                },
+                                            }}
                                         >
                                             {t(creature.name)}
                                         </Typography>
