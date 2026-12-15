@@ -74,13 +74,17 @@ test("the projected setup remains gated by Premium and does not cover the actual
     expect(render("board")).not.toContain("data-premium-draft-planner");
 });
 
-test("a touch setup keeps Premium to one row above full-width choices, with the army plan opening in place", () => {
+test("a touch setup keeps Premium to one row above full-width choices and the army plan below them", () => {
     touchLayout = true;
     try {
         const html = render("setup");
         expect(html).toContain("data-premium-setup-touch");
-        expect(html.indexOf("Use recommended build")).toBeLessThan(html.indexOf("BOARD CONTENT"));
-        expect(html).toMatch(/<button[^>]*aria-expanded="false"[^>]*>Army plan/);
+        const choices = html.indexOf("BOARD CONTENT");
+        expect(html.indexOf("Use recommended build")).toBeLessThan(choices);
+        // The plan follows the choices in the draft's scroll: nothing covers them, so nothing needs closing.
+        expect(html.indexOf("data-premium-setup-plan")).toBeGreaterThan(choices);
+        expect(html).toMatch(/<button[^>]*aria-controls="[^"]+"[^>]*>Army plan/);
+        expect(html).not.toMatch(/<button[^>]*aria-expanded[^>]*>Army plan/);
         // The desktop window floats over the screen; a phone has no room for it.
         expect(html).not.toContain("data-premium-draft-planner");
         expect(html).not.toContain("grid-template-columns:240px");

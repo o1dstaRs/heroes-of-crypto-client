@@ -616,8 +616,8 @@ export const PremiumSetupPanel: React.FC<{
     // which remounts them and flashes the whole view. Applying is refused until current advice lands.
     const advice = currentAdvice ?? retainedAdvice;
     const { touch } = useGameLayout();
-    const [planOpen, setPlanOpen] = useState(false);
     const planId = useId();
+    const planRef = useRef<HTMLDivElement>(null);
     const impression = usePremiumAdviceView(gameId, advice?.adviceId);
     usePremiumDraftPlannerPreload(setupView && !!draft && !!advice?.entitlement.active);
     const askQuestion = useAskPremiumQuestion();
@@ -731,7 +731,9 @@ export const PremiumSetupPanel: React.FC<{
         </>
     );
     if (setupView && children && touch) {
-        // A phone keeps Premium to one row above full-width choices, as in the draft; the plan opens over them.
+        // A phone keeps Premium to one row above full-width choices, as in the draft. The plan follows the
+        // choices in the same scroll, never over them (owner, 2026-12-15: "Unable to close this left overlay on
+        // mobile ... Can be on scroll down"); the row's Army plan button scrolls down to it.
         const shown = !!draft && advice.entitlement.active;
         return (
             <PremiumContext.Provider value={advice}>
@@ -743,8 +745,7 @@ export const PremiumSetupPanel: React.FC<{
                         flexDirection: "column",
                         gap: "6px",
                         width: "100%",
-                        height: "100%",
-                        minHeight: 0,
+                        minHeight: "100%",
                     }}
                 >
                     <Box
@@ -753,6 +754,10 @@ export const PremiumSetupPanel: React.FC<{
                         aria-label={t("Premium guidance")}
                         data-testid="premium-setup-panel"
                         sx={{
+                            // Stays at the top of the draft's scroll, so the build button is in reach beside the plan.
+                            position: "sticky",
+                            top: 0,
+                            zIndex: 3,
                             display: "flex",
                             alignItems: "center",
                             flex: "0 0 auto",
@@ -760,7 +765,8 @@ export const PremiumSetupPanel: React.FC<{
                             minHeight: 44,
                             px: 1,
                             borderBottom: "1px solid var(--hoc-premium-border)",
-                            background:
+                            backgroundColor: "rgba(16, 11, 8, .94)",
+                            backgroundImage:
                                 "linear-gradient(90deg, var(--hoc-premium-subtle), color-mix(in srgb, var(--hoc-premium-subtle) 60%, transparent), var(--hoc-premium-subtle))",
                             textShadow: "0 1px 3px #000",
                         }}
@@ -795,9 +801,8 @@ export const PremiumSetupPanel: React.FC<{
                         <Box
                             component="button"
                             type="button"
-                            aria-expanded={planOpen}
                             aria-controls={planId}
-                            onClick={() => setPlanOpen(!planOpen)}
+                            onClick={() => planRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
                             sx={{
                                 display: "flex",
                                 alignItems: "center",
@@ -812,43 +817,43 @@ export const PremiumSetupPanel: React.FC<{
                                 fontWeight: 600,
                                 whiteSpace: "nowrap",
                                 cursor: "pointer",
-                                '&[aria-expanded="true"]': { color: "var(--hoc-premium-text)" },
                             }}
                         >
                             {t("Army plan")}
-                            <ExpandMoreRounded
-                                sx={{ fontSize: 19, transform: planOpen ? "rotate(180deg)" : undefined }}
-                            />
+                            <ExpandMoreRounded sx={{ fontSize: 19 }} />
                         </Box>
                     </Box>
-                    <Box sx={{ position: "relative", flex: "1 1 0", minHeight: 0 }}>
-                        <Box sx={{ height: "100%", minHeight: 0 }}>{children}</Box>
-                        {planOpen && (
+                    <Box sx={{ flex: "0 0 auto" }}>{children}</Box>
+                    <Box
+                        ref={planRef}
+                        id={planId}
+                        role="region"
+                        aria-label={t("Army plan")}
+                        data-premium-setup-plan
+                        sx={{
+                            flex: "0 0 auto",
+                            // Scrolling to the plan leaves it just under the sticky Premium row.
+                            scrollMarginTop: "50px",
+                            color: "#d0b59c",
+                            fontSize: 12,
+                            background: "rgba(16, 11, 8, .96)",
+                            border: "1px solid var(--hoc-premium-border)",
+                            borderRadius: "8px",
+                        }}
+                    >
+                        {shown && (
                             <Box
-                                id={planId}
-                                data-premium-setup-plan
                                 sx={{
-                                    position: "absolute",
-                                    inset: 0,
-                                    zIndex: 6,
+                                    // The two half-boards size themselves from this box: one game-height screen.
                                     containerType: "size",
-                                    overflowX: "hidden",
-                                    overflowY: "auto",
-                                    overscrollBehavior: "contain",
-                                    scrollbarWidth: "thin",
-                                    scrollbarColor: "var(--hoc-premium-border) transparent",
-                                    touchAction: "pan-y",
-                                    color: "#d0b59c",
-                                    fontSize: 12,
-                                    background: "rgba(16, 11, 8, .96)",
-                                    border: "1px solid var(--hoc-premium-border)",
-                                    borderRadius: "8px",
+                                    height: "min(560px, calc(var(--hoc-game-height, 100vh) - 74px))",
+                                    minHeight: 240,
                                 }}
                             >
-                                {shown && <PremiumDraftPlanner advice={advice} draft={draft} sides />}
-                                <Box sx={{ p: 1 }}>{guidance}</Box>
+                                <PremiumDraftPlanner advice={advice} draft={draft} sides />
                             </Box>
                         )}
+                        <Box sx={{ p: 1 }}>{guidance}</Box>
                     </Box>
                 </Box>
             </PremiumContext.Provider>

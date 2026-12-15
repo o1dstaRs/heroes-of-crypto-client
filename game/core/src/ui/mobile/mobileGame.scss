@@ -1474,7 +1474,19 @@ body[data-hoc-touch-game="true"] {
     }
 
     [data-touch-draft-board] [data-touch-augment-option] {
+        // A label that needs three lines ("+13% armor, +13 magic armor" beside the Premium mark) grows its option
+        // and the card instead of spilling over the neighbouring options.
+        flex: 1 0 auto !important;
         min-height: 44px;
+        padding: 5px 10px !important;
+        font-size: 14px !important;
+        line-height: 1.2;
+    }
+
+    [data-touch-draft-board] [data-touch-augment-card] > :has(> [data-touch-augment-option]) {
+        flex: 1 0 auto !important;
+        min-height: auto !important;
+        overflow: visible !important;
     }
 
     .hoc-touch-draft-progress {
@@ -1577,6 +1589,27 @@ body[data-hoc-touch-game="true"] {
                 font-size: 12px;
                 line-height: 15px;
                 letter-spacing: 0.02em;
+            }
+        }
+
+        // Premium's guide button takes the free slot beside the rules book, under the system medallion. Left to its
+        // desktop place it lay on the speaker (owner, 2026-12-15: "premium button overlaps with sound").
+        [data-battle-system-dock="guide"] {
+            top: calc(
+                var(--hoc-touch-column-row-2) + var(--hoc-touch-plate-size) + var(--hoc-touch-column-gap)
+            ) !important;
+            right: calc(var(--hoc-touch-column-edge) + var(--hoc-safe-right)) !important;
+            bottom: auto !important;
+            transform: none !important;
+
+            [data-premium-search-dock-slot] {
+                justify-content: center;
+                width: var(--hoc-touch-plate-size) !important;
+                height: var(--hoc-touch-plate-size) !important;
+            }
+
+            .premium-guide-label {
+                display: none;
             }
         }
 
