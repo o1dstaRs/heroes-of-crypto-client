@@ -2098,6 +2098,10 @@ export const ArtifactPanel: React.FC<{
     // The server offers 3 random Tier-2 artifacts. Fall back to the full list only if no offer has
     // arrived yet (e.g. a server that predates the offer field), so the picker is never empty.
     const offeredIds = offered.length ? offered : Artifact.TIER2_ARTIFACT_LIST.map((a) => a.id);
+    // A phone's card is shorter than the 154px art plus its two captions, more so under the Premium row, and the
+    // card clipped the art's top and the tier line (owner, 2026-12-15: "Arts look cut"). There the art takes the
+    // height the captions leave, up to its own size, and the captions shrink.
+    const { touch } = useGameLayout();
     return (
         <PhasePanel>
             <Box
@@ -2176,8 +2180,8 @@ export const ArtifactPanel: React.FC<{
                                 sx={{
                                     alignItems: "center",
                                     justifyContent: "center",
-                                    gap: 1.5,
-                                    p: 2,
+                                    gap: touch ? 0.5 : 1.5,
+                                    p: touch ? "8px 6px" : 2,
                                     flex: "1 1 auto",
                                     minHeight: 0,
                                     height: "100%",
@@ -2190,19 +2194,33 @@ export const ArtifactPanel: React.FC<{
                                         component="img"
                                         src={images[a.imageKey]}
                                         alt={t(a.name)}
-                                        sx={{
-                                            width: "154px",
-                                            height: "154px",
-                                            flex: "0 0 auto",
-                                            objectFit: "contain",
-                                            borderRadius: "14px",
-                                        }}
+                                        data-artifact-art
+                                        sx={
+                                            touch
+                                                ? {
+                                                      width: "100%",
+                                                      maxWidth: "154px",
+                                                      height: "auto",
+                                                      maxHeight: "154px",
+                                                      flex: "1 1 0",
+                                                      minHeight: 0,
+                                                      objectFit: "contain",
+                                                  }
+                                                : {
+                                                      width: "154px",
+                                                      height: "154px",
+                                                      flex: "0 0 auto",
+                                                      objectFit: "contain",
+                                                      borderRadius: "14px",
+                                                  }
+                                        }
                                     />
                                 )}
                                 <Typography
                                     sx={{
-                                        fontSize: "29px",
-                                        lineHeight: 1.15,
+                                        flexShrink: 0,
+                                        fontSize: touch ? "21px" : "29px",
+                                        lineHeight: touch ? 1.1 : 1.15,
                                         fontWeight: 700,
                                         color: "#dcb158",
                                         textAlign: "center",
@@ -2212,9 +2230,10 @@ export const ArtifactPanel: React.FC<{
                                 </Typography>
                                 <Typography
                                     sx={{
-                                        fontSize: "19.5px",
+                                        flexShrink: 0,
+                                        fontSize: touch ? "12px" : "19.5px",
                                         lineHeight: 1.15,
-                                        letterSpacing: "0.12em",
+                                        letterSpacing: touch ? "0.08em" : "0.12em",
                                         textTransform: "uppercase",
                                         color: "#9aa0ab",
                                         textAlign: "center",
