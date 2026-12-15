@@ -125,7 +125,7 @@ const Battle = struct {
     strike_storage: std.heap.ArenaAllocator = std.heap.ArenaAllocator.init(alloc),
     n_moments: usize = 0,
     journal: battle_log.Journal = .{},
-    damage: [st.MAX_UIDS]?DamageTally = .{null} ** st.MAX_UIDS,
+    damage: [st.MAX_UIDS]?DamageTally = @splat(null),
     opponent_profile: v08util.Battle = .{},
 
     fn beginUpdate(self: *Battle) void {
@@ -165,7 +165,7 @@ const Battle = struct {
                 .actor = cast.caster,
                 .target = if (cast.has_target) cast.target else null,
                 .aim = if (cast.has_cell) cast.cell else null,
-                .spell = @as(st.CastSpell, @enumFromInt(cast.spell)).name(),
+                .spell = @as(st.CastSpell, @fromBackingInt(@intCast(cast.spell))).name(),
             },
             .wait_turn => |turn| .{ .kind = .wait, .actor = turn.unit },
             .defend_turn => |turn| .{ .kind = .defend, .actor = turn.unit },
@@ -197,7 +197,7 @@ const Battle = struct {
                         moment.target = aim.primary;
                         if (aim.splash) |center| moment.splash = .{ .center = center };
                     }
-                    if (cast.has_cell) moment.spell_area = projectile.meteorCells(@enumFromInt(cast.spell), cast.cell);
+                    if (cast.has_cell) moment.spell_area = projectile.meteorCells(@fromBackingInt(@intCast(cast.spell)), cast.cell);
                     const feedback = projectile.spellFeedback(prior, cast, &moment.mirror_sources, &moment.covenant_absorbs);
                     moment.mirror_count = feedback.reflections;
                     moment.covenant_absorb_len = feedback.absorbs;
@@ -946,7 +946,7 @@ export fn hoc_macos_view(battle: *Battle, output: ?[*]u8, capacity: usize) usize
     var meteor_cells: [st.GRID * st.GRID]projectile.MeteorCells = undefined;
     var meteor_hits: [st.GRID * st.GRID][9]projectile.SpellDamage = undefined;
     var n_meteor_aims: usize = 0;
-    const is_fire_wall = battle.prepared_spell == @intFromEnum(st.CastSpell.fire_wall);
+    const is_fire_wall = battle.prepared_spell == @backingInt(st.CastSpell.fire_wall);
     const FireWallAimView = struct { anchor: st.Cell, footprint: []const st.Cell, lit: []const st.Cell };
     var fire_wall_aims: [st.GRID * st.GRID]FireWallAimView = undefined;
     var fire_wall_footprints: [st.GRID * st.GRID]tactics.FireWallAim = undefined;
@@ -965,7 +965,7 @@ export fn hoc_macos_view(battle: *Battle, output: ?[*]u8, capacity: usize) usize
             const minimum = state.spell_cfg[spell.spell].min_stack_power;
             spells[n_spells] = .{
                 .id = spell.spell,
-                .name = @as(st.CastSpell, @enumFromInt(spell.spell)).name(),
+                .name = @as(st.CastSpell, @fromBackingInt(@intCast(spell.spell))).name(),
                 .charges = spell.amount,
                 .available = available,
                 .aim = aim,
@@ -988,7 +988,7 @@ export fn hoc_macos_view(battle: *Battle, output: ?[*]u8, capacity: usize) usize
                     for (state.holderOrder()) |target| {
                         const other = &state.units[target];
                         if (other.isDead()) continue;
-                        if (spell == @intFromEnum(st.CastSpell.vine_throw) and
+                        if (spell == @backingInt(st.CastSpell.vine_throw) and
                             spell_rules.canCastSpell(&state, slot, target, .vine_throw, &state.spell_cfg[spell]))
                         {
                             vine_aim_targets[n_vine_aim_targets] = other.uid;
@@ -1015,7 +1015,7 @@ export fn hoc_macos_view(battle: *Battle, output: ?[*]u8, capacity: usize) usize
                             fire_wall_aims[n_spell_cells] = .{ .anchor = cell, .footprint = aim.footprint.slice(), .lit = aim.lit.slice() };
                         } else {
                             if (tactics.spellAction(&state, slot, spell, cell, 0) == null) continue;
-                            const kind: st.CastSpell = @enumFromInt(spell);
+                            const kind: st.CastSpell = @fromBackingInt(@intCast(spell));
                             if (projectile.meteorCells(kind, cell)) |footprint| {
                                 meteor_cells[n_meteor_aims] = footprint;
                                 meteor_aims[n_meteor_aims] = projectile.meteorAim(&state, slot, kind, cell, &meteor_cells[n_meteor_aims], &meteor_hits[n_meteor_aims]);
@@ -1070,7 +1070,7 @@ export fn hoc_macos_view(battle: *Battle, output: ?[*]u8, capacity: usize) usize
         var book_count: usize = 0;
         for (unit.spells[0..unit.n_spells]) |card| {
             if (card.spell >= st.N_CAST_SPELLS or card.amount == 0) continue;
-            books[count][book_count] = .{ .name = @as(st.CastSpell, @enumFromInt(card.spell)).name(), .charges = card.amount };
+            books[count][book_count] = .{ .name = @as(st.CastSpell, @fromBackingInt(@intCast(card.spell))).name(), .charges = card.amount };
             book_count += 1;
         }
         const melee_ranged = unit.attack_type_selected == st.AttackType.MELEE and unit.attack_type == st.AttackType.RANGE and !unit.has(.handyman);
@@ -1455,7 +1455,7 @@ export fn hoc_macos_choose_spell(battle: *Battle, spell: i32) bool {
 }
 
 export fn hoc_macos_rotate_fire_wall(battle: *Battle) bool {
-    if (battle.player() == null or battle.prepared_spell != @intFromEnum(st.CastSpell.fire_wall)) return false;
+    if (battle.player() == null or battle.prepared_spell != @backingInt(st.CastSpell.fire_wall)) return false;
     battle.fire_wall_orientation +%= 1;
     battle.beginUpdate();
     return true;

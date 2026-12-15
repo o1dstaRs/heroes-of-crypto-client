@@ -41,6 +41,11 @@ if [[ ! -f "$common/zig/build.zig" ]]; then
     echo "Initialize game/heroes-of-crypto-common with git submodule update --init --recursive." >&2
     exit 1
 fi
+zig_version="$(zig version 2>/dev/null || true)"
+if [[ "$zig_version" != 0.17.* ]]; then
+    echo "The engine builds with Zig 0.17.1 (found ${zig_version:-no zig on the PATH})." >&2
+    exit 1
+fi
 
 build="$PWD/.build"
 mkdir -p "$build"

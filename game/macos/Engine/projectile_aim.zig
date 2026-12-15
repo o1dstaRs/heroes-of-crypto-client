@@ -680,7 +680,7 @@ fn spellDamage(state: *const State, caster: *const st.Unit, victim: *const st.Un
 
 fn areaSpellDamage(state: *const State, slot: u8, spell: st.CastSpell, cells: []const Cell, primary: ?u8, enemies_only: bool, output: []SpellDamage) []const SpellDamage {
     const caster = &state.units[slot];
-    const cfg = &state.spell_cfg[@intFromEnum(spell)];
+    const cfg = &state.spell_cfg[@backingInt(spell)];
     const raw = spells.rawDamage(caster, spell, cfg);
     var seen = engine.unitBit(slot);
     if (primary) |index| seen |= engine.unitBit(index);
@@ -704,7 +704,7 @@ pub fn meteorAim(state: *const State, slot: u8, spell: st.CastSpell, anchor: Cel
 
 pub fn spellTarget(state: *const State, slot: u8, target: u8, spell_id: u8, storage: ?*SpellTargetStorage) Spell {
     const caster = &state.units[slot];
-    const spell: st.CastSpell = @enumFromInt(spell_id);
+    const spell: st.CastSpell = @fromBackingInt(@intCast(spell_id));
     const cfg = &state.spell_cfg[spell_id];
     const damaging = cfg.multiplier == st.SpellMultiplier.UNIT_AMOUNT_DAMAGE;
     const swap = cfg.target == st.SpellTarget.ENEMY_WITHIN_MOVEMENT_RANGE;
@@ -752,7 +752,7 @@ pub fn spellTarget(state: *const State, slot: u8, target: u8, spell_id: u8, stor
 const SpellFeedback = struct { reflections: usize = 0, absorbs: usize = 0 };
 
 pub fn spellFeedback(state: *const State, cast: @FieldType(rec.Action, "cast_spell"), mirrors: *[st.MAX_UNITS]u16, absorbs: *[st.MAX_UNITS]u16) SpellFeedback {
-    const spell: st.CastSpell = @enumFromInt(cast.spell);
+    const spell: st.CastSpell = @fromBackingInt(@intCast(cast.spell));
     const cfg = &state.spell_cfg[cast.spell];
     if (cfg.multiplier != st.SpellMultiplier.UNIT_AMOUNT_DAMAGE) return .{};
     var targets: [st.MAX_UNITS]u8 = undefined;

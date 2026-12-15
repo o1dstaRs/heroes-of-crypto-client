@@ -22,7 +22,7 @@ Open Settings from the main menu or with Command-comma to change menu music, tur
 
 ## Build and run
 
-Use macOS 14 or newer, the Xcode Command Line Tools with Swift 6, Zig 0.15.2, and the workspace's Bun version. From the repository root:
+Use macOS 14 or newer, the Xcode Command Line Tools with Swift 6, Zig 0.17.1, and the workspace's Bun version. From the repository root:
 
 ```sh
 git submodule update --init --recursive

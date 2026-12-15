@@ -53,8 +53,11 @@ fn listedLuckyStrike(comptime seam: []const u8) Hook {
 }
 
 fn instrumentedSource(b: *std.Build, file: []const u8, hooks: []const Hook) []const u8 {
-    const path = b.path(b.fmt("../heroes-of-crypto-common/zig/src/{s}", .{file})).getPath(b);
-    var code = std.fs.cwd().readFileAlloc(b.allocator, path, 2 * 1024 * 1024) catch |err|
+    const sub_path = b.fmt("../heroes-of-crypto-common/zig/src/{s}", .{file});
+    // The configuration reads this file, so a change to it configures again.
+    b.dependOnFileContents(b.path(sub_path));
+    const path = b.root.joinString(b.allocator, sub_path) catch @panic("out of memory");
+    var code = std.Io.Dir.cwd().readFileAlloc(b.graph.io, path, b.allocator, .limited(2 * 1024 * 1024)) catch |err|
         std.debug.panic("Cannot read common {s}: {s}", .{ file, @errorName(err) });
     for (hooks) |hook| {
         if (std.mem.count(u8, code, hook.seam) != 1)

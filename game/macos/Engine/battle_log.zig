@@ -100,7 +100,7 @@ pub const Journal = struct {
                 step.actor = cast.caster;
                 step.target = if (cast.has_target) cast.target else null;
                 step.cell = if (cast.has_cell) cast.cell else null;
-                step.spell = @as(st.CastSpell, @enumFromInt(cast.spell)).name();
+                step.spell = @as(st.CastSpell, @fromBackingInt(@intCast(cast.spell))).name();
                 step.orientation = cast.orientation;
             },
             .decide => return,

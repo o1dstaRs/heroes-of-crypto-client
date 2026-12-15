@@ -6,7 +6,7 @@
  *   bun scripts/build_hocsim_wasm.ts            # build when the module is missing or from another commit
  *   bun scripts/build_hocsim_wasm.ts --required # fail when it cannot be built (production builds)
  *
- * Needs Zig 0.15 on the PATH. A checkout whose zig/ has uncommitted changes builds with a "-dirty" stamp, which the
+ * Needs Zig 0.17.1 on the PATH. A checkout whose zig/ has uncommitted changes builds with a "-dirty" stamp, which the
  * browser and the server refuse: the bot then searches on the server.
  */
 import { spawnSync } from "node:child_process";
@@ -46,6 +46,8 @@ if (existsSync(output) && existsSync(stampFile) && readFileSync(stampFile, "utf8
 
 const zig = spawnSync("zig", ["version"], { encoding: "utf8" });
 if (zig.status !== 0) fail("zig is not on the PATH");
+const zigVersion = zig.stdout.trim();
+if (!zigVersion.startsWith("0.17.")) fail(`common's engine builds with Zig 0.17.1, found ${zigVersion}`);
 
 const build = mkdtempSync(path.join(tmpdir(), "hocsim-wasm-"));
 try {
