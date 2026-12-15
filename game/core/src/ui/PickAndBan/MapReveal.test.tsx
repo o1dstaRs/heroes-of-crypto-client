@@ -8,7 +8,8 @@ import { renderToStaticMarkup } from "react-dom/server.node";
 import { getLanguage, setLanguage, t } from "../../i18n/i18n";
 import { getDoctrineCopy } from "../doctrineCopy";
 import { getMapDisplay } from "./mapDisplay";
-import { MapBadge, StartingMapPreview } from "./MapReveal";
+import { images } from "../../generated/image_imports";
+import { MapBadge, StartingMapPreview, preloadMapImages } from "./MapReveal";
 
 const language = getLanguage();
 afterEach(() => setLanguage(language));
@@ -45,5 +46,31 @@ test("without an authorized map there is no terrain preview, image or name to in
         const badge = render(<MapBadge mapType={mapType} />);
         expect(badge).toContain("?");
         expect(badge).not.toContain("<img");
+    }
+});
+
+test("the draft loads every ranked map's picture once, before any reveal needs it", () => {
+    const requested: string[] = [];
+    const original = globalThis.Image;
+    globalThis.Image = class {
+        public decoding = "";
+        public set src(value: string) {
+            requested.push(value);
+        }
+        public decode(): Promise<void> {
+            return Promise.resolve();
+        }
+    } as unknown as typeof Image;
+    try {
+        preloadMapImages();
+        preloadMapImages();
+        const pictures = images as Record<string, string>;
+        const expected = [GridVals.NORMAL, GridVals.LAVA_CENTER, GridVals.BLOCK_CENTER].map(
+            (mapType) => pictures[getMapDisplay(mapType)!.imageKey],
+        );
+        expect(requested).toEqual(expected.filter(Boolean));
+        expect(requested.length).toBe(3);
+    } finally {
+        globalThis.Image = original;
     }
 });

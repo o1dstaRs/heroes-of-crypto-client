@@ -1,3 +1,4 @@
+import { GridVals } from "@heroesofcrypto/common";
 import { Box, Button, Modal, ModalDialog, Sheet, Tooltip, Typography } from "@mui/joy";
 import React, { useEffect, useState } from "react";
 
@@ -19,6 +20,25 @@ const REVEAL_KEYFRAMES = `
     60% { transform: scale(1.06); opacity: 1; }
     100% { transform: scale(1); opacity: 1; }
 }`;
+
+// The maps ranked rolls. Their pictures load with the draft, so the reveal never opens on an empty frame
+// (owner, 2026-12-15: the barrels picture was a black box first, on the phone and on the web).
+const RANKED_MAPS = [GridVals.NORMAL, GridVals.LAVA_CENTER, GridVals.BLOCK_CENTER];
+// Kept referenced so each decoded picture stays ready for the reveal.
+const warmMaps: HTMLImageElement[] = [];
+
+export const preloadMapImages = (): void => {
+    if (warmMaps.length || typeof Image === "undefined") return;
+    for (const mapType of RANKED_MAPS) {
+        const src = images[getMapDisplay(mapType)?.imageKey ?? ""];
+        if (!src) continue;
+        const image = new Image();
+        image.decoding = "async";
+        image.src = src;
+        warmMaps.push(image);
+        image.decode?.().catch(() => undefined);
+    }
+};
 
 const MapThumb: React.FC<{ display: IMapDisplay; size: number; radius: number }> = ({ display, size, radius }) => {
     const thumb = images[display.imageKey];
@@ -123,6 +143,8 @@ export const MapRevealModal: React.FC<{ mapType: number }> = ({ mapType }) => {
     // The map value we've already announced — so the modal fires exactly once per reveal (and not again on
     // every subsequent SSE frame, which keeps re-sending the same map type).
     const [announced, setAnnounced] = useState(0);
+
+    useEffect(preloadMapImages, []);
 
     useEffect(() => {
         if (!mapType || mapType === announced) {
