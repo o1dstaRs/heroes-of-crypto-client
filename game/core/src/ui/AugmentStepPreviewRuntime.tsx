@@ -42,6 +42,7 @@ import {
 } from "./PickAndBan/runtime";
 import { PickLanternFire } from "./PickAndBan/PickLanternFire";
 import { MapBadge } from "./PickAndBan/MapReveal";
+import { useTouchArmiesFit } from "./PickAndBan/touchArmiesFit";
 import SideToggleContainer from "./RightSideBar/SideToggleContainer";
 import { registerBattleSystemControls } from "./social/systemControlsMode";
 
@@ -90,6 +91,7 @@ export const AugmentStepPreview: React.FC = () => {
 
     const draftScale = useDraftScale();
     const { touch } = useGameLayout();
+    const armiesRow = useTouchArmiesFit<HTMLDivElement>(touch);
     const [ready, setReady] = useState(false);
     const [inspectedCreatureId, setInspectedCreatureId] = useState(0);
     const [pointsRemaining, setPointsRemaining] = useState(budgetPoints);
@@ -160,6 +162,7 @@ export const AugmentStepPreview: React.FC = () => {
                             )}
                         </Box>
                         <Stack
+                            ref={armiesRow}
                             data-testid="draft-armies-zone"
                             direction="row"
                             spacing={1.5}

@@ -58,6 +58,7 @@ import { PickLanternFire } from "./PickLanternFire";
 import { Timer } from "./Timer";
 import { draftShellSx } from "./draftShell";
 import { DraftBanSummary, visibleDraftBans } from "./DraftBanSummary";
+import { useTouchArmiesFit } from "./touchArmiesFit";
 import { draftBanLayout } from "./draftBanLayout";
 import { draftPlanDock, draftPlanScale } from "./draftPlanLayout";
 import { DraftBanSlash } from "./DraftBanSlash";
@@ -2536,6 +2537,7 @@ export const MyDraftBar: React.FC<{
     const mine = ownArmyAccent();
     return (
         <Box
+            data-draft-army-bar="mine"
             sx={{
                 flex: "1 1 0",
                 width: 0,
@@ -2741,6 +2743,7 @@ export const OpponentDraftBar: React.FC<{
     const watched = new Set(watchedSlots);
     return (
         <Box
+            data-draft-army-bar="opponent"
             sx={{
                 flex: "1 1 0",
                 width: 0,
@@ -2970,6 +2973,7 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
     const [touchBansOpen, setTouchBansOpen] = useState(false);
     const touchBansId = `draft-bans-${React.useId().replaceAll(":", "")}`;
     const touchBans = visibleDraftBans(banned, doctrine);
+    const armiesRow = useTouchArmiesFit<HTMLDivElement>(touch);
     // Creature currently hovered anywhere in the draft — its stats + abilities replace the draft title in
     // the reserved header. Clearing on a short delay lets the cursor pass between nearby draft elements
     // without flashing the readout, while still closing it once the cursor is elsewhere.
@@ -3580,6 +3584,7 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
                             {/* Both armies sit above the grid by default. Ranked/private callers can suppress the
                             opponent rail during the zero-second augment handoff before private Setup opens. */}
                             <Box
+                                ref={armiesRow}
                                 data-testid="draft-armies-zone"
                                 sx={{
                                     display: "flex",

@@ -1193,14 +1193,40 @@ body[data-hoc-touch-game="true"] {
 
         // Both armies' picks stay in view as one thin row above the choices (owner, 2026-12-15: "Picks always,
         // bans on tap"). The bars keep their desktop markup at half size; the bans chip keeps its own size.
+        // Each bar takes its content's width and the row picks the largest zoom, up to the variable's, that
+        // shows both whole beside the map and chip (useTouchArmiesFit sets --hoc-touch-draft-picks-fit).
         [data-testid="draft-armies-zone"] {
-            gap: 10px !important;
+            gap: 6px !important;
             height: var(--hoc-touch-draft-picks-row) !important;
             min-height: var(--hoc-touch-draft-picks-row) !important;
             max-height: var(--hoc-touch-draft-picks-row) !important;
 
+            // The augment screens space this row with a Stack's child margins; the gap above replaces them.
+            > * {
+                margin: 0 !important;
+            }
+
             > :not(.hoc-touch-draft-bans-toggle) {
-                zoom: var(--hoc-touch-draft-picks-zoom);
+                zoom: var(--hoc-touch-draft-picks-fit, var(--hoc-touch-draft-picks-zoom));
+            }
+
+            > [data-draft-army-bar] {
+                flex: 0 0 auto !important;
+                width: max-content !important;
+
+                > * {
+                    width: max-content !important;
+                    max-width: none !important;
+                }
+            }
+
+            // The map and chip sit between the two armies.
+            > [data-draft-army-bar="mine"] {
+                margin-right: auto !important;
+            }
+
+            > [data-draft-army-bar="opponent"] {
+                margin-left: auto !important;
             }
         }
 

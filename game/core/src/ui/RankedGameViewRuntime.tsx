@@ -108,6 +108,7 @@ import { MatchupOverlay, type MatchupPlayer } from "./MatchupOverlay";
 import Popover from "./Popover";
 import RightSideBar from "./RightSideBar";
 import { MapBadge } from "./PickAndBan/MapReveal";
+import { useTouchArmiesFit } from "./PickAndBan/touchArmiesFit";
 import {
     DRAFT_ARMIES_HEIGHT,
     DRAFT_HEADER_HEIGHT,
@@ -3533,6 +3534,7 @@ const RankedOverlay: React.FC<RankedOverlayProps> = ({
 }) => {
     const navigate = useNavigate();
     const { touch } = useGameLayout();
+    const armiesRow = useTouchArmiesFit<HTMLDivElement>(touch);
     const [confirmExitOpen, setConfirmExitOpen] = useState(false);
     // A spectator's FIGHT panel floats bottom-centre over the board (GameSystemControls' centre slot), where it
     // hides the units it describes — so its header drags it anywhere, and a double-click puts it back.
@@ -3956,6 +3958,7 @@ const RankedOverlay: React.FC<RankedOverlayProps> = ({
                                     {/* Setup always recaps the player's draft. Opponent visibility follows the
                                     snapshot's explicit policy: normal rail by default, privacy card when set. */}
                                     <Stack
+                                        ref={armiesRow}
                                         data-testid="draft-armies-zone"
                                         direction="row"
                                         spacing={1.5}
