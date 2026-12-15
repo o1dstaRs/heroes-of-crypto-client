@@ -8,10 +8,10 @@ import { renderToStaticMarkup } from "react-dom/server.node";
 import { getPreGameDoctrine, setPreGameDoctrine } from "../../utils/preGameDoctrine";
 import { NextAiDoctrinePicker } from "./NextAiDoctrinePicker";
 
-const render = (disabled = false) =>
+const render = (disabled = false, compact = false) =>
     renderToStaticMarkup(
         <CacheProvider value={createCache({ key: "next-doctrine" })}>
-            <NextAiDoctrinePicker disabled={disabled} />
+            <NextAiDoctrinePicker disabled={disabled} compact={compact} />
         </CacheProvider>,
     );
 
@@ -51,4 +51,12 @@ test("the rematch chooser restores the doctrine the next draft will submit, in t
         if (previous) Object.defineProperty(globalThis, "localStorage", previous);
         else Reflect.deleteProperty(globalThis, "localStorage");
     }
+});
+
+test("a phone's compact chooser keeps all three named doctrines without the caption above them", () => {
+    const html = render(false, true);
+    expect(html).not.toContain("Doctrine for next game");
+    expect(html).toContain('aria-label="Doctrine for next AI game"');
+    expect([...html.matchAll(/<button\b[^>]*role="radio"[^>]*>/g)]).toHaveLength(3);
+    for (const name of ["Spymaster", "Scout", "Battle Trance"]) expect(html).toContain(name);
 });

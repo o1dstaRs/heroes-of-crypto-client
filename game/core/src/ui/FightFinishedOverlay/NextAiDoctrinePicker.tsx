@@ -12,8 +12,14 @@ import { HOC_GAME_FONT_FAMILY } from "../../fontFamilies";
 const choices = [...Doctrine.DOCTRINE_LIST].sort((a, b) => a.upgradePoints - b.upgradePoints);
 const POINTER_HOVER = "(hover: hover) and (pointer: fine)";
 
-/** The next draft reads this same saved choice when its doctrine phase opens. */
-export const NextAiDoctrinePicker: React.FC<{ disabled?: boolean }> = ({ disabled = false }) => {
+/**
+ * The next draft reads this same saved choice when its doctrine phase opens. `compact` is the phone's form:
+ * smaller icons beside the Play Again button, with the radio group's own name in place of the caption.
+ */
+export const NextAiDoctrinePicker: React.FC<{ disabled?: boolean; compact?: boolean }> = ({
+    disabled = false,
+    compact = false,
+}) => {
     const [selected, setSelected] = useState(getPreGameDoctrine);
     const canHover = useMediaQuery(POINTER_HOVER);
     const buttons = useRef<(HTMLButtonElement | null)[]>([]);
@@ -23,11 +29,17 @@ export const NextAiDoctrinePicker: React.FC<{ disabled?: boolean }> = ({ disable
         setPreGameDoctrine(id);
     };
     return (
-        <Box sx={{ display: "grid", justifyItems: "center", gap: 0.6, mb: 1 }}>
-            <Typography level="body-xs" sx={{ color: "#d8bd88", fontFamily: HOC_GAME_FONT_FAMILY }}>
-                {t("Doctrine for next game")}
-            </Typography>
-            <Box role="radiogroup" aria-label={t("Doctrine for next AI game")} sx={{ display: "flex", gap: 1.5 }}>
+        <Box sx={{ display: "grid", justifyItems: "center", gap: 0.6, mb: compact ? 0 : 1 }}>
+            {!compact && (
+                <Typography level="body-xs" sx={{ color: "#d8bd88", fontFamily: HOC_GAME_FONT_FAMILY }}>
+                    {t("Doctrine for next game")}
+                </Typography>
+            )}
+            <Box
+                role="radiogroup"
+                aria-label={t("Doctrine for next AI game")}
+                sx={{ display: "flex", gap: compact ? 0.75 : 1.5 }}
+            >
                 {choices.map((choice, index) => {
                     const letter = String.fromCharCode(65 + index);
                     const copy = getDoctrineCopy(choice.id);
@@ -90,8 +102,9 @@ export const NextAiDoctrinePicker: React.FC<{ disabled?: boolean }> = ({ disable
                                 sx={{
                                     display: "grid",
                                     justifyItems: "center",
-                                    gap: 0.25,
-                                    p: 0.5,
+                                    gap: compact ? 0 : 0.25,
+                                    p: compact ? 0.25 : 0.5,
+                                    minWidth: compact ? 44 : undefined,
                                     border: "2px solid",
                                     borderColor: selected === choice.id ? "#ffd889" : "#745035",
                                     borderRadius: 6,
@@ -100,7 +113,8 @@ export const NextAiDoctrinePicker: React.FC<{ disabled?: boolean }> = ({ disable
                                     cursor: disabled ? "default" : "pointer",
                                     opacity: disabled ? 0.55 : 1,
                                     fontFamily: HOC_GAME_FONT_FAMILY,
-                                    fontSize: 12,
+                                    fontSize: compact ? 9 : 12,
+                                    lineHeight: compact ? 1.1 : undefined,
                                     maxWidth: 94,
                                     touchAction: "manipulation",
                                     WebkitTapHighlightColor: "transparent",
@@ -109,7 +123,7 @@ export const NextAiDoctrinePicker: React.FC<{ disabled?: boolean }> = ({ disable
                                     "&:focus-visible": { outline: "2px solid #ffad45", outlineOffset: 3 },
                                 }}
                             >
-                                <DoctrineIcon doctrineId={choice.id} size={44} />
+                                <DoctrineIcon doctrineId={choice.id} size={compact ? 28 : 44} />
                                 <span>{canHover ? letter : t(choice.name)}</span>
                             </Box>
                         </Tooltip>

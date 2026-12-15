@@ -30,6 +30,7 @@ import { ReportPlayerDialog } from "../Reputation/ReportPlayerDialog";
 import { intlLocale, t, tf } from "../../i18n/i18n";
 import { standingLabel } from "../../i18n/standing";
 import { NextAiDoctrinePicker } from "./NextAiDoctrinePicker";
+import { useGameLayout } from "../mobile/GameViewport";
 import { activeArmySynergies, FightArmySetupIcons, FightArmySynergies } from "./FightSetupSummary";
 import { canShowFightResults, nextFinishedResultsView, type FinishedResultsView } from "./resultsVisibility";
 
@@ -467,9 +468,12 @@ const ActionButton: React.FC<{
     leadingIcon?: string;
     backgroundOpacity?: number;
     visualOpacity?: number;
+    /** A phone's footer: one line, a smaller label and tighter padding so every action fits one row. */
+    compact?: boolean;
     onClick: () => void;
 }> = ({
     backgroundOpacity,
+    compact = false,
     disabled,
     frameTone,
     label,
@@ -529,9 +533,10 @@ const ActionButton: React.FC<{
         <Box
             onClick={disabled ? undefined : onClick}
             sx={{
-                px: primary ? 3.4 : 3,
+                px: compact ? 1.5 : primary ? 3.4 : 3,
                 py: 0,
-                minWidth: primary ? 160 : 138,
+                minWidth: compact ? 0 : primary ? 160 : 138,
+                whiteSpace: compact ? "nowrap" : undefined,
                 height: primary ? "42px" : "40px",
                 boxSizing: "border-box",
                 position: "relative",
@@ -541,7 +546,7 @@ const ActionButton: React.FC<{
                 fontWeight: 800,
                 letterSpacing: "0.04em",
                 // Enlarge only the label/icon content by 20%; the fixed button dimensions stay unchanged.
-                fontSize: "16.8px",
+                fontSize: compact ? "13px" : "16.8px",
                 fontFamily: HOC_GAME_FONT_FAMILY,
                 display: "flex",
                 alignItems: "center",
@@ -1064,8 +1069,8 @@ export const FightFinishedOverlay: React.FC<FightFinishedOverlayProps> = ({
     viewerPlayerId,
     onReplay,
     backLabel = "Back to Lobby",
-    onPlayAgainVsAi,
-    onBackToLobby,
+    onPlayAgainVsAi: playAgainVsAi,
+    onBackToLobby: backToLobby,
     onRematch,
     exit,
 }) => {
@@ -1073,6 +1078,13 @@ export const FightFinishedOverlay: React.FC<FightFinishedOverlayProps> = ({
     const previewParams = new URLSearchParams(window.location.search);
     const previewMode = import.meta.env.DEV && previewParams.get("fight-results-preview") === "1";
     const previewAi = previewMode && previewParams.get("fight-results-ai") === "1";
+    // ?fight-results-actions=vs-ai shows the buttons a finished vs-AI game offers.
+    const previewVsAi = previewAi && previewParams.get("fight-results-actions") === "vs-ai";
+    const onPlayAgainVsAi = previewVsAi ? () => undefined : playAgainVsAi;
+    const onBackToLobby = previewVsAi ? () => undefined : backToLobby;
+    // A phone shows the result on its landscape game area: a short header, the chart beside a scrolling
+    // breakdown and the actions always in view (owner, 2026-12-15: "Final screen is not optimized for mobile").
+    const { touch } = useGameLayout();
     const requestedPreviewBackground = previewParams.get("fight-results-bg");
     const previewBackground =
         import.meta.env.DEV && requestedPreviewBackground?.startsWith("/@fs/") ? requestedPreviewBackground : undefined;
@@ -1213,7 +1225,7 @@ export const FightFinishedOverlay: React.FC<FightFinishedOverlayProps> = ({
     const winnerColor = isDraw ? GOLD : teamColor(stats.winner);
     const canSandboxReplay = manager.CanPlayCurrentSandboxReplay();
     const canReplay = previewMode || (canReplayOverride ?? canSandboxReplay);
-    const showSandboxActions = mode === "sandbox" && (previewMode || canSandboxReplay);
+    const showSandboxActions = mode === "sandbox" && (previewMode || canSandboxReplay) && !previewVsAi;
     const showRematchAction = showSandboxActions && !replayResult;
     const resultParticipants = ([LEFT_TEAM, RIGHT_TEAM] as TeamType[]).map((team): ResultParticipant => {
         const side = team === LEFT_TEAM ? "left" : "right";
@@ -1286,6 +1298,31 @@ export const FightFinishedOverlay: React.FC<FightFinishedOverlayProps> = ({
             setDismissed(false);
         }
     };
+
+    const casualties = (
+        <Stack
+            direction={touch ? "column" : { xs: "column", sm: "row" }}
+            spacing={touch ? 1.5 : 3}
+            sx={{ px: 1, pt: 2 }}
+        >
+            <CasualtyColumn
+                team={LEFT_TEAM}
+                setup={stats.setup}
+                deaths={stats.leftDeaths}
+                killedTotal={stats.leftKilledTotal}
+                startTotal={stats.leftStartTotal}
+                fallbackPct={stats.series.at(-1)?.leftKilledPct ?? 0}
+            />
+            <CasualtyColumn
+                team={RIGHT_TEAM}
+                setup={stats.setup}
+                deaths={stats.rightDeaths}
+                killedTotal={stats.rightKilledTotal}
+                startTotal={stats.rightStartTotal}
+                fallbackPct={stats.series.at(-1)?.rightKilledPct ?? 0}
+            />
+        </Stack>
+    );
 
     return (
         <Box
@@ -1366,6 +1403,24 @@ export const FightFinishedOverlay: React.FC<FightFinishedOverlayProps> = ({
                     backgroundColor: { xs: "rgba(17,13,9,.82)", sm: "transparent" },
                     boxShadow: "0 22px 60px rgba(0,0,0,.92), 0 0 24px rgba(0,0,0,.72)",
                     padding: "18px 22px 16px",
+                    // vh and the width breakpoints read the phone's own screen; an upright phone shows the game
+                    // turned a quarter, so the card takes its size from the game area instead.
+                    ...(touch && {
+                        width: "calc(var(--hoc-game-width, 100vw) - 12px - var(--hoc-safe-left, 0px) - var(--hoc-safe-right, 0px))",
+                        maxWidth: "none",
+                        height: "calc(var(--hoc-game-height, 100vh) - 12px - var(--hoc-safe-top, 0px) - var(--hoc-safe-bottom, 0px))",
+                        minHeight: 0,
+                        maxHeight: "none",
+                        padding: "8px 10px",
+                        overflow: "hidden",
+                        border: "2px solid rgba(48,47,45,.94)",
+                        backgroundColor: "rgba(17,13,9,.82)",
+                        "@media (max-height: 820px)": {
+                            overflowY: "hidden",
+                            backgroundColor: "rgba(17,13,9,.82)",
+                            border: "2px solid rgba(48,47,45,.94)",
+                        },
+                    }),
                     "&::before": {
                         content: '""',
                         display: { xs: "none", sm: "block" },
@@ -1454,7 +1509,22 @@ export const FightFinishedOverlay: React.FC<FightFinishedOverlayProps> = ({
 
                 {/* The fight is framed as two players, not two abstract team colours. Rank emblems
                     double as avatars; exact settlement numbers arrive from the public ranked result. */}
-                <Stack direction={{ xs: "column", sm: "row" }} spacing={0.9} sx={{ flexShrink: 0, mb: 0.8, px: 0.25 }}>
+                <Stack
+                    direction={touch ? "row" : { xs: "column", sm: "row" }}
+                    spacing={0.9}
+                    data-result-header
+                    sx={{
+                        flexShrink: 0,
+                        mb: touch ? 0.6 : 0.8,
+                        px: 0.25,
+                        ...(touch && {
+                            zoom: 0.6,
+                            pr: "60px",
+                            // A tablet has room for a larger header; a turned phone never matches (its screen is narrow).
+                            "@media (min-width: 700px) and (min-height: 700px)": { zoom: 0.85, pr: "44px" },
+                        }),
+                    }}
+                >
                     <ResultParticipantCard
                         participant={resultParticipants[0]}
                         showRankedDetails={mode === "ranked" || !!previewMode}
@@ -1462,9 +1532,9 @@ export const FightFinishedOverlay: React.FC<FightFinishedOverlayProps> = ({
                     />
                     <Box
                         sx={{
-                            width: { xs: "100%", sm: 126 },
+                            width: touch ? 126 : { xs: "100%", sm: 126 },
                             height: 118,
-                            order: { xs: -1, sm: 0 },
+                            order: touch ? 0 : { xs: -1, sm: 0 },
                             flexShrink: 0,
                             display: "flex",
                             flexDirection: "column",
@@ -1545,26 +1615,51 @@ export const FightFinishedOverlay: React.FC<FightFinishedOverlayProps> = ({
                 {/* Only the damage list shrinks and scrolls when the card reaches the viewport limit.
                     Keep the chart, casualty rosters and action buttons visible. */}
                 <Box
-                    sx={{
-                        flex: { xs: "0 0 auto", sm: "1 1 auto" },
-                        minHeight: { xs: "auto", sm: 0 },
-                        display: "flex",
-                        flexDirection: "column",
-                        overflow: { xs: "visible", sm: "hidden" },
-                        pb: 1.5,
-                        "@media (max-height: 820px)": { flex: "0 0 auto", minHeight: "auto", overflow: "visible" },
-                    }}
+                    sx={
+                        touch
+                            ? {
+                                  flex: "1 1 0",
+                                  minHeight: 0,
+                                  display: "grid",
+                                  gridTemplateColumns: "minmax(0, 1.15fr) minmax(0, 1fr)",
+                                  gridTemplateRows: "minmax(0, 1fr)",
+                                  gap: "10px",
+                                  overflow: "hidden",
+                              }
+                            : {
+                                  flex: { xs: "0 0 auto", sm: "1 1 auto" },
+                                  minHeight: { xs: "auto", sm: 0 },
+                                  display: "flex",
+                                  flexDirection: "column",
+                                  overflow: { xs: "visible", sm: "hidden" },
+                                  pb: 1.5,
+                                  "@media (max-height: 820px)": {
+                                      flex: "0 0 auto",
+                                      minHeight: "auto",
+                                      overflow: "visible",
+                                  },
+                              }
+                    }
                 >
                     <Box
                         sx={{
                             display: "flex",
                             flexDirection: "row",
-                            alignItems: "center",
+                            alignItems: touch ? "stretch" : "center",
                             gap: 1.5,
                             flexShrink: 0,
+                            minHeight: 0,
                         }}
                     >
-                        <Box data-result-chart sx={{ flex: "1 1 auto", minWidth: 0 }}>
+                        <Box
+                            data-result-chart
+                            sx={{
+                                flex: "1 1 auto",
+                                minWidth: 0,
+                                // The chart measures its own box, so on a phone it simply fills the column.
+                                ...(touch && { "& > div": { height: "100% !important", mb: "0 !important" } }),
+                            }}
+                        >
                             <CasualtyChartPanel
                                 series={stats.series}
                                 deaths={[...stats.leftDeaths, ...stats.rightDeaths]}
@@ -1583,7 +1678,9 @@ export const FightFinishedOverlay: React.FC<FightFinishedOverlayProps> = ({
                             overscrollBehavior: "contain",
                             scrollbarWidth: "thin",
                             scrollbarColor: "rgba(74,67,60,.58) transparent",
-                            "@media (max-height: 820px)": { flex: "0 0 auto", overflow: "visible" },
+                            "@media (max-height: 820px)": touch
+                                ? { flex: "1 1 auto", overflowY: "auto" }
+                                : { flex: "0 0 auto", overflow: "visible" },
                             "&::-webkit-scrollbar": { width: "5px" },
                             "&::-webkit-scrollbar-track": { background: "transparent" },
                             "&::-webkit-scrollbar-thumb": {
@@ -1607,44 +1704,28 @@ export const FightFinishedOverlay: React.FC<FightFinishedOverlayProps> = ({
                                 />
                             )}
                         />
+                        {touch && casualties}
                     </Box>
 
-                    {/* Casualty rosters remain pinned to the bottom. */}
-                    <Box sx={{ flexShrink: 0 }}>
-                        <Stack direction={{ xs: "column", sm: "row" }} spacing={3} sx={{ px: 1, pt: 2 }}>
-                            <CasualtyColumn
-                                team={LEFT_TEAM}
-                                setup={stats.setup}
-                                deaths={stats.leftDeaths}
-                                killedTotal={stats.leftKilledTotal}
-                                startTotal={stats.leftStartTotal}
-                                fallbackPct={stats.series.at(-1)?.leftKilledPct ?? 0}
-                            />
-                            <CasualtyColumn
-                                team={RIGHT_TEAM}
-                                setup={stats.setup}
-                                deaths={stats.rightDeaths}
-                                killedTotal={stats.rightKilledTotal}
-                                startTotal={stats.rightStartTotal}
-                                fallbackPct={stats.series.at(-1)?.rightKilledPct ?? 0}
-                            />
-                        </Stack>
-                    </Box>
+                    {/* Casualty rosters remain pinned to the bottom (a phone scrolls them with the damage). */}
+                    {!touch && <Box sx={{ flexShrink: 0 }}>{casualties}</Box>}
                 </Box>
 
                 <Stack
-                    direction={{ xs: "column", sm: "row" }}
-                    spacing={2}
+                    direction={touch ? "row" : { xs: "column", sm: "row" }}
+                    spacing={touch ? 1.25 : 2}
+                    data-result-actions
                     sx={{
-                        alignItems: { xs: "center", sm: "flex-end" },
+                        alignItems: touch ? "center" : { xs: "center", sm: "flex-end" },
                         justifyContent: "center",
-                        mt: 2,
-                        pt: 1,
+                        mt: touch ? 0.8 : 2,
+                        pt: touch ? 0 : 1,
                         flexShrink: 0,
                     }}
                 >
                     {reportTarget && (
                         <ActionButton
+                            compact={touch}
                             label={t("Report player")}
                             labelColor="#dfcf91"
                             tone="gray"
@@ -1656,6 +1737,7 @@ export const FightFinishedOverlay: React.FC<FightFinishedOverlayProps> = ({
                     )}
                     {canReplay && (
                         <ActionButton
+                            compact={touch}
                             label={t("REPLAY")}
                             labelColor="#dfcf91"
                             tone="gray"
@@ -1667,6 +1749,7 @@ export const FightFinishedOverlay: React.FC<FightFinishedOverlayProps> = ({
                     )}
                     {showRematchAction && (
                         <ActionButton
+                            compact={touch}
                             label={t("REMATCH")}
                             leadingIcon="⚔"
                             labelColor="#dfcf91"
@@ -1685,6 +1768,7 @@ export const FightFinishedOverlay: React.FC<FightFinishedOverlayProps> = ({
                     )}
                     {showSandboxActions && (
                         <ActionButton
+                            compact={touch}
                             label={t("+ NEW BATTLE")}
                             labelColor="#dfcf91"
                             tone="brown"
@@ -1699,9 +1783,11 @@ export const FightFinishedOverlay: React.FC<FightFinishedOverlayProps> = ({
                         />
                     )}
                     {!showSandboxActions && onPlayAgainVsAi && (
-                        <Box>
-                            <NextAiDoctrinePicker disabled={playAgainBusy} />
+                        // A phone keeps the doctrine choice beside its button, so the row stays one button high.
+                        <Box sx={touch ? { display: "flex", alignItems: "center", gap: 1.25 } : undefined}>
+                            <NextAiDoctrinePicker disabled={playAgainBusy} compact={touch} />
                             <ActionButton
+                                compact={touch}
                                 label={playAgainBusy ? t("Starting…") : `⚔ ${t("Play Again vs AI")}`}
                                 primary
                                 disabled={playAgainBusy}
@@ -1724,6 +1810,7 @@ export const FightFinishedOverlay: React.FC<FightFinishedOverlayProps> = ({
                     )}
                     {!showSandboxActions && onRematch && (
                         <ActionButton
+                            compact={touch}
                             label={playAgainBusy ? t("Opening…") : `⚔ ${t("Rematch")}`}
                             primary
                             disabled={playAgainBusy}
@@ -1742,6 +1829,7 @@ export const FightFinishedOverlay: React.FC<FightFinishedOverlayProps> = ({
                     )}
                     {!showSandboxActions && onBackToLobby && (
                         <ActionButton
+                            compact={touch}
                             label={t(backLabel)}
                             primary={!onPlayAgainVsAi && !onRematch}
                             onClick={() => {
@@ -1753,6 +1841,7 @@ export const FightFinishedOverlay: React.FC<FightFinishedOverlayProps> = ({
                     )}
                     {!showSandboxActions && !onPlayAgainVsAi && !onBackToLobby && (
                         <ActionButton
+                            compact={touch}
                             label={t("Close")}
                             primary
                             onClick={() => {
