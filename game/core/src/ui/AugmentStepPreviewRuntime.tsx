@@ -1,5 +1,4 @@
 import { useGameLayout } from "./mobile/GameViewport";
-import { t } from "../i18n/i18n";
 import { hocJoyTheme } from "./hocTheme";
 /*
  * BACKEND-FREE AUGMENT STEP.
@@ -91,7 +90,6 @@ export const AugmentStepPreview: React.FC = () => {
 
     const draftScale = useDraftScale();
     const { touch } = useGameLayout();
-    const [touchRosterOpen, setTouchRosterOpen] = useState(false);
     const [ready, setReady] = useState(false);
     const [inspectedCreatureId, setInspectedCreatureId] = useState(0);
     const [pointsRemaining, setPointsRemaining] = useState(budgetPoints);
@@ -138,17 +136,7 @@ export const AugmentStepPreview: React.FC = () => {
                         sx={draftBoardSx(draftScale)}
                         onMouseLeave={endInspect}
                         data-touch-draft-board={touch || undefined}
-                        data-touch-draft-roster-open={touchRosterOpen}
                     >
-                        {touch && (
-                            <button
-                                className="hoc-touch-draft-army-toggle"
-                                aria-expanded={touchRosterOpen}
-                                onClick={() => setTouchRosterOpen(!touchRosterOpen)}
-                            >
-                                {t("Armies")}
-                            </button>
-                        )}
                         <Box
                             data-testid="draft-header-zone"
                             sx={{

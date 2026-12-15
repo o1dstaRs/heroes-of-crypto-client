@@ -670,6 +670,7 @@ export const RU_TRANSLATIONS: Record<string, string> = {
     "Right team": "Правая команда",
     VS: "ПРОТИВ",
     "Banned creatures": "Запрещённые существа",
+    "Bans {count}": "Запреты {count}",
     banned: "запрещено",
     "Opening match": "Открытие матча",
     "Syncing your seat and loading the latest match state.": "Синхронизация места и загрузка состояния матча.",

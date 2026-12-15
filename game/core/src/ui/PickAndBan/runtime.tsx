@@ -57,7 +57,7 @@ import { PickMatchupOverlay } from "../MatchupOverlay";
 import { PickLanternFire } from "./PickLanternFire";
 import { Timer } from "./Timer";
 import { draftShellSx } from "./draftShell";
-import { DraftBanSummary } from "./DraftBanSummary";
+import { DraftBanSummary, visibleDraftBans } from "./DraftBanSummary";
 import { draftBanLayout } from "./draftBanLayout";
 import { draftPlanDock, draftPlanScale } from "./draftPlanLayout";
 import { DraftBanSlash } from "./DraftBanSlash";
@@ -2966,7 +2966,10 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
     const viewport = useGameLayout();
     const { touch } = viewport;
     const [draftPlanOverride, setDraftPlanOverride] = useState<boolean>();
-    const [touchRosterOpen, setTouchRosterOpen] = useState(false);
+    // A touch draft keeps both armies' picks in view; the bans open from their chip (owner, 2026-12-15).
+    const [touchBansOpen, setTouchBansOpen] = useState(false);
+    const touchBansId = `draft-bans-${React.useId().replaceAll(":", "")}`;
+    const touchBans = visibleDraftBans(banned, doctrine);
     // Creature currently hovered anywhere in the draft — its stats + abilities replace the draft title in
     // the reserved header. Clearing on a short delay lets the cursor pass between nearby draft elements
     // without flashing the readout, while still closing it once the cursor is elsewhere.
@@ -3476,17 +3479,8 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
                     onMouseMove={trackCursor}
                     onMouseLeave={endInspect}
                     data-touch-draft-board={touch || undefined}
-                    data-touch-draft-roster-open={touchRosterOpen}
+                    data-touch-draft-bans-open={touch ? touchBansOpen : undefined}
                 >
-                    {touch && (
-                        <button
-                            className="hoc-touch-draft-army-toggle"
-                            aria-expanded={touchRosterOpen}
-                            onClick={() => setTouchRosterOpen(!touchRosterOpen)}
-                        >
-                            {t("Armies")}
-                        </button>
-                    )}
                     {/* The header reserves the inspector's height even when no unit is hovered. That keeps the
                 cards stable under the cursor, and the readout replaces the draft title instead of covering it. */}
                     <Box
@@ -3621,6 +3615,17 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
                                         <MapBadge mapType={mapType} />
                                     )}
                                 </Box>
+                                {touch && touchBans.length > 0 && (
+                                    <button
+                                        type="button"
+                                        className="hoc-touch-draft-bans-toggle"
+                                        aria-expanded={touchBansOpen}
+                                        aria-controls={touchBansId}
+                                        onClick={() => setTouchBansOpen(!touchBansOpen)}
+                                    >
+                                        {tf("Bans {count}", { count: touchBans.length })}
+                                    </button>
+                                )}
                                 {shouldShowOpponentDraftRail(pickPhase, showOpponentRosterDuringAugmentHandoff) && (
                                     <OpponentDraftBar
                                         opponentPicked={opponentPicked}
@@ -3637,7 +3642,7 @@ const StainedGlassWindow: React.FC<StainedGlassProps> = ({
 
                     {pickPhase !== PickPhaseVals.DOCTRINE &&
                         (effectiveBanPlacement === "inline" ? (
-                            <DraftBanSummary banned={banned} doctrine={doctrine} />
+                            <DraftBanSummary banned={banned} doctrine={doctrine} id={touch ? touchBansId : undefined} />
                         ) : (
                             <DraftBanPlacementPreview
                                 placement={effectiveBanPlacement}

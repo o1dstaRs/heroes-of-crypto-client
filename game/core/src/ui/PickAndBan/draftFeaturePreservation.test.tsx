@@ -48,6 +48,17 @@ mock.module("../GameSystemControls", () => ({
     GAME_SYSTEM_CONTROLS_BOTTOM_INSET: "1rem",
     GameSystemControls: () => null,
 }));
+// A touch layout for the tests that ask for one; everything else keeps the module's own viewport.
+const gameViewport = await import("../mobile/GameViewport");
+const readLayout = gameViewport.useGameLayout;
+let touchLayout = false;
+mock.module("../mobile/GameViewport", () => ({
+    ...gameViewport,
+    useGameLayout: () => {
+        const layout = readLayout();
+        return touchLayout ? { ...layout, touch: true } : layout;
+    },
+}));
 const { default: StainedGlassWindow, OpponentDraftBar } = await import("./runtime");
 
 const draft: PickBanContextType = {
@@ -175,6 +186,31 @@ test("scouting bans stay between the armies and the choices throughout picks", (
             expect(bans).toBeLessThan(html.indexOf('data-testid="draft-choice-action-zone"'));
             expect(html).not.toContain("<details");
         }
+    }
+});
+
+test("a touch draft keeps both armies' picks in view and opens the scouting bans from a chip in that row", () => {
+    touchLayout = true;
+    try {
+        const banned = [CreatureLevelList[1][0], CreatureLevelList[4][0]];
+        const scouting = { ...draft, pickPhase: PickPhaseVals.PICK, requiredLevel: 1, banned };
+        const html = render({ ...scouting, doctrine: Doctrine.Doctrine.SEE_ALL });
+        const chip = html.match(/<button[^>]*class="hoc-touch-draft-bans-toggle"[^>]*>([^<]*)<\/button>/);
+        expect(chip?.[1]).toBe("Bans 2");
+        expect(chip?.[0]).toContain('aria-expanded="false"');
+        expect(html).toContain('data-touch-draft-bans-open="false"');
+        const panel = chip?.[0].match(/aria-controls="([^"]+)"/)?.[1];
+        expect(html).toMatch(new RegExp(`<section[^>]*id="${panel}"[^>]*data-testid="draft-ban-summary"`));
+        const at = html.indexOf(chip?.[0] ?? "<missing>");
+        expect(at).toBeGreaterThan(html.indexOf('data-testid="draft-armies-zone"'));
+        expect(at).toBeLessThan(html.indexOf('data-testid="draft-ban-summary"'));
+        expect(html).not.toContain("hoc-touch-draft-army-toggle");
+
+        const trance = render({ ...scouting, doctrine: Doctrine.Doctrine.SEE_NONE });
+        expect(trance).toContain('data-testid="draft-armies-zone"');
+        expect(trance).not.toContain("hoc-touch-draft-bans-toggle");
+    } finally {
+        touchLayout = false;
     }
 });
 

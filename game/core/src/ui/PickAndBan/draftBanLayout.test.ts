@@ -36,6 +36,6 @@ test.each([
     [844, 390],
     [1180, 820],
     [1366, 1024],
-])("touch bans stay in the Armies panel at %s × %s", (width, height) => {
+])("touch bans open from the picks row rather than a side rail at %s × %s", (width, height) => {
     expect(draftBanLayout({ width, height, touch: true }, scaleFor(width, height), board).docked).toBe(false);
 });

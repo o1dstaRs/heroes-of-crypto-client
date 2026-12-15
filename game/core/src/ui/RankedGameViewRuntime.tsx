@@ -3590,7 +3590,6 @@ const RankedOverlay: React.FC<RankedOverlayProps> = ({
     // Ranked placement opens the augment step as its own screen; the player picks there, locks in, and
     // board placement then shows the committed build without editing. null = not yet interacted -> open by
     // default at placement start.
-    const [touchRosterOpen, setTouchRosterOpen] = useState(false);
     const [augmentOverlayOpenState, setAugmentOverlayOpen] = useState<boolean | null>(null);
     // Split placement runs Setup (augments/synergies, stage 0) then Board (positioning, stage 1). A legacy
     // combined placement reports placementSplit=false and behaves as before (augments + board share one
@@ -3929,17 +3928,7 @@ const RankedOverlay: React.FC<RankedOverlayProps> = ({
                                     sx={draftBoardSx(draftScale)}
                                     onMouseLeave={endAugmentInspect}
                                     data-touch-draft-board={touch || undefined}
-                                    data-touch-draft-roster-open={touchRosterOpen}
                                 >
-                                    {touch && (
-                                        <button
-                                            className="hoc-touch-draft-army-toggle"
-                                            aria-expanded={touchRosterOpen}
-                                            onClick={() => setTouchRosterOpen(!touchRosterOpen)}
-                                        >
-                                            {t("Armies")}
-                                        </button>
-                                    )}
                                     {/* Show the shared placement countdown INSIDE the pop-up — the header chip is
                                     hidden behind this modal while the player picks augments/synergies. */}
                                     <Box

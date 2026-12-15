@@ -1161,6 +1161,16 @@ body[data-hoc-touch-game="true"] {
         gap: 6px !important;
         transform: none !important;
 
+        // The picks row: the desktop bars are 62px tall, so the zoom sets the row height.
+        --hoc-touch-draft-picks-row: 30px;
+        --hoc-touch-draft-picks-zoom: 0.48;
+        --hoc-touch-draft-bans-top: calc(60px + var(--hoc-touch-draft-picks-row));
+
+        @media (min-width: 700px) and (min-height: 700px) {
+            --hoc-touch-draft-picks-row: 46px;
+            --hoc-touch-draft-picks-zoom: 0.74;
+        }
+
         [data-testid="draft-header-zone"] {
             height: 44px !important;
             min-height: 44px !important;
@@ -1181,28 +1191,49 @@ body[data-hoc-touch-game="true"] {
             }
         }
 
+        // Both armies' picks stay in view as one thin row above the choices (owner, 2026-12-15: "Picks always,
+        // bans on tap"). The bars keep their desktop markup at half size; the bans chip keeps its own size.
         [data-testid="draft-armies-zone"] {
-            position: absolute;
-            z-index: 20;
-            top: 50px;
-            left: 8px;
-            right: 8px;
-            width: auto !important;
-            padding: 6px;
-            @include touch-frame;
+            gap: 10px !important;
+            height: var(--hoc-touch-draft-picks-row) !important;
+            min-height: var(--hoc-touch-draft-picks-row) !important;
+            max-height: var(--hoc-touch-draft-picks-row) !important;
+
+            > :not(.hoc-touch-draft-bans-toggle) {
+                zoom: var(--hoc-touch-draft-picks-zoom);
+            }
         }
 
-        &[data-touch-draft-roster-open="false"] [data-testid="draft-armies-zone"] {
-            display: none !important;
+        .hoc-touch-draft-bans-toggle {
+            @include touch-plate;
+
+            position: relative;
+            flex: 0 0 auto;
+            min-width: 0 !important;
+            min-height: 0 !important;
+            height: var(--hoc-touch-draft-picks-row);
+            padding: 0 10px;
+            font-size: 13px;
+            line-height: 1;
+            white-space: nowrap;
+            touch-action: manipulation;
+
+            // The plate is drawn row-high; the finger still gets a 44px target.
+            &::before {
+                content: "";
+                position: absolute;
+                inset: calc((var(--hoc-touch-draft-picks-row) - 44px) / 2) -4px;
+            }
         }
 
         [data-testid="draft-ban-summary"] {
             position: absolute;
             z-index: 20;
-            top: 122px;
+            top: var(--hoc-touch-draft-bans-top);
+            left: 8px;
             width: calc(100% - 16px);
             min-height: 54px;
-            max-height: max(54px, calc(var(--hoc-game-height) - 196px - var(--hoc-safe-top) - var(--hoc-safe-bottom)));
+            max-height: calc(100% - var(--hoc-touch-draft-bans-top) - 4px);
             grid-template-rows: minmax(0, 1fr);
             overflow: hidden;
 
@@ -1213,10 +1244,7 @@ body[data-hoc-touch-game="true"] {
 
             > ul {
                 min-height: 0;
-                max-height: max(
-                    36px,
-                    calc(var(--hoc-game-height) - 214px - var(--hoc-safe-top) - var(--hoc-safe-bottom))
-                );
+                max-height: 100%;
                 overflow: auto;
                 overscroll-behavior: contain;
                 scrollbar-width: thin;
@@ -1225,7 +1253,7 @@ body[data-hoc-touch-game="true"] {
             }
         }
 
-        &[data-touch-draft-roster-open="false"] [data-testid="draft-ban-summary"] {
+        &:not([data-touch-draft-bans-open="true"]) [data-testid="draft-ban-summary"] {
             display: none;
         }
 
@@ -1267,19 +1295,6 @@ body[data-hoc-touch-game="true"] {
     [data-touch-draft-board] [role="radio"] {
         min-width: 44px;
         min-height: 44px;
-    }
-
-    .hoc-touch-draft-army-toggle {
-        @include touch-plate;
-
-        position: absolute;
-        z-index: 30;
-        top: 4px;
-        right: 8px;
-        min-height: 44px;
-        padding: 6px 12px;
-        font-size: 14px;
-        touch-action: manipulation;
     }
 
     // Picking a creature owns the right side: Exit / start-over, the system menu and the placement actions step
@@ -1578,14 +1593,11 @@ body[data-hoc-touch-game="true"] {
                 padding-right: 8px !important;
             }
 
-            [data-testid="draft-armies-zone"] {
-                top: 34px;
-                right: 0;
-                left: 0;
-            }
+            --hoc-touch-draft-bans-top: calc(38px + var(--hoc-touch-draft-picks-row));
 
             [data-testid="draft-ban-summary"] {
-                top: 106px;
+                left: 0;
+                width: 100%;
             }
 
             [data-touch-draft-commit] {
@@ -1639,17 +1651,8 @@ body[data-hoc-touch-game="true"] {
             }
         }
 
-        .hoc-touch-draft-army-toggle {
-            position: fixed;
-            top: calc(var(--hoc-touch-column-row-2) + 2 * (var(--hoc-touch-plate-size) + var(--hoc-touch-column-gap)));
-            right: calc(var(--hoc-touch-column-edge) + var(--hoc-safe-right));
-            bottom: auto;
-            width: var(--hoc-touch-column-width);
-            height: var(--hoc-touch-plate-size);
-        }
-
         .hoc-touch-draft-progress {
-            top: calc(var(--hoc-touch-column-row-2) + 3 * (var(--hoc-touch-plate-size) + var(--hoc-touch-column-gap)));
+            top: calc(var(--hoc-touch-column-row-2) + 2 * (var(--hoc-touch-plate-size) + var(--hoc-touch-column-gap)));
             right: calc(var(--hoc-touch-column-edge) + var(--hoc-safe-right));
             bottom: auto;
             left: auto;

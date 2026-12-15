@@ -6,23 +6,30 @@ import { useTranslation } from "../../i18n/i18n";
 import { CreaturePortraitImage } from "../CreaturePortraitImage";
 import { UNIT_ID_TO_NAME } from "../unit_ui_constants";
 
+/** The bans a scouting doctrine shows, lowest level first; none for the other doctrines. */
+export const visibleDraftBans = (banned: readonly number[], doctrine: number): number[] =>
+    doctrine === Doctrine.Doctrine.THREE_REVEALS || doctrine === Doctrine.Doctrine.SEE_ALL
+        ? [...new Set(banned)]
+              .filter((id) => !!UNIT_ID_TO_NAME[id] && getCreatureLevel(id) >= 1)
+              .sort((left, right) => getCreatureLevel(left) - getCreatureLevel(right))
+        : [];
+
 /** The scouting summary uses only the bans authorized by the server. */
 export const DraftBanSummary: React.FC<{
     banned: readonly number[];
     doctrine: number;
     layout?: "inline" | "strip" | "sidebar";
-}> = ({ banned, doctrine, layout = "inline" }) => {
+    id?: string;
+}> = ({ banned, doctrine, layout = "inline", id }) => {
     const { t } = useTranslation();
     const sidebar = layout === "sidebar";
     const detached = layout !== "inline";
-    if (doctrine !== Doctrine.Doctrine.THREE_REVEALS && doctrine !== Doctrine.Doctrine.SEE_ALL) return null;
-    const visible = [...new Set(banned)]
-        .filter((id) => !!UNIT_ID_TO_NAME[id] && getCreatureLevel(id) >= 1)
-        .sort((left, right) => getCreatureLevel(left) - getCreatureLevel(right));
+    const visible = visibleDraftBans(banned, doctrine);
     if (!visible.length) return null;
     return (
         <Sheet
             component="section"
+            id={id}
             aria-label={t("Banned creatures")}
             data-testid="draft-ban-summary"
             sx={{

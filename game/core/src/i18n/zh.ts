@@ -645,6 +645,7 @@ export const ZH_TRANSLATIONS: Record<string, string> = {
     "Right team": "右方队伍",
     VS: "对阵",
     "Banned creatures": "已禁用生物",
+    "Bans {count}": "禁用 {count}",
     banned: "已禁用",
     "Opening match": "正在打开对局",
     "Syncing your seat and loading the latest match state.": "正在同步你的席位并加载最新对局状态。",
