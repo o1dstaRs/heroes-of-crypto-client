@@ -17,6 +17,7 @@ import { hocJoyTheme } from "./hocTheme";
  *   /preview/augments?points=3       -> any budget, clamped to MAX_AUGMENT_POINTS, for pricing experiments
  *   /preview/augments?team=upper     -> the red seat
  *   /preview/augments?map=barrels    -> also: lava or normal
+ *   /preview/augments?premium=1      -> with Premium's setup guidance and army planner, as a subscriber sees it
  */
 import { GridVals, HoCConstants, Doctrine, TeamType, TeamVals } from "@heroesofcrypto/common";
 import { Box, Stack } from "@mui/joy";
@@ -24,6 +25,7 @@ import CssBaseline from "@mui/joy/CssBaseline";
 import { CssVarsProvider } from "@mui/joy/styles";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import type { PremiumAdvice } from "../api/premium_client";
 import { PixiGameManager, PixiManagerContext } from "../pixi/PixiGameManager";
 import {
     DRAFT_ARMIES_HEIGHT,
@@ -44,6 +46,9 @@ import { PickLanternFire } from "./PickAndBan/PickLanternFire";
 import { MapBadge } from "./PickAndBan/MapReveal";
 import { useTouchArmiesFit } from "./PickAndBan/touchArmiesFit";
 import SideToggleContainer from "./RightSideBar/SideToggleContainer";
+import { PremiumSetupPanel } from "./premium/PremiumAdvisor";
+import { PremiumPreviewContext } from "./premium/PremiumPreviewContext";
+import type { PremiumDraftState } from "./premium/premiumDraftAssessment";
 import { registerBattleSystemControls } from "./social/systemControlsMode";
 
 /*
@@ -71,6 +76,20 @@ const PREVIEW_DOCTRINES: Record<string, Doctrine.Doctrine> = {
 // wrong slot and one heading ends up empty.
 const PREVIEW_ARMY = [12, 33, 24, 51, 17, 40];
 
+/** Representative Premium payload, never an entitlement or recommendation fetched for a real account. */
+const PREVIEW_PREMIUM: PremiumAdvice = {
+    gameId: "augment-step-preview",
+    entitlement: { active: true, reason: "test" },
+    stage: "setup",
+    revision: "preview:augments",
+    augments: [
+        { kind: "Might", value: 3 },
+        { kind: "Armor", value: 2 },
+        { kind: "Placement", value: 1 },
+    ],
+    reasons: ["Preview recommendation for inspecting the ranked Premium interface."],
+};
+
 const PREVIEW_MAP_TYPES: Record<string, number> = {
     barrels: GridVals.BLOCK_CENTER,
     lava: GridVals.LAVA_CENTER,
@@ -88,6 +107,7 @@ export const AugmentStepPreview: React.FC = () => {
         : Doctrine.getUpgradePoints(doctrineId);
     const userTeam = (params.get("team")?.toLowerCase() === "right" ? TeamVals.RIGHT : TeamVals.LEFT) as TeamType;
     const mapType = PREVIEW_MAP_TYPES[params.get("map")?.toLowerCase() ?? ""] ?? GridVals.NORMAL;
+    const premium = params.get("premium") === "1";
 
     const draftScale = useDraftScale();
     const { touch } = useGameLayout();
@@ -126,12 +146,38 @@ export const AugmentStepPreview: React.FC = () => {
     // Remounts the picker (and its internal selections) on a budget change, so switching ?points= mid-session
     // never leaves a spend that the new budget cannot pay for.
     const pickerKey = useMemo(() => `${userTeam}-${budgetPoints}`, [userTeam, budgetPoints]);
+    const picker = (
+        <SideToggleContainer
+            key={pickerKey}
+            side={userTeam === TeamVals.LEFT ? "green" : "red"}
+            teamType={userTeam}
+            showArtifactPicker={false}
+            budgetPoints={budgetPoints}
+            onReadyChange={onReadyChange}
+        />
+    );
+    // The live step hands Premium's army planner the full-screen augment dialog; here the shell stands in.
+    const [plannerHost, setPlannerHost] = useState<HTMLDivElement | null>(null);
+    const premiumDraft = useMemo<PremiumDraftState>(
+        () => ({
+            gameId: "augment-step-preview",
+            doctrine: doctrineId,
+            revealedMap: mapType,
+            picked: PREVIEW_ARMY,
+            opponentPicked: PREVIEW_ARMY,
+            artifactTier1: 1,
+            artifactTier2: 1,
+            isYourTurn: false,
+            setup: { placement: 0, augments: [], amounts: Object.fromEntries(PREVIEW_ARMY.map((id) => [id, 12])) },
+        }),
+        [doctrineId, mapType],
+    );
 
     return (
         <PixiManagerContext.Provider value={PREVIEW_MANAGER}>
             <CssVarsProvider theme={hocJoyTheme}>
                 <CssBaseline />
-                <Box sx={draftShellSx}>
+                <Box ref={setPlannerHost} sx={draftShellSx}>
                     {!touch && <PickLanternFire slot={0} />}
                     {!touch && <PickLanternFire slot={1} />}
                     <Box
@@ -240,14 +286,21 @@ export const AugmentStepPreview: React.FC = () => {
                                             opacity: ready ? 0.64 : 1,
                                         }}
                                     >
-                                        <SideToggleContainer
-                                            key={pickerKey}
-                                            side={userTeam === TeamVals.LEFT ? "green" : "red"}
-                                            teamType={userTeam}
-                                            showArtifactPicker={false}
-                                            budgetPoints={budgetPoints}
-                                            onReadyChange={onReadyChange}
-                                        />
+                                        {premium ? (
+                                            <PremiumPreviewContext.Provider value={PREVIEW_PREMIUM}>
+                                                <PremiumSetupPanel
+                                                    setupView
+                                                    draft={premiumDraft}
+                                                    plannerContainer={plannerHost}
+                                                    gameId="augment-step-preview"
+                                                    stageKey="setup"
+                                                >
+                                                    {picker}
+                                                </PremiumSetupPanel>
+                                            </PremiumPreviewContext.Provider>
+                                        ) : (
+                                            picker
+                                        )}
                                     </Box>
                                 </PhasePanel>
                             </Box>

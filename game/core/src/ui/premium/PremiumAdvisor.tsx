@@ -32,6 +32,7 @@ import { PremiumSetupComparison } from "./PremiumSetupComparison";
 import { usePremiumAdviceView } from "./usePremiumAdviceView";
 import { PremiumPreviewContext } from "./PremiumPreviewContext";
 import { premiumDraftChoices } from "./premiumDraftChoices";
+import { useGameLayout } from "../mobile/GameViewport";
 import { t, tf, useTranslation } from "../../i18n/i18n";
 import type { DraftPlanDock } from "../PickAndBan/draftPlanLayout";
 import type { PremiumDraftPickPreview } from "./premiumDraftForecast";
@@ -61,10 +62,10 @@ const PremiumDraftPlanner: React.FC<React.ComponentProps<PlannerModule["PremiumD
     return (
         <React.Suspense
             fallback={
-                props.draftSides ? (
+                props.draftSides || props.sides ? (
                     <Box
                         sx={
-                            props.draftSides.dock
+                            props.draftSides?.dock
                                 ? { position: "absolute", right: "calc(100% + 50px)", top: 0 }
                                 : { minHeight: "100%", display: "grid", placeItems: "center" }
                         }
@@ -614,6 +615,9 @@ export const PremiumSetupPanel: React.FC<{
     // Between steps keep the previous advice on screen: dropping it re-parents the board and the planner,
     // which remounts them and flashes the whole view. Applying is refused until current advice lands.
     const advice = currentAdvice ?? retainedAdvice;
+    const { touch } = useGameLayout();
+    const [planOpen, setPlanOpen] = useState(false);
+    const planId = useId();
     const impression = usePremiumAdviceView(gameId, advice?.adviceId);
     usePremiumDraftPlannerPreload(setupView && !!draft && !!advice?.entitlement.active);
     const askQuestion = useAskPremiumQuestion();
@@ -627,6 +631,229 @@ export const PremiumSetupPanel: React.FC<{
         void apply("automatic");
     }, [auto, currentAdvice, apply, busy, gameId]);
     if (!advice || advice.stage === "fight") return <>{children}</>;
+    const augmentsLine = advice.augments?.map((choice) => `${t(choice.kind)} ${choice.value}`).join(" · ");
+    const guidance = (
+        <>
+            {advice.stage === "setup" || setupView ? (
+                <>
+                    <Typography level="body-xs" sx={{ color: "#efcfaf", my: 0.6 }}>
+                        {advice.augments?.map((choice) => `${t(choice.kind)} ${choice.value}`).join(" · ")}
+                    </Typography>
+                    <Box sx={{ display: "flex", gap: 0.5, flexWrap: "wrap", mb: 0.5 }}>
+                        {advice.synergies
+                            ?.filter((choice) => choice.level > 0)
+                            .map((choice) => (
+                                <Box
+                                    key={choice.faction}
+                                    sx={{
+                                        border: "1px solid #a95825",
+                                        borderRadius: 4,
+                                        px: 0.5,
+                                        color: "#eeb484",
+                                        fontSize: 11,
+                                    }}
+                                >
+                                    {t(choice.factionName)}:{" "}
+                                    {t(SYNERGY_LABELS[choice.name] ?? choice.name.replaceAll("_", " ").toLowerCase())} ·{" "}
+                                    {choice.level}
+                                </Box>
+                            ))}
+                    </Box>
+                    <PremiumButton
+                        size="sm"
+                        disabled={busy || advice.ready}
+                        onClick={() => {
+                            void apply("setup");
+                        }}
+                    >
+                        {t("Use recommended build")}
+                    </PremiumButton>
+                </>
+            ) : (
+                <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75, mt: 0.75 }}>
+                    <PremiumButton
+                        size="sm"
+                        disabled={busy || advice.ready}
+                        onClick={() => {
+                            void apply("formation");
+                        }}
+                    >
+                        {t("Arrange army")}
+                    </PremiumButton>
+                    <PremiumButton
+                        size="sm"
+                        variant="outlined"
+                        disabled={busy || advice.ready || !advice.canUndo}
+                        onClick={() => {
+                            void apply("undo");
+                        }}
+                    >
+                        {t("Undo")}
+                    </PremiumButton>
+                </Box>
+            )}
+            <Box component="details" sx={{ mt: 0.8, color: "#d0b59c", fontSize: 12 }}>
+                <summary style={{ cursor: "pointer", color: "#f0b47b" }}>{t("Why this recommendation?")}</summary>
+                {advice.reasons?.map((reason) => (
+                    <p key={reason}>{t(reason)}</p>
+                ))}
+                <EvidenceText evidence={advice.evidence} />
+                {askQuestion && (
+                    <PremiumButton
+                        size="sm"
+                        variant="plain"
+                        onClick={() =>
+                            askQuestion(
+                                advice.stage === "setup"
+                                    ? "Explain Premium's recommended build for my current army and artifacts. Compare it with my actual selected upgrades, explain the main tradeoff, and respect my current budget."
+                                    : "Explain Premium's formation guidance for my current army and artifacts. Check my visible placement and spacing risks without guessing hidden opponent positions.",
+                            )
+                        }
+                        sx={{ mt: 0.75, px: 0.5 }}
+                    >
+                        {t(advice.stage === "setup" ? "Explain this build" : "Explain this formation")}
+                    </PremiumButton>
+                )}
+            </Box>
+            <PremiumSetupComparison comparison={advice.setupComparison} />
+            {advice.stage === "board" && !setupView && (
+                <Typography level="body-xs" sx={{ mt: 0.5 }}>
+                    {t(
+                        "Review or edit the formation, then press Ready. Undo is available until you edit your build or board.",
+                    )}
+                </Typography>
+            )}
+            {error && (
+                <Typography role="status" level="body-xs" sx={{ color: "#ffc289", mt: 0.5 }}>
+                    {t(error)}
+                </Typography>
+            )}
+        </>
+    );
+    if (setupView && children && touch) {
+        // A phone keeps Premium to one row above full-width choices, as in the draft; the plan opens over them.
+        const shown = !!draft && advice.entitlement.active;
+        return (
+            <PremiumContext.Provider value={advice}>
+                <Box
+                    data-testid="premium-setup-layout"
+                    data-premium-setup-touch
+                    sx={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "6px",
+                        width: "100%",
+                        height: "100%",
+                        minHeight: 0,
+                    }}
+                >
+                    <Box
+                        ref={impression}
+                        role="group"
+                        aria-label={t("Premium guidance")}
+                        data-testid="premium-setup-panel"
+                        sx={{
+                            display: "flex",
+                            alignItems: "center",
+                            flex: "0 0 auto",
+                            gap: 1,
+                            minHeight: 44,
+                            px: 1,
+                            borderBottom: "1px solid var(--hoc-premium-border)",
+                            background:
+                                "linear-gradient(90deg, var(--hoc-premium-subtle), color-mix(in srgb, var(--hoc-premium-subtle) 60%, transparent), var(--hoc-premium-subtle))",
+                            textShadow: "0 1px 3px #000",
+                        }}
+                    >
+                        <PremiumIcon size={17} style={{ flexShrink: 0 }} />
+                        <Typography
+                            component="span"
+                            title={augmentsLine}
+                            sx={{
+                                flex: 1,
+                                minWidth: 0,
+                                overflow: "hidden",
+                                whiteSpace: "nowrap",
+                                textOverflow: "ellipsis",
+                                color: "var(--hoc-premium-accent)",
+                                fontSize: 14,
+                                fontWeight: 700,
+                            }}
+                        >
+                            {augmentsLine || t("Premium guidance")}
+                        </Typography>
+                        <PremiumButton
+                            size="sm"
+                            disabled={busy || advice.ready}
+                            onClick={() => {
+                                void apply("setup");
+                            }}
+                            sx={{ flexShrink: 0, minHeight: 36 }}
+                        >
+                            {t("Use recommended build")}
+                        </PremiumButton>
+                        <Box
+                            component="button"
+                            type="button"
+                            aria-expanded={planOpen}
+                            aria-controls={planId}
+                            onClick={() => setPlanOpen(!planOpen)}
+                            sx={{
+                                display: "flex",
+                                alignItems: "center",
+                                flexShrink: 0,
+                                gap: 0.35,
+                                px: 0.5,
+                                minHeight: 44,
+                                background: "none",
+                                border: 0,
+                                color: "var(--hoc-premium-accent)",
+                                fontSize: 14,
+                                fontWeight: 600,
+                                whiteSpace: "nowrap",
+                                cursor: "pointer",
+                                '&[aria-expanded="true"]': { color: "var(--hoc-premium-text)" },
+                            }}
+                        >
+                            {t("Army plan")}
+                            <ExpandMoreRounded
+                                sx={{ fontSize: 19, transform: planOpen ? "rotate(180deg)" : undefined }}
+                            />
+                        </Box>
+                    </Box>
+                    <Box sx={{ position: "relative", flex: "1 1 0", minHeight: 0 }}>
+                        <Box sx={{ height: "100%", minHeight: 0 }}>{children}</Box>
+                        {planOpen && (
+                            <Box
+                                id={planId}
+                                data-premium-setup-plan
+                                sx={{
+                                    position: "absolute",
+                                    inset: 0,
+                                    zIndex: 6,
+                                    containerType: "size",
+                                    overflowX: "hidden",
+                                    overflowY: "auto",
+                                    overscrollBehavior: "contain",
+                                    scrollbarWidth: "thin",
+                                    scrollbarColor: "var(--hoc-premium-border) transparent",
+                                    touchAction: "pan-y",
+                                    color: "#d0b59c",
+                                    fontSize: 12,
+                                    background: "rgba(16, 11, 8, .96)",
+                                    border: "1px solid var(--hoc-premium-border)",
+                                    borderRadius: "8px",
+                                }}
+                            >
+                                {shown && <PremiumDraftPlanner advice={advice} draft={draft} sides />}
+                                <Box sx={{ p: 1 }}>{guidance}</Box>
+                            </Box>
+                        )}
+                    </Box>
+                </Box>
+            </PremiumContext.Provider>
+        );
+    }
     return (
         <PremiumContext.Provider value={advice}>
             {setupView && draft && advice.entitlement.active && (
@@ -669,105 +896,7 @@ export const PremiumSetupPanel: React.FC<{
                     >
                         {t("Premium guidance")}
                     </Typography>
-                    {advice.stage === "setup" || setupView ? (
-                        <>
-                            <Typography level="body-xs" sx={{ color: "#efcfaf", my: 0.6 }}>
-                                {advice.augments?.map((choice) => `${t(choice.kind)} ${choice.value}`).join(" · ")}
-                            </Typography>
-                            <Box sx={{ display: "flex", gap: 0.5, flexWrap: "wrap", mb: 0.5 }}>
-                                {advice.synergies
-                                    ?.filter((choice) => choice.level > 0)
-                                    .map((choice) => (
-                                        <Box
-                                            key={choice.faction}
-                                            sx={{
-                                                border: "1px solid #a95825",
-                                                borderRadius: 4,
-                                                px: 0.5,
-                                                color: "#eeb484",
-                                                fontSize: 11,
-                                            }}
-                                        >
-                                            {t(choice.factionName)}:{" "}
-                                            {t(
-                                                SYNERGY_LABELS[choice.name] ??
-                                                    choice.name.replaceAll("_", " ").toLowerCase(),
-                                            )}{" "}
-                                            · {choice.level}
-                                        </Box>
-                                    ))}
-                            </Box>
-                            <PremiumButton
-                                size="sm"
-                                disabled={busy || advice.ready}
-                                onClick={() => {
-                                    void apply("setup");
-                                }}
-                            >
-                                {t("Use recommended build")}
-                            </PremiumButton>
-                        </>
-                    ) : (
-                        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75, mt: 0.75 }}>
-                            <PremiumButton
-                                size="sm"
-                                disabled={busy || advice.ready}
-                                onClick={() => {
-                                    void apply("formation");
-                                }}
-                            >
-                                {t("Arrange army")}
-                            </PremiumButton>
-                            <PremiumButton
-                                size="sm"
-                                variant="outlined"
-                                disabled={busy || advice.ready || !advice.canUndo}
-                                onClick={() => {
-                                    void apply("undo");
-                                }}
-                            >
-                                {t("Undo")}
-                            </PremiumButton>
-                        </Box>
-                    )}
-                    <Box component="details" sx={{ mt: 0.8, color: "#d0b59c", fontSize: 12 }}>
-                        <summary style={{ cursor: "pointer", color: "#f0b47b" }}>
-                            {t("Why this recommendation?")}
-                        </summary>
-                        {advice.reasons?.map((reason) => (
-                            <p key={reason}>{t(reason)}</p>
-                        ))}
-                        <EvidenceText evidence={advice.evidence} />
-                        {askQuestion && (
-                            <PremiumButton
-                                size="sm"
-                                variant="plain"
-                                onClick={() =>
-                                    askQuestion(
-                                        advice.stage === "setup"
-                                            ? "Explain Premium's recommended build for my current army and artifacts. Compare it with my actual selected upgrades, explain the main tradeoff, and respect my current budget."
-                                            : "Explain Premium's formation guidance for my current army and artifacts. Check my visible placement and spacing risks without guessing hidden opponent positions.",
-                                    )
-                                }
-                                sx={{ mt: 0.75, px: 0.5 }}
-                            >
-                                {t(advice.stage === "setup" ? "Explain this build" : "Explain this formation")}
-                            </PremiumButton>
-                        )}
-                    </Box>
-                    <PremiumSetupComparison comparison={advice.setupComparison} />
-                    {advice.stage === "board" && !setupView && (
-                        <Typography level="body-xs" sx={{ mt: 0.5 }}>
-                            {t(
-                                "Review or edit the formation, then press Ready. Undo is available until you edit your build or board.",
-                            )}
-                        </Typography>
-                    )}
-                    {error && (
-                        <Typography role="status" level="body-xs" sx={{ color: "#ffc289", mt: 0.5 }}>
-                            {t(error)}
-                        </Typography>
-                    )}
+                    {guidance}
                 </Sheet>
                 {children}
             </Box>

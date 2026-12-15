@@ -1423,6 +1423,7 @@ export const ZH_TRANSLATIONS: Record<string, string> = {
     "Create Account": "创建账号",
     Decline: "拒绝",
     "Draft plan": "征召计划",
+    "Army plan": "军队计划",
     "Draft routes & details": "征召路线与详情",
     "Drag a white-outlined barrel, or click it and choose an empty cell. One hit destroys it.":
         "拖动带白色轮廓的木桶，或点击木桶后选择一个空格。木桶受到一次攻击即被摧毁。",

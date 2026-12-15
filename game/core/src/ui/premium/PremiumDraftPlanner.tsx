@@ -442,8 +442,12 @@ export const PremiumDraftPlanner: React.FC<{
     draftSides?: { dock?: DraftPlanDock; pendingPick?: PremiumDraftPickPreview };
     children?: React.ReactNode;
     portalContainer?: HTMLElement | null;
-}> = ({ advice, draft, draftSides, children, portalContainer }) => {
+    /** Render the setup step's planner as the two half-boards in place, as a touch screen shows it. */
+    sides?: boolean;
+}> = ({ advice, draft, draftSides, children, portalContainer, sides = false }) => {
     const inDraft = draftSides !== undefined;
+    // The draft and a touch setup step show the two half-boards in place; elsewhere the planner is a window.
+    const floating = !inDraft && !sides;
     // The plan's steps and notes are written in the picked language, so a language change re-plans.
     const { language } = useTranslation();
     // Pick timers rerender the shell every second. Re-plan only when the public draft changes.
@@ -513,7 +517,7 @@ export const PremiumDraftPlanner: React.FC<{
         return { x: b.x, y: b.y, width: b.width, height: collapsed ? (rect?.height ?? defaultSize.height) : b.height };
     };
     useEffect(() => {
-        if (inDraft) return;
+        if (!floating) return;
         try {
             const saved = JSON.parse(sessionStorage.getItem(storageKey) ?? "null") as DraftPanelRect | null;
             if (saved && [saved.x, saved.y, saved.width, saved.height].every(Number.isFinite)) setRect(fit(saved));
@@ -522,16 +526,16 @@ export const PremiumDraftPlanner: React.FC<{
         }
         // Geometry is restored once. Draft updates never reset a user's window position.
         // eslint-disable-next-line react-hooks/exhaustive-deps -- restore once for the movable planner.
-    }, [inDraft]);
+    }, [floating]);
     useEffect(() => {
-        if (inDraft) return;
+        if (!floating) return;
         const resize = () => {
             if (panel.current) setRect((current) => fit(current ?? geometry()));
         };
         window.addEventListener("resize", resize);
         return () => window.removeEventListener("resize", resize);
         // eslint-disable-next-line react-hooks/exhaustive-deps -- fit/geometry read `collapsed`; rect only when still unset.
-    }, [inDraft, collapsed]);
+    }, [floating, collapsed]);
     const start = (event: React.PointerEvent<HTMLElement>, resize = false) => {
         if (event.button !== 0 || (!resize && (event.target as HTMLElement).closest("button"))) return;
         event.preventDefault();
@@ -578,9 +582,9 @@ export const PremiumDraftPlanner: React.FC<{
             : { width: window.innerWidth, height: window.innerHeight },
     );
     const wide = (rect?.width ?? defaultSize.width) >= 560;
-    const muted = inDraft ? "var(--hoc-premium-muted)" : defaultMuted;
-    const ink = inDraft ? "var(--hoc-premium-text)" : "#f3dec4";
-    const accent = inDraft ? "var(--hoc-premium-accent)" : "#ffb477";
+    const muted = !floating ? "var(--hoc-premium-muted)" : defaultMuted;
+    const ink = !floating ? "var(--hoc-premium-text)" : "#f3dec4";
+    const accent = !floating ? "var(--hoc-premium-accent)" : "#ffb477";
     const build = (
         <DraftBuildStrip
             plan={plan}
@@ -627,7 +631,7 @@ export const PremiumDraftPlanner: React.FC<{
     );
     const synergies = (
         <>
-            {!inDraft && (
+            {floating && (
                 <Typography level="title-sm" sx={{ color: ink, fontSize: 12, mb: 0.6 }}>
                     {t("Match synergies")}
                 </Typography>
@@ -639,7 +643,7 @@ export const PremiumDraftPlanner: React.FC<{
                 data-planner-synergies
                 sx={{
                     display: "grid",
-                    gridTemplateColumns: !inDraft && wide ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)",
+                    gridTemplateColumns: floating && wide ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)",
                     columnGap: 2,
                 }}
             >
@@ -741,8 +745,8 @@ export const PremiumDraftPlanner: React.FC<{
         </Box>
     );
     const battlePlan = (
-        <Box sx={inDraft ? undefined : { mt: 1.4, pt: 1.1, borderTop: "1px solid #79543866" }}>
-            {!inDraft && (
+        <Box sx={!floating ? undefined : { mt: 1.4, pt: 1.1, borderTop: "1px solid #79543866" }}>
+            {floating && (
                 <Typography level="title-sm" sx={{ color: ink, fontSize: 13 }}>
                     {t("Battle plan")}{" "}
                     <Box component="span" sx={{ fontSize: 10, color: muted }}>
@@ -801,8 +805,8 @@ export const PremiumDraftPlanner: React.FC<{
         </Box>
     );
 
-    if (draftSides) {
-        const { dock } = draftSides;
+    if (!floating) {
+        const dock = draftSides?.dock;
         const railSx = {
             minWidth: 0,
             fontSize: 12,

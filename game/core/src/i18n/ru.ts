@@ -1487,6 +1487,7 @@ export const RU_TRANSLATIONS: Record<string, string> = {
     "Create Account": "Создать аккаунт",
     Decline: "Отклонить",
     "Draft plan": "План выбора",
+    "Army plan": "План армии",
     "Draft routes & details": "Варианты выбора и подробности",
     "Drag a white-outlined barrel, or click it and choose an empty cell. One hit destroys it.":
         "Перетащите выделенную белым бочку или нажмите на неё и выберите свободную клетку. Бочка разрушается от одного попадания.",

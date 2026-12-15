@@ -8,6 +8,17 @@ import { PremiumPreviewContext } from "./PremiumPreviewContext";
 
 const preferences = await import("./usePremiumPreference");
 mock.module("./usePremiumPreference", () => ({ ...preferences, usePremiumCapability: () => true }));
+// A touch layout for the tests that ask for one; everything else keeps the module's own viewport.
+const gameViewport = await import("../mobile/GameViewport");
+const readLayout = gameViewport.useGameLayout;
+let touchLayout = false;
+mock.module("../mobile/GameViewport", () => ({
+    ...gameViewport,
+    useGameLayout: () => {
+        const layout = readLayout();
+        return touchLayout ? { ...layout, touch: true } : layout;
+    },
+}));
 const { PremiumSetupPanel, loadPremiumDraftPlanner } = await import("./PremiumAdvisor");
 // The app loads the planner as Premium advice arrives; render it synchronously as the app does after that.
 await loadPremiumDraftPlanner();
@@ -55,9 +66,25 @@ test("the setup view retains its build action and comparison layout beside the a
     expect(html).toContain("BOARD CONTENT");
     expect(html).toContain("data-premium-draft-planner");
     expect(html).toContain("Army planner");
+    expect(html).toContain("grid-template-columns:240px");
 });
 
 test("the projected setup remains gated by Premium and does not cover the actual placement board", () => {
     expect(render("setup", false)).not.toContain("data-premium-draft-planner");
     expect(render("board")).not.toContain("data-premium-draft-planner");
+});
+
+test("a touch setup keeps Premium to one row above full-width choices, with the army plan opening in place", () => {
+    touchLayout = true;
+    try {
+        const html = render("setup");
+        expect(html).toContain("data-premium-setup-touch");
+        expect(html.indexOf("Use recommended build")).toBeLessThan(html.indexOf("BOARD CONTENT"));
+        expect(html).toMatch(/<button[^>]*aria-expanded="false"[^>]*>Army plan/);
+        // The desktop window floats over the screen; a phone has no room for it.
+        expect(html).not.toContain("data-premium-draft-planner");
+        expect(html).not.toContain("grid-template-columns:240px");
+    } finally {
+        touchLayout = false;
+    }
 });
