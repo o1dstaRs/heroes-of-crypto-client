@@ -88,6 +88,33 @@ test("split previews keep battlefield coordinates and render only their own side
     expect(hidden).not.toContain("data-draft-planner-stack");
 });
 
+test("amounts hang off each stack's corner above the portraits, and tuck inside on the board's edge", () => {
+    const plan = {
+        own: [stack(1, 1, 1, 2, 6), stack(2, 1, 1, 7, 0)],
+        enemy: [],
+        arrows: [],
+        synergies: [],
+        artifacts: [],
+        steps: [],
+    } as unknown as React.ComponentProps<typeof DraftPlannerBoard>["plan"];
+    const html = renderToStaticMarkup(
+        <CacheProvider value={createCache({ key: "planner-amounts" })}>
+            <DraftPlannerBoard plan={plan} showPlan={false} side="own" />
+        </CacheProvider>,
+    );
+    // The amount is no longer drawn inside the token, where it covered a phone's 16px portrait.
+    for (const token of html.match(/<button[^>]*data-draft-planner-stack[\s\S]*?<\/button>/g) ?? []) {
+        expect(token).not.toContain("data-stack-count");
+    }
+    expect(Array.from(html.matchAll(/<b[^>]*data-stack-count[^>]*>(\d+)<\/b>/g), (match) => match[1])).toEqual([
+        "12",
+        "12",
+    ]);
+    // C10 ends inside the board, so its amount hangs off the corner; H1 is the bottom-right cell.
+    expect(html).toMatch(/left:37\.5%;top:62\.5%;[^}]*;transform:translate\(-62%, -62%\)/);
+    expect(html).toMatch(/left:100%;top:100%;[^}]*;transform:translate\(-100%, -100%\)/);
+});
+
 test("the board takes the window's full width instead of leaving empty columns beside it", () => {
     const plan = {
         own: [],

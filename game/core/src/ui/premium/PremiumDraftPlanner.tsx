@@ -174,35 +174,44 @@ export const DraftPlannerBoard: React.FC<{
                             />
                         ))}
                     </Box>
-                    <Box
-                        component="b"
-                        data-stack-count
-                        aria-hidden="true"
-                        sx={{
-                            position: "absolute",
-                            zIndex: 1,
-                            bottom: 1,
-                            right: 1,
-                            minWidth: "1.3em",
-                            px: side ? "0.12em" : "0.25em",
-                            border: "1px solid #18110b",
-                            borderRadius: "3px",
-                            boxShadow: "0 1px 3px #000b",
-                            color: "#21140c",
-                            bgcolor: enemy ? "#f0b5a0" : "#f1d397",
-                            fontFamily: "system-ui, sans-serif",
-                            fontSize: side ? "clamp(7px, 5cqw, 12px)" : 12,
-                            fontWeight: 800,
-                            fontVariantNumeric: "tabular-nums",
-                            lineHeight: 1.15,
-                            textAlign: "center",
-                            whiteSpace: "nowrap",
-                        }}
-                    >
-                        {unit.amount}
-                    </Box>
                 </Box>
             </Tooltip>
+        );
+    };
+    // A stack's amount hangs off its bottom-right corner, above every token, so even a phone's 16px cell
+    // keeps its portrait in view. On the board's right or bottom edge it tucks inside, where nothing clips it.
+    const amountTag = (unit: DraftProjectedStack, enemy: boolean) => {
+        const right = unit.position.x + 1 - firstColumn;
+        const bottom = 15 - unit.position.y + unit.height;
+        return (
+            <Box
+                key={`${enemy ? "enemy" : "own"}:${unit.id}`}
+                component="b"
+                data-stack-count
+                sx={{
+                    position: "absolute",
+                    left: `${(right * 100) / columns}%`,
+                    top: `${bottom * 6.25}%`,
+                    transform: `translate(${right >= columns ? -100 : -62}%, ${bottom >= 16 ? -100 : -62}%)`,
+                    minWidth: "1.2em",
+                    px: "0.2em",
+                    border: "1px solid #18110b",
+                    borderRadius: "3px",
+                    boxShadow: "0 1px 2px #000b",
+                    color: "#21140c",
+                    bgcolor: enemy ? "#f0b5a0" : "#f1d397",
+                    fontFamily: "system-ui, sans-serif",
+                    // Two fifths of a cell: the board half is the query container.
+                    fontSize: `clamp(6px, ${40 / columns}cqw, 12px)`,
+                    fontWeight: 800,
+                    fontVariantNumeric: "tabular-nums",
+                    lineHeight: 1.1,
+                    textAlign: "center",
+                    whiteSpace: "nowrap",
+                }}
+            >
+                {unit.amount}
+            </Box>
         );
     };
     return (
@@ -258,7 +267,7 @@ export const DraftPlannerBoard: React.FC<{
                     position: "relative",
                     aspectRatio: side ? "1 / 2" : "1",
                     width: "100%",
-                    containerType: side ? "inline-size" : undefined,
+                    containerType: "inline-size",
                     bgcolor: side === "enemy" ? "#211916" : "#1e2119",
                     border: `1px solid ${side ? "#92704c" : "#63523a"}`,
                     borderRadius: side ? "6px" : "4px",
@@ -399,6 +408,10 @@ export const DraftPlannerBoard: React.FC<{
                 </svg>
                 {showOwn && plan.own.map((unit) => token(unit, false))}
                 {showEnemy && plan.enemy.map((unit) => token(unit, true))}
+                <Box aria-hidden="true" sx={{ position: "absolute", inset: 0, zIndex: 5, pointerEvents: "none" }}>
+                    {showOwn && plan.own.map((unit) => amountTag(unit, false))}
+                    {showEnemy && plan.enemy.map((unit) => amountTag(unit, true))}
+                </Box>
                 {(side === "enemy" ? !plan.enemy.length : !plan.own.length) && (
                     <Box
                         sx={{
