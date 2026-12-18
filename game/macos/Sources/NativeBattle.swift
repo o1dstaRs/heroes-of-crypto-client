@@ -358,6 +358,44 @@ struct BattleSpellTarget: Decodable, Equatable {
     let secondary: [Damage]
 }
 
+/// Why the prepared spell cannot land on a creature, in the web's words (game/core/src/scenes/spellRefusal.ts): the
+/// board hint over the creature and, when the player clicks it anyway, the fight log line. The engine decides; this
+/// only names the rule that refused.
+struct BattleSpellRefusal: Decodable, Equatable {
+    let target: Int
+    /// An English line with `{spell}`, `{target}`, `{effect}`, `{blocker}` and `{level}` slots.
+    let template: String
+    /// Aggr holds the caster to another creature: the Aggr hint answers instead.
+    let aggr: Bool
+    /// A Hidden enemy: the hint says "Hidden", as hovering it does, and names nothing.
+    let hidden: Bool
+    let spell: String
+    let name: String
+    let effect: String?
+    let blocker: String?
+    let level: Double?
+
+    /// The fight log keeps the English line; the log pane translates it, as the web's does.
+    var line: String { fill(template) { $0 } }
+
+    func text(locale: Locale) -> String {
+        if hidden { return GameLocalization.text("Hidden", locale: locale) }
+        return fill(GameLocalization.text(template, locale: locale)) { GameLocalization.text($0, locale: locale) }
+    }
+
+    private func fill(_ text: String, translate: (String) -> String) -> String {
+        var filled = text
+        for (slot, value) in [("target", name), ("spell", spell), ("effect", effect), ("blocker", blocker)] {
+            if let value { filled = filled.replacingOccurrences(of: "{\(slot)}", with: translate(value)) }
+        }
+        if let level {
+            let number = level.rounded() == level ? String(Int(level)) : String(level)
+            filled = filled.replacingOccurrences(of: "{level}", with: number)
+        }
+        return filled
+    }
+}
+
 struct BattleMeteorAim: Decodable, Equatable {
     let anchor: Cell
     let footprint: [Cell]
@@ -594,6 +632,8 @@ struct BattleView: Decodable, Equatable {
     let active: Int?
     var aggrTarget: Int? = nil
     var terrifyingGazeTarget: Int? = nil
+    /// The enemies Cowardice keeps the active stack off (they have more cumulative hp).
+    var cowardiceTargets: [Int]? = nil
     let activeTeamStacksToAct: Int
     let automatedTurn: Bool
     let mode: AttackMode?
@@ -620,6 +660,7 @@ struct BattleView: Decodable, Equatable {
     let preparedSpell: Int32?
     let spellCells: [Cell]
     var spellTargets: [BattleSpellTarget]? = nil
+    var spellRefusals: [BattleSpellRefusal]? = nil
     var vineAimTargets: [Int]? = nil
     var meteorAims: [BattleMeteorAim]? = nil
     var fireTiles: [BattleTerrainTile]? = nil
@@ -649,8 +690,26 @@ struct BattleView: Decodable, Equatable {
         guard playerTurn, preparedSpell == nil else { return [] }
         return Set(mode == .ranged ? rangedTargets ?? [] : attacks)
     }
+    /// A cell spell (Smoke, Fire Wall, the meteors, Craft) aimed at a tile it cannot land on.
+    func cellSpellRefused(at cell: Cell) -> Bool {
+        spell?.aim == .cell && cell.x >= 0 && cell.y >= 0 && Int(cell.x) < size && Int(cell.y) < size && !spellCells.contains(cell)
+    }
+    /// The prepared spell's refusal for the creature covering `cell`, when it cannot land there.
+    func spellRefusal(covering cell: Cell) -> BattleSpellRefusal? {
+        guard preparedSpell != nil, let stack = stacks.first(where: { $0.cells.contains(cell) }) else { return nil }
+        return spellRefusals?.first { $0.target == stack.id }
+    }
     func actionHint(at cell: Cell, target: Stack?, canAttackHere: Bool, locale: Locale = Locale(identifier: "en")) -> String? {
-        guard playerTurn, preparedSpell == nil, let actor = activeStack, !canAttackHere else { return nil }
+        guard playerTurn, let actor = activeStack, !canAttackHere else { return nil }
+        if let spell {
+            if cellSpellRefused(at: cell) {
+                return GameLocalization.text("Cannot cast {spell} here", locale: locale)
+                    .replacingOccurrences(of: "{spell}", with: GameLocalization.text(spell.name, locale: locale))
+            }
+            // A creature the armed spell cannot land on says why (owner, 2026-12-17: Whirlpool on a Black Dragon).
+            guard let target, let refusal = spellRefusals?.first(where: { $0.target == target.id }) else { return nil }
+            return refusal.aggr ? aggrHint(actor: actor, locale: locale) : refusal.text(locale: locale)
+        }
         let enemy = target.flatMap { $0.team == actor.team ? nil : $0 }
         if enemy?.isHidden == true { return GameLocalization.text("Hidden", locale: locale) }
         if let enemy, enemy.id == terrifyingGazeTarget {
@@ -660,17 +719,24 @@ struct BattleView: Decodable, Equatable {
         let aimingArea = mode == .ranged && actor.abilities.contains("Area Throw")
         if let aggrTarget, enemy?.id != aggrTarget,
            enemy != nil || stones.contains(cell) || canAimThrough == true || aimingArea,
-           let source = stacks.first(where: { $0.id == aggrTarget }) {
-            if source.isHidden && source.team != actor.team {
-                return GameLocalization.text("Aggr — must attack the unit that provoked it", locale: locale)
-            }
-            return GameLocalization.format("Aggr — must attack %@", locale: locale,
-                                           GameLocalization.text(source.name, locale: locale))
+           let hint = aggrHint(actor: actor, locale: locale) {
+            return hint
+        }
+        if let enemy, cowardiceTargets?.contains(enemy.id) == true {
+            return GameLocalization.text("Cowardice — can't attack {name}", locale: locale)
+                .replacingOccurrences(of: "{name}", with: GameLocalization.text(enemy.name, locale: locale))
         }
         if target?.id != actor.id && actor.immobilized && actor.isParalyzed {
             return GameLocalization.text("Paralyzed — can't move", locale: locale)
         }
         return nil
+    }
+    private func aggrHint(actor: Stack, locale: Locale) -> String? {
+        guard let source = stacks.first(where: { $0.id == aggrTarget }) else { return nil }
+        if source.isHidden && source.team != actor.team {
+            return GameLocalization.text("Aggr — must attack the unit that provoked it", locale: locale)
+        }
+        return GameLocalization.format("Aggr — must attack %@", locale: locale, GameLocalization.text(source.name, locale: locale))
     }
     var opponentTurn: Bool { started && !stalled && winner == nil && active != nil && automatedTurn }
     var spell: BattleSpell? { spells.first { $0.id == preparedSpell } }

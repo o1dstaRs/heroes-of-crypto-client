@@ -360,6 +360,13 @@ import {
     swapTargetCellsWithinMovementRange,
     type TransparencyPredicate,
 } from "./spell_targeting";
+import {
+    classifySpellRefusal,
+    genericSpellRefusal,
+    spellRefusalLine,
+    spellRefusalText,
+    type ISpellRefusal,
+} from "./spellRefusal";
 import type { AuthoritativeGameSnapshot, SceneGameActionTransport } from "../game_action_transport";
 import {
     cloneReplayData,
@@ -833,6 +840,17 @@ const objectHitCaption = (): string => t("Hit the object");
 const paralyzedCaption = (): string => t("Paralyzed — can't move");
 const hiddenCaption = (): string => t("Hidden");
 const TERRIFYING_GAZE_HINT = "Terrifying Gaze — can't attack {name}";
+/** The board's word for a block a cell spell (Smoke, Fire Wall, the meteors, Craft) cannot land on. */
+const cellSpellRefusalHint = (spell: Spell): string => tf("Cannot cast {spell} here", { spell: t(spell.getName()) });
+/** Cowardice (Spit Ball) keeps the active stack off any stack with more cumulative hp than its own. */
+const COWARDICE_HINT = "Cowardice — can't attack {name}";
+
+/**
+ * Why the armed unit spell cannot land on a creature: Aggr, answered by the Aggr hint, or a reason that the board
+ * shows (`hint`, in the picked language) and the fight log keeps (`refusal`, in English).
+ */
+type SpellRefusalReason = { kind: "reason"; refusal: ISpellRefusal; hint: string };
+type ArmedSpellRefusal = { kind: "aggr"; provoker: Unit } | SpellRefusalReason;
 
 /** Hover caption for a strike that fells more than one tombstone at once (Double Shot, a pierce, a spin). */
 const multiTombstoneCaption = (count: number): string => tf("Hit {count} tombstones", { count });
@@ -1182,6 +1200,8 @@ export class Sandbox extends PixiScene {
     private aimIntentSink?: (aim: PlayAim | undefined) => void;
     private localAim?: PlayAim;
     private hoverTargetingCursor?: TargetingCursor;
+    /** The board hint saying why the armed spell cannot land on the creature under the pointer, while it shows. */
+    private spellRefusalHint?: string;
     private opponentAim?: OpponentAim;
     private opponentAimOverlay?: OpponentAimOverlay;
     private opponentAimPaintKey?: string;
@@ -9416,23 +9436,73 @@ export class Sandbox extends PixiScene {
             this.sc_hoverTextUpdateNeeded = true;
         }
     }
+    private isGazeBlockedTarget(target?: Unit): target is Unit {
+        return (
+            !!target &&
+            !target.isDead() &&
+            !target.hasBuffActive("Hidden") &&
+            !!this.currentActiveUnit?.cannotAttackUnitId(target.getId())
+        );
+    }
+    /**
+     * Why the active unit may not attack this living enemy, in the hover's order: Terrifying Gaze, Aggr, Cowardice.
+     * False when none of them forbids it.
+     */
+    private showAttackRefusalHint(target: Unit): boolean {
+        if (this.showTerrifyingGazeHint(target)) return true;
+        const provoker = this.isAttackBlockedByAggr(target, "melee");
+        if (provoker && this.showAggrBlockedActionHint(provoker)) return true;
+        return this.showCowardiceHint(target);
+    }
+    /** The click's counterpart of the hover's enemy hints, a Hidden enemy's included. */
+    private showEnemyRefusalHint(target: Unit): boolean {
+        const unit = this.currentActiveUnit;
+        if (!unit || target.isDead() || target.getTeam() === unit.getTeam()) return false;
+        if (target.hasBuffActive("Hidden")) {
+            if (this.sc_hoverInfoArr[0] !== hiddenCaption()) {
+                this.sc_hoverInfoArr = [hiddenCaption()];
+                this.sc_hoverTextUpdateNeeded = true;
+            }
+            return true;
+        }
+        return this.showAttackRefusalHint(target);
+    }
     private showTerrifyingGazeHint(target?: Unit): boolean {
-        if (
-            !target ||
-            target.isDead() ||
-            target.hasBuffActive("Hidden") ||
-            !this.currentActiveUnit?.cannotAttackUnitId(target.getId())
-        )
-            return false;
+        if (!this.isGazeBlockedTarget(target)) return false;
         this.showBlockedAttackHint(tf(TERRIFYING_GAZE_HINT, { name: t(target.getName()) }));
         return true;
     }
+    /**
+     * The engine refuses a Cowardly stack's attack on a bigger one; the board used to drop the highlight and say
+     * nothing, so a click (or a tap) on it simply did nothing.
+     */
+    private showCowardiceHint(target: Unit): boolean {
+        if (target.isDead() || target.hasBuffActive("Hidden") || !this.isCowardiceBlockedTarget(target)) return false;
+        this.showBlockedAttackHint(tf(COWARDICE_HINT, { name: t(target.getName()) }));
+        return true;
+    }
+    /**
+     * Says on the board why the armed spell cannot land where the player pointed or tapped. Unlike an attack's
+     * blocked hint it leaves the spell preview standing: the spell is still armed for another pick.
+     */
+    private showSpellRefusalHint(hint: string): void {
+        this.spellRefusalHint = hint;
+        if (this.sc_hoverInfoArr?.length !== 1 || this.sc_hoverInfoArr[0] !== hint) {
+            this.cleanupHoverText(false);
+            this.sc_hoverInfoArr = [hint];
+            this.sc_hoverTextUpdateNeeded = true;
+        }
+    }
     private clearBlockedActionHint(includeMovement = false): void {
         const hint = this.sc_hoverInfoArr?.[0];
+        const spellRefusalHint = this.spellRefusalHint;
+        this.spellRefusalHint = undefined;
         if (
             !isAggrBlockedActionHint(hint) &&
             !isNamedHint(hint, TERRIFYING_GAZE_HINT) &&
-            !(includeMovement && hint === paralyzedCaption())
+            !isNamedHint(hint, COWARDICE_HINT) &&
+            !(includeMovement && hint === paralyzedCaption()) &&
+            !(spellRefusalHint !== undefined && hint === spellRefusalHint)
         ) {
             return;
         }
@@ -9881,7 +9951,8 @@ export class Sandbox extends PixiScene {
         // Placement drops commit immediately; combat alone previews a board action before confirmation.
         if (!FightStateManager.getInstance().getFightProperties().hasFightStarted()) return null;
         // Only a tap that would act asks. One the click path ignores (outside the unit's reach, its own cell, an
-        // ally) or answers without acting (a hint, a cancelled spell) runs at once, as the mouse click does.
+        // ally) or answers without acting (a hint, a cancelled spell, a spell the creature refuses) runs at once, as
+        // the mouse click does.
         if (!this.touchTapWouldAct(point)) return null;
         return this.currentActiveSpell ? "Cast spell" : "Confirm action";
     }
@@ -9896,25 +9967,27 @@ export class Sandbox extends PixiScene {
         if (spell) {
             const targetType = spell.getSpellTargetType();
             if (targetType === SpellTargetType.ALLIES_AREA || targetType === SpellTargetType.FREE_CELL) {
-                return !!cell && GridMath.isCellWithinGrid(gs, cell);
+                // A block the spell cannot land on only gets "Cannot cast {spell} here", so the tap shows it at once.
+                return !!cell && this.canAimAreaSpellAt(spell, unit, cell);
             }
+            // A creature the spell cannot land on (a Black Dragon's Enchanted Skin against Whirlpool, an ally for a
+            // debuff, Aggr) only gets the reason, so the tap shows it at once instead of asking to confirm a cast.
             const target = this.getUnitAtPosition(p);
-            return !!target && !target.isDead();
+            return !!target && !target.isDead() && !this.armedSpellRefusal(target);
         }
-        if (this.resolveObstacleAttack(p) || this.getAreaThrowCells(p)) return true;
-        if (this.isFreeThroughShotAiming() && GridMath.isPositionWithinGrid(gs, p)) return true;
+        // MouseDown's attack surfaces, in its order. One that answers with a hint instead of acting (Aggr, Terrifying
+        // Gaze, Cowardice, Hidden) ends the click there, so the tap shows the hint at once instead of asking.
+        if (this.resolveObstacleAttack(p)) return !this.obstacleAttackAggrProvoker();
+        if (this.isFreeThroughShotAiming() && GridMath.isPositionWithinGrid(gs, p)) {
+            return !this.isThroughShotRefused(this.throughShotEvaluation(unit, p).affectedUnits[0]?.[0]);
+        }
         if (this.hoverRangeAttackObstacle && this.resolveObstacleAttack(this.hoverRangeAttackObstacle.position)) {
-            return true;
+            return !this.obstacleAttackAggrProvoker();
         }
+        const areaCells = this.getAreaThrowCells(p);
+        if (areaCells) return !this.areaThrowAggrProvoker(areaCells);
         if (this.resolveUnitMeleeAttack(p)) return true;
-        const pointerTarget = this.getUnitAtPosition(p);
-        if (
-            pointerTarget &&
-            pointerTarget.getTeam() !== unit.getTeam() &&
-            this.isStaticRangeAttackPreferred(unit, pointerTarget)
-        ) {
-            return true;
-        }
+        if (this.clickFiresStaticRangeAttack(unit, this.getUnitAtPosition(p))) return true;
         if (!cell) return false;
         const occupantId = this.grid.getOccupantUnitId(cell);
         const occupant = occupantId ? this.unitsHolder.getAllUnits().get(occupantId) : undefined;
@@ -10077,6 +10150,11 @@ export class Sandbox extends PixiScene {
                     if (areaCell && this.castAreaSpellAtCell(areaCell)) {
                         return;
                     }
+                    // A block on the board the spell cannot land on keeps it armed for another pick; the refusal
+                    // already says why on the board and in the log, as a unit spell's does.
+                    if (areaCell && GridMath.isCellWithinGrid(this.sc_sceneSettings.getGridSettings(), areaCell)) {
+                        return;
+                    }
                     // Off-grid click — cancel the armed spell.
                     this.currentActiveSpell = undefined;
                     this.sc_sceneLog.updateLog("Spell cancelled");
@@ -10085,24 +10163,23 @@ export class Sandbox extends PixiScene {
                 }
                 const spellTarget = this.getUnitAtPosition(p);
                 if (spellTarget && !spellTarget.isDead()) {
-                    const spellTargetType = this.currentActiveSpell.getSpellTargetType();
-                    const aggrBlockedSpellTarget =
-                        !spellTarget.hasBuffActive("Hidden") &&
-                        (spellTargetType === SpellTargetType.ANY_ENEMY ||
-                            spellTargetType === SpellTargetType.ENEMY_WITHIN_MOVEMENT_RANGE)
-                            ? this.isAttackBlockedByAggr(spellTarget, "spell")
-                            : undefined;
-                    if (aggrBlockedSpellTarget) {
-                        this.showAggrBlockedActionHint(aggrBlockedSpellTarget);
+                    // The same answer the hover and the touch confirmation give, so none of the three disagree.
+                    const refusal = this.armedSpellRefusal(spellTarget);
+                    if (refusal?.kind === "aggr") {
+                        this.showAggrBlockedActionHint(refusal.provoker);
                         return;
                     }
-                    if (this.castSpellOnTarget(spellTarget)) {
+                    if (!refusal && this.castSpellOnTarget(spellTarget)) {
                         return;
                     }
-                    // Target invalid per spell rules — keep the spell armed for another pick. When a thrown
-                    // spell's line is intercepted, say by WHOM: "for some reason it will not cast" is the
-                    // difference between the player repositioning and the player filing a bug.
-                    this.sc_sceneLog.updateLog(this.describeSpellRefusal(this.currentActiveSpell, spellTarget));
+                    // Target invalid per spell rules — keep the spell armed for another pick and say WHY, on the
+                    // board and in the log: "for some reason it will not cast" is the difference between the
+                    // player picking another target and the player filing a bug. A phone shows no log, so the
+                    // board hint is the only answer a tap gets (owner, 2026-12-17: Whirlpool on a Black Dragon).
+                    this.reportSpellRefusal(
+                        refusal ??
+                            this.engineSpellRefusal(this.currentActiveSpell, this.currentActiveUnit, spellTarget),
+                    );
                     return;
                 }
                 // Clicked empty ground — cancel the armed spell.
@@ -10144,14 +10221,7 @@ export class Sandbox extends PixiScene {
             const pointerTarget = this.getUnitAtPosition(p);
             const pointerMeleeAttack = this.resolveUnitMeleeAttack(p);
             const pointerStaticRangeAttack =
-                pointerTarget &&
-                this.currentActiveUnit &&
-                pointerTarget.getTeam() !== this.currentActiveUnit.getTeam() &&
-                !pointerTarget.isDead() &&
-                !pointerTarget.hasBuffActive("Hidden") &&
-                this.isAttackableUnderForcedTarget(pointerTarget) &&
-                !this.isCowardiceBlockedTarget(pointerTarget) &&
-                this.isStaticRangeAttackPreferred(this.currentActiveUnit, pointerTarget);
+                !!this.currentActiveUnit && this.clickFiresStaticRangeAttack(this.currentActiveUnit, pointerTarget);
             if (pointerMeleeAttack) {
                 this.hoverManager.hoverAttackFromCell = pointerMeleeAttack.attackFrom;
             } else if (pointerStaticRangeAttack && this.currentActiveUnit) {
@@ -10159,6 +10229,14 @@ export class Sandbox extends PixiScene {
                 // move-then-click could arrive before the next hover frame had armed the range origin,
                 // so a completely legal shot appeared to do nothing.
                 this.hoverManager.hoverAttackFromCell = this.currentActiveUnit.getBaseCell();
+            } else if (
+                !this.hoverManager.hoverAttackFromCell &&
+                pointerTarget &&
+                this.showEnemyRefusalHint(pointerTarget)
+            ) {
+                // An enemy no attack may reach says why from the click itself, as the hover does: a tap has no
+                // hover of its own to have said it first.
+                return;
             }
 
             // Unit Attack Interaction (melee and ranged)
@@ -10773,24 +10851,78 @@ export class Sandbox extends PixiScene {
             attackType: AttackVals.MAGIC,
         });
     }
-    private describeSpellRefusal(spell: Spell, targetUnit: Unit): string {
+    /**
+     * The one answer the hover, the touch confirmation and the click give for the armed unit spell aimed at `target`:
+     * undefined when the cast may go ahead, else why it may not. Castability is canCastSpell's and the line of
+     * sight's, exactly as before; spellRefusal.ts only names the rule that refused.
+     */
+    private armedSpellRefusal(target: Unit): ArmedSpellRefusal | undefined {
+        const spell = this.currentActiveSpell;
         const caster = this.currentActiveUnit;
-        const casterCell = caster?.getBaseCell();
-        const targetCell = targetUnit.getBaseCell();
-        if (caster && casterCell && targetCell) {
-            const blockerId = targetedSpellBlockerId(
-                spell.getName(),
-                this.grid,
-                casterCell,
-                targetCell,
-                this.throwTransparency(spell.getName(), caster),
-            );
-            if (blockerId) {
-                const blockerName = this.unitsHolder.getAllUnits().get(blockerId)?.getName();
-                return `${spell.getName()} is blocked by ${blockerName ?? "an obstacle"}`;
+        if (!spell || !caster) {
+            return undefined;
+        }
+        const enemy = target.getTeam() !== caster.getTeam();
+        // The engine refuses every spell at a Hidden enemy; the hint says no more than the hover caption does.
+        if (enemy && target.hasBuffActive("Hidden")) {
+            return {
+                kind: "reason",
+                refusal: { template: "Cannot cast {spell}", values: { spell: spell.getName() } },
+                hint: hiddenCaption(),
+            };
+        }
+        const targetType = spell.getSpellTargetType();
+        if (
+            enemy &&
+            (targetType === SpellTargetType.ANY_ENEMY || targetType === SpellTargetType.ENEMY_WITHIN_MOVEMENT_RANGE)
+        ) {
+            const provoker = this.isAttackBlockedByAggr(target, "spell");
+            if (provoker) {
+                return { kind: "aggr", provoker };
             }
         }
-        return `Cannot cast ${spell.getName()} on ${targetUnit.getName()}`;
+        const refusal = !this.canArmedSpellTarget(target)
+            ? classifySpellRefusal(caster, target, spell, {
+                  enemyCellsWithinMovementRange: this.currentEnemiesCellsWithinMovementRange,
+              })
+            : !this.hasTargetedSpellLineOfSight(spell, caster, target)
+              ? (this.spellBlockerRefusal(spell, caster, target) ?? {
+                    template: "{spell} is blocked by an obstacle",
+                    values: { spell: spell.getName() },
+                })
+              : undefined;
+        return refusal ? { kind: "reason", refusal, hint: spellRefusalText(refusal) } : undefined;
+    }
+    /** The creature or terrain standing in a thrown spell's line, when there is one. */
+    private spellBlockerRefusal(spell: Spell, caster: Unit, target: Unit): ISpellRefusal | undefined {
+        const casterCell = caster.getBaseCell();
+        const targetCell = target.getBaseCell();
+        if (!casterCell || !targetCell) {
+            return undefined;
+        }
+        const blockerId = targetedSpellBlockerId(
+            spell.getName(),
+            this.grid,
+            casterCell,
+            targetCell,
+            this.throwTransparency(spell.getName(), caster),
+        );
+        if (!blockerId) {
+            return undefined;
+        }
+        const blocker = this.unitsHolder.getAllUnits().get(blockerId)?.getName();
+        return blocker
+            ? { template: "{spell} is blocked by {blocker}", values: { spell: spell.getName(), blocker } }
+            : { template: "{spell} is blocked by an obstacle", values: { spell: spell.getName() } };
+    }
+    /** A cast the rules allowed but the engine still refused: name a blocker when there is one. */
+    private engineSpellRefusal(spell: Spell, caster: Unit, target: Unit): SpellRefusalReason {
+        const refusal = this.spellBlockerRefusal(spell, caster, target) ?? genericSpellRefusal(spell, target);
+        return { kind: "reason", refusal, hint: spellRefusalText(refusal) };
+    }
+    private reportSpellRefusal(refusal: SpellRefusalReason): void {
+        this.sc_sceneLog.updateLog(spellRefusalLine(refusal.refusal));
+        this.showSpellRefusalHint(refusal.hint);
     }
     private castSpellOnTarget(targetUnit: Unit): boolean {
         const caster = this.currentActiveUnit;
@@ -11126,6 +11258,7 @@ export class Sandbox extends PixiScene {
         const result = this.createActionEngine().apply(action);
         if (!result.completed) {
             this.sc_sceneLog.updateLog(`Cannot cast ${spell.getName()} here`);
+            this.showSpellRefusalHint(cellSpellRefusalHint(spell));
             return false;
         }
         const castTargetPosition = GridMath.getPositionForCell(cell, gs.getMinX(), gs.getStep(), gs.getHalfStep());
@@ -11232,6 +11365,7 @@ export class Sandbox extends PixiScene {
                 this.cleanupAfterSpell(result.events, unitSnapshot);
             } else {
                 this.sc_sceneLog.updateLog(result.message ?? `Cannot cast ${spell.getName()}`);
+                this.showSpellRefusalHint(tf("Cannot cast {spell}", { spell: t(spell.getName()) }));
                 this.currentActiveSpell = undefined;
             }
             return;
@@ -11278,13 +11412,16 @@ export class Sandbox extends PixiScene {
                 this.renderCastOutcomes(result.events);
             } else {
                 this.sc_sceneLog.updateLog(`Cannot cast ${spell.getName()}`);
+                // A phone shows no log: the refusal goes on the board too.
+                this.showSpellRefusalHint(tf("Cannot cast {spell}", { spell: t(spell.getName()) }));
                 this.currentActiveSpell = undefined;
             }
             return;
         }
 
-        // 3. Nothing applicable — cancel quietly.
+        // 3. Nothing applicable — cancel, saying so on the board as well as in the log.
         this.sc_sceneLog.updateLog(`Cannot cast ${spell.getName()}`);
+        this.showSpellRefusalHint(tf("Cannot cast {spell}", { spell: t(spell.getName()) }));
         this.currentActiveSpell = undefined;
     }
     private isStandingAttackObstacleCell(cell: HoCMath.XY): boolean {
@@ -11435,12 +11572,31 @@ export class Sandbox extends PixiScene {
         if (!resolved) {
             return false;
         }
-        const forcedTarget = this.getLiveAggrForcedTarget();
-        if (forcedTarget && isManualAttackBlockedByAggr(forcedTarget.getId(), { kind: "obstacle" })) {
+        const forcedTarget = this.obstacleAttackAggrProvoker();
+        if (forcedTarget) {
             this.showAggrBlockedActionHint(forcedTarget);
             return true;
         }
         return this.executeObstacleAttackSequence(resolved.unit, resolved.targetPosition, resolved.attackFrom);
+    }
+    /** Aggr refuses a strike at an obstacle while the provoker stands. */
+    private obstacleAttackAggrProvoker(): Unit | undefined {
+        const forcedTarget = this.getLiveAggrForcedTarget();
+        return forcedTarget && isManualAttackBlockedByAggr(forcedTarget.getId(), { kind: "obstacle" })
+            ? forcedTarget
+            : undefined;
+    }
+    /** MouseDown's gates for a static shot at the creature under the pointer; the touch confirmation asks the same. */
+    private clickFiresStaticRangeAttack(unit: RenderableUnit, target: Unit | undefined): boolean {
+        return (
+            !!target &&
+            target.getTeam() !== unit.getTeam() &&
+            !target.isDead() &&
+            !target.hasBuffActive("Hidden") &&
+            this.isAttackableUnderForcedTarget(target) &&
+            !this.isCowardiceBlockedTarget(target) &&
+            this.isStaticRangeAttackPreferred(unit, target)
+        );
     }
     private straightSegmentBlockedForFlyer(unit: RenderableUnit, from: HoCMath.XY, to: HoCMath.XY): boolean {
         const gs = this.sc_sceneSettings.getGridSettings();
@@ -13293,13 +13449,9 @@ export class Sandbox extends PixiScene {
         this.hoverTargetingCursor = "ranged";
         return true;
     }
-    private attemptFreeThroughShotAttack(worldPos: HoCMath.XY): boolean {
-        const unit = this.currentActiveUnit;
-        const gs = this.sc_sceneSettings.getGridSettings();
-        if (!unit || !this.isFreeThroughShotAiming() || !GridMath.isPositionWithinGrid(gs, worldPos)) {
-            return false;
-        }
-        const evaluation = this.attackHandler.evaluateRangeAttack(
+    /** What a Through Shot along the exact ray to `worldPos` would hit. Read-only. */
+    private throughShotEvaluation(unit: RenderableUnit, worldPos: HoCMath.XY) {
+        return this.attackHandler.evaluateRangeAttack(
             this.unitsHolder.getAllUnits(),
             unit,
             unit.getPosition(),
@@ -13308,6 +13460,18 @@ export class Sandbox extends PixiScene {
             false,
             false,
         );
+    }
+    /** A Through Shot whose first creature is barred by Terrifying Gaze or Aggr only gets that hint. */
+    private isThroughShotRefused(primary: Unit | undefined): boolean {
+        return this.isGazeBlockedTarget(primary) || !!this.isAttackBlockedByAggr(primary, "range");
+    }
+    private attemptFreeThroughShotAttack(worldPos: HoCMath.XY): boolean {
+        const unit = this.currentActiveUnit;
+        const gs = this.sc_sceneSettings.getGridSettings();
+        if (!unit || !this.isFreeThroughShotAiming() || !GridMath.isPositionWithinGrid(gs, worldPos)) {
+            return false;
+        }
+        const evaluation = this.throughShotEvaluation(unit, worldPos);
         const primary = evaluation.affectedUnits[0]?.[0];
         if (this.showTerrifyingGazeHint(primary)) return true;
         const aggrBlocked = this.isAttackBlockedByAggr(primary, "range");
@@ -13695,9 +13859,7 @@ export class Sandbox extends PixiScene {
         // through this same gate. This click had no Aggr check whatsoever — the only attack surface without
         // one — so the cursor said "Aggr — must attack X" and the throw went out regardless, to be refused
         // by the engine (or, in the sandbox, to simply land).
-        const aggrBlockedAreaTarget = this.aggrBlockedSplashTarget(
-            AllAbilities.evaluateAffectedUnits(cells, this.unitsHolder, this.grid),
-        );
+        const aggrBlockedAreaTarget = this.areaThrowAggrProvoker(cells);
         if (aggrBlockedAreaTarget) {
             this.showAggrBlockedActionHint(aggrBlockedAreaTarget);
             return true;
@@ -17364,28 +17526,36 @@ export class Sandbox extends PixiScene {
 
             // --- SPELL TARGETING HOVER: a single-target spell is armed. Preview its effect on the
             // unit under the cursor — green silhouette for buffs/heals, red for debuffs/damage — and
-            // only when the spell is actually castable on that unit (reusing SpellHelper.canCastSpell,
-            // which already encodes team / magic-resist / healable / mind-resist / stack rules). A
+            // only when the spell is actually castable on that unit (armedSpellRefusal: SpellHelper.canCastSpell,
+            // which already encodes team / magic-resist / healable / mind-resist / stack rules, then the line of
+            // sight). A creature it is not castable on gets the reason as a board hint instead. A
             // colored beam marks the target; the toolbar identifies the armed spell.
             // Castling (position swap) is special: every valid
             // swap target is highlighted up-front in dark yellow, not just the one under the cursor.---
+            // A spell's refusal hint leaves with the spell, even on a path below that returns before its own clear.
+            if (!this.currentActiveSpell && this.spellRefusalHint !== undefined) this.clearBlockedActionHint(true);
             if (this.currentActiveSpell && this.currentActiveUnit) {
                 const spell = this.currentActiveSpell;
                 const caster = this.currentActiveUnit;
                 const gs2 = this.sc_sceneSettings.getGridSettings();
                 const hoveredUnit = this.getUnitAtPosition(this.sc_mouseWorld);
-                const spellProvoker =
-                    hoveredUnit &&
-                    !hoveredUnit.isDead() &&
-                    !hoveredUnit.hasBuffActive("Hidden") &&
-                    hoveredUnit.getTeam() !== caster.getTeam() &&
-                    !spell.isBuff() &&
-                    (spell.getSpellTargetType() === SpellTargetType.ANY_ENEMY ||
-                        spell.getSpellTargetType() === SpellTargetType.ENEMY_WITHIN_MOVEMENT_RANGE)
-                        ? this.isAttackBlockedByAggr(hoveredUnit, "spell")
-                        : undefined;
-                if (spellProvoker && this.showAggrBlockedActionHint(spellProvoker)) return;
-                this.clearBlockedActionHint(true);
+                // Cell spells (Craft, Smoke, the meteors, Fire Wall) aim at a block, not at the creature on it.
+                const aimsAtUnit =
+                    spell.getSpellTargetType() !== SpellTargetType.ALLIES_AREA &&
+                    spell.getSpellTargetType() !== SpellTargetType.FREE_CELL;
+                const hoveredTarget = aimsAtUnit && hoveredUnit && !hoveredUnit.isDead() ? hoveredUnit : undefined;
+                // The click and the touch confirmation ask the same question, so all three agree on the answer.
+                const refusal = hoveredTarget ? this.armedSpellRefusal(hoveredTarget) : undefined;
+                if (refusal?.kind === "aggr" && this.showAggrBlockedActionHint(refusal.provoker)) return;
+                const aimedCell = aimsAtUnit ? undefined : GridMath.getCellForPosition(gs2, this.sc_mouseWorld);
+                const cellRefused =
+                    !!aimedCell &&
+                    GridMath.isCellWithinGrid(gs2, aimedCell) &&
+                    !this.canAimAreaSpellAt(spell, caster, aimedCell);
+                if (refusal?.kind === "reason") this.showSpellRefusalHint(refusal.hint);
+                else if (cellRefused) this.showSpellRefusalHint(cellSpellRefusalHint(spell));
+                else this.clearBlockedActionHint(true);
+                const castableTarget = refusal ? undefined : hoveredTarget;
                 // Redrawn on every pointer frame; keep the current target's pinned damage-label anchor.
                 this.hoverManager.clearAttackVisuals(true);
                 this.hoverManager.clearHoverSilhouette();
@@ -17416,46 +17586,12 @@ export class Sandbox extends PixiScene {
                         }
                     }
                     // Beam only to the one actually under the cursor (if it's a valid swap target).
-                    const rTarget = hoveredUnit as RenderableUnit;
-                    if (
-                        hoveredUnit &&
-                        !hoveredUnit.isDead() &&
-                        typeof rTarget.getVisualCenter === "function" &&
-                        SpellHelper.canCastSpell(
-                            false,
-                            gs2,
-                            this.gridMatrix,
-                            caster,
-                            hoveredUnit,
-                            spell,
-                            hoveredUnit.getBaseCell(),
-                            hoveredUnit.getMagicResist(),
-                            hoveredUnit.hasMindAttackResistance(),
-                            hoveredUnit.canBeHealed(),
-                            this.currentEnemiesCellsWithinMovementRange,
-                        )
-                    ) {
+                    const rTarget = castableTarget as RenderableUnit | undefined;
+                    if (castableTarget && typeof rTarget?.getVisualCenter === "function") {
                         targetCenter = rTarget.getVisualCenter(gs2);
-                        trajectoryEnd = hoveredUnit.getPosition();
+                        trajectoryEnd = castableTarget.getPosition();
                     }
-                } else if (
-                    hoveredUnit &&
-                    !hoveredUnit.isDead() &&
-                    SpellHelper.canCastSpell(
-                        false,
-                        gs2,
-                        this.gridMatrix,
-                        caster,
-                        hoveredUnit,
-                        spell,
-                        hoveredUnit.getBaseCell(),
-                        hoveredUnit.getMagicResist(),
-                        hoveredUnit.hasMindAttackResistance(),
-                        hoveredUnit.canBeHealed(),
-                        this.currentEnemiesCellsWithinMovementRange,
-                    ) &&
-                    this.hasTargetedSpellLineOfSight(spell, caster, hoveredUnit)
-                ) {
+                } else if (castableTarget && hoveredUnit) {
                     // A target-sparing spell (Ring of Fire) aims AT this creature but never damages it, so
                     // it must not wear the red "this burns" tint the ring itself gets. Gold marks it as the
                     // aim point instead — the same "something happens here, but not damage" cue Castling
@@ -17636,9 +17772,7 @@ export class Sandbox extends PixiScene {
                 targetUnit.getTeam() !== this.currentActiveUnit.getTeam() &&
                 !targetUnit.hasBuffActive("Hidden")
             ) {
-                if (this.showTerrifyingGazeHint(targetUnit)) return;
-                const provoker = this.isAttackBlockedByAggr(targetUnit, "melee");
-                if (provoker && this.showAggrBlockedActionHint(provoker)) return;
+                if (this.showAttackRefusalHint(targetUnit)) return;
             }
             this.clearBlockedActionHint();
 
@@ -23848,6 +23982,10 @@ export class Sandbox extends PixiScene {
         const reason = result.message ?? result.rejectionReason ?? "Action rejected";
         console.warn(`[${what}] engine refused the action: ${reason}`);
         this.sc_sceneLog.updateLog(reason);
+    }
+    /** The provoker Aggr holds a splash on these cells to, when the blast misses it. */
+    private areaThrowAggrProvoker(cells: HoCMath.XY[]): Unit | undefined {
+        return this.aggrBlockedSplashTarget(AllAbilities.evaluateAffectedUnits(cells, this.unitsHolder, this.grid));
     }
     private aggrBlockedSplashTarget(affectedGroups: readonly Unit[][] | undefined): Unit | undefined {
         const forcedTarget = this.getLiveAggrForcedTarget();

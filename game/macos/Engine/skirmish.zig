@@ -942,6 +942,19 @@ export fn hoc_macos_view(battle: *Battle, output: ?[*]u8, capacity: usize) usize
     var n_spell_targets: usize = 0;
     var vine_aim_targets: [st.MAX_UNITS]u16 = undefined;
     var n_vine_aim_targets: usize = 0;
+    const SpellRefusalView = struct {
+        target: u8,
+        template: []const u8,
+        aggr: bool,
+        hidden: bool,
+        spell: []const u8,
+        name: []const u8,
+        effect: ?[]const u8,
+        blocker: ?[]const u8,
+        level: ?f64,
+    };
+    var spell_refusals: [st.MAX_UNITS]SpellRefusalView = undefined;
+    var n_spell_refusals: usize = 0;
     var meteor_aims: [st.GRID * st.GRID]projectile.MeteorAim = undefined;
     var meteor_cells: [st.GRID * st.GRID]projectile.MeteorCells = undefined;
     var meteor_hits: [st.GRID * st.GRID][9]projectile.SpellDamage = undefined;
@@ -994,7 +1007,23 @@ export fn hoc_macos_view(battle: *Battle, output: ?[*]u8, capacity: usize) usize
                             vine_aim_targets[n_vine_aim_targets] = other.uid;
                             n_vine_aim_targets += 1;
                         }
-                        if (tactics.spellAction(&state, slot, spell, engine.baseCell(other), 0) == null) continue;
+                        if (tactics.spellAction(&state, slot, spell, engine.baseCell(other), 0) == null) {
+                            // The board hint and the log line say why, as the web's do (Whirlpool on a Black Dragon).
+                            const why = tactics.spellRefusal(&state, slot, target, spell);
+                            spell_refusals[n_spell_refusals] = .{
+                                .target = other.uid,
+                                .template = why.template,
+                                .aggr = why.aggr,
+                                .hidden = why.hidden,
+                                .spell = @as(st.CastSpell, @fromBackingInt(@intCast(spell))).name(),
+                                .name = battle.handle.names[other.name_id],
+                                .effect = why.effect,
+                                .blocker = if (why.blocker) |b| battle.handle.names[state.units[b].name_id] else null,
+                                .level = why.level,
+                            };
+                            n_spell_refusals += 1;
+                            continue;
+                        }
                         spell_target_storage[n_spell_targets] = .{};
                         spell_targets[n_spell_targets] = projectile.spellTarget(&state, slot, target, spell, &spell_target_storage[n_spell_targets]);
                         n_spell_targets += 1;
@@ -1181,6 +1210,15 @@ export fn hoc_macos_view(battle: *Battle, output: ?[*]u8, capacity: usize) usize
         if (combat.forcedTarget(&state, unit)) |slot| state.units[slot].uid else null
     else
         null;
+    // Cowardice bars the active stack from every stack with more cumulative hp: the hover says so, as the web's does.
+    var coward_targets: [st.MAX_UNITS]u16 = undefined; // u16: a u8 slice would serialize as a string
+    var n_coward_targets: usize = 0;
+    if (active) |unit| for (state.holderOrder()) |slot| {
+        const other = &state.units[slot];
+        if (other.isDead() or other.team == unit.team or !engine.cowardBarred(&state, unit, other)) continue;
+        coward_targets[n_coward_targets] = other.uid;
+        n_coward_targets += 1;
+    };
     const gaze_target: ?u8 = if (active) |unit|
         if (state.forbids(unit, unit.forbidden)) unit.forbidden else null
     else
@@ -1226,6 +1264,7 @@ export fn hoc_macos_view(battle: *Battle, output: ?[*]u8, capacity: usize) usize
         .active = if (active) |unit| @as(?u8, unit.uid) else null,
         .aggrTarget = aggr_target,
         .terrifyingGazeTarget = gaze_target,
+        .cowardiceTargets = coward_targets[0..n_coward_targets],
         .activeTeamStacksToAct = stacks_to_act,
         .automatedTurn = state.active >= 0 and battle.automates(@intCast(state.active)),
         .mode = if (active) |unit| @as(?u8, unit.attack_type_selected) else null,
@@ -1255,6 +1294,7 @@ export fn hoc_macos_view(battle: *Battle, output: ?[*]u8, capacity: usize) usize
         .preparedSpell = battle.prepared_spell,
         .spellCells = spell_cells[0..n_spell_cells],
         .spellTargets = spell_targets[0..n_spell_targets],
+        .spellRefusals = spell_refusals[0..n_spell_refusals],
         .vineAimTargets = vine_aim_targets[0..n_vine_aim_targets],
         .meteorAims = meteor_aims[0..n_meteor_aims],
         .fireWallAims = if (is_fire_wall) fire_wall_aims[0..n_spell_cells] else @as(?[]const FireWallAimView, null),

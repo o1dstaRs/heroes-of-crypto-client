@@ -571,6 +571,16 @@ final class SkirmishModel {
         }
         let placementIndex = editingIndex
         let accepted = engine.choose(destination)
+        if !accepted, battle.started, let refusal = battle.spellRefusal(covering: destination) {
+            // The spell stays armed for another pick. The hover hint already says why on the board; the log keeps the
+            // line, as the web's does (Aggr's hint is its whole answer there too).
+            if !refusal.aggr { appendLog([BattleLog.line(refusal.line, team: nil)]) }
+            return
+        }
+        if !accepted, battle.started, battle.cellSpellRefused(at: destination), let spell = battle.spell {
+            appendLog([BattleLog.line("Cannot cast \(spell.name) here", team: nil)])
+            return
+        }
         if accepted, let index = placementIndex {
             opening[index].x = destination.x
             opening[index].y = destination.y

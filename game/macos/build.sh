@@ -133,7 +133,7 @@ if [[ "${1:-}" == "--test" ]]; then
         Sources/FirePitRegistration.swift Sources/SandboxTurnClock.swift Sources/SandboxSetup.swift Sources/SandboxLoadouts.swift \
         Sources/BattleFightSummary.swift Sources/UnitInspectionDescriptions.swift Sources/SidebarPortraitPlayback.swift \
         Tests/SkirmishSmoke.swift Tests/CreaturePlacementSmoke.swift Tests/DamageSpellSmoke.swift Tests/HelpingHandSmoke.swift Tests/StatusEffectSmoke.swift \
-        Tests/BattleLogSmoke.swift "$archive" -o "$smoke"
+        Tests/SpellRefusalSmoke.swift Tests/BattleLogSmoke.swift "$archive" -o "$smoke"
     "$smoke" "$contents/Resources/skirmish.json" "$placement_audit"
     rm "$smoke"
     auth_smoke="$contents/MacOS/auth-smoke"

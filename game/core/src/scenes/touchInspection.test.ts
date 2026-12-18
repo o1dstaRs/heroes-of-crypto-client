@@ -54,9 +54,17 @@ describe("touch inspection", () => {
             hoverManager: { ...Reflect.get(scene, "hoverManager"), hoverAttackFromCell: { x: 8, y: 9 } },
         });
         expect(scene.getTouchConfirmationLabel(at(9, 9))).toBe("Confirm action");
-        Object.assign(scene, { currentActiveSpell: { getSpellTargetType: () => SpellTargetType.ANY_ENEMY } });
+        // A castable target (Sandbox.spellRefusal.test.ts asks the real rules, with real creatures).
+        Object.assign(scene, {
+            currentActiveSpell: { getSpellTargetType: () => SpellTargetType.ANY_ENEMY },
+            armedSpellRefusal: () => undefined,
+        });
         expect(scene.getTouchConfirmationLabel(at(9, 9))).toBe("Cast spell");
-        Object.assign(scene, { currentActiveSpell: { getSpellTargetType: () => SpellTargetType.FREE_CELL } });
+        // A block the spell can land on (Sandbox.touchHints.test.ts covers one it cannot).
+        Object.assign(scene, {
+            currentActiveSpell: { getSpellTargetType: () => SpellTargetType.FREE_CELL },
+            canAimAreaSpellAt: () => true,
+        });
         expect(scene.getTouchConfirmationLabel(at(12, 12))).toBe("Cast spell");
         Object.assign(scene, { sc_renderSpellBookOverlay: true });
         expect(scene.getTouchConfirmationLabel(at(12, 12))).toBeNull();
@@ -127,7 +135,7 @@ function combatScene() {
         resolveObstacleAttack: () => undefined,
         getAreaThrowCells: () => undefined,
         isFreeThroughShotAiming: () => false,
-        isStaticRangeAttackPreferred: () => false,
+        clickFiresStaticRangeAttack: () => false,
         resolveUnitMeleeAttack: (point: HoCMath.XY) => (melee && cellOf(point) ? { target: enemy } : undefined),
     });
     return { scene, at, setMelee: (value: boolean) => (melee = value) };

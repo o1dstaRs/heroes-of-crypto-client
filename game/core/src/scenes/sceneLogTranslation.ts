@@ -1,4 +1,5 @@
 import { getLanguage, t, tf } from "../i18n/i18n";
+import { SPELL_REFUSAL_TEMPLATES } from "./spellRefusalTemplates";
 
 /**
  * The fight log travels as an English journal: replays group it, the clipboard exports it and the scenes compare
@@ -138,6 +139,8 @@ const LINE_TEMPLATES: readonly string[] = [
     "Cannot cast {spell} on {target}",
     "{spell} is blocked by an obstacle",
     "{spell} is blocked by {blocker}",
+    // Why an armed spell cannot land on the creature chosen (spellRefusal.ts), as the board shows it.
+    ...SPELL_REFUSAL_TEMPLATES,
     "{spell} needs stack power {power} — {caster} has {own}",
     "{spell} has no casts left",
     "{caster} prepares {spell} - pick a target",

@@ -347,6 +347,163 @@ pub fn canPrepareSpell(state: *const State, slot: u8, spell: u8) bool {
     return spells.usable(unit, book, &state.spell_cfg[spell]);
 }
 
+/// Why the prepared unit spell cannot land on a creature, in the web's words (game/core/src/scenes/spellRefusal.ts):
+/// the board hint and the fight log line. `template` is an English line with `{spell}`, `{target}`, `{effect}`,
+/// `{blocker}` and `{level}` slots; Aggr and a Hidden enemy are answered by their own hints.
+pub const SpellRefusal = struct {
+    template: []const u8,
+    aggr: bool = false,
+    hidden: bool = false,
+    effect: ?[]const u8 = null,
+    /// The creature standing in the spell's line.
+    blocker: ?u8 = null,
+    level: ?f64 = null,
+};
+
+const generic_refusal: SpellRefusal = .{ .template = "Cannot cast {spell} on {target}" };
+
+/// Names the rule that refused `spell` on `target`. Ask only after spellAction refused it: the engine decides, this only
+/// says why, walking spells.zig's castSpellOriented and canCastSpell in the order the web's armedSpellRefusal does
+/// (Hidden, Aggr, the canCastSpell branches, then the line of sight).
+pub fn spellRefusal(state: *const State, slot: u8, target: u8, spell_raw: u8) SpellRefusal {
+    if (!canPrepareSpell(state, slot, spell_raw)) return generic_refusal;
+    const caster = &state.units[slot];
+    const unit = &state.units[target];
+    const spell: spells.CS = @fromBackingInt(@intCast(spell_raw));
+    const cfg = &state.spell_cfg[spell_raw];
+    const enemy = unit.team != caster.team;
+    if (state.disguise and enemy and unit.isHidden()) return .{ .template = "Cannot cast {spell}", .hidden = true };
+    const enemy_spell = cfg.target == st.SpellTarget.ANY_ENEMY or cfg.target == st.SpellTarget.ENEMY_WITHIN_MOVEMENT_RANGE;
+    if (enemy and enemy_spell) {
+        if (combat.forcedTarget(state, caster)) |forced| {
+            if (forced != target) return .{ .template = "", .aggr = true };
+        }
+    }
+    if (!spells.canCastSpell(state, slot, target, spell, cfg)) return canCastRefusal(state, slot, target, spell, cfg);
+    if (!spells.lineOfSightClear(state, slot, target, spell)) {
+        const walls = spell == .ring_of_fire;
+        const blocker = if (spell == .vine_throw or walls)
+            laneBlocker(state, engine.baseCell(caster), engine.baseCell(unit), walls)
+        else
+            null;
+        return if (blocker) |b| .{ .template = "{spell} is blocked by {blocker}", .blocker = b } else .{ .template = "{spell} is blocked by an obstacle" };
+    }
+    return generic_refusal;
+}
+
+/// canCastSpell's branches (spells.zig), each refusal named; the generic line when none explains it.
+fn canCastRefusal(state: *const State, slot: u8, target: u8, spell: spells.CS, cfg: *const st.SpellConfig) SpellRefusal {
+    const caster = &state.units[slot];
+    const unit = &state.units[target];
+    const same_team = caster.team == unit.team;
+    const own = !cfg.self_cast and (slot == target or (caster.name_id == unit.name_id and same_team));
+    const immune = engine.getMagicResist(unit) == 100;
+    const SP = st.SpellPower;
+    const ST = st.SpellTarget;
+    if (cfg.power_type == SP.RESURRECT) {
+        if (!same_team) return .{ .template = "{spell} can only target allies" };
+        if (unit.amount_died <= 0) return .{ .template = "{target} has no fallen creatures" };
+        if (unit.has(.mechanism)) return .{ .template = "{target} cannot be resurrected" };
+        if (own) return .{ .template = "{target} cannot receive its own {spell}" };
+        return generic_refusal;
+    }
+    if (cfg.power_type == SP.HEAL) {
+        if (!same_team) return .{ .template = "{spell} can only target allies" };
+        if (cfg.is_giftable) {
+            if (spell.gifted()) |id| {
+                if (unit.has(id)) return .{ .template = "{target} already has {effect}", .effect = spell.name() };
+            }
+            if (@as(f64, @floatFromInt(unit.level)) > cfg.max_gift_level) {
+                return .{ .template = "{spell} can only be gifted up to level {level}", .level = cfg.max_gift_level };
+            }
+        } else {
+            if (immune) return .{ .template = "{target} is immune to magic" };
+            if (unit.has(.mechanism)) return .{ .template = "{target} cannot be healed" };
+            if (unit.hp >= unit.max_hp) return .{ .template = "{target} is at full health" };
+        }
+        if (own) return .{ .template = "{target} cannot receive its own {spell}" };
+        return generic_refusal;
+    }
+    if (cfg.target == ST.ANY_ALLY) {
+        if (!same_team) return .{ .template = "{spell} can only target allies" };
+        if (immune) return .{ .template = "{target} is immune to magic" };
+        if (own) return .{ .template = "{target} cannot receive its own {spell}" };
+        return alreadyApplied(unit, spell, cfg) orelse generic_refusal;
+    }
+    if (cfg.target == ST.ANY_ENEMY or cfg.target == ST.ENEMY_WITHIN_MOVEMENT_RANGE) {
+        if (same_team) return .{ .template = "{spell} can only target enemies" };
+        if (cfg.target == ST.ENEMY_WITHIN_MOVEMENT_RANGE) {
+            if (unit.fw != caster.fw or unit.fh != caster.fh) return .{ .template = "{spell} needs a creature of the same size" };
+            if (!spells.castlingReach(state, slot, target)) return .{ .template = "{target} is out of reach" };
+        }
+        if (immune) return .{ .template = "{target} is immune to magic" };
+        if (cfg.power_type == SP.MIND and engine.moraleLocked(unit)) return .{ .template = "{target} is immune to mind spells" };
+        if (spells.elementMultiplier(cfg.element, unit) <= 0) return .{ .template = "{target} is immune to {spell}" };
+        return alreadyApplied(unit, spell, cfg) orelse generic_refusal;
+    }
+    return generic_refusal;
+}
+
+/// canCastSpell's notAlreadyApplied, naming the status the target already carries: the spell's own or its conflict.
+fn alreadyApplied(unit: *const st.Unit, spell: spells.CS, cfg: *const st.SpellConfig) ?SpellRefusal {
+    const Carries = struct {
+        fn f(u: *const st.Unit, buff: bool, id: st.SpellId) bool {
+            if (buff) return u.buffs.find(id) != null;
+            return u.effects.find(id) != null or u.debuffs.find(id) != null;
+        }
+    };
+    // The runes stack: carrying one is no reason to refuse another.
+    const stacks = cfg.is_buff and (spell == .armor_rune or spell == .weapon_rune);
+    if (spell.applied()) |id| {
+        if (!stacks and Carries.f(unit, cfg.is_buff, id)) return .{ .template = "{target} already has {effect}", .effect = spell.name() };
+    }
+    if (cfg.conflict) |id| {
+        if (Carries.f(unit, cfg.is_buff, id)) return .{ .template = "{target} already has {effect}", .effect = id.name() };
+    }
+    return null;
+}
+
+/// The creature first in the way of Vine Throw's or Ring of Fire's lane, to name it; terrain, the board's edge and a
+/// clear lane give null. spells.zig's sightBlocked walks the same 8-connected Bresenham lane and only answers whether
+/// something blocks: it decides, this names.
+fn laneBlocker(state: *const State, from: Cell, to: Cell, walls: bool) ?u8 {
+    const caster_code = state.grid.board[@intCast(from.x)][@intCast(from.y)];
+    const target_code = state.grid.board[@intCast(to.x)][@intCast(to.y)];
+    var x = from.x;
+    var y = from.y;
+    const dx: i32 = @intCast(@abs(to.x - x));
+    const dy: i32 = @intCast(@abs(to.y - y));
+    const sx: i32 = if (x < to.x) 1 else -1;
+    const sy: i32 = if (y < to.y) 1 else -1;
+    var err = dx - dy;
+    var guard: i32 = 0;
+    while (guard <= dx + dy + 1 and !(x == to.x and y == to.y)) : (guard += 1) {
+        const e2 = err * 2;
+        if (e2 > -dy) {
+            err -= dy;
+            x += sx;
+        }
+        if (e2 < dx) {
+            err += dx;
+            y += sy;
+        }
+        const cell: Cell = .{ .x = x, .y = y };
+        if (x == to.x and y == to.y) break;
+        if (!engine.cellWithinGrid(cell)) {
+            if (walls) return null;
+            continue;
+        }
+        const code = state.grid.board[@intCast(x)][@intCast(y)];
+        if (code == st.EMPTY or code == st.LAVA) continue;
+        if (code == st.BLOCK or code == st.HOLE) {
+            if (walls) return null;
+            continue;
+        }
+        if (st.isUnitCode(code) and code != caster_code and code != target_code) return code - 1;
+    }
+    return null;
+}
+
 pub const FireWallAim = struct {
     footprint: engine.Cells = .{},
     lit: engine.Cells = .{},
