@@ -28,7 +28,7 @@
         "@emotion/react": "^11.14.0",
         "@emotion/styled": "^11.14.1",
         "@heroesofcrypto/common": "workspace:*",
-        "@mui/base": "5.0.0-beta.40-1",
+        "@mui/base": "5.0.0-beta.70",
         "@mui/joy": "^5.0.0-beta.52",
         "@mui/system": "^7.3.11",
         "@types/react": "^19.3.3",
