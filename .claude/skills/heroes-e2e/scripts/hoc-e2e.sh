@@ -95,7 +95,7 @@ ensure_monitor() {
 ensure_client() {
     if port_busy "$CLIENT_PORT"; then echo "client: already on :$CLIENT_PORT"; return; fi
     echo "client: starting (vite --port $CLIENT_PORT --strictPort) -> $CLIENT_LOG"
-    # NODE_ENV=development is what `bun start` sets via cross-env, and the app needs it: without it the
+    # NODE_ENV=development is what `bun start` sets, and the app needs it: without it the
     # bundle takes the production path, the dev `?e2eEmail=`/`?e2ePlayerId=` auto-login never runs, and
     # React mounts nothing at all — a blank page on every URL, with no error in the console or vite log.
     (cd "$CLIENT_DIR/game/core" && NODE_ENV=development nohup bun x vite --port "$CLIENT_PORT" --strictPort >"$CLIENT_LOG" 2>&1 &)

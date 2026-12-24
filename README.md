@@ -31,7 +31,6 @@ Prerequisites:
 # Initialize the shared rules package after cloning.
 git submodule update --init --recursive
 bun install
-bun run build:common
 ```
 
 Generated protocol sources are checked in. Follow the shared package's
@@ -57,13 +56,13 @@ JavaScript origins. Add `http://localhost:4321` when testing the Astro site loca
 
 Most important commands to execute from the root folder (you need [bun](https://bun.com/) installed):
 
-- `bun run build` -> Full project build: runs lint fixers, lint and image-policy checks, then builds common, core, site, and MCP.
-- `bun run build:common` -> Build the shared heroes-of-crypto-common package (game/heroes-of-crypto-common).
+- `bun run build` -> Full project build: runs lint fixers, lint and image-policy checks, then `build:ws`.
+- `bun run build:common` -> Type-check the shared package (game/heroes-of-crypto-common) and run its tests. It has no build output.
 - `bun run build:core` -> Build the core client package (game/core).
-- `bun run build:ws` -> Build common, core, site, and MCP, in that order.
+- `bun run build:ws` -> Check common, build core and the site, then type-check MCP.
 - `bun run check` -> Run lint, image-policy and path-case checks, type checking, and all workspace tests.
-- `bun run lint` -> Run the full lint suite and style checks (ESLint, Stylelint, package.json sorting, `bun fmt --check`).
-- `bun run lint:fix` -> Run all lint fixers (ESLint --fix, SCSS fixes, package.json sorting, `bun fmt`).
+- `bun run lint` -> Run the full lint suite and style checks (`bun lint`, Stylelint, `bun fmt --check`).
+- `bun run lint:fix` -> Run all lint fixers (`bun lint --fix`, SCSS fixes, `bun fmt`, which also sorts package.json).
 - `bun run start` -> Start the game locally.
 - `bun run start:site` -> Start the marketing site locally.
 

@@ -221,12 +221,12 @@ export class ButtonManager {
         }
 
         // 4. Determine specific button states
-        let hourglassButton = { ...baseHourglass };
-        let shieldButton = { ...baseShield };
-        let nextButton = { ...baseNext };
-        let aiButton = { ...baseAI };
+        const hourglassButton = { ...baseHourglass };
+        const shieldButton = { ...baseShield };
+        const nextButton = { ...baseNext };
+        const aiButton = { ...baseAI };
         let attackTypeButton = { ...baseAttackType };
-        let spellBookButton = { ...baseSpellBook };
+        const spellBookButton = { ...baseSpellBook };
 
         // Ranked: on the opponent's turn the active unit is theirs — the local player must not be able
         // to wait/end-turn/switch attack type or (the reported bug) open their spellbook. Sandbox always
@@ -306,7 +306,7 @@ export class ButtonManager {
                         case AttackVals.MAGIC:
                             state = VisibleButtonState.THIRD;
                             break;
-                        default:
+                        default: {
                             state = VisibleButtonState.FIRST;
                             // Side effect: recalc path if switching back to melee
                             // updateCurrentMovePath keys on the footprint ANCHOR.
@@ -315,6 +315,7 @@ export class ButtonManager {
                                 this.context.updateCurrentMovePath(currentCell);
                             }
                             break;
+                        }
                     }
 
                     attackTypeButton = {

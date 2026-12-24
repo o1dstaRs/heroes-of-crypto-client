@@ -2413,9 +2413,8 @@ const UnitStatsListItemInner: React.FC<UnitStatsListItemProps> = ({
         const largeTextureName = unitProperties.large_texture_name;
 
         return (
-            // @ts-ignore: MUI type mismatch
             <ListItem
-                style={{ "--List-nestedInsetStart": "0px" }}
+                style={{ "--List-nestedInsetStart": "0px" } as React.CSSProperties}
                 sx={{ display: "block", width: "100%", height: "100%", minHeight: 0, p: 0 }}
                 nested
             >

@@ -4,19 +4,19 @@
     "private": true,
     "description": "The web3 turn-based strategy game for the browser",
     "keywords": [
-        "web3",
-        "game",
-        "turn-based",
-        "strategy",
         "browser",
-        "ethereum"
+        "ethereum",
+        "game",
+        "strategy",
+        "turn-based",
+        "web3"
     ],
     "homepage": "https://heroesofcrypto.io",
+    "license": "MIT",
     "repository": {
         "type": "git",
         "url": "https://github.com/o1dstaRs/heroes-of-crypto-client.git"
     },
-    "license": "MIT",
     "workspaces": [
         "game/heroes-of-crypto-common",
         "game/core",
@@ -28,11 +28,10 @@
         "build:common": "bun scripts/build_common.ts",
         "build:core": "bun run --cwd game/core build",
         "build:core:test": "bun run --cwd game/core build:test",
-        "build:mcp": "bun run --cwd game/mcp build",
         "build:site": "bun run --cwd site build",
         "build:site:test": "bun run --cwd site build:test",
         "build:skip": "bun run --cwd game/core build:skip",
-        "build:ws": "bun run build:common && bun run build:core && bun run build:site && bun run build:mcp",
+        "build:ws": "bun run build:common && bun run build:core && bun run build:site && bun run typecheck:mcp",
         "check": "bun run lint && bun run check:images && bun run check:case && bun run typecheck && bun run test",
         "check:case": "bun scripts/check_case_collisions.ts",
         "check:images": "bun scripts/check_image_asset_locations.ts",
@@ -44,16 +43,14 @@
         "deploy:plan": "bun scripts/deploy.ts plan",
         "deploy:prod": "bun scripts/deploy.ts prod",
         "deploy:test": "bun scripts/deploy.ts test",
-        "lint": "bun run lint:es && bun run lint:scss && bun run lint:package && bun run lint:style",
-        "lint:es": "cross-env NODE_OPTIONS=--max-old-space-size=8192 bunx eslint --config eslint.config.js \"game/**/src/**/*.{ts,tsx}\" \"scripts/**/*.ts\" site/scripts/astro_build.ts",
-        "lint:es:fix": "bun run lint:es -- --fix",
-        "lint:fix": "bun run lint:es:fix && bun run lint:scss:fix && bun run lint:package:fix && bun run lint:style:fix",
-        "lint:package": "bun run lint:package:fix -- --check",
-        "lint:package:fix": "bunx sort-package-json package.json \"game/*/package.json\" site/package.json",
+        "lint": "bun run lint:es && bun run lint:scss && bun run lint:style",
+        "lint:es": "bun lint --no-script",
+        "lint:es:fix": "bun lint --no-script --fix",
+        "lint:fix": "bun run lint:es:fix && bun run lint:scss:fix && bun run lint:style:fix",
         "lint:scss": "bunx stylelint --ignore-path .prettierignore \"game/**/src/**/*.scss\"",
         "lint:scss:fix": "bun run lint:scss -- --fix",
         "lint:style": "bun run lint:style:base -- --check",
-        "lint:style:base": "bun fmt --no-script \"game/**/src/**/*.{ts,tsx,js,json,scss}\" \"game/*/*.{ts,tsx,js,json,scss}\" \"scripts/*.{ts,json}\" site/scripts/astro_build.ts DEPLOYMENT.md",
+        "lint:style:base": "bun fmt --no-script \"game/**/src/**/*.{ts,tsx,js,json,scss}\" \"game/*/*.{ts,tsx,js,json,scss}\" \"scripts/*.{ts,json}\" site/scripts/astro_build.ts DEPLOYMENT.md package.json site/package.json",
         "lint:style:fix": "bun run lint:style:base -- --write",
         "prepare": "git config core.hooksPath .githooks || true",
         "start": "bun --cwd game/core start",
@@ -64,67 +61,37 @@
         "test:deployment": "bun test --timeout 60000 ./scripts/deployment.test.ts",
         "test:mcp": "bun run --cwd game/mcp test",
         "test:site": "bun run --cwd site test",
-        "typecheck": "bun run typecheck:core && bun run typecheck:deployment",
-        "typecheck:core": "tsc --noEmit -p game/core/tsconfig.json",
-        "typecheck:deployment": "tsc --noEmit -p scripts/tsconfig.json"
+        "typecheck": "bun run typecheck:core && bun run typecheck:mcp && bun run typecheck:deployment",
+        "typecheck:core": "bun check --no-script -p game/core/tsconfig.json",
+        "typecheck:deployment": "bun check --no-script -p scripts/tsconfig.json",
+        "typecheck:mcp": "bun check --no-script -p game/mcp/tsconfig.json"
     },
-    "lint-staged": {
-        "game/**/src/**/*.{ts,tsx}": [
-            "bunx cross-env NODE_OPTIONS=--max-old-space-size=8192 eslint --fix --ignore-pattern .prettierignore",
-            "bun fmt --no-script"
-        ],
-        "game/**/src/**/*.scss": [
-            "bunx stylelint --fix --ignore-path .prettierignore",
-            "bun fmt --no-script"
-        ],
-        "game/**/src/**/*.{js,json}": [
-            "bun fmt --no-script"
-        ],
-        "{package.json,game/*/package.json,site/package.json}": [
-            "bunx sort-package-json"
-        ]
+    "devDependencies": {
+        "@vitejs/plugin-react": "^6.3.1",
+        "buffer": "^6.0.3",
+        "bun-types": "^1.5.0",
+        "cpy-cli": "^7.0.0",
+        "postcss": "8.5.34",
+        "postcss-scss": "^4.0.9",
+        "sharp": "0.35.6",
+        "stylelint": "^18.2.0",
+        "stylelint-scss": "7.5.0",
+        "vite": "^8.4.1"
     },
     "resolutions": {
         "@emotion/cache": "11.14.0",
         "@emotion/react": "11.14.0",
         "@emotion/styled": "11.14.1",
         "@hono/node-server": "^2.1.11",
-        "@typescript-eslint/eslint-plugin": "8.74.0",
-        "@typescript-eslint/parser": "8.74.0",
         "adm-zip": "0.6.1",
         "esbuild": "^0.28.1",
         "react": "19.3.1",
         "react-dom": "19.3.1",
-        "typescript": "6.0.3",
         "uuid": "^14.0.3",
         "ws": "8.23.1"
     },
-    "devDependencies": {
-        "@typescript-eslint/eslint-plugin": "8.74.0",
-        "@typescript-eslint/parser": "8.74.0",
-        "@vitejs/plugin-react": "^6.3.1",
-        "buffer": "^6.0.3",
-        "bun-types": "^1.5.0",
-        "cpy-cli": "^7.0.0",
-        "cross-env": "^10.1.0",
-        "eslint": "10.16.0",
-        "eslint-plugin-jsx-a11y": "^6.10.2",
-        "eslint-plugin-react": "^7.37.5",
-        "eslint-plugin-react-hooks": "^7.1.1",
-        "globals": "^17.15.0",
-        "lint-staged": "17.6.3",
-        "postcss": "8.5.34",
-        "postcss-scss": "^4.0.9",
-        "rimraf": "^6.1.4",
-        "sharp": "0.35.6",
-        "sort-package-json": "4.1.0",
-        "stylelint": "^18.2.0",
-        "stylelint-scss": "7.5.0",
-        "typescript": "6.0.3",
-        "vite": "^8.4.1"
-    },
-    "packageManager": "bun@^1.5.0",
     "engines": {
         "bun": ">=1.5.0"
-    }
+    },
+    "packageManager": "bun@^1.5.0"
 }

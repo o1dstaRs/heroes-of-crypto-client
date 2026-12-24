@@ -254,8 +254,7 @@ async function unloadCachedTexture(url: string): Promise<void> {
     if (pending) return pending;
     if (!Assets.cache.has(url)) return;
 
-    let unload: Promise<void>;
-    unload = Promise.resolve()
+    const unload: Promise<void> = Promise.resolve()
         .then(async () => {
             // Another owner may have released the same URL before this microtask ran.
             if (Assets.cache.has(url)) await Assets.unload(url);

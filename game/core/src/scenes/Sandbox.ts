@@ -9025,10 +9025,10 @@ export class Sandbox extends PixiScene {
             this.getPlacement(TeamVals.LEFT, 1),
             this.getPlacement(TeamVals.RIGHT, 1),
         );
-        let uniqueNamesLife: string[] = [];
-        let uniqueNamesChaos: string[] = [];
-        let uniqueNamesMight: string[] = [];
-        let uniqueNamesNature: string[] = [];
+        const uniqueNamesLife: string[] = [];
+        const uniqueNamesChaos: string[] = [];
+        const uniqueNamesMight: string[] = [];
+        const uniqueNamesNature: string[] = [];
         for (const ltu of teamUnits) {
             if (ltu.getFaction() === FactionVals.LIFE) {
                 if (!uniqueNamesLife.includes(ltu.getName())) {
@@ -15020,7 +15020,7 @@ export class Sandbox extends PixiScene {
             // still clear of the sprite, but unambiguously on the unit that actually took the hit.
             const offsetSign = primaryVictimId !== target.getId() ? -1 : 1;
 
-            let spawnPos = { x: tVis.x, y: tVis.y };
+            const spawnPos = { x: tVis.x, y: tVis.y };
             if (len > 0.001) {
                 // Normalize
                 const ndx = (dir.x / len) * offsetSign;
@@ -15210,7 +15210,7 @@ export class Sandbox extends PixiScene {
                 const dir = { x: aVis.x - tVis.x, y: aVis.y - tVis.y };
                 const len = Math.sqrt(dir.x * dir.x + dir.y * dir.y);
 
-                let spawnPos = { x: aVis.x, y: aVis.y };
+                const spawnPos = { x: aVis.x, y: aVis.y };
                 if (len > 0.001) {
                     const ndx = dir.x / len;
                     const ndy = dir.y / len;

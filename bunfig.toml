@@ -1,0 +1,154 @@
+# `bun fmt` takes its style from .prettierrc.json, which editors read too.
+[fmt]
+sortPackageJson = true
+
+# `bun lint` runs Bun's recommended rules plus the ones below. `bun run lint` also checks SCSS (stylelint) and formatting.
+[lint]
+plugins = ["./game/heroes-of-crypto-common/scripts/lint_plugin.js"]
+ignorePatterns = [
+    # Linted with its own rules: `bun run --cwd game/heroes-of-crypto-common lint`.
+    "/game/heroes-of-crypto-common/",
+    "/game/core/src/generated/",
+    "/game/macos/",
+    "/game/*/scripts/",
+    "/site/*",
+    "!/site/scripts/",
+    "/site/scripts/*",
+    "!/site/scripts/astro_build.ts",
+    "/.agents/",
+    "/.claude/",
+    "tmp/",
+    "*.js",
+    "*.cjs",
+    "*.mjs",
+]
+
+[lint.settings.react]
+version = "19.3"
+
+[lint.rules]
+"local/class-members-together" = "error"
+
+# typescript-eslint's recommended rules. Bun reports most of them as warnings; here they fail the run.
+"@typescript-eslint/no-array-constructor" = "error"
+"@typescript-eslint/no-duplicate-enum-values" = "error"
+"@typescript-eslint/no-empty-object-type" = "error"
+"@typescript-eslint/no-explicit-any" = "error"
+"@typescript-eslint/no-extra-non-null-assertion" = "error"
+"@typescript-eslint/no-misused-new" = "error"
+"@typescript-eslint/no-namespace" = "error"
+"@typescript-eslint/no-non-null-asserted-optional-chain" = "error"
+"@typescript-eslint/no-require-imports" = "error"
+"@typescript-eslint/no-this-alias" = "error"
+"@typescript-eslint/no-unnecessary-type-constraint" = "error"
+"@typescript-eslint/no-unsafe-declaration-merging" = "error"
+"@typescript-eslint/no-unsafe-function-type" = "error"
+"@typescript-eslint/no-unused-expressions" = "error"
+"@typescript-eslint/no-wrapper-object-types" = "error"
+"@typescript-eslint/prefer-as-const" = "error"
+"@typescript-eslint/prefer-namespace-keyword" = "error"
+"@typescript-eslint/triple-slash-reference" = "error"
+
+"@typescript-eslint/ban-ts-comment" = [
+    "error",
+    { ts-ignore = "allow-with-description", ts-nocheck = true, ts-check = false, ts-expect-error = "allow-with-description" },
+]
+"@typescript-eslint/explicit-member-accessibility" = "error"
+"prefer-const" = ["warn", { ignoreReadBeforeAssign = true }]
+"@typescript-eslint/no-unused-vars" = ["error", { argsIgnorePattern = "^_" }]
+
+# eslint-plugin-react's recommended rules.
+"react/display-name" = "error"
+"react/jsx-key" = "error"
+"react/jsx-no-comment-textnodes" = "error"
+"react/jsx-no-duplicate-props" = "error"
+"react/jsx-no-target-blank" = "error"
+"react/jsx-no-undef" = "error"
+"react/jsx-uses-react" = "error"
+"react/jsx-uses-vars" = "error"
+"react/no-children-prop" = "error"
+"react/no-danger-with-children" = "error"
+"react/no-deprecated" = "error"
+"react/no-direct-mutation-state" = "error"
+"react/no-find-dom-node" = "error"
+"react/no-is-mounted" = "error"
+"react/no-render-return-value" = "error"
+"react/no-string-refs" = "error"
+"react/no-unescaped-entities" = "error"
+"react/no-unknown-property" = "error"
+"react/prop-types" = "error"
+"react/react-in-jsx-scope" = "error"
+"react/require-render-return" = "error"
+
+# Only these two hook rules: the React Compiler rules are for code that targets it, and this code does not.
+"react-hooks/*" = "off"
+"react-hooks/rules-of-hooks" = "error"
+"react-hooks/exhaustive-deps" = "error"
+
+# eslint-plugin-jsx-a11y's recommended rules, with its options.
+"jsx-a11y/alt-text" = "error"
+"jsx-a11y/anchor-has-content" = "error"
+"jsx-a11y/anchor-is-valid" = "error"
+"jsx-a11y/aria-activedescendant-has-tabindex" = "error"
+"jsx-a11y/aria-props" = "error"
+"jsx-a11y/aria-proptypes" = "error"
+"jsx-a11y/aria-role" = "error"
+"jsx-a11y/aria-unsupported-elements" = "error"
+"jsx-a11y/autocomplete-valid" = "error"
+"jsx-a11y/click-events-have-key-events" = "error"
+"jsx-a11y/heading-has-content" = "error"
+"jsx-a11y/html-has-lang" = "error"
+"jsx-a11y/iframe-has-title" = "error"
+"jsx-a11y/img-redundant-alt" = "error"
+"jsx-a11y/interactive-supports-focus" = [
+    "error",
+    { tabbable = ["button", "checkbox", "link", "searchbox", "spinbutton", "switch", "textbox"] },
+]
+"jsx-a11y/label-has-associated-control" = "error"
+"jsx-a11y/media-has-caption" = "error"
+"jsx-a11y/mouse-events-have-key-events" = "error"
+"jsx-a11y/no-access-key" = "error"
+"jsx-a11y/no-autofocus" = "error"
+"jsx-a11y/no-distracting-elements" = "error"
+"jsx-a11y/no-interactive-element-to-noninteractive-role" = [
+    "error",
+    { tr = ["none", "presentation"], canvas = ["img"] },
+]
+"jsx-a11y/no-noninteractive-element-interactions" = [
+    "error",
+    { handlers = ["onClick", "onError", "onLoad", "onMouseDown", "onMouseUp", "onKeyPress", "onKeyDown", "onKeyUp"], alert = ["onKeyUp", "onKeyDown", "onKeyPress"], body = ["onError", "onLoad"], dialog = ["onKeyUp", "onKeyDown", "onKeyPress"], iframe = ["onError", "onLoad"], img = ["onError", "onLoad"] },
+]
+"jsx-a11y/no-noninteractive-element-to-interactive-role" = [
+    "error",
+    { ul = ["listbox", "menu", "menubar", "radiogroup", "tablist", "tree", "treegrid"], ol = ["listbox", "menu", "menubar", "radiogroup", "tablist", "tree", "treegrid"], li = ["menuitem", "menuitemradio", "menuitemcheckbox", "option", "row", "tab", "treeitem"], table = ["grid"], td = ["gridcell"], fieldset = ["radiogroup", "presentation"] },
+]
+"jsx-a11y/no-noninteractive-tabindex" = ["error", { tags = [], roles = ["tabpanel"], allowExpressionValues = true }]
+"jsx-a11y/no-redundant-roles" = "error"
+"jsx-a11y/no-static-element-interactions" = [
+    "error",
+    { allowExpressionValues = true, handlers = ["onClick", "onMouseDown", "onMouseUp", "onKeyPress", "onKeyDown", "onKeyUp"] },
+]
+"jsx-a11y/role-has-required-aria-props" = "error"
+"jsx-a11y/role-supports-aria-props" = "error"
+"jsx-a11y/scope" = "error"
+"jsx-a11y/tabindex-no-positive" = "error"
+
+# A unit's stored geometry is the CENTRE of its W x H block, and its identity on the board is the ANCHOR (the
+# top-right cell). `getCellForPosition(gs, unit.getPosition())` names the cell that centre falls in, which IS the
+# anchor only while both sides are at most 2: a 2x1 / 1x2 centre lands exactly on a cell boundary and `floor`
+# breaks the tie towards the anchor. A body three cells deep centres on its MIDDLE cell, so the shortcut silently
+# returns the wrong cell. That reads so naturally as "the unit's cell" that it was written independently in a dozen
+# places across the engine, the server and the client. Ask the unit for `getBaseCell()`, or convert explicitly with
+# `GridMath.getFootprintAnchorForPosition(gs, position, width, height)`.
+"no-restricted-syntax" = [
+    "error",
+    { selector = "CallExpression[callee.property.name='getCellForPosition'] > CallExpression.arguments[callee.property.name='getPosition']", message = "A unit's position is its footprint CENTRE, not its anchor cell. Use unit.getBaseCell() (or GridMath.getFootprintAnchorForPosition) so a body deeper than 2 cells resolves to the right cell." },
+    { selector = "CallExpression[callee.name='getCellForPosition'] > CallExpression.arguments[callee.property.name='getPosition']", message = "A unit's position is its footprint CENTRE, not its anchor cell. Use unit.getBaseCell() (or getFootprintAnchorForPosition) so a body deeper than 2 cells resolves to the right cell." },
+    { selector = "CallExpression[callee.property.name='canBeAttackedByMelee'] > CallExpression.arguments[callee.property.name='isSmallSize']", message = "canBeAttackedByMelee's boolean form can only describe 1x1 or 2x2, so a rectangle is tested on cells it does not stand on and reads as melee-pinned where it is free. Pass the unit itself." },
+]
+
+# Rules that Bun recommends and this code has never followed. All they found were harmless starting values, quotes
+# escaped without need, and control characters matched on purpose.
+"no-control-regex" = "off"
+"no-useless-assignment" = "off"
+"no-useless-escape" = "off"

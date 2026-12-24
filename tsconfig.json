@@ -22,7 +22,7 @@
         "noEmit": false,
         "types": ["bun-types"],
         "paths": {
-            "@heroesofcrypto/common": ["./game/heroes-of-crypto-common/dist", "./game/heroes-of-crypto-common/src"]
+            "@heroesofcrypto/common": ["./game/heroes-of-crypto-common/src"]
         }
     },
     "include": ["game"]

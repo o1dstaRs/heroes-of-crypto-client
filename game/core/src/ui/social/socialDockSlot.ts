@@ -6,7 +6,7 @@
  * fight and SocialDock portals only the buttons into it; the panels themselves remain top-level overlays.
  */
 
-let slot: HTMLElement | null = null;
+const slot: HTMLElement | null = null;
 const listeners = new Set<() => void>();
 
 export const subscribeSocialDockSlot = (listener: () => void): (() => void) => {

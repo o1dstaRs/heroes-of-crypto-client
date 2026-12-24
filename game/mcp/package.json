@@ -2,25 +2,23 @@
     "name": "@heroesofcrypto/mcp",
     "version": "0.1.8",
     "description": "Model-backed AI driver and MCP tools for Heroes of Crypto",
+    "source": "./src/index.ts",
+    "files": [
+        "src"
+    ],
     "type": "module",
     "main": "./src/index.ts",
     "module": "./src/index.ts",
-    "source": "./src/index.ts",
     "types": "./src/index.ts",
-    "files": [
-        "dist",
-        "src"
-    ],
     "scripts": {
-        "prebuild": "rimraf dist",
-        "build": "tsc -p tsconfig.json",
         "dev": "bun run src/server.ts",
         "harness:export-replay": "bun scripts/export_replay.ts",
         "harness:match": "bun scripts/run_match.ts",
         "harness:round-robin": "bun scripts/run_round_robin.ts",
-        "model:probe": "bun scripts/probe_model.ts",
         "model-opponent": "scripts/hoc-model-opponent.sh play",
-        "test": "bun test test/*.test.ts"
+        "model:probe": "bun scripts/probe_model.ts",
+        "test": "bun test test/*.test.ts",
+        "typecheck": "bun check --no-script"
     },
     "dependencies": {
         "@heroesofcrypto/common": "workspace:*",
@@ -28,9 +26,7 @@
         "zod": "4.6.7"
     },
     "devDependencies": {
-        "bun-types": "^1.5.0",
-        "rimraf": "^6.1.4",
-        "typescript": "6.0.3"
+        "bun-types": "^1.5.0"
     },
     "engines": {
         "bun": ">=1.5.0",

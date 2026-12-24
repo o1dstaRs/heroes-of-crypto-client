@@ -127,12 +127,12 @@ describe("no consumer keeps a fallback art path", () => {
 
     test("the guard runs BEFORE build:images deletes the art set", () => {
         // This is the invariant that matters, and it has to be asserted where the destruction happens:
-        // build:images rimrafs images/ and only then copies. An earlier version of this test asserted the
+        // build:images deletes images/ and only then copies. An earlier version of this test asserted the
         // ordering inside copy:images, where indexOf returns -1 for BOTH terms once the guard moves — so a
         // merge that dropped the guard still passed it. Assert presence first, then order.
         const buildImages = JSON.parse(read("package.json")).scripts["build:images"] as string;
         const guard = buildImages.indexOf("require_asset_location");
-        const destroy = buildImages.indexOf("rimraf images");
+        const destroy = buildImages.indexOf("rm -rf images");
         expect(guard).toBeGreaterThanOrEqual(0);
         expect(destroy).toBeGreaterThanOrEqual(0);
         expect(guard).toBeLessThan(destroy);

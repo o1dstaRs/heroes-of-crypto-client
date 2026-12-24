@@ -1994,7 +1994,7 @@ export const RankedGameView: React.FC<Props> = ({
             const session = await createSandboxCoop(other.playerId, { gridType: snapshotRef.current?.gridType });
             navigate(sandboxCoopPath(session.gameId));
         } catch (err) {
-            throw new Error(sandboxCoopErrorMessage(err, "Unable to open a rematch"));
+            throw new Error(sandboxCoopErrorMessage(err, "Unable to open a rematch"), { cause: err });
         }
     }, [myPlayer, navigate, sandboxCoop]);
     // Leaving concedes if the fight is live (the friend keeps the board) and returns to the offline sandbox.

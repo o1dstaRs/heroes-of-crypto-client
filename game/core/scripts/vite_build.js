@@ -15,7 +15,7 @@ await checkCombatTiming();
 // import.meta.env.DEV stayed true, React shipped the development JSX transform (+520 KB of jsxDEV calls
 // carrying fileName/lineNumber), and every `{import.meta.env.DEV && ...}` block survived tree-shaking,
 // leaving the /dev/* calibration editors registered as routes in the production entry bundle.
-// The `build` script's `cross-env NODE_ENV=production` only covers build:images, never this step.
+// The `build` script's `NODE_ENV=production` only covers build:images, never this step.
 //
 // Set it here, before Vite is imported, because NODE_ENV is read during config resolution. A build is a
 // build whatever its mode: `test` differs from `production` only in which .env file and API hosts it

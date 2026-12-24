@@ -17,7 +17,7 @@ import {
 } from "./BattlefieldVisualGrid";
 
 /** Movement uses the creature animation alone, without ground dust or airborne trails. */
-export let MOVEMENT_PARTICLES_ENABLED = false;
+export const MOVEMENT_PARTICLES_ENABLED = false;
 
 // Rapid Charge: a fast accelerating dash with a motion-blur streak instead of a flat-speed glide.
 const RC_BLUR_BASE = 2; // gaussian blur on the live sprite at the start of the dash

@@ -5,7 +5,7 @@ import Box from "@mui/joy/Box";
 import Stack from "@mui/joy/Stack";
 import { Tooltip } from "../primitives/Tooltip";
 import { AnimatePresence, motion } from "framer-motion";
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { images } from "../../generated/image_imports";
 import { usePixiManager } from "../../pixi/PixiGameManager";
@@ -238,6 +238,7 @@ const UpNextView: React.FC<IUpNextProps> = ({ paintKey }) => {
     const [stableVisibleUnits, setStableVisibleUnits] = useState<readonly IVisibleUnit[]>(NO_UNITS);
     const [queueScroll, setQueueScroll] = useState({ visible: false, progress: 0, thumbFraction: 1 });
     const queueScrollRef = useRef<HTMLDivElement | null>(null);
+    const queueScrollId = useId();
     const queueFrameRef = useRef<HTMLDivElement | null>(null);
     const portraitPrefetchOwner = useRef({});
 
@@ -406,6 +407,7 @@ const UpNextView: React.FC<IUpNextProps> = ({ paintKey }) => {
                     >
                         <Stack
                             ref={queueScrollRef}
+                            id={queueScrollId}
                             direction="row"
                             onScroll={updateQueueScroll}
                             sx={{
@@ -477,6 +479,7 @@ const UpNextView: React.FC<IUpNextProps> = ({ paintKey }) => {
                         {queueScroll.visible && (
                             <Box
                                 role="scrollbar"
+                                aria-controls={queueScrollId}
                                 aria-orientation="horizontal"
                                 aria-valuemin={0}
                                 aria-valuemax={100}

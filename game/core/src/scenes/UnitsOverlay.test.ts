@@ -616,7 +616,7 @@ describe("UnitsOverlay chip visibility", () => {
     });
 
     test("requests art and faction plates together and reveals a cold roster card atomically", () => {
-        let artReady = false;
+        const artReady = false;
         let plateReady = false;
         const requested = new Set<string>();
         const app = {

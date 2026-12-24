@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { TeamType } from "@heroesofcrypto/common";
 import Avatar from "@mui/joy/Avatar";
 import Box from "@mui/joy/Box";
@@ -87,11 +87,14 @@ const StackPowerOverlay: React.FC<{ stackPower: number; teamType: TeamType; isAu
  * browser will not scroll the row on its own.
  */
 const QueueScrollBar: React.FC<{
+    /** The id of the row this bar scrolls. */
+    controls: string;
     state: IQueueScrollState;
     onScrub: (clientX: number, track: HTMLDivElement) => void;
-}> = ({ state, onScrub }) => (
+}> = ({ controls, state, onScrub }) => (
     <Box
         role="scrollbar"
+        aria-controls={controls}
         aria-orientation="horizontal"
         aria-valuemin={0}
         aria-valuemax={100}
@@ -232,6 +235,7 @@ export const UpNextOverlay: React.FC<{ exitStanding?: IExitStanding }> = ({ exit
     // its cards change size, because the portraits settle a frame after the queue itself does.
     const overlayRef = useRef<HTMLDivElement | null>(null);
     const scrollRowRef = useRef<HTMLDivElement | null>(null);
+    const queueScrollId = useId();
     const [queueScroll, setQueueScroll] = useState<IQueueScrollState | null>(null);
     const handleQueueScroll = useCallback(() => setQueueScroll(queueScrollState(scrollRowRef.current)), []);
     const scrubQueue = useCallback((clientX: number, track: HTMLDivElement) => {
@@ -356,6 +360,7 @@ export const UpNextOverlay: React.FC<{ exitStanding?: IExitStanding }> = ({ exit
                     "&::-webkit-scrollbar": { display: "none" },
                 }}
                 ref={scrollRowRef}
+                id={queueScrollId}
                 onScroll={handleQueueScroll}
             >
                 {displayedUnits.map((unit) => {
@@ -468,7 +473,9 @@ export const UpNextOverlay: React.FC<{ exitStanding?: IExitStanding }> = ({ exit
                     );
                 })}
             </Stack>
-            {needsScroll && queueScroll && <QueueScrollBar state={queueScroll} onScrub={scrubQueue} />}
+            {needsScroll && queueScroll && (
+                <QueueScrollBar controls={queueScrollId} state={queueScroll} onScrub={scrubQueue} />
+            )}
             {exitStanding && <AltExitStrip standing={exitStanding} />}
         </Box>
     );

@@ -22,7 +22,7 @@ export const ImageScrollbar = ({
     thumbCenterPercent = 55,
     thumbWidthPx = FIGHT_LOG_SCROLLBAR_THUMB_WIDTH_PX,
 }: {
-    viewportRef: React.RefObject<HTMLDivElement | null>;
+    viewportRef: React.RefObject<HTMLElement | null>;
     top?: string | number;
     right?: string | number;
     bottom?: string | number;

@@ -93,7 +93,7 @@ const FightControlToggler: React.FC<{ scrollRailInsetPx: number }> = ({ scrollRa
     const [unitProperties, setUnitProperties] = useState(
         () => ({ ...manager.m_scene?.sc_selectedUnitProperties }) as UnitProperties,
     );
-    const scrollViewportRef = useRef<HTMLDivElement>(null);
+    const scrollViewportRef = useRef<HTMLLIElement>(null);
     // The parent reserves this inset for the ornamental right rail. Extend only the scrolling shell into
     // that empty strip; the section cards below retain their original width.
     const scrollRailExtensionPx = Math.max(
@@ -158,11 +158,10 @@ const FightControlToggler: React.FC<{ scrollRailInsetPx: number }> = ({ scrollRa
                 width: "100%",
             }}
         >
-            {/* @ts-ignore: style params */}
             <ListItem
                 ref={scrollViewportRef}
                 data-sandbox-scroll-region="true"
-                style={{ "--List-nestedInsetStart": "0px" }}
+                style={{ "--List-nestedInsetStart": "0px" } as React.CSSProperties}
                 nested
                 sx={{
                     display: "flex",

@@ -722,7 +722,7 @@ export const MessageBox = ({ gameStarted, windowSize }: { gameStarted: boolean; 
     const cannotAct = isEnemyTurn || isAiTurn;
 
     // --- CASE 2: Game Started ---
-    let messageBoxVariant: "plain" | "outlined" | "soft" | "solid" | undefined = "soft";
+    const messageBoxVariant: "plain" | "outlined" | "soft" | "solid" | undefined = "soft";
     let messageBoxColor: "primary" | "neutral" | "danger" | "success" | "warning" | undefined = "neutral";
     let messageBoxTitle = "";
     let messageBoxText = "";

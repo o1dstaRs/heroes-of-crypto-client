@@ -1,4 +1,7 @@
 #!/usr/bin/env sh
-# Auto-fix staged files before commit so CI's check-only lint never sees dirty code.
+# Lint, fix and format the staged files so CI's check-only lint never sees dirty code. Bun reads the staged version of
+# each file. It never writes a file that also has unstaged changes: if one needs a fix, Bun names it and stops the commit.
 # (The game/heroes-of-crypto-common submodule has its own hook.)
-bunx lint-staged
+git diff --cached --name-only --diff-filter=ACMR -z -- "game/*.scss" | xargs -0 -r bunx stylelint --ignore-path .prettierignore || exit 1
+bun lint --no-script --staged --fix &&
+    bun fmt --no-script --staged "game/**/src/**/*.{ts,tsx,js,json,scss}" "game/*/package.json" site/package.json package.json

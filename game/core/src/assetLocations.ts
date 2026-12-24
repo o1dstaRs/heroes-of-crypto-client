@@ -18,7 +18,7 @@ import { join } from "node:path";
  * Every consumer used to guess in the same two ways, and both ways silently destroyed art:
  *
  *   1. A fallback to a sibling `heroesofcrypto-assets` checkout that does not exist on any current
- *      machine. `build:images` runs `rimraf images` BEFORE the copy, so an unset variable deleted the
+ *      machine. `build:images` runs `rm -rf images` BEFORE the copy, so an unset variable deleted the
  *      art set and then copied nothing over it. That is an art rollback with a green exit code — the
  *      failure mode that prompted this rule.
  *   2. Ignoring the variable whenever its path contained "Dropbox", from the era when Dropbox art was

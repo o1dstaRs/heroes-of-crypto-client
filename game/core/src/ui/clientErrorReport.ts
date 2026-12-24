@@ -20,7 +20,7 @@ export interface ClientErrorReport {
 const MAX_REPORTS_PER_MINUTE = 6;
 const MAX_FIELD = 4000;
 
-let sentAtMs: number[] = [];
+const sentAtMs: number[] = [];
 let installed = false;
 
 const clip = (value: unknown): string => String(value ?? "").slice(0, MAX_FIELD);

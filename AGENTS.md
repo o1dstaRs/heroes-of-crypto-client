@@ -16,7 +16,7 @@ heroes-of-crypto-client/
 │   │   └── package.json
 │   ├── heroes-of-crypto-common/ # Git submodule — shared game logic (engine, units, spells)
 │   ├── macos/                   # Native macOS client
-│   └── mcp/                     # MCP package (built by build:ws)
+│   └── mcp/                     # MCP package (type-checked by build:ws)
 ├── site/                        # Astro marketing site (heroesofcrypto.io)
 │   ├── src/
 │   │   ├── content/blog/        # Markdown blog posts (frontmatter: title/date/tags/excerpt)
@@ -49,18 +49,20 @@ bun --cwd game/core start
 # Site dev server
 bun --cwd site dev
 
-# Build all (common → core → site → mcp)
+# Check common, build core and the site, type-check mcp
 bun run build:ws
 
 # Verify everything (run before pushing — see "Before you push")
 bun run check              # = lint + check:images + check:case + typecheck + test
-bun run lint:fix           # auto-fix eslint + bun fmt + scss + package order
+bun run lint:fix           # auto-fix lint, scss, formatting and package.json order
 ```
 
-Use **`bun fmt`**, not a separate Prettier invocation, for formatting. Run it on the files you changed:
-`bun fmt --no-script <paths>`. The `--no-script` flag bypasses a package's `fmt` script so targeted
-formatting stays targeted. Use `bun fmt --no-script --check <paths>` for a read-only formatting check;
-the repository's lint/check commands remain the validation gate. Do not format a peer's in-flight files.
+Linting, formatting and type checking are built into Bun 1.5 (**`bun lint`**, **`bun fmt`**, **`bun check`**): there
+is no ESLint, Prettier or `tsc` to install, and only SCSS still goes through stylelint. The lint rules live in
+`bunfig.toml`, here and in common. For the files you changed, run `bun lint --no-script --fix <paths>`, then
+`bun fmt --no-script <paths>` (add `--check` for a read-only check). Always pass `--no-script`: this repo has
+package scripts called `lint` and `check`, and without it Bun runs those instead of the tool. The repository's
+lint/check commands remain the validation gate. Do not format a peer's in-flight files.
 
 Run focused tests while editing, then the full `bun run check` once for the finalized source. That
 command already runs the common suite; do not also start a separate full common test run alongside
@@ -131,30 +133,32 @@ without the lockfile fails the deploy's `bun install --frozen-lockfile` on the b
 
 Then re-run the gate below: a clean merge is not a passing build.
 
-CI runs **`bun run lint`** check-only (eslint + stylelint + sort-package-json + `bun fmt`), so unformatted
+CI runs **`bun run lint`** check-only (`bun lint` + stylelint + `bun fmt --check`), so unformatted
 or lint-dirty code fails the build even though it runs fine locally. Run the full gate first:
 
 ```bash
-bun run check       # lint (eslint/stylelint/bun fmt --check) + typecheck (tsc) + test (bun test)
+bun run check       # lint (bun lint/stylelint/bun fmt --check) + typecheck (bun check) + test (bun test)
 ```
 
 If `check` fails:
 
-- **Style/lint** (`bun fmt`/`eslint`/`scss`/package order) → `bun run lint:fix`, then re-run `bun run check`.
-  (The `.githooks/pre-commit` hook auto-fixes _staged_ files via `lint-staged`, but only if hooks are
-  enabled — `bun install` wires them via `prepare`. Don't rely on it; run `bun run check` yourself.)
-- **typecheck** → fix the type errors in _your_ files. A peer editing `main` may leave a transient `tsc`
+- **Style/lint** (`bun lint`/`bun fmt`/`scss`) → `bun run lint:fix`, then re-run `bun run check`.
+  (The `.githooks/pre-commit` hook fixes _staged_ files, but only if hooks are enabled — `bun install` wires them
+  via `prepare`. Don't rely on it; run `bun run check` yourself. It never writes a file that also has unstaged
+  changes: it names the file and stops the commit. Fix and stage that file yourself, and ignore the `git stash`
+  advice in Bun's message, because stashing is not allowed here.)
+- **typecheck** → fix the type errors in _your_ files. A peer editing `main` may leave a transient type
   error in files you didn't touch — verify your own change with `bun test` rather than blocking on it.
 - **test** → some suites are peer-owned WIP (e.g. `AIController.*`, `ai/v0_*`); ensure the tests covering
   _your_ change pass, and don't "fix" a peer's failing test.
 
 ### Changes to the `@heroesofcrypto/common` submodule
 
-`bun run check`'s typecheck reads common's built `dist`, so after editing `game/heroes-of-crypto-common/src`
-rebuild it (this also runs `bun fmt` + the common test suite + `tsc`):
+Common has no build step: the client, the site, the MCP package and the server read its `src` directly, and so does
+`bun check`. After editing it, run its own lint, type check and tests:
 
 ```bash
-bun run --cwd game/heroes-of-crypto-common build
+bun run --cwd game/heroes-of-crypto-common check
 ```
 
 ### Changes to the wire protocol / shared engine (ranked)
@@ -165,8 +169,8 @@ engine, also verify the server and deploy together:
 
 ```bash
 cd ../heroes-of-crypto-server
-npx tsc --noEmit
-bun test src/api/game/v1
+bun run typecheck
+bun test ./src/api/game/v1
 ```
 
 A ranked-affecting common change only reaches the server after: commit + push `common` → bump the server's
@@ -395,7 +399,7 @@ Multiple agents run on this repo **at the same time**. Rules:
   churn because a peer is mid-edit; that agent will fix it.
 - Stage and commit **only your own files** (`git add <paths>`, never `git add -A`); `git fetch` right before
   pushing. Expect your commit to land alongside others'. Verify with `bun test` (transpiles independently of a
-  peer's in-progress `tsc` errors) rather than blocking on a shared `tsc`.
+  peer's in-progress type errors) rather than blocking on a shared type check.
 
 ## Game image assets
 
