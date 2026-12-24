@@ -16,7 +16,9 @@ const originalProd = process.env.PROD;
 const originalViteProd = process.env.VITE_IS_PROD;
 
 beforeEach(() => {
-    process.env.PROD = "false";
+    // Unset, not "false": from Bun 1.5, import.meta.env is no longer process.env and its PROD is the truthiness of
+    // process.env.PROD, so the string "false" reads as a production build. VITE_IS_PROD still passes through as text.
+    delete process.env.PROD;
     process.env.VITE_IS_PROD = "false";
 });
 
