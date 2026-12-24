@@ -32,6 +32,7 @@ const harness = (claims: BrowserBrainClaimResponse[], replies: Decided[] = []) =
                     decision: DECISION as never,
                     thinkMs: 90,
                     clockCuts: 0,
+                    finalistPass: "kept",
                 },
             );
         },
@@ -79,8 +80,8 @@ describe("a browser searching its vs-AI fight's bot turns", () => {
             { team: 2, state: "state-t2" },
         ]);
         expect(run.answers).toEqual([
-            { ticket: "t1", ok: true, decision: DECISION, thinkMs: 90, clockCuts: 0 },
-            { ticket: "t2", ok: true, decision: DECISION, thinkMs: 90, clockCuts: 0 },
+            { ticket: "t1", ok: true, decision: DECISION, thinkMs: 90, clockCuts: 0, finalistPass: "kept" },
+            { ticket: "t2", ok: true, decision: DECISION, thinkMs: 90, clockCuts: 0, finalistPass: "kept" },
         ]);
         expect(run.released).toEqual(["g1"]);
     });

@@ -44,6 +44,7 @@ const decide = (request: BotBrainWorkerRequest & { op: "decide" }): BotBrainWork
             decision,
             thinkMs: Math.round(performance.now() - startedAt),
             clockCuts: brain.searchClockCuts - cutsBefore,
+            finalistPass: brain.finalistPass,
         };
     } catch (error) {
         // The brain may be in any state now: the next turn rebuilds it from its seed.

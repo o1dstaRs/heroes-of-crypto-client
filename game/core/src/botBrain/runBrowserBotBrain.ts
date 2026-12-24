@@ -94,6 +94,7 @@ export function runBrowserBotBrain(gameId: string, deps: IBrowserBotBrainDeps): 
                                   decision: reply.decision,
                                   thinkMs: reply.thinkMs,
                                   clockCuts: reply.clockCuts,
+                                  finalistPass: reply.finalistPass,
                               }
                             : { ticket, ok: false, reason: reply.reason },
                     )

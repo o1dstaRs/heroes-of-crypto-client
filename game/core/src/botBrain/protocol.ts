@@ -1,4 +1,5 @@
 import type { IBotSeatBrainDecision, IBotSeatBrainSeed } from "@heroesofcrypto/common/src/simulation/bot_seat/brain";
+import type { FinalistPassOutcome } from "@heroesofcrypto/common/src/simulation/bot_seat/finalist_pass";
 
 /** Starts a brain worker's engine: hocsim.wasm, and the self-test fixture its speed is measured on. */
 export interface IBrainWorkerStart {
@@ -39,5 +40,7 @@ export type BotBrainWorkerReply =
           readonly thinkMs: number;
           /** Searches of this turn the clock stopped before the turn budget (a weaker decision). */
           readonly clockCuts: number;
+          /** How the search's finalist pass ended, for the server's fight log; absent when it had none. */
+          readonly finalistPass?: FinalistPassOutcome;
       }
     | { readonly op: "decided"; readonly id: number; readonly ok: false; readonly reason: string };
