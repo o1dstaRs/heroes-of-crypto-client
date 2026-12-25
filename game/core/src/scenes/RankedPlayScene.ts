@@ -85,6 +85,7 @@ import {
 import { syncPlacementSynergyUnitCounts } from "../ui/rankedSynergySync";
 import { BARREL_SHADOW_EDITOR_LAYOUT, isBarrelShadowEditorActive } from "../ui/barrelShadowTuning";
 import { projectBattlefieldPoint } from "./sandbox/BattlefieldVisualGrid";
+import { IMPACT_STATUS_NAMES } from "./sandbox/combatStatusPresentation";
 import { clearPersonalArmyTint, personalArmyTintSeat, setPersonalArmyTint } from "./personalArmyTint";
 import { isGreenTeam } from "./teamColors";
 import { setBoardMirror } from "../pixi/boardMirror";
@@ -774,6 +775,20 @@ export const applyRankedUnitSnapshotStats = (unit: RenderableUnit, properties: U
     if (unit.getDebuff("Helping Hand") && !properties.applied_debuffs.includes("Helping Hand")) {
         unit.deleteDebuff("Helping Hand");
         changed = true;
+    }
+    // Replaying a recorded action runs the engine on this very unit and leaves its real status object there. The
+    // creature serves the status on the server, where nothing replayed here ends it, so the object would hold the
+    // unit (its Whirlpool, its stars, canMove) until some later rebuild. The server's list says when it is over.
+    for (const name of IMPACT_STATUS_NAMES) {
+        if (properties.applied_debuffs.includes(name)) continue;
+        if (unit.getEffect(name)) {
+            unit.deleteEffect(name);
+            changed = true;
+        }
+        if (unit.getDebuff(name)) {
+            unit.deleteDebuff(name);
+            changed = true;
+        }
     }
 
     // Same-board and replayed-action snapshots deliberately keep the existing RenderableUnit alive. That
