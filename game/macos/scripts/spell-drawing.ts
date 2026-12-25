@@ -302,7 +302,7 @@ export const GlProgram = {
 };
 
 class AttributeBuffer {
-    constructor(readonly data: Float32Array) {}
+    constructor(public data: Float32Array) {}
     update(): void {}
 }
 
@@ -342,11 +342,15 @@ export class MeshGeometry extends Geometry {
             indexBuffer: indices ?? [0, 1, 2, 0, 2, 3],
         });
     }
+
+    set positions(value: Float32Array) {
+        this.attributes.aPosition.buffer.data = value;
+    }
 }
 
 export class Shader {
     readonly program: MeshProgram | null;
-    readonly resources: Record<string, { uniforms: Record<string, number> }>;
+    readonly resources: Record<string, { uniforms: Record<string, number>; update(): void }>;
 
     constructor({
         glProgram,
@@ -359,7 +363,10 @@ export class Shader {
         this.resources = Object.fromEntries(
             Object.entries(resources).map(([group, entries]) => [
                 group,
-                { uniforms: Object.fromEntries(Object.entries(entries).map(([name, { value }]) => [name, value])) },
+                {
+                    uniforms: Object.fromEntries(Object.entries(entries).map(([name, { value }]) => [name, value])),
+                    update() {},
+                },
             ]),
         );
     }

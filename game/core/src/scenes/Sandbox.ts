@@ -1415,6 +1415,7 @@ export class Sandbox extends PixiScene {
             hasLastFuseDeath: (unitId) => this.hasPyreDeath(unitId),
             getGridSettings: () => this.sc_sceneSettings.getGridSettings(),
             attachToWorldRoot: (o, z) => this.attachToWorldRoot(o, z ?? 0),
+            attachToUnitDepthRoot: (o, z) => this.attachToUnitDepthRoot(o, z),
             // The board camera is deliberately flatter on Y than X (see boardFit). Effect ARTWORK has to
             // undo that or a spell icon sized from one cellSize renders ~40% wider than tall, the same
             // deformation creature art already refuses; positions and cell coverage keep inheriting it.
@@ -12454,9 +12455,13 @@ export class Sandbox extends PixiScene {
                 const target = event.targetId ? this.unitsHolder?.getAllUnits().get(event.targetId) : undefined;
                 const occupied = target?.getCells();
                 const cells = occupied?.length ? occupied : [event.targetCell];
-                const footprint = spellFootprint(cells, gs);
-                if (isRing) this.combatVisuals.spawnFireRing(footprint, spellFootprint(cells, gs, 1));
-                else this.combatVisuals.spawnWhirlpool(footprint);
+                if (isRing) {
+                    this.combatVisuals.spawnFireRing(spellFootprint(cells, gs), spellFootprint(cells, gs, 1));
+                } else {
+                    // An empty cell has no creature to hold (animation lab): that pool opens and drains.
+                    const { x, y } = event.targetCell;
+                    this.combatVisuals.spawnWhirlpool(event.targetId ?? `${x}:${y}`, cells);
+                }
             }
             if (isFireball && event.targetCell) {
                 // The engine records the first struck cell; retain the approved filled burst renderer.

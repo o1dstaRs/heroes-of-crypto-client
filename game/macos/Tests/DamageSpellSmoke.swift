@@ -42,10 +42,10 @@ extension SkirmishSmoke {
         let afterRing = try ring.view()
         try require(afterRing.moments.first?.hurt == [neighbor.id], "Ring of Fire damaged someone outside its preview")
 
-        // Whirlpool opens its painted vortex under the whole chained creature as the cast pose begins, and the
-        // held pool follows the presented status rather than the cast. Teams alternate and the Wolf's next, skipped
-        // turn consumes the lock, so the faster Wolf opens the lap and a distant Arbalester waits after the cast.
-        // No Squire stands by: its Arcane Ward could resist the lock.
+        // Whirlpool breaks open under the whole chained creature as the cast pose begins, and the pool lasts exactly as
+        // long as the status. Teams alternate and the Wolf's next, skipped turn consumes the lock, so the faster Wolf
+        // opens the lap and a distant Arbalester waits after the cast. No Squire stands by: its Arcane Ward could
+        // resist the lock.
         let poolCaster = try required(setup.creatures.first { $0.name == "Magic Dragon" }, "missing the Whirlpool caster")
         let laggard = try required(setup.creatures.first { $0.name == "Arbalester" }, "missing the waiting opponent")
         let whirlpool = try setup.makeBattle(map: .normal, stacks: [
@@ -66,16 +66,33 @@ extension SkirmishSmoke {
         try require(whirlpool.choose(side), "the engine refused Whirlpool")
         let chained = try whirlpool.view()
         let pool = BattlePlayback(moments: chained.moments, previous: armedPool, next: chained)
-        let vortex = try required(pool.whirlpools.first, "Whirlpool scheduled no vortex")
+        let splash = try required(pool.whirlpools.first, "Whirlpool scheduled no splash")
         let poolCast = try required(pool.actions.first { $0.moment.spell == "Whirlpool" }, "missing the Whirlpool cast")
-        try require(pool.whirlpools.count == 1 && vortex.start == poolCast.moveEnd &&
-                    vortex.center == BattlefieldProjection.logicalCenter(chainedWolf.cells) &&
-                    vortex.width == CGFloat(chainedWolf.footprint.width) && vortex.height == CGFloat(chainedWolf.footprint.height) &&
-                    vortex.ends == vortex.start + 2.6, "the vortex must cover the chained creature as the cast pose begins")
+        try require(pool.whirlpools.count == 1 && splash.victim == chainedWolf.id && splash.start == poolCast.moveEnd &&
+                    splash.center == BattlefieldProjection.logicalCenter(chainedWolf.cells) &&
+                    splash.width == chainedWolf.footprint.width && splash.height == chainedWolf.footprint.height &&
+                    abs(splash.ends - splash.start - 1.65) < 0.001,
+                    "the water must break open under the whole chained creature as the cast pose begins")
         let heldWolf = try required(chained.stacks.first { $0.id == chainedWolf.id }, "the chained Wolf vanished")
-        try require(!pool.showsWhirlpool(heldWolf, elapsed: 0, reducedMotion: false) &&
-                    pool.showsWhirlpool(heldWolf, elapsed: pool.duration, reducedMotion: false),
-                    "the held pool must appear with the Whirlpool status, not before it")
+        try require(!pool.isHeldByWhirlpool(heldWolf, elapsed: splash.start - 0.001, reducedMotion: false) &&
+                    [splash.start, poolCast.impact - 0.001, pool.duration, pool.duration + 60].allSatisfy {
+                        pool.isHeldByWhirlpool(heldWolf, elapsed: $0, reducedMotion: false)
+                    } && pool.isHeldByWhirlpool(heldWolf, elapsed: 0, reducedMotion: true),
+                    "the pool must hold the Wolf from the cast on, without a gap before the status shows")
+        var last = chained, freed = chained
+        func lock(_ view: BattleView) -> Bool {
+            view.stacks.contains { $0.id == heldWolf.id && $0.statuses.contains { $0.name == "Whirlpool" } }
+        }
+        for _ in 0..<6 where lock(freed) {
+            try require(whirlpool.perform(.endTurn), "could not play the Whirlpool lap out")
+            (last, freed) = (freed, try whirlpool.view())
+        }
+        let freeWolf = try required(freed.stacks.first { $0.id == heldWolf.id }, "the freed Wolf vanished")
+        let release = BattlePlayback(moments: freed.moments, previous: last, next: freed)
+        try require(lock(last) && !lock(freed) &&
+                    !release.isHeldByWhirlpool(freeWolf, elapsed: release.duration, reducedMotion: false) &&
+                    !release.isHeldByWhirlpool(freeWolf, elapsed: 0, reducedMotion: true),
+                    "the pool must let the Wolf go when its status ends")
 
         let meteors: [(BattleDamageSpell, String, Cell, Int)] = [
             (.meteorShower, "Magic Dragon", centre, 3),
@@ -523,10 +540,47 @@ extension SkirmishSmoke {
                     Array.from(layer.commands).filter((_, index) => index % 17 === 9));
                 if (!afterburn.includes(400)) return 'Fire Wall afterburn lost its moving stack';
                 fx.setWalls([{x: 3, y: 5, l: 2, world: {x: 192, y: -360, depthY: -1140, width: 42, height: 28}}], 44, 8000);
-                const first = fx.render(8000).layers.filter(layer => layer.wall);
+                const first = fx.render(8000).layers.filter(layer => layer.upright);
                 if (first.some(layer => layer.commands[1] > 0)) return 'an idle gap skipped Fire Wall ignition';
-                const tall = fx.render(8320).layers.find(layer => layer.wall);
+                const tall = fx.render(8320).layers.find(layer => layer.upright);
                 if (!tall || tall.depth < 5000 || tall.commands.length < 1000) return 'Fire Wall lost unit depth on a tall board';
+                fx.clear();
+                // Whirlpool: water under the creature and over its feet for as long as Swift lists it, then a drain.
+                const board = {minX: 0, maxX: 1760, minY: -1400, maxY: -60};
+                const wolf = {id: '7', x: 13, y: 1.5, across: 2, deep: 1, narrowed: 0};
+                const pools = (when, held) => {
+                    const frame = fx.render(when, {}, {board, held});
+                    const water = frame.layers.filter(layer => layer.commands[11] === 6);
+                    return {frame, floor: water.filter(layer => !layer.upright), front: water.filter(layer => layer.upright),
+                            drain: water[0]?.commands[15]};
+                };
+                const opened = pools(9000, [wolf]);
+                if (opened.floor.length !== 1 || opened.floor[0].depth >= 4000 || opened.front.length !== 1 ||
+                    opened.front[0].depth < 5200 || !opened.frame.lights.length)
+                    return 'Whirlpool must open under the creature, over its feet, and flash';
+                for (let when = 9016; when < 40000; when += 1000) pools(when, [wolf]);
+                const settled = pools(40000, [wolf]);
+                if (!settled.frame.whirlpools || settled.drain !== 0 || settled.frame.lights.length)
+                    return 'Whirlpool must hold for as long as the status does';
+                fx.clear(true);
+                if (pools(40016, [wolf]).floor[0]?.commands[13] < 30) return 'a resize restarted the Whirlpool';
+                const draining = pools(40300, []);
+                if (!draining.frame.whirlpools || !(draining.drain > 0.4 && draining.drain < 0.6))
+                    return 'Whirlpool must drain when its status ends';
+                const gone = pools(40600, []);
+                if (gone.frame.whirlpools || gone.floor.length || gone.front.length) return 'Whirlpool outlived its status';
+                await fx.begin({kind: 'Whirlpool', start: 41000, size: 44, board, pool: wolf});
+                if (!pools(41000, []).frame.whirlpools || !pools(42050, []).frame.whirlpools)
+                    return 'a cast that takes no hold must still show its splash';
+                for (const when of [42200, 42500, 42800]) pools(when, []);
+                if (pools(42900, []).frame.whirlpools) return 'a cast that takes no hold must drain by itself';
+                pools(43000, [wolf]);
+                fx.clear();
+                if (pools(43016, []).frame.whirlpools) return 'a new battle kept an old Whirlpool';
+                const still = fx.sampleStillWhirlpools({board, held: [wolf]});
+                if (still.length !== 2 || still.some(layer => layer.commands[11] !== 6) ||
+                    still[0].commands.length !== still[1].commands.length || fx.render(43100).whirlpools)
+                    return 'Reduce Motion must show the settled water and nothing else';
                 return 'passed';
             };
             globalThis.testSpellEffects().then(result => { globalThis.spellResult = result; }, error => {

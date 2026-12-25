@@ -79,6 +79,7 @@ struct BattleDamageSpellRules: Decodable {
     let fireShieldBurn: TimeInterval?
     let piercingSpearImpact: Double?
     let ringLife: Double
+    let whirlpoolLife: Double
     let meteorLife: Double
     let lightningLead: Double
     let lightningJump: Double?
@@ -199,13 +200,15 @@ struct BattleResurrection {
     var ends: TimeInterval { start + Self.duration }
 }
 
-/// The web's Whirlpool cast: painted water drains into the target's footprint for 2.6 s of real time.
+/// The web's Whirlpool cast: water breaks open under the target. Its status then keeps the pool; without one it drains.
 struct BattleWhirlpoolCast {
-    static let duration: TimeInterval = 2.6
+    static let duration = (BattleDamageSpellRules.bundled?.whirlpoolLife ?? 1650) / 1000
 
+    /// Nobody, when the spell was replayed onto bare cells.
+    let victim: Int?
     let center: CGPoint
-    let width: CGFloat
-    let height: CGFloat
+    let width: Int32
+    let height: Int32
     let start: TimeInterval
     var ends: TimeInterval { start + Self.duration }
 }

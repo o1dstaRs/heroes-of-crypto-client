@@ -1,13 +1,13 @@
 import type { SpellAtmosphereEmitter } from "./SpellAtmosphere";
-import type { WhirlpoolFootprint } from "./WhirlpoolSprites";
+import type { SpellFootprint } from "./SpellFootprint";
 
 /** Authored milliseconds shared with sprite and procedural timelines. */
 export function emitFireAtmosphere(
     emit: SpellAtmosphereEmitter | undefined,
     kind: "ring" | "hollow" | "meteor",
     age: number,
-    target: WhirlpoolFootprint,
-    area: WhirlpoolFootprint,
+    target: SpellFootprint,
+    area: SpellFootprint,
 ): void {
     if (!emit || age < 0) return;
     const clamp = (x: number) => Math.max(0, Math.min(1, x));

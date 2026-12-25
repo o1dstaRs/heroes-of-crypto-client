@@ -36,7 +36,6 @@ import {
     CANNON_FALLBACK_DIAMETER_CELLS,
     CANNON_MUZZLE_DIAMETER_PX,
 } from "./TsarCannonImpact";
-import { whirlpoolEdgeScale } from "./sandbox/WhirlpoolWaterEdge";
 import { HIT_REACTION_ADDITIONAL_SPEED } from "../settings/hitTiming";
 import { SPELL_PROJECTILE_CAST_RELEASE_FRACTION } from "../settings/fireSpellTiming";
 import { FLOOR_AURA_Z_INDEX } from "../pixi/floorAuraLayer";
@@ -3273,8 +3272,6 @@ export class RenderableUnit extends Unit {
     private waterShieldLabPreview = false;
     private waterShieldLabBroken = false;
     private waterShieldAuraDrawState?: ContinuousEffectDrawState;
-    private whirlpoolAura?: Graphics;
-    private whirlpoolAuraDrawState?: ContinuousEffectDrawState;
     private frozenPose?: {
         texture: Texture;
         anchorX: number;
@@ -3386,8 +3383,6 @@ export class RenderableUnit extends Unit {
         ru.waterShieldLabPreview = false;
         ru.waterShieldLabBroken = false;
         ru.waterShieldAuraDrawState = undefined;
-        ru.whirlpoolAura = undefined;
-        ru.whirlpoolAuraDrawState = undefined;
         ru.frozenPose = undefined;
         ru.waterShieldBreakGfx = undefined;
         ru.waterShieldBreakStartMs = undefined;
@@ -5107,7 +5102,6 @@ export class RenderableUnit extends Unit {
             if (this.immobilizedContainer) this.immobilizedContainer.visible = false;
             if (this.respondContainer) this.respondContainer.visible = false;
             if (this.activeTurnFireSprite) this.activeTurnFireSprite.visible = false;
-            if (this.whirlpoolAura) this.whirlpoolAura.visible = false;
             return;
         }
         // ensureVisual already projects this exact point for the sprite and badge. Reuse that result here
@@ -5170,15 +5164,6 @@ export class RenderableUnit extends Unit {
         } else {
             if (this.waterShieldAura) this.waterShieldAura.visible = false;
             this.waterShieldVisual?.hide();
-        }
-
-        // Whirlpool is a one-lap movement/turn lock. Keep its vortex visible for exactly as long as the
-        // authoritative status is applied, rather than guessing from a cast event that may predate a ranked
-        // reconnect. hasStatusEffect reads the live object in Sandbox and applied_debuffs in Ranked.
-        if (this.getDisplayedAmount() > 0 && this.hasPresentedStatus("Whirlpool")) {
-            this.updateWhirlpoolAura(worldRoot, gs, pos, now);
-        } else if (this.whirlpoolAura) {
-            this.whirlpoolAura.visible = false;
         }
 
         if (this.waterShieldWasActive && !waterShieldActive && this.getDisplayedAmount() > 0) {
@@ -5282,87 +5267,6 @@ export class RenderableUnit extends Unit {
             g.circle(pos.x + ringRadiusX * 0.72 * Math.cos(a), pos.y + ringRadiusY * 0.72 * Math.sin(a), 1.6).fill({
                 color,
                 alpha: 0.6,
-            });
-        }
-    }
-    private updateWhirlpoolAura(worldRoot: Container, gs: GridSettings, pos: HoCMath.XY, nowMs: number): void {
-        if (!this.whirlpoolAura) {
-            this.whirlpoolAura = new Graphics();
-            if (!worldRoot.sortableChildren) worldRoot.sortableChildren = true;
-            worldRoot.addChild(this.whirlpoolAura);
-        } else if (this.whirlpoolAura.parent !== worldRoot) {
-            worldRoot.addChild(this.whirlpoolAura);
-        }
-        // Layer the pool beneath the shadow/unit while leaving its bright outer water visible around the feet.
-        this.whirlpoolAura.zIndex = FLOOR_AURA_Z_INDEX + 0.3;
-        this.whirlpoolAura.visible = true;
-
-        const cell = gs.getCellSize();
-        const footprintWidth = this.getFootprintWidth();
-        const footprintHeight = this.getFootprintHeight();
-        const drawState = (this.whirlpoolAuraDrawState ??= newContinuousEffectDrawState());
-        if (!shouldRedrawContinuousEffect(drawState, nowMs, pos, cell, footprintWidth, footprintHeight)) return;
-        // The pool is already an ellipse (a circular funnel seen in perspective). Its horizontal extent now
-        // follows the footprint's width and its depth the footprint's height, on top of that squash.
-        const radiusX = cell * footprintEffectExtent(0.66, 1.12, footprintWidth);
-        const radiusY = cell * footprintEffectExtent(0.66, 1.12, footprintHeight);
-        const squash = 0.42;
-        const time = nowMs / 1000;
-        const pulse = 0.5 + 0.5 * Math.sin(time * 4.2);
-        const g = this.whirlpoolAura;
-        g.clear();
-
-        // The live status pool shares the cast's softly changing waterline (at most five percent).
-        const rim: number[] = [];
-        for (let i = 0; i < 64; i++) {
-            const angle = (i / 64) * Math.PI * 2;
-            const edge = whirlpoolEdgeScale(angle, nowMs, 1);
-            rim.push(pos.x + Math.cos(angle) * radiusX * edge, pos.y + Math.sin(angle) * radiusY * squash * edge);
-        }
-        g.poly(rim).fill({ color: 0x063b5c, alpha: 0.28 + pulse * 0.06 });
-        g.ellipse(pos.x, pos.y, radiusX * 0.32, radiusY * squash * 0.34).fill({
-            color: 0x021b35,
-            alpha: 0.72,
-        });
-        g.poly(rim).stroke({
-            color: 0x42d7ff,
-            alpha: 0.46,
-            width: Math.max(1.5, cell * 0.025),
-        });
-
-        // Four curved currents coil from the rim into the eye. Rotating the whole construction clockwise
-        // sells the pull without rotating a container (which would turn the ground ellipse upright).
-        const arms = 4;
-        const points = 18;
-        for (let arm = 0; arm < arms; arm++) {
-            for (let point = 0; point < points; point++) {
-                const progress = point / (points - 1);
-                const coil = 0.94 - progress * 0.7;
-                const angle = -time * 3.25 + (arm / arms) * Math.PI * 2 + progress * Math.PI * 1.7;
-                const x = pos.x + Math.cos(angle) * radiusX * coil;
-                const y = pos.y + Math.sin(angle) * radiusY * coil * squash;
-                if (point === 0) g.moveTo(x, y);
-                else g.lineTo(x, y);
-            }
-            g.stroke({
-                color: arm % 2 === 0 ? 0x8cecff : 0x28bde9,
-                alpha: 0.58,
-                width: Math.max(1.5, cell * (arm % 2 === 0 ? 0.035 : 0.026)),
-            });
-        }
-
-        // Foam and droplets race around the rim at different radii, breaking up the perfect geometry.
-        for (let i = 0; i < 12; i++) {
-            const angle = -time * (3.6 + (i % 3) * 0.25) + (i / 12) * Math.PI * 2;
-            const orbit = 0.72 + (i % 4) * 0.07;
-            const size = cell * (0.018 + (i % 3) * 0.008);
-            g.circle(
-                pos.x + Math.cos(angle) * radiusX * orbit,
-                pos.y + Math.sin(angle) * radiusY * orbit * squash,
-                size,
-            ).fill({
-                color: i % 3 === 0 ? 0xd9f8ff : 0x64dcff,
-                alpha: 0.62 + (i % 2) * 0.2,
             });
         }
     }
@@ -12218,10 +12122,6 @@ export class RenderableUnit extends Unit {
         }
         this.waterShieldVisual?.destroy();
         this.waterShieldVisual = undefined;
-        if (this.whirlpoolAura) {
-            this.whirlpoolAura.destroy({ children: true });
-            this.whirlpoolAura = undefined;
-        }
         if (this.waterShieldBreakGfx) {
             this.waterShieldBreakGfx.destroy({ children: true });
             this.waterShieldBreakGfx = undefined;
@@ -13507,6 +13407,21 @@ export class RenderableUnit extends Unit {
         if (!this.getUnitProperties()) return false;
         if (!(IMPACT_STATUS_NAMES as readonly string[]).includes(name)) return this.hasStatusEffect(name);
         return this.presentedCombatStatus()?.effects.has(name) ?? this.hasStatusEffect(name);
+    }
+    /**
+     * Whether Whirlpool's water is around this stack. The shown status decides, never the cast: Sandbox keeps a live
+     * debuff object and Ranked the server's list, and either way the water leaves when the status does.
+     */
+    public isHeldByWhirlpool(gs: GridSettings): boolean {
+        return (
+            !this.isDestroyed &&
+            this.visualMode === "normal" &&
+            // Castling lifts the stack out of the water.
+            !this.transportVisual &&
+            this.hasPresentedStatus("Whirlpool") &&
+            this.getDisplayedAmount() > 0 &&
+            GridMath.isPositionWithinGrid(gs, this.getPosition())
+        );
     }
     public hasPresentedBuff(name: string): boolean {
         if (!this.getUnitProperties()) return false;

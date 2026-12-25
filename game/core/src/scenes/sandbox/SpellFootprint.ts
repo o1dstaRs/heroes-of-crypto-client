@@ -1,9 +1,15 @@
 import type { GridSettings, HoCMath } from "@heroesofcrypto/common";
 import { projectedCellPoints } from "./BattlefieldVisualGrid";
-import type { WhirlpoolFootprint } from "./WhirlpoolSprites";
+
+/** A patch of painted floor, in projected world coordinates. */
+export type SpellFootprint = Readonly<{
+    center: Readonly<HoCMath.XY>;
+    width: number;
+    height: number;
+}>;
 
 /** Bounds of the actual painted floor cells, including optional surrounding-cell padding. */
-export function spellFootprint(cells: readonly HoCMath.XY[], gs: GridSettings, padding = 0): WhirlpoolFootprint {
+export function spellFootprint(cells: readonly HoCMath.XY[], gs: GridSettings, padding = 0): SpellFootprint {
     const left = Math.min(...cells.map((cell) => cell.x)) - padding;
     const right = Math.max(...cells.map((cell) => cell.x)) + padding;
     const bottom = Math.min(...cells.map((cell) => cell.y)) - padding;

@@ -99,7 +99,7 @@ test("rectangular and 2x2 creatures each receive exactly one full-footprint Whir
     ]) {
         const { scene, visuals } = fixture(cells);
         scene.renderSpellDamageVfx([event("Whirlpool")]);
-        expect(visuals.spawnWhirlpool.mock.calls).toEqual([[spellFootprint(cells, gs)]]);
+        expect(visuals.spawnWhirlpool.mock.calls).toEqual([["target", cells]]);
     }
 });
 test("fire spell atlases ship in production and load on demand", () => {

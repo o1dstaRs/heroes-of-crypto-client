@@ -10,6 +10,11 @@ import {
     RESURRECTION_SIGIL_FRAGMENT,
     RESURRECTION_VERTEX,
 } from "../../core/src/scenes/sandbox/ResurrectionShaders";
+import {
+    WHIRLPOOL_FRAGMENT,
+    WHIRLPOOL_SPRAY_FRAGMENT,
+    WHIRLPOOL_VERTEX,
+} from "../../core/src/scenes/sandbox/WhirlpoolShaders";
 
 // The browser shades the Tsar Cannon's engine bursts as a filter over a 640 x 480 sprite. The Mac draws the same
 // rectangle as a two-triangle mesh whose UVs span it, so the filter's fragment runs unchanged.
@@ -31,4 +36,6 @@ export const NATIVE_MESH_PROGRAMS = [
     { id: 4, vertex: RESURRECTION_VERTEX, fragment: RESURRECTION_SIGIL_FRAGMENT },
     // Drawn by Swift on the cannon's body (`BattleCannonGas.program`), not by the effect runtime.
     { id: 5, vertex: CANNON_GAS_QUAD_VERTEX, fragment: CANNON_GAS_FRAGMENT },
+    { id: 6, vertex: WHIRLPOOL_VERTEX, fragment: WHIRLPOOL_FRAGMENT },
+    { id: 7, vertex: WHIRLPOOL_VERTEX, fragment: WHIRLPOOL_SPRAY_FRAGMENT },
 ] as const;

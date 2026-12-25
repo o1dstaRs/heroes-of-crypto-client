@@ -2,7 +2,6 @@ import { expect, spyOn, test } from "bun:test";
 import { Assets, Container, Sprite, Texture, TextureSource } from "pixi.js";
 import { FIRE_RING_LIFE_MS, METEOR_FALL_MS, SpellFireSprites, meteorImpactPlan } from "./SpellFireSprites";
 import { FIRE_SPELL_PLAYBACK_SPEED, METEOR_FLIGHT_SCALE } from "../../settings/fireSpellTiming";
-import { whirlpoolEdgeScale } from "./WhirlpoolWaterEdge";
 
 const footprint = { center: { x: 300, y: 200 }, width: 60, height: 50 };
 const atlasTexture = () => new Texture({ source: new TextureSource({ width: 1448, height: 1086 }) });
@@ -132,21 +131,6 @@ test("clearing during a fire atlas load cancels the old cast; loading failure is
         error.mockRestore();
         load.mockRestore();
     }
-});
-
-test("water deformation stays within five percent and keeps the centre fixed", () => {
-    let min = 1,
-        max = 1;
-    for (let age = 0; age < 2600; age += 73)
-        for (let angle = 0; angle < Math.PI * 2; angle += 0.1) {
-            const wave = whirlpoolEdgeScale(angle, age, 1);
-            min = Math.min(min, wave);
-            max = Math.max(max, wave);
-            expect(wave).toBeGreaterThanOrEqual(0.95);
-            expect(wave).toBeLessThanOrEqual(1.05);
-            expect(whirlpoolEdgeScale(angle, age, 0)).toBe(1);
-        }
-    expect(max - min).toBeGreaterThan(0.07);
 });
 
 test("hollow dragon ring starts on the perimeter and never emits a central atmosphere patch", async () => {

@@ -10,7 +10,7 @@ import {
 } from "../../settings/fireSpellTiming";
 import { FIRE_RING_LIFE_MS, METEOR_FALL_MS, METEOR_IMPACT_MS, meteorImpactPlan } from "./SpellFireSprites";
 import { SpellImpactQueue } from "./SpellImpactQueue";
-import type { WhirlpoolFootprint as Footprint } from "./WhirlpoolSprites";
+import type { SpellFootprint as Footprint } from "./SpellFootprint";
 
 type Material = "flame" | "smoke" | "glow" | "rock" | "tongue";
 type Materials = Record<Exclude<Material, "tongue">, Texture[]> & { tongue?: Texture[] };

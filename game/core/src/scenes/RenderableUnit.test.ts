@@ -7208,8 +7208,8 @@ describe("RenderableUnit steady-state overlays", () => {
             pos: { x: number; y: number },
             nowMs: number,
         ) => void;
-        whirlpoolAura?: Graphics;
-        updateWhirlpoolAura: (
+        waterShieldAura?: Graphics;
+        updateWaterShieldAura: (
             worldRoot: Container,
             gs: typeof gridSettings,
             pos: { x: number; y: number },
@@ -7786,55 +7786,20 @@ describe("RenderableUnit steady-state overlays", () => {
         const worldRoot = new Container();
         const internals = unit as unknown as OverlayInternals;
         const pos = { x: 384, y: 640 };
-        internals.updateWhirlpoolAura(worldRoot, gridSettings, pos, 1_000);
+        internals.updateWaterShieldAura(worldRoot, gridSettings, pos, 1_000);
 
-        const vortex = internals.whirlpoolAura!;
-        const originalClear = vortex.clear.bind(vortex);
+        const ring = internals.waterShieldAura!;
+        const originalClear = ring.clear.bind(ring);
         let clearCount = 0;
-        vortex.clear = () => {
+        ring.clear = () => {
             clearCount++;
             return originalClear();
         };
 
-        internals.updateWhirlpoolAura(worldRoot, gridSettings, pos, 1_001);
+        internals.updateWaterShieldAura(worldRoot, gridSettings, pos, 1_001);
         expect(clearCount).toBe(0);
-        internals.updateWhirlpoolAura(worldRoot, gridSettings, { x: pos.x + 1, y: pos.y }, 1_002);
+        internals.updateWaterShieldAura(worldRoot, gridSettings, { x: pos.x + 1, y: pos.y }, 1_002);
         expect(clearCount).toBe(1);
-    });
-
-    test("shows Whirlpool from both the Sandbox debuff object and Ranked's authoritative display status", () => {
-        const sandboxUnit = createRenderableUnit(TeamVals.LEFT, "Nature", "Satyr", "satyr_512", () => Texture.WHITE);
-        sandboxUnit.setPosition(0, 1024);
-        sandboxUnit.applyDebuff(
-            new Spell({ spellProperties: HoCConfig.getSpellConfig("Nature", "Whirlpool"), amount: 1 }),
-        );
-        const sandboxRoot = new Container();
-        sandboxUnit.syncVisual(sandboxRoot, gridSettings);
-        const sandboxVortex = (sandboxUnit as unknown as OverlayInternals).whirlpoolAura;
-        expect(sandboxVortex).toBeDefined();
-        expect(sandboxVortex?.visible).toBe(true);
-        expect(sandboxVortex?.getLocalBounds().width).toBeGreaterThan(gridSettings.getCellSize());
-
-        // Ranked deliberately has no AppliedSpell object: its server snapshot fills only the parallel
-        // display arrays. The shared status predicate must still create the exact same board VFX.
-        const rankedUnit = createRenderableUnit(TeamVals.RIGHT, "Nature", "Satyr", "satyr_512", () => Texture.WHITE);
-        rankedUnit.setPosition(0, 1024);
-        const rankedProperties = rankedUnit.getUnitProperties();
-        rankedProperties.applied_debuffs.push("Whirlpool");
-        rankedProperties.applied_debuffs_laps.push(1);
-        rankedProperties.applied_debuffs_descriptions.push("Trapped in a churning vortex");
-        rankedProperties.applied_debuffs_powers.push(0);
-        const rankedRoot = new Container();
-        rankedUnit.syncVisual(rankedRoot, gridSettings);
-        const rankedVortex = (rankedUnit as unknown as OverlayInternals).whirlpoolAura;
-        expect(rankedVortex).toBeDefined();
-        expect(rankedVortex?.visible).toBe(true);
-        expect(rankedVortex?.getLocalBounds().width).toBeGreaterThan(gridSettings.getCellSize());
-
-        // Once the authoritative status clears, the persistent vortex clears on the same visual sync.
-        rankedProperties.applied_debuffs.length = 0;
-        rankedUnit.syncVisual(rankedRoot, gridSettings);
-        expect(rankedVortex?.visible).toBe(false);
     });
 });
 

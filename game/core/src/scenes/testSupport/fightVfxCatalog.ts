@@ -76,8 +76,8 @@ export const FIGHT_EVENT_VFX: Record<GameEvent["type"], FightEventVfx> = {
             "craft forge / rune enchant / castling; playReplayCastSpellAction (replay) + " +
             "castAreaSpellAtCell/castSpellOnTarget (live). Heal '+N' + burst ride the SAME event via the " +
             "shared renderHealVfx, called from all three — driven by the authoritative healed[] (the " +
-            "replay reads record.events, never its local re-run). Whirlpool draws a one-cell sprite vortex " +
-            "on targetCell through spawnWhirlpool before the damage guard, including non-damaging casts. Offensive fire spells ride it the same " +
+            "replay reads record.events, never its local re-run). Whirlpool opens its pool under the target " +
+            "through spawnWhirlpool before the damage guard, including non-damaging casts. Offensive fire spells ride it the same " +
             "way via renderSpellDamageVfx off damaged[]: thrown ones sweep embers caster->victim, called-down " +
             "ones just burst; Lightning Strike uses one white/blue overhead spawnLightningStrike, and Ring of Fire lays ONE spawnFireRing on event.targetCell (no " +
             "per-victim sweeps — those read as a volley of fire arrows and hid the ring). A Magic Mirror " +
@@ -87,8 +87,8 @@ export const FIGHT_EVENT_VFX: Record<GameEvent["type"], FightEventVfx> = {
             "Wild Regeneration's authoritative abilityTransfers[] drives spawnAbilityTransferVfx in both " +
             "castSpellOnTarget (live sandbox) and playReplayCastSpellAction (ranked/replay): a green ability " +
             "card flies caster->recipient and resolves as GIFTED or COPIED without inferring snapshot diffs. " +
-            "Whirlpool's persistent water vortex is status-driven in RenderableUnit: hasStatusEffect reads " +
-            "the live Sandbox debuff object or Ranked's authoritative applied_debuffs snapshot",
+            "Whirlpool's water itself is status-driven (WhirlpoolVfx, isHeldByWhirlpool): it holds for exactly as " +
+            "long as the live Sandbox debuff object or Ranked's authoritative applied_debuffs lists it, then drains",
     },
     unit_moved: { rendered: true, ranked: "replay", note: "move slide; playReplayMoveRecord" },
     unit_summoned: {

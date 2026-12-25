@@ -1,3 +1,4 @@
+import type { GridSettings } from "@heroesofcrypto/common";
 import type { Container as PixiContainer, Texture as PixiTexture } from "pixi.js";
 
 import { animationAtlases } from "../../core/src/generated/animation_atlases";
@@ -34,10 +35,11 @@ import {
     RESURRECTION_VERTEX,
 } from "../../core/src/scenes/sandbox/ResurrectionShaders";
 import type { SpellAtmosphereSample } from "../../core/src/scenes/sandbox/SpellAtmosphere";
+import type { SpellFootprint as Footprint } from "../../core/src/scenes/sandbox/SpellFootprint";
 import { createFireParticleMaterials, SpellFireParticles } from "../../core/src/scenes/sandbox/SpellFireParticles";
 import { SpellFireSprites } from "../../core/src/scenes/sandbox/SpellFireSprites";
 import { ThunderbirdLightningProcedural } from "../../core/src/scenes/sandbox/ThunderbirdLightningProcedural";
-import { type WhirlpoolFootprint as Footprint, WhirlpoolSprites } from "../../core/src/scenes/sandbox/WhirlpoolSprites";
+import { WHIRLPOOL_CAST_MS, whirlpoolSite, WhirlpoolVfx } from "../../core/src/scenes/sandbox/WhirlpoolVfx";
 import { BrutalityMotion, ZENA_BRUTALITY_LIFE } from "../../core/src/scenes/sandbox/ZenaBrutalityVfx";
 import { StunStars, stunBodySway } from "../../core/src/scenes/StunStars";
 import { refreshedIdlePhaseRatio } from "../../core/src/settings/idleTiming";
@@ -92,7 +94,14 @@ type Cast = {
     cellHeight?: number;
     large?: boolean;
     sigil?: { positions: number[]; uvs: number[]; columns: number };
+    board?: Board;
+    pool?: PoolGround;
 };
+/** The edges of the board as Swift draws it, in its points with y up. */
+type Board = { minX: number; maxX: number; minY: number; maxY: number };
+/** A body a Whirlpool holds: where it stands on the board and its sides, in cells. */
+type PoolGround = Point & { id: string; across: number; deep: number; narrowed: number };
+type Pools = { board: Board; held: PoolGround[] };
 type Wall = { x: number; y: number; l: number; world: Point & { width: number; height: number } };
 
 // The shared material generator only writes ImageData. JavaScriptCore supplies the same clamped RGBA
@@ -124,7 +133,6 @@ for (const [id, key, meta] of [
     [-2, images.vfx_ring_fire_burst_atlas, animationAtlases["Vfx Ring Fire"].burst],
     [-3, images.vfx_meteor_shower_impact_atlas, animationAtlases["Vfx Meteor Shower"].impact],
     [-4, images.vfx_stun_pop_atlas, animationAtlases["Vfx Stun"].pop],
-    [-5, images.vfx_whirlpool_swirl_atlas, animationAtlases["Vfx Whirlpool"].swirl],
 ] as const) {
     atlasSources.set(key, { id, width: meta.atlasWidth, height: meta.atlasHeight });
 }
@@ -195,9 +203,10 @@ let ambient: SpellAtmosphereSample[] = [];
 let walls: Wall[] = [];
 let wallSize = 1;
 let wallStarted: number | undefined;
-const wallLayers = new WeakSet<Container>();
-const attachWall = (node: PixiContainer, depth: number) => {
-    wallLayers.add(node as unknown as Container);
+// Layers that stand among the creatures and sort with them, however tall the board makes their depth.
+const uprightLayers = new WeakSet<Container>();
+const attachUpright = (node: PixiContainer, depth: number) => {
+    uprightLayers.add(node as unknown as Container);
     attach(node, depth);
 };
 const now = () => time;
@@ -209,14 +218,47 @@ const piercingSpearImpacts = new PiercingSpearImpacts(
     () => new Graphics(),
     (graphics, depth) => attach(graphics as unknown as PixiContainer, depth),
 );
-let wall = new FireWallLayer(attachWall, () => materials, attach);
+let wall = new FireWallLayer(attachUpright, () => materials, attach);
 // The browser puts the fracture on its world root above the units container, so it covers nearby creatures.
 const STONE_FRACTURE_DEPTH = 5001;
 const stoneFracture = new CyclopsStoneFracture((node) => attach(node, STONE_FRACTURE_DEPTH));
 let stoneClock: number | undefined;
-// The pool reads its start from the clock after its atlas promise settles; pin that read to the cast.
-let whirlpoolStart: number | undefined;
-const whirlpools = new WhirlpoolSprites(attach, () => whirlpoolStart ?? time, emit);
+const whirlpools = new WhirlpoolVfx(attach, attachUpright, now, emit);
+
+/** The browser's own pool on its own painted floor, which Swift lays out in points instead of world units. */
+function poolSite(board: Board, { id, x, y, across, deep, narrowed }: PoolGround, pools = whirlpools) {
+    const { minX, maxX, minY, maxY } = board;
+    const cells = 16;
+    const grid = {
+        getGridSize: () => cells,
+        getMinX: () => minX,
+        getMaxX: () => maxX,
+        getMinY: () => minY,
+        getMaxY: () => maxY,
+    } as unknown as GridSettings;
+    const position = { x: minX + ((maxX - minX) * x) / cells, y: minY + ((maxY - minY) * y) / cells };
+    return whirlpoolSite(grid, { position, across, deep, narrowed, stretch: 1 }, pools.siteOf(id));
+}
+const poolSites = ({ board, held }: Pools, pools = whirlpools) =>
+    new Map(held.map((ground) => [ground.id, poolSite(board, ground, pools)]));
+
+/** Reduce Motion: the settled pools, without their turning and their drops. */
+function sampleStillWhirlpools(pools: Pools) {
+    const floor = new Container(),
+        beside = new Container();
+    let clock = 0;
+    const add = (parent: Container) => (node: PixiContainer, depth: number) => {
+        node.zIndex = depth;
+        parent.addChild(node as unknown as Container);
+    };
+    const still = new WhirlpoolVfx(add(floor), add(beside), () => clock);
+    const sites = poolSites(pools, still);
+    for (clock of [0, WHIRLPOOL_CAST_MS]) still.update(sites);
+    for (const front of beside.children) front.children[1].visible = false;
+    const layers = [...recordLayers(floor), ...recordLayers(beside, true)];
+    still.clear();
+    return layers;
+}
 // The browser's resurrection light: its pillar over every figure (4560 on the world root) and its sigil on the floor.
 const RESURRECTION_LIGHT_DEPTH = 5002;
 const RESURRECTION_SIGIL_DEPTH = 120;
@@ -346,11 +388,8 @@ function begin(cast: Cast): Promise<void> | void {
             stoneFracture.spawn(to, size);
         }
         if (kind === "Resurrection" && to) spawnResurrection(cast, to);
-        if (kind === "Whirlpool" && ground) {
-            whirlpoolStart = cast.start;
-            return whirlpools.spawn(ground).finally(() => {
-                whirlpoolStart = undefined;
-            });
+        if (kind === "Whirlpool" && cast.board && cast.pool) {
+            whirlpools.cast(cast.pool.id, poolSite(cast.board, cast.pool));
         }
         if (kind === "Lightning Strike" && to) lightning.spawn([to], size, "natural");
         if (kind === "Chain Lightning" && cast.targets) lightning.spawn(cast.targets, size);
@@ -440,14 +479,24 @@ function begin(cast: Cast): Promise<void> | void {
     }
 }
 
-function render(frameTime: number, actors: Record<number, Point> = {}) {
+const recordLayers = (root: Container, upright?: boolean) =>
+    root.children
+        .filter((node) => node.visible && node.renderable)
+        .sort((a, b) => a.zIndex - b.zIndex)
+        .map((node) => ({
+            depth: node.zIndex,
+            upright: upright ?? uprightLayers.has(node),
+            commands: recordLayer(node),
+        }));
+
+function render(frameTime: number, actors: Record<number, Point> = {}, pools?: Pools) {
     const dt = lastFrame === undefined ? 1 / 60 : Math.max(0, (frameTime - lastFrame) / 1000);
     lastFrame = frameTime;
     time = frameTime;
     ambient = [];
     particles.update();
     sprites.update();
-    whirlpools.update();
+    whirlpools.update(pools ? poolSites(pools) : new Map());
     resurrections = resurrections.filter((burst) => {
         // ResurrectionVfx.update: a real-time burst, independent of the battle simulation.
         const age = Math.max(0, frameTime - burst.start);
@@ -549,12 +598,11 @@ function render(frameTime: number, actors: Record<number, Point> = {}) {
         .slice(0, 16)
         .flatMap(({ x, y, width, height, light, cool }) => [x, -y, width, height, light, cool ?? 0]);
     return {
-        layers: world.children
-            .filter((node) => node.visible && node.renderable)
-            .sort((a, b) => a.zIndex - b.zIndex)
-            .map((node) => ({ depth: node.zIndex, wall: wallLayers.has(node), commands: recordLayer(node) })),
+        layers: recordLayers(world),
         lights: new Float32Array(lights),
         heat: new Float32Array(heat),
+        // A pool outlives its status while it drains.
+        whirlpools: whirlpools.active,
     };
 }
 
@@ -685,12 +733,15 @@ Object.assign(globalThis, {
         sampleIceShatter,
         sampleZenaBrutality,
         sampleHelpingHandLink,
+        sampleStillWhirlpools,
         setWalls(cells: Wall[], size: number, changedAt?: number) {
             if (!walls.length && cells.length) wallStarted = changedAt;
             walls = cells;
             wallSize = size;
         },
-        clear() {
+        /** After a resize the pools stay: they follow their creatures to the new layout. */
+        clear(resized = false) {
+            if (!resized) whirlpools.clear();
             particles.clear();
             sprites.clear();
             lightning.clear();
@@ -699,12 +750,10 @@ Object.assign(globalThis, {
             stoneClock = undefined;
             lastFuse.clear();
             fuseClock = undefined;
-            whirlpools.clear();
-            whirlpoolStart = undefined;
             for (const burst of resurrections) for (const layer of burst.layers) layer.destroy({ children: true });
             resurrections = [];
             wall.destroy();
-            wall = new FireWallLayer(attachWall, () => materials, attach);
+            wall = new FireWallLayer(attachUpright, () => materials, attach);
             for (const burn of fireBurns) burn.layer.destroy({ children: true });
             fireBurns = [];
             for (const hit of chakramWounds) hit.layer.destroy({ children: true });

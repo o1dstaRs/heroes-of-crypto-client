@@ -728,10 +728,10 @@ struct BattlePlayback {
             if moment.kind == .spell, moment.spell == "Whirlpool" {
                 let victim = moment.target.flatMap { before[$0] }
                 if let victim, let center = positions[victim.id] {
-                    whirlpoolCasts.append(.init(center: center, width: CGFloat(victim.footprint.width),
-                                                height: CGFloat(victim.footprint.height), start: moveEnd))
+                    whirlpoolCasts.append(.init(victim: victim.id, center: center, width: victim.footprint.width,
+                                                height: victim.footprint.height, start: moveEnd))
                 } else if let cell = moment.aim {
-                    whirlpoolCasts.append(.init(center: CGPoint(x: CGFloat(cell.x) + 0.5, y: CGFloat(cell.y) + 0.5),
+                    whirlpoolCasts.append(.init(victim: nil, center: BattlefieldProjection.logicalCenter([cell]),
                                                 width: 1, height: 1, start: moveEnd))
                 }
             }
@@ -1657,10 +1657,17 @@ struct BattlePlayback {
         return (cast.actor, end.point)
     }
 
-    /// Whirlpool's one-lap lock keeps its pool under the creature for as long as the presented status lasts.
-    func showsWhirlpool(_ stack: Stack, elapsed: TimeInterval, reducedMotion: Bool) -> Bool {
-        statusStack(for: stack, elapsed: elapsed, reducedMotion: reducedMotion).statuses
-            .contains { $0.kind != .buff && $0.name == "Whirlpool" }
+    /// The water holds a creature from the moment its Whirlpool strikes until the presented status ends or the creature
+    /// falls. A Harpy lifts its passenger out of the pool.
+    func isHeldByWhirlpool(_ stack: Stack, elapsed: TimeInterval, reducedMotion: Bool) -> Bool {
+        func chained(_ state: Stack) -> Bool { state.statuses.contains { $0.kind != .buff && $0.name == "Whirlpool" } }
+        guard amount(for: stack, elapsed: elapsed, reducedMotion: reducedMotion) > 0 else { return false }
+        if !reducedMotion {
+            if fallen.contains(where: { $0.id == stack.id }) && casualtyContacts[stack.id] == nil { return false }
+            if let swap = activeCastling(at: elapsed), swap.isHarpy, swap.involves(stack.id) { return false }
+            if chained(stack), whirlpools.contains(where: { $0.victim == stack.id && $0.start <= elapsed }) { return true }
+        }
+        return chained(statusStack(for: stack, elapsed: elapsed, reducedMotion: reducedMotion))
     }
 
     func showsWaterShield(_ stack: Stack, elapsed: TimeInterval, reducedMotion: Bool, fallen: Bool) -> Bool {

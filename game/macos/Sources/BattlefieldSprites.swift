@@ -390,9 +390,6 @@ struct BattlefieldSprites<Ground: View>: View {
             if shielded && stack.name != "Mermaid" {
                 BattleWaterShield.ring(stack, position: origin, projection: projection, time: idle, in: context)
             }
-            if !fallen && playback.showsWhirlpool(stack, elapsed: elapsed, reducedMotion: reduceMotion) {
-                BattleWhirlpoolPool.draw(stack, position: origin, projection: projection, time: idle, in: context)
-            }
             let status = playback.flagStatus(for: stack, elapsed: elapsed, now: now, reducedMotion: reduceMotion)
             let frozen = playback.isFrozen(stack, elapsed: elapsed, reducedMotion: reduceMotion)
             let lift = transport[stack.id]
@@ -440,20 +437,20 @@ struct BattlefieldSprites<Ground: View>: View {
                 },
             ]
         }
-        let flames: [Item]
-        if let effects {
-            for layer in effects.layers where !layer.wall && layer.depth < 4000 { spellRenderer.draw(layer, in: context) }
-            flames = effects.layers.filter { $0.wall || (4000..<5000).contains($0.depth) }.map { layer in
-                Item(depth: layer.depth - 4000) { spellRenderer.draw(layer, in: $0) }
-            }
-        } else {
+        let layers = effects?.layers ?? (reduceMotion ? spellRenderer.stillWhirlpools(playback: playback, battle: battle,
+                                                                                     projection: projection) : [])
+        for layer in layers where !layer.upright && layer.depth < 4000 { spellRenderer.draw(layer, in: context) }
+        var flames = layers.filter { $0.upright || (4000..<5000).contains($0.depth) }.map { layer in
+            Item(depth: layer.depth - 4000) { spellRenderer.draw(layer, in: $0) }
+        }
+        if effects == nil {
             var cells = Set(battle.fireCells ?? [])
             if !reduceMotion {
                 cells.formUnion(playback.fireTransitions.compactMap { cell, transition in
                     !transition.ignites && now < transition.endsAt ? cell : nil
                 })
             }
-            flames = cells.compactMap { cell -> Item? in
+            flames += cells.compactMap { cell -> Item? in
                 let life = reduceMotion ? 1 : playback.fireTransitions[cell]?.opacity(at: now) ?? 1
                 guard life > 0 else { return nil }
                 let fire = BattleFireWall.Tile(cell, projection: projection)
@@ -471,7 +468,7 @@ struct BattlefieldSprites<Ground: View>: View {
         for fragment in iceFragments { fragment(context) }
         if let effects {
             spellRenderer.drawLights(effects.lights, in: context)
-            for layer in effects.layers where !layer.wall && layer.depth >= 5000 { spellRenderer.draw(layer, in: context) }
+            for layer in effects.layers where !layer.upright && layer.depth >= 5000 { spellRenderer.draw(layer, in: context) }
             for reflection in effects.mirrors { spellRenderer.drawMirror(reflection, size: projection.spriteCellSize, in: context) }
         }
         drawHelpingHandLinks(elapsed: elapsed, time: idle, in: context)

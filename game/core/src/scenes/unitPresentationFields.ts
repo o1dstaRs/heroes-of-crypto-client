@@ -152,8 +152,6 @@ const PRESENTATION_FIELDS = [
     "waterShieldLabBroken",
     "waterShieldVisual",
     "waterShieldWasActive",
-    "whirlpoolAura",
-    "whirlpoolAuraDrawState",
     "wolfReactionRegistrationActive",
     "wolfRenderedCanvasHeight",
     "wolfRenderedReactionScale",

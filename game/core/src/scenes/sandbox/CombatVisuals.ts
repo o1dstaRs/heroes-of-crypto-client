@@ -49,7 +49,9 @@ import { SpellAtmosphere, type SpellAtmosphereSample } from "./SpellAtmosphere";
 import { Assets, Container, Sprite, Text as PixiText, TextStyle, Texture, Rectangle, Graphics, Matrix } from "pixi.js";
 
 import {
+    FightStateManager,
     GridSettings,
+    HoCConstants,
     HoCMath,
     GridMath,
     Unit,
@@ -84,7 +86,8 @@ import {
     type PoisonDroplet,
     tracePoisonDroplet,
 } from "./PoisonSplash";
-import { WhirlpoolSprites, type WhirlpoolFootprint } from "./WhirlpoolSprites";
+import type { SpellFootprint } from "./SpellFootprint";
+import { whirlpoolSite, WhirlpoolVfx, type WhirlpoolSite } from "./WhirlpoolVfx";
 import { SpellFireSprites } from "./SpellFireSprites";
 import { SpellFireParticles } from "./SpellFireParticles";
 import { SpellImpactQueue, type PendingSpellImpact } from "./SpellImpactQueue";
@@ -126,6 +129,8 @@ export interface ICombatVisualsContext {
     hasLastFuseDeath?(unitId: string): boolean;
     getGridSettings(): GridSettings;
     attachToWorldRoot(obj: Container, zIndex?: number): void;
+    /** Among the creatures, where z is depth. A bare context without that layer uses the world root. */
+    attachToUnitDepthRoot?(obj: Container, zIndex: number): void;
     /**
      * Absolute scale the board applies to everything under it, or undefined where there is no board.
      *
@@ -664,7 +669,16 @@ export class CombatVisuals {
     private healBursts: IHealBurst[] = [];
     private areaImpacts: IAreaImpact[] = [];
     private lightningProcedural?: ThunderbirdLightningProcedural;
-    private whirlpoolSprites?: WhirlpoolSprites;
+    private readonly whirlpools = new WhirlpoolVfx(
+        (container, zIndex) => this.context.attachToWorldRoot(container, zIndex),
+        (container, zIndex) =>
+            this.context.attachToUnitDepthRoot
+                ? this.context.attachToUnitDepthRoot(container, zIndex)
+                : this.context.attachToWorldRoot(container, zIndex),
+        undefined,
+        (sample) => this.emitSpellAtmosphere(sample),
+    );
+    private readonly whirlpoolSites = new Map<string, WhirlpoolSite>();
     private spellAtmosphere?: SpellAtmosphere;
     private spellFireSprites?: SpellFireSprites;
     private spellFireParticles?: SpellFireParticles;
@@ -2010,7 +2024,7 @@ export class CombatVisuals {
         }
         if (!keepDetachedOverlays) {
             this.lightningProcedural?.clear();
-            this.whirlpoolSprites?.clear();
+            this.whirlpools.clear();
             this.spellAtmosphere?.clear();
             this.spellFireSprites?.clear();
             this.spellFireParticles?.clear();
@@ -2078,6 +2092,7 @@ export class CombatVisuals {
         this.boarSalivaPops?.update(dt);
         this.devourEssencePops?.update(dt);
         this.aiTurnBrainLoop?.update();
+        const heldByWhirlpool = this.findHeldByWhirlpool();
         if (
             this.floatingTexts.length === 0 &&
             this.debuffPops.length === 0 &&
@@ -2097,7 +2112,8 @@ export class CombatVisuals {
             !this.cyclopsGore.active &&
             !this.resurrections.active &&
             !this.lightningProcedural?.active &&
-            !this.whirlpoolSprites?.active &&
+            !this.whirlpools.active &&
+            heldByWhirlpool.size === 0 &&
             !this.spellFireSprites?.active &&
             !this.spellFireParticles?.active &&
             this.mirrorRebounds.length === 0 &&
@@ -2198,7 +2214,7 @@ export class CombatVisuals {
         this.resurrections.update();
         this.spellAtmosphere?.begin();
         this.lightningProcedural?.update();
-        this.whirlpoolSprites?.update();
+        this.whirlpools.update(heldByWhirlpool);
         this.spellFireSprites?.update();
         this.spellFireParticles?.update();
         this.spellAtmosphere?.update();
@@ -3011,7 +3027,7 @@ export class CombatVisuals {
         this.fireSpellRenderMode = mode;
         saveFireSpellRenderMode(mode);
     }
-    public spawnFireball(target: WhirlpoolFootprint, area: WhirlpoolFootprint): void {
+    public spawnFireball(target: SpellFootprint, area: SpellFootprint): void {
         // Fireball's contact burst shares its hot particle materials with the flight, so a cold
         // sprite atlas can never postpone the explosion after recorded damage has appeared.
         this.fireParticleLayer().fireballImpact(target, area);
@@ -3025,7 +3041,7 @@ export class CombatVisuals {
             this.spellImpacts,
         ));
     }
-    public spawnFireRing(target: WhirlpoolFootprint, area: WhirlpoolFootprint, hollow = true): void {
+    public spawnFireRing(target: SpellFootprint, area: SpellFootprint, hollow = true): void {
         if (this.fireSpellRenderMode === "particles") {
             this.fireParticleLayer().ring(target, area, hollow);
             return;
@@ -3054,7 +3070,7 @@ export class CombatVisuals {
     public spawnFireballFlight(
         from: HoCMath.XY,
         to: HoCMath.XY,
-        ground: WhirlpoolFootprint,
+        ground: SpellFootprint,
         cellSize: number,
         onImpact: () => void,
         onRelease?: () => void,
@@ -3088,7 +3104,7 @@ export class CombatVisuals {
         );
     }
     public spawnMeteorShower(
-        cells: readonly WhirlpoolFootprint[],
+        cells: readonly SpellFootprint[],
         mode: FireSpellRenderMode = this.fireSpellRenderMode,
     ): void {
         if (mode === "particles") {
@@ -3677,13 +3693,54 @@ export class CombatVisuals {
         );
         this.lightningProcedural.spawn([target], cellSize, "natural");
     }
-    public spawnWhirlpool(footprint: WhirlpoolFootprint): void {
-        this.whirlpoolSprites ??= new WhirlpoolSprites(
-            (container, z) => this.context.attachToWorldRoot(container, z),
-            undefined,
-            (sample) => this.emitSpellAtmosphere(sample),
-        );
-        void this.whirlpoolSprites.spawn(footprint);
+    /** Whirlpool breaks open under `cells`. `id` names the creature there, whose status then keeps the pool. */
+    public spawnWhirlpool(id: string, cells: readonly HoCMath.XY[]): void {
+        const gs = this.context.getGridSettings();
+        const xs = cells.map((cell) => cell.x),
+            ys = cells.map((cell) => cell.y);
+        const left = Math.min(...xs),
+            right = Math.max(...xs),
+            bottom = Math.min(...ys),
+            top = Math.max(...ys);
+        const [near, far] = [
+            { x: left, y: bottom },
+            { x: right, y: top },
+        ].map((cell) => GridMath.getPositionForCell(cell, gs.getMinX(), gs.getStep(), gs.getHalfStep()));
+        const site = whirlpoolSite(gs, {
+            position: { x: (near.x + far.x) / 2, y: (near.y + far.y) / 2 },
+            across: right - left + 1,
+            deep: top - bottom + 1,
+            narrowed: this.narrowedRings(),
+            stretch: this.boardStretch(),
+        });
+        this.whirlpools.cast(id, site);
+    }
+    /** Rings of cells the shrinking board has already lost. */
+    private narrowedRings(): number {
+        const fight = FightStateManager.getInstance().getFightProperties();
+        return fight.hasFightStarted()
+            ? Math.min(Math.max(0, fight.getLapsNarrowed()), HoCConstants.MAX_HOLE_LAYERS)
+            : 0;
+    }
+    /** The pools follow the shown status, never the cast: a ranked reconnect finds them, and they end with it. */
+    private findHeldByWhirlpool(): ReadonlyMap<string, WhirlpoolSite> {
+        const held = this.whirlpoolSites;
+        held.clear();
+        const gs = this.context.getGridSettings();
+        for (const [id, unit] of this.context.getUnitsHolder()?.getAllUnits() ?? []) {
+            const creature = unit as RenderableUnit;
+            if (!creature.isHeldByWhirlpool?.(gs)) continue;
+            const ground = {
+                position: creature.getPosition(),
+                across: creature.getFootprintWidth(),
+                deep: creature.getFootprintHeight(),
+                narrowed: this.narrowedRings(),
+                stretch: this.boardStretch(),
+                depth: creature.getVisualDepth()?.zIndex,
+            };
+            held.set(id, whirlpoolSite(gs, ground, this.whirlpools.siteOf(id)));
+        }
+        return held;
     }
     public spawnMagicMirrorRebound(from: HoCMath.XY, to: HoCMath.XY, cellSize: number, onImpact?: () => void): void {
         // INTENDED main parity: show whose mirror returned the spell without enabling other archived VFX.

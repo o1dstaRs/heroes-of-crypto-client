@@ -4,9 +4,8 @@ import { Assets, Container, Rectangle, Sprite, Texture } from "pixi.js";
 import { animationAtlases } from "../../generated/animation_atlases";
 import { images } from "../../generated/image_imports";
 import { FIRE_SPELL_PLAYBACK_SPEED, METEOR_FLIGHT_SCALE } from "../../settings/fireSpellTiming";
-import type { WhirlpoolFootprint } from "./WhirlpoolSprites";
+import type { SpellFootprint as Footprint } from "./SpellFootprint";
 
-type Footprint = WhirlpoolFootprint;
 type Kind = "ring" | "hollow" | "meteor";
 const SOURCES = {
     hollow: { url: images.vfx_ring_fire_hollow_burst_atlas, meta: animationAtlases["Vfx Ring Fire Hollow"].burst },

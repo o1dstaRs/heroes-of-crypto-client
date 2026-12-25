@@ -100,6 +100,8 @@ const UNUSED_PRODUCTION_ASSETS = new Set([
     "vfx_battle_roar_short_atlas_quarter",
     "vfx_magic_reflection_pop_atlas_quarter",
     "vfx_petrifying_gaze_pop_atlas_quarter",
+    // The painted vortex; Whirlpool is a water shader now (sandbox/WhirlpoolShaders.ts).
+    "vfx_whirlpool_swirl_atlas",
     "vfx_unyielding_power_curl_long_atlas",
     "vfx_unyielding_power_curl_long_atlas_quarter",
     "accept_text",

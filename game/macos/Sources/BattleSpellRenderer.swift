@@ -8,7 +8,8 @@ final class BattleSpellRenderer {
     struct Layer {
         let depth: CGFloat
         let commands: [Float]
-        var wall = false
+        /// Stands among the creatures and sorts with them.
+        var upright = false
     }
 
     struct Frame {
@@ -152,6 +153,22 @@ final class BattleSpellRenderer {
     private var activeWalls: [BattleTerrainTile] = []
     private var wallDecay: Date?
     private var hasStunFeedback = false
+    /// The runtime still draws a pool: one that is held, or one that is draining.
+    private var hasWhirlpools = false
+    private var stillWhirlpools: (ground: [Pool], artwork: CGRect, layers: [Layer]) = ([], .zero, [])
+
+    /// A body the Whirlpool holds: where it stands, in board cells.
+    private struct Pool: Equatable {
+        let id: String
+        let center: CGPoint
+        let width: Int32
+        let height: Int32
+        let narrowed: Int
+
+        var ground: [String: Any] {
+            ["id": id, "x": center.x, "y": center.y, "across": width, "deep": height, "narrowed": narrowed]
+        }
+    }
 
     func prewarm() {
         for atlas in BattleDamageSpellRules.bundled?.atlases ?? [] { BattlefieldAtlas.prefetch(atlas.resource, combat: true) }
@@ -267,12 +284,15 @@ final class BattleSpellRenderer {
             guard let transition = playback.fireTransitions[tile.cell], !transition.ignites else { return false }
             return now < transition.started
         }
-        if burning.isEmpty && activeWalls.isEmpty && scheduled.isEmpty && (wallDecay ?? .distantPast) <= now { return nil }
+        let elapsed = now.timeIntervalSince(playback.started)
+        let pools = whirlpools(playback: playback, battle: battle, elapsed: elapsed, reducedMotion: false)
+        if burning.isEmpty && activeWalls.isEmpty && scheduled.isEmpty && (wallDecay ?? .distantPast) <= now &&
+            pools.isEmpty && !hasWhirlpools { return nil }
         prepare()
         guard let api else { return nil }
 
         if projectedTo != projection.artworkRect {
-            resetRenderer()
+            resetRenderer(resized: projectedTo != nil)
             projectedTo = projection.artworkRect
             for index in scheduled.indices { scheduled[index].sent = false }
         }
@@ -291,12 +311,11 @@ final class BattleSpellRenderer {
 
         for index in scheduled.indices where !scheduled[index].sent && scheduled[index].starts <= now {
             let event = scheduled[index]
-            let payload = project(event, onto: projection)
+            let payload = project(event, onto: projection, narrowed: battle.narrowing)
             api.invokeMethod("begin", withArguments: [payload])
             scheduled[index].sent = true
         }
         var burningBodies: [String: [String: CGFloat]] = [:]
-        let elapsed = now.timeIntervalSince(playback.started)
         for event in scheduled where event.sent {
             guard case let .crossing(move) = event.effect, let stack = battle.stacks.first(where: { $0.id == move.actor }) else { continue }
             let position = playback.logicalPosition(stack, at: elapsed)
@@ -305,14 +324,11 @@ final class BattleSpellRenderer {
             let center = spriteAnchor(stack, position: position, facing: facing, projection: projection, pose: pose, x: 0.5, y: 0.5)
             burningBodies[String(move.actor)] = ["x": center.x, "y": -center.y]
         }
-        guard let value = api.invokeMethod("render", withArguments: [now.timeIntervalSince1970 * 1000, burningBodies]), value.isObject,
-              let layers = value.forProperty("layers"), let count = layers.forProperty("length")?.toInt32(), count >= 0 else { return nil }
-        let display = (0..<Int(count)).compactMap { index -> Layer? in
-            guard let layer = layers.atIndex(index), let data = layer.forProperty("commands"),
-                  let z = layer.forProperty("depth")?.toDouble() else { return nil }
-            let commands: [Float] = copyBuffer(data)
-            return commands.isEmpty ? nil : Layer(depth: z, commands: commands, wall: layer.forProperty("wall")?.toBool() == true)
-        }
+        guard let value = api.invokeMethod("render", withArguments: [now.timeIntervalSince1970 * 1000, burningBodies,
+                                                                     Self.payload(pools, on: projection)]), value.isObject,
+              let layers = value.forProperty("layers") else { return nil }
+        hasWhirlpools = value.forProperty("whirlpools")?.toBool() == true
+        let display = copyLayers(layers)
         let lights: [Float] = value.forProperty("lights").map { copyBuffer($0) } ?? []
         let heat: [Float] = value.forProperty("heat").map { copyBuffer($0) } ?? []
         let mirrors = scheduled.flatMap { event -> [Mirror] in
@@ -327,6 +343,48 @@ final class BattleSpellRenderer {
             return cast.mirrors.map { Mirror(from: body($0), to: body(cast.actor), age: age) }
         }
         return Frame(layers: display, lights: lights, heat: BattlefieldOptics.heatSources(heat), mirrors: mirrors)
+    }
+
+    /// Reduce Motion keeps a settled, motionless pool under every creature the Whirlpool holds.
+    func stillWhirlpools(playback: BattlePlayback, battle: BattleView, projection: BattlefieldProjection) -> [Layer] {
+        let pools = whirlpools(playback: playback, battle: battle, elapsed: 0, reducedMotion: true)
+        guard !pools.isEmpty else { return [] }
+        if stillWhirlpools.ground != pools || stillWhirlpools.artwork != projection.artworkRect {
+            prepare()
+            let layers = api?.invokeMethod("sampleStillWhirlpools", withArguments: [Self.payload(pools, on: projection)])
+            stillWhirlpools = (pools, projection.artworkRect, layers.map { copyLayers($0) } ?? [])
+        }
+        return stillWhirlpools.layers
+    }
+
+    private func whirlpools(playback: BattlePlayback, battle: BattleView, elapsed: TimeInterval, reducedMotion: Bool) -> [Pool] {
+        (battle.stacks + (reducedMotion ? [] : playback.fallen)).compactMap { stack in
+            guard playback.isHeldByWhirlpool(stack, elapsed: elapsed, reducedMotion: reducedMotion) else { return nil }
+            let center = reducedMotion ? BattlefieldProjection.logicalCenter(stack.cells)
+                : playback.logicalPosition(stack, at: elapsed)
+            return Pool(id: String(stack.id), center: center, width: stack.footprint.width, height: stack.footprint.height,
+                        narrowed: battle.narrowing)
+        }
+    }
+
+    private static func payload(_ pools: [Pool], on projection: BattlefieldProjection) -> [String: Any] {
+        ["board": board(projection), "held": pools.map(\.ground)]
+    }
+
+    /// The board's edges on the screen, y up. The browser's painted floor laid between them is this projection's.
+    private static func board(_ projection: BattlefieldProjection) -> [String: CGFloat] {
+        ["minX": 0, "maxX": projection.screenCellWidth * 16,
+         "minY": -projection.point(x: 8, y: 0).y, "maxY": -projection.point(x: 8, y: 16).y]
+    }
+
+    private func copyLayers(_ layers: JSValue) -> [Layer] {
+        (0..<Int(layers.forProperty("length")?.toInt32() ?? 0)).compactMap { index in
+            guard let layer = layers.atIndex(index), let data = layer.forProperty("commands"),
+                  let depth = layer.forProperty("depth")?.toDouble() else { return nil }
+            let commands: [Float] = copyBuffer(data)
+            return commands.isEmpty ? nil : Layer(depth: depth, commands: commands,
+                                                  upright: layer.forProperty("upright")?.toBool() == true)
+        }
     }
 
     private func prepare() {
@@ -377,8 +435,9 @@ final class BattleSpellRenderer {
         resetRenderer()
     }
 
-    private func resetRenderer() {
-        api?.invokeMethod("clear", withArguments: [])
+    private func resetRenderer(resized: Bool = false) {
+        api?.invokeMethod("clear", withArguments: [resized])
+        if !resized { hasWhirlpools = false }
         activeWalls = []
         wallDecay = nil
     }
@@ -395,7 +454,7 @@ final class BattleSpellRenderer {
         return Array(UnsafeBufferPointer(start: bytes.assumingMemoryBound(to: T.self), count: length))
     }
 
-    private func project(_ event: Scheduled, onto projection: BattlefieldProjection) -> [String: Any] {
+    private func project(_ event: Scheduled, onto projection: BattlefieldProjection, narrowed: Int) -> [String: Any] {
         let size = projection.spriteCellSize
         func coords(_ point: CGPoint) -> [String: CGFloat] { ["x": point.x, "y": -point.y] }
         let start = event.starts.timeIntervalSince1970 * 1000
@@ -442,10 +501,9 @@ final class BattleSpellRenderer {
                     "sigil": ["positions": positions, "uvs": uvs, "columns": positions.isEmpty ? 0 : steps + 1]]
         }
         if case let .whirlpool(pool) = event.effect {
-            let bounds = projection.quad(centerX: pool.center.x, centerY: pool.center.y, width: pool.width, height: pool.height).bounds
-            return ["kind": "Whirlpool", "start": start, "size": size,
-                    "ground": ["center": coords(CGPoint(x: bounds.midX, y: bounds.midY)), "width": bounds.width,
-                               "height": bounds.height]]
+            let id = pool.victim.map(String.init) ?? "\(pool.center.x):\(pool.center.y)"
+            return ["kind": "Whirlpool", "start": start, "size": size, "board": Self.board(projection),
+                    "pool": Pool(id: id, center: pool.center, width: pool.width, height: pool.height, narrowed: narrowed).ground]
         }
         if case let .piercingSpear(hit) = event.effect {
             let path = hit.strike.path(in: projection, direction: hit.direction)

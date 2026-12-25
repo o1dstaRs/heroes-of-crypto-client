@@ -13,6 +13,7 @@ import { LAST_FUSE_LIFE_S } from "../../core/src/scenes/sandbox/LastFuseVfx";
 import { PIERCING_SPEAR_IMPACT_MS } from "../../core/src/scenes/sandbox/PiercingSpearImpact";
 import { FIRE_BURN_MAX_SECONDS, FIRE_WALL_AFTERBURN_SEC } from "../../core/src/scenes/sandbox/FireWallCrossingEffect";
 import { FIRE_RING_LIFE_MS, METEOR_FALL_MS, METEOR_IMPACT_MS } from "../../core/src/scenes/sandbox/SpellFireSprites";
+import { WHIRLPOOL_CAST_MS, WHIRLPOOL_DRAIN_MS } from "../../core/src/scenes/sandbox/WhirlpoolVfx";
 import {
     FIREFORGED_SWORD_BURN_MS,
     FIRE_STRIKE_BURN_MS,
@@ -44,14 +45,12 @@ const artwork = [
     { id: -2, key: "vfx_ring_fire_burst_atlas", name: "Vfx Ring Fire", clip: "burst" },
     { id: -3, key: "vfx_meteor_shower_impact_atlas", name: "Vfx Meteor Shower", clip: "impact" },
     { id: -4, key: "vfx_stun_pop_atlas", name: "Vfx Stun", clip: "pop" },
-    { id: -5, key: "vfx_whirlpool_swirl_atlas", name: "Vfx Whirlpool", clip: "swirl" },
 ] as const;
 const atlases = [
     animationAtlases["Vfx Ring Fire Hollow"].burst,
     animationAtlases["Vfx Ring Fire"].burst,
     animationAtlases["Vfx Meteor Shower"].impact,
     animationAtlases["Vfx Stun"].pop,
-    animationAtlases["Vfx Whirlpool"].swirl,
 ];
 const assets = Object.fromEntries(artwork.map(({ key }) => [key, key]));
 const metadata = Object.fromEntries(artwork.map(({ name, clip }, index) => [name, { [clip]: atlases[index] }]));
@@ -87,6 +86,8 @@ writeFileSync(
         lastFuse: { ...LAST_FUSE_LIFE_S, chain: LAST_FUSE_CHAIN_DELAY_S },
         piercingSpearImpact: PIERCING_SPEAR_IMPACT_MS,
         ringLife: FIRE_RING_LIFE_MS,
+        // A cast whose status never takes hold.
+        whirlpoolLife: WHIRLPOOL_CAST_MS + WHIRLPOOL_DRAIN_MS,
         meteorLife: METEOR_FALL_MS + METEOR_IMPACT_MS,
         lightningLead: LIGHTNING_LEAD_MS,
         lightningJump: LIGHTNING_JUMP_MS,
