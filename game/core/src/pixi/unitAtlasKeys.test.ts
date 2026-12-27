@@ -75,9 +75,9 @@ describe("unit animation atlas key split", () => {
         expect(isUnitAnimationAtlasKey("arbalester_idle_page_00_atlas")).toBe(true);
         expect(isUnitAnimationAtlasKey("arbalester_idle_page_21_atlas")).toBe(true);
         expect(isUnitAnimationAtlasKey("orc_idle_axe_twirl_atlas_quarter")).toBe(true);
-        expect(isUnitAnimationAtlasKey("thief_idle_battle_cry_atlas_quarter")).toBe(true);
-        expect(isUnitAnimationAtlasKey("ash_moth_walk_left_atlas")).toBe(true);
-        expect(isUnitAnimationAtlasKey("ash_moth_walk_left_atlas_quarter")).toBe(true);
+        expect(isUnitAnimationAtlasKey("scavenger_idle_battle_cry_atlas_quarter")).toBe(true);
+        expect(isUnitAnimationAtlasKey("wandering_mage_walk_left_atlas")).toBe(true);
+        expect(isUnitAnimationAtlasKey("wandering_mage_walk_left_atlas_quarter")).toBe(true);
     });
 
     test("ordinary image keys stay core", () => {
@@ -110,7 +110,7 @@ describe("legacy unit board image classification", () => {
             "orc_128",
             "angel_256",
             "arachna_queen_board_256",
-            "thief_board_128",
+            "scavenger_board_128",
             "thunderbird_256_v2",
             "phoenix_256",
         ]) {

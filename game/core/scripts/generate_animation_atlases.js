@@ -845,8 +845,8 @@ const PINNED_ATLAS_SHA256 = Object.freeze({
     "wolf_death_atlas.webp": "b00ba9db38f0d524c0f013446613cf0abb8aeee673668ff9465178199af88b41",
     "wolf_death_atlas_half.webp": "9d20bb7cc7b318f58cd72cdef883eb99c7db6fa83cf99713927b51758500acc5",
     "wolf_death_atlas_quarter.webp": "59a28fd4a5496c7912e6c44d7e7d1f30072eb93895fa668996ac240afcfaa32b",
-    "ash_moth_cast_atlas_quarter.webp": "335fcce6ae6d6d7b2ed18b03349409b8794176de73bc29e442359b4c2609f1e2",
-    "ash_moth_cast_atlas.webp": "8d4f92a608a4a12d32987cce7bb27fec6bbf33cd4b21c5732fbd15c052218d05",
+    "wandering_mage_cast_atlas_quarter.webp": "335fcce6ae6d6d7b2ed18b03349409b8794176de73bc29e442359b4c2609f1e2",
+    "wandering_mage_cast_atlas.webp": "8d4f92a608a4a12d32987cce7bb27fec6bbf33cd4b21c5732fbd15c052218d05",
     "mermaid_death_atlas_quarter.webp": "51f9b375403dd4dfbf7cb71f7c59c05c83032621e1e5355b8ba469fa7bd468a1",
     "mermaid_death_atlas.webp": "6a4e77e6a1df29b960887bd95ab44129903d68603325f8e8f010d8270fb5d217",
     "mermaid_hit_atlas_quarter.webp": "4332e5a6e2394e3303a5bcb2686eceee05c2a6abf6bda2ca12fc9be6dba3e96f",
@@ -879,12 +879,15 @@ const PINNED_ATLAS_SHA256 = Object.freeze({
     "blacksmith_melee_attack_down_atlas.webp": "44c25859f3142a9208c903ae115825ad8e8d5ad725968422a912ab7b54fe927b",
     "blacksmith_melee_attack_down_atlas_quarter.webp":
         "744496144dae26d3313a425b1bc1448ccce7b349a6a7778ade531e37dfb0440c",
-    "ash_moth_melee_attack_down_atlas_quarter.webp": "aca32f6557e06357a17aacec55fae5757f144a4840a9e5ef5e9f2a5bee9f263b",
-    "ash_moth_melee_attack_down_atlas.webp": "f184bc6bd2b327be91968636726c73b4ccce24b4639be3777af824c458bb2774",
-    "ash_moth_melee_attack_atlas_quarter.webp": "d4265ae820895b207e3549906412f0ddf4895ab6d2b60fe4c0fe72b8ce2cf814",
-    "ash_moth_melee_attack_atlas.webp": "4d1f3b719d42dd77692805921d13a6031c63f9d4e2c6d5cb38e0322386caba9d",
-    "ash_moth_melee_attack_up_atlas_quarter.webp": "3ae6293108dd15dc6573ec06981372a1fe86ae2b41edd378fbd51ac704a63a89",
-    "ash_moth_melee_attack_up_atlas.webp": "b8d95d6093a954d7e6bbfe3eee676966040e3ca58b9370bc27984fcc9868ae81",
+    "wandering_mage_melee_attack_down_atlas_quarter.webp":
+        "aca32f6557e06357a17aacec55fae5757f144a4840a9e5ef5e9f2a5bee9f263b",
+    "wandering_mage_melee_attack_down_atlas.webp": "f184bc6bd2b327be91968636726c73b4ccce24b4639be3777af824c458bb2774",
+    "wandering_mage_melee_attack_atlas_quarter.webp":
+        "d4265ae820895b207e3549906412f0ddf4895ab6d2b60fe4c0fe72b8ce2cf814",
+    "wandering_mage_melee_attack_atlas.webp": "4d1f3b719d42dd77692805921d13a6031c63f9d4e2c6d5cb38e0322386caba9d",
+    "wandering_mage_melee_attack_up_atlas_quarter.webp":
+        "3ae6293108dd15dc6573ec06981372a1fe86ae2b41edd378fbd51ac704a63a89",
+    "wandering_mage_melee_attack_up_atlas.webp": "b8d95d6093a954d7e6bbfe3eee676966040e3ca58b9370bc27984fcc9868ae81",
     "orc_attack_down_atlas_quarter.webp": "6e11962b255d1fe75221f44556ef2a01dd0c2a1dbf0e60e0b468034b44ba8a3f",
     "orc_attack_down_atlas.webp": "e9e0ca6fdf73f59ab57a9e4f67840aca627fbd64caed1fa734ad515fafe05f9f",
     "orc_attack_up_atlas.webp": "178de430af92d87d23f63b45217ed95498a5e79562b5ae43829ff625506871c8",
@@ -928,10 +931,10 @@ const PINNED_ATLAS_SHA256 = Object.freeze({
     "mermaid_idle_atlas.webp": "52011935a88865e73f9136767fe37a480dbf5d2225e48bcada39d2cc3cfcc587",
     "mermaid_walk_atlas.webp": "5a29bf204def0e7bea392117398715ca23cad7335bee1a6636def055ddcdaa72",
     "mermaid_walk_atlas_quarter.webp": "745b86b3338133b4dcd9489d9765b873e9a44d61078b46df226e3dc0d6d7cddb",
-    "ash_moth_death_atlas_quarter.webp": "b496b639ee79b18067c9ec90dc5828966eb58acc9ddc80ca82814e8bccd6034c",
-    "ash_moth_death_atlas.webp": "5fc90f29659aad1d443125ed4fd38c97bf4c2317e27895a44b4f305caf035ddd",
-    "ash_moth_hit_atlas_quarter.webp": "02dc4bdf23040da52963bd4e74ea56f6acd40cae96d04e7bcae5e1de42095c66",
-    "ash_moth_hit_atlas.webp": "b2eda4db1326f7984901efab8c964394ef69570eb83648ddfc6707e245f80a1a",
+    "wandering_mage_death_atlas_quarter.webp": "b496b639ee79b18067c9ec90dc5828966eb58acc9ddc80ca82814e8bccd6034c",
+    "wandering_mage_death_atlas.webp": "5fc90f29659aad1d443125ed4fd38c97bf4c2317e27895a44b4f305caf035ddd",
+    "wandering_mage_hit_atlas_quarter.webp": "02dc4bdf23040da52963bd4e74ea56f6acd40cae96d04e7bcae5e1de42095c66",
+    "wandering_mage_hit_atlas.webp": "b2eda4db1326f7984901efab8c964394ef69570eb83648ddfc6707e245f80a1a",
     "orc_melee_attack_down_atlas.webp": "3f9367992992b8e8f78a4fedbc360e3413c068daaaa70abb738470da0c74f03f",
     "orc_melee_attack_down_atlas_quarter.webp": "24018473a08223a9887182b9b11efaf5ff5e6cbe14625c5faa719b7c25470eee",
     "orc_melee_attack_up_atlas_quarter.webp": "b7305be15f36ae094033c8490d2d8af73be5862dac4c790c5a5876591d9cd795",
@@ -964,10 +967,10 @@ const PINNED_ATLAS_SHA256 = Object.freeze({
     "troglodyte_death_atlas.webp": "5d4b47276ab17d1caeba8f78830dd7cf9223febf9758dfbdd56f40a066bc1568",
     "troglodyte_death_atlas_quarter.webp": "239d0260e36be30b61fad1cf8f885b21e1df68db21c186dc419d5b525501dae8",
     // Wandering Mage walk: shared material palette matched to the approved idle (2026-10-20).
-    "ash_moth_walk_atlas.webp": "907fb47dc006c1c70d37fe0b471001533e907b8b93987dabe68f78519ab20c7f",
-    "ash_moth_walk_atlas_quarter.webp": "25889955c25244ef714cd7404a6df4697663f8f1d4dd80b34d1018b929832554",
-    "ash_moth_idle_atlas.webp": "097df0fd4c762cad0f4e9945ba1b7a784957c61aefd692eccc95fc7eadcc7699",
-    "ash_moth_idle_atlas_quarter.webp": "378ce5f55c7ff50061f55b97eb7d3b726b6bd706efb57899c693c21a9a0b6a56",
+    "wandering_mage_walk_atlas.webp": "907fb47dc006c1c70d37fe0b471001533e907b8b93987dabe68f78519ab20c7f",
+    "wandering_mage_walk_atlas_quarter.webp": "25889955c25244ef714cd7404a6df4697663f8f1d4dd80b34d1018b929832554",
+    "wandering_mage_idle_atlas.webp": "097df0fd4c762cad0f4e9945ba1b7a784957c61aefd692eccc95fc7eadcc7699",
+    "wandering_mage_idle_atlas_quarter.webp": "378ce5f55c7ff50061f55b97eb7d3b726b6bd706efb57899c693c21a9a0b6a56",
     "troglodyte_walk_atlas.webp": "8d87e86aa86c015a71a165fd0790ab9804c75dde7406dab63383a27b65a65f28",
     "troglodyte_walk_atlas_quarter.webp": "4c9e7cd0b0131d67b2d501c3a5e8ef676957b5f5864b2893c80611148df05ebf",
     "squire_hit_atlas.webp": "ae2043d7219b29a3b88a8469e12f02e2d05b6a9535703fade453096b4aeda794",
@@ -999,8 +1002,8 @@ const PINNED_ATLAS_SHA256 = Object.freeze({
     "squire_death_atlas_quarter.webp": "b7f9bffde0ccb82d066bd83183999913863f4f3f647f8405873a2951a647f8c0",
     "squire_walk_atlas.webp": "c916b803fa2c5a51bc44cd6326c3be1c699540e4848dc2d2baaedca9a039eddb",
     "squire_walk_atlas_quarter.webp": "fcafc98678c26bfdf23b24555d141459b3301c5ac40e33f5229ac6ee35b4f571",
-    "thief_walk_atlas.webp": "60bc33524b2aa7425776cb2c79cc6360126a35b54b0e9bc40c57cdfff17218a9",
-    "thief_walk_atlas_quarter.webp": "7cc5d165eafbbe0a401e6bfa5a99ed35fef96d1d7abd0cdfd7663c83052d2f87",
+    "scavenger_original_walk_atlas.webp": "60bc33524b2aa7425776cb2c79cc6360126a35b54b0e9bc40c57cdfff17218a9",
+    "scavenger_original_walk_atlas_quarter.webp": "7cc5d165eafbbe0a401e6bfa5a99ed35fef96d1d7abd0cdfd7663c83052d2f87",
     "medusa_lab_walk_atlas.webp": "42caaa7aadd931f3da09101aa80de522855bd308a0130a896b25cdff50a646a8",
     "medusa_lab_walk_atlas_quarter.webp": "dda8b9a3f3952a5c808121abd2bae616d9551f0d8b5831c3c998a0ef71b74106",
     "medusa_lab_melee_attack_atlas.webp": "7a1150b60e6bf322c907f85929ec85a09261d1379bc1643ce676b24d1e69134a",
@@ -1042,7 +1045,7 @@ const animationsRoot = resolveAnimationsOutputLocation(process.env, rootArgument
 const copyAtlasArg = process.argv.indexOf("--copy-atlas");
 const copyAtlas = copyAtlasArg === -1 ? undefined : process.argv[copyAtlasArg + 1];
 if (copyAtlasArg !== -1 && (!copyAtlas || !/^[a-z]+(?:_[a-z]+)*$/.test(copyAtlas))) {
-    throw new Error("--copy-atlas requires a lowercase snake_case animation name, e.g. thief_walk");
+    throw new Error("--copy-atlas requires a lowercase snake_case animation name, e.g. orc_walk");
 }
 
 // TARGET IMAGES DIR: ../images from this script location
@@ -1086,7 +1089,7 @@ function parseMetaFileName(filePath) {
     const fileName = path.basename(filePath, ".json"); // e.g. "angel_default_meta"
     const withoutMeta = fileName.replace(/_meta$/, ""); // "angel_default"
     // Directional action names contain an underscore. Match those suffixes before the legacy
-    // final-token parser so `ash_moth_attack_up` remains unit "Ash Moth", state "attack_up".
+    // final-token parser so `wandering_mage_attack_up` remains unit "Wandering Mage", state "attack_up".
     for (const state of ["melee_attack_up", "melee_attack_down", "melee_attack", "attack_up", "attack_down"]) {
         const suffix = `_${state}`;
         if (withoutMeta.endsWith(suffix)) {

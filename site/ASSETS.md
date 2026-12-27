@@ -1,10 +1,9 @@
-# Current site release — 2026-10-25
+# Current site release
 
-The current local site exports, asset manifests, selected feature compositions, and local site design
-references are included in the compact `resources-*.zip` package in the [local parity release](https://drive.google.com/drive/folders/1zSPXuiVGXuZW_GQ5KkCmDd68pA1_G7Fy).
-See [the complete restore and verification instructions](../ANIMATION_RELEASE.md). The compact release is being verified; verify every archive before deployment.
-The versioned `site/public` exports build without access to any developer's machine or Google session.
-The sections below document earlier releases and are retained as history.
+The versioned `site/public` exports are the site's complete art and build without access to any developer's machine
+or Google session. Artwork sources and earlier handoff packages are in the `website` folder of the shared Google
+Drive; [the art release guide](../ANIMATION_RELEASE.md) covers the game's own art. The sections below document
+earlier releases and are retained as history.
 
 ## Knowledge Base art
 

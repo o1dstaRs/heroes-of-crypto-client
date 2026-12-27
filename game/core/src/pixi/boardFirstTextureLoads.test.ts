@@ -304,7 +304,7 @@ describe("board-first texture loading", () => {
             "troll_board_128",
             "efreet_board_128",
             "arachna_queen_board_256",
-            "thief_board_128",
+            "scavenger_board_128",
             "griffin_128",
             "black_dragon_256",
         ]) {
@@ -330,16 +330,16 @@ describe("where the board-first order is applied", () => {
         scene.scheduleBoardImageRetry = (url) => retries.push(url);
         const queued = spyOn(boardFirstTextureLoads, "load");
         const load = spyOn(Assets, "load").mockImplementation((async (url: string) => {
-            if (url === images.thief_board_128) throw new Error("network");
+            if (url === images.scavenger_board_128) throw new Error("network");
             return Texture.WHITE;
         }) as typeof Assets.load);
         try {
-            expect(scene.texAny("thief_board_128")).toBeUndefined();
+            expect(scene.texAny("scavenger_board_128")).toBeUndefined();
             expect(scene.texAny(EXTRA)).toBeUndefined();
-            expect(queued.mock.calls.map(([key]) => key)).toEqual(["thief_board_128", EXTRA]);
+            expect(queued.mock.calls.map(([key]) => key)).toEqual(["scavenger_board_128", EXTRA]);
             await tick(5);
             expect(load).toHaveBeenCalledTimes(2);
-            expect(retries).toEqual([images.thief_board_128]);
+            expect(retries).toEqual([images.scavenger_board_128]);
             expect(scene.texAny(EXTRA)).toBe(Texture.WHITE);
         } finally {
             scene.sc_destroyed = true;

@@ -522,9 +522,10 @@ export interface BattlefieldUnitPreview {
 }
 const WANDERING_MAGE_BOARD_TEXTURE = "wandering_mage_board_128";
 const WANDERING_MAGE_UNIT_NAME = "Wandering Mage";
-const THIEF_BOARD_TEXTURE = "thief_board_128";
-const THIEF_UNIT_NAME = "Thief";
+const SCAVENGER_BOARD_TEXTURE = "scavenger_board_128";
 const SCAVENGER_UNIT_NAME = "Scavenger";
+/** The Scavenger's first animation set, still the source of its walk. Later sets cover idle, hits, attacks and death. */
+const SCAVENGER_ORIGINAL_ATLAS_NAME = "Scavenger Original";
 /** The requested 5% lift is relative to the rendered figure, not the much shorter board cell. */
 const SCAVENGER_BATTLEFIELD_VERTICAL_LIFT_FRACTION = 0.05;
 const PEASANT_UNIT_NAME = "Peasant";
@@ -538,17 +539,15 @@ const DRYAD_UNIT_NAME = "Dryad";
 const LEPRECHAUN_UNIT_NAME = "Leprechaun";
 // The idle sheet retains substantially more transparent headroom than the normalized walk sheet.
 // Use the measured alpha bounds for each state so placement/idle and movement keep the same visible size.
-const THIEF_IDLE_VISIBLE_WIDTH_RATIO = 121 / 160;
-const THIEF_IDLE_VISIBLE_HEIGHT_RATIO = 186 / 192;
-const THIEF_WALK_VISIBLE_WIDTH_RATIO = 125 / 160;
-const THIEF_WALK_VISIBLE_HEIGHT_RATIO = 185 / 192;
+const SCAVENGER_IDLE_VISIBLE_HEIGHT_RATIO = 186 / 192;
+const SCAVENGER_ACTION_VISIBLE_HEIGHT_RATIO = 185 / 192;
 // The approved original Scavenger loop keeps its 256px source canvas: the first figure is 247px
 // high. Match it to the current static figure's measured 757px height, including that figure's
-// existing legacy idle scale, instead of fitting the old narrower Thief walk canvas.
-const SCAVENGER_ORIGINAL_WALK_VISIBLE_HEIGHT_RATIO = (247 / 256) * ((768 * THIEF_IDLE_VISIBLE_HEIGHT_RATIO) / 757);
+// existing legacy idle scale, instead of fitting the old narrower walk canvas.
+const SCAVENGER_ORIGINAL_WALK_VISIBLE_HEIGHT_RATIO = (247 / 256) * ((768 * SCAVENGER_IDLE_VISIBLE_HEIGHT_RATIO) / 757);
 const SCAVENGER_LAB_ACTIONS = ["hit", "dodge", "death", "attack", "attack_up", "attack_down"];
 const scavengerLabCanvasScale = (state?: string): number => (state?.startsWith("attack") ? 1024 / 768 : 1);
-const SCAVENGER_LAB_VISIBLE_HEIGHT_RATIO = (700 / 768) * ((768 * THIEF_IDLE_VISIBLE_HEIGHT_RATIO) / 757);
+const SCAVENGER_LAB_VISIBLE_HEIGHT_RATIO = (700 / 768) * ((768 * SCAVENGER_IDLE_VISIBLE_HEIGHT_RATIO) / 757);
 const ORC_UNIT_NAME = "Orc";
 const MERMAID_UNIT_NAME = "Mermaid";
 const TROLL_UNIT_NAME = "Troll";
@@ -785,16 +784,13 @@ export function battlefieldStableShadowReferenceScale(options: {
     chipTargetSide: number;
     tallBoardModel: boolean;
     boardModelTargetHeightCells: number;
-    usesThiefSilhouette: boolean;
     refreshedFullBodyScale: boolean;
     refreshedWidthScale: number;
     tallBoardWidthCells: number;
     visualFootprintSide: number;
 }): { x: number; y: number } {
     const baseVisibleHeight =
-        options.referenceHeight * (options.usesThiefSilhouette ? THIEF_IDLE_VISIBLE_HEIGHT_RATIO : 1);
-    const baseVisibleWidth =
-        options.referenceWidth * (options.usesThiefSilhouette ? THIEF_IDLE_VISIBLE_WIDTH_RATIO : 1);
+        options.referenceHeight * (options.unitName === SCAVENGER_UNIT_NAME ? SCAVENGER_IDLE_VISIBLE_HEIGHT_RATIO : 1);
     const y = options.tallBoardModel
         ? (options.cellSize * options.boardModelTargetHeightCells) / baseVisibleHeight
         : options.chipTargetSide / options.referenceHeight;
@@ -803,13 +799,11 @@ export function battlefieldStableShadowReferenceScale(options: {
           options.unitName === ORC_UNIT_NAME ||
           options.unitName === SCAVENGER_UNIT_NAME
             ? y * (options.refreshedFullBodyScale ? options.refreshedWidthScale : 1)
-            : options.usesThiefSilhouette
-              ? (options.cellSize * options.tallBoardWidthCells * options.visualFootprintSide) / baseVisibleWidth
-              : Math.min(
-                    y,
-                    (options.cellSize * options.tallBoardWidthCells * options.visualFootprintSide) /
-                        options.referenceWidth,
-                )
+            : Math.min(
+                  y,
+                  (options.cellSize * options.tallBoardWidthCells * options.visualFootprintSide) /
+                      options.referenceWidth,
+              )
         : options.chipTargetSide / options.referenceWidth;
     return { x, y };
 }
@@ -1012,9 +1006,6 @@ const COMMON_IDLE_CHEST_EXPANSION_AMPLITUDE = 0.008;
 export const ORC_IDLE_BREATH_PERIOD_MS = COMMON_IDLE_BREATH_PERIOD_MS;
 const ORC_IDLE_BREATH_SCALE_AMPLITUDE = COMMON_IDLE_BREATH_SCALE_AMPLITUDE;
 const ORC_IDLE_CHEST_EXPANSION_AMPLITUDE = COMMON_IDLE_CHEST_EXPANSION_AMPLITUDE;
-const WANDERING_MAGE_IDLE_BREATH_PERIOD_MS = ORC_IDLE_BREATH_PERIOD_MS;
-const WANDERING_MAGE_IDLE_BREATH_SCALE_AMPLITUDE = ORC_IDLE_BREATH_SCALE_AMPLITUDE;
-const WANDERING_MAGE_IDLE_CHEST_EXPANSION_AMPLITUDE = ORC_IDLE_CHEST_EXPANSION_AMPLITUDE;
 export const ORC_IDLE_BREATH_CYCLES_PER_AXE_TWIRL = 4;
 export const ORC_IDLE_AXE_TWIRL_FRAME_DURATION_MS = 120;
 const ORC_IDLE_AXE_TWIRL_FRAME_COUNT = 6;
@@ -1037,10 +1028,10 @@ export const EFREET_LAB_IDLE_SCALE_Y = 703 / 416;
 export const EFREET_FIGURE_SCALE = 0.9;
 export const EFREET_LAB_LOWER_FIRE_BASE_Y = 642;
 const EFREET_LAB_DEATH_PLAYBACK_SPEED = 1.25 * 1.15;
-const THIEF_IDLE_BREATH_PERIOD_MS = 2800;
+const SCAVENGER_IDLE_BREATH_PERIOD_MS = 2800;
 // Scavenger shares the Orc's stronger full-body breath: a visible rise plus a small chest expansion.
-const THIEF_IDLE_BREATH_SCALE_AMPLITUDE = ORC_IDLE_BREATH_SCALE_AMPLITUDE;
-const THIEF_IDLE_CHEST_EXPANSION_AMPLITUDE = ORC_IDLE_CHEST_EXPANSION_AMPLITUDE;
+const SCAVENGER_IDLE_BREATH_SCALE_AMPLITUDE = ORC_IDLE_BREATH_SCALE_AMPLITUDE;
+const SCAVENGER_IDLE_CHEST_EXPANSION_AMPLITUDE = ORC_IDLE_CHEST_EXPANSION_AMPLITUDE;
 export const SCAVENGER_IDLE_BREATH_CYCLES_PER_BLADE_TWIRL = 4;
 export const SCAVENGER_ACTIVE_BATTLE_CRY_BREATH_CYCLES = 4;
 export const SCAVENGER_FLOURISH_FRAME_DURATION_MS = 120;
@@ -1061,8 +1052,8 @@ export const SCAVENGER_ACTIVE_BATTLE_CRY_DURATION_MS = SCAVENGER_ACTIVE_BATTLE_C
     (total, duration) => total + duration,
     0,
 );
-const SCAVENGER_IDLE_BLADE_TWIRL_IMAGE_KEY = "thief_idle_blade_twirl_atlas_quarter" as const;
-const SCAVENGER_ACTIVE_BATTLE_CRY_IMAGE_KEY = "thief_idle_battle_cry_atlas_quarter" as const;
+const SCAVENGER_IDLE_BLADE_TWIRL_IMAGE_KEY = "scavenger_idle_blade_twirl_atlas_quarter" as const;
+const SCAVENGER_ACTIVE_BATTLE_CRY_IMAGE_KEY = "scavenger_idle_battle_cry_atlas_quarter" as const;
 const SCAVENGER_FLOURISH_FOOT_ANCHOR_Y = 190 / 192;
 // The generated 192px square contains about 185px of authored character height. Size against that
 // reference so switching away from the narrower idle canvas does not make the Scavenger shrink.
@@ -1192,9 +1183,6 @@ export const ZENA_CHAKRAM_HOLD_LIMIT_MS = 10_000;
 // Centaur keeps normal board interpolation while its authored gait uses the accumulated boosts:
 // 25%, then 20%, then 7% (1.25 * 1.2 * 1.07 = 1.605).
 const CENTAUR_WALK_FPS_MULTIPLIER = 1.605;
-// Ground travel is 16 cells/second, so two cells take 125ms. Six Scavenger/Thief gait poses must
-// advance in that interval: 6 / 0.125 = 48fps. The authored atlas declares 10fps, hence 4.8x.
-const THIEF_WALK_FPS_MULTIPLIER = 4.8;
 // Keep every authored action frame, but play the complete combat sequence in half the old time.
 // Idle breathing and the movement loop deliberately retain their calmer cadence.
 const WANDERING_MAGE_COMBAT_ANIMATION_DURATION_MULTIPLIER = 0.5;
@@ -1664,7 +1652,7 @@ export function textureSwapHeightScaleRatio(previousHeight: number, nextHeight: 
         : 1;
 }
 
-export function ashMothActionScaleMultiplier(stateName: string, frameIndex: number): number {
+export function wanderingMageActionScaleMultiplier(stateName: string, frameIndex: number): number {
     const heights = WANDERING_MAGE_ACTION_VISIBLE_HEIGHTS[stateName];
     if (!heights?.length) return 1;
     const safeFrameIndex = Math.max(0, Math.min(heights.length - 1, Math.floor(frameIndex)));
@@ -1797,33 +1785,17 @@ export function commonIdleBreathScalesForElapsed(elapsedMs: number): { x: number
     };
 }
 
-export function ashMothIdleBreathScaleForElapsed(elapsedMs: number): number {
-    return ashMothIdleBreathScalesForElapsed(elapsedMs).y;
-}
-
-export function ashMothIdleBreathScalesForElapsed(elapsedMs: number, out?: HoCMath.XY): HoCMath.XY {
-    const breath = Math.sin((elapsedMs / WANDERING_MAGE_IDLE_BREATH_PERIOD_MS) * Math.PI * 2);
+export function scavengerIdleBreathScalesForElapsed(elapsedMs: number, out?: HoCMath.XY): HoCMath.XY {
+    const breath = Math.sin((elapsedMs / SCAVENGER_IDLE_BREATH_PERIOD_MS) * Math.PI * 2);
     const scales = out ?? { x: 1, y: 1 };
-    scales.x = 1 + Math.max(0, breath) * WANDERING_MAGE_IDLE_CHEST_EXPANSION_AMPLITUDE;
-    scales.y = 1 + breath * WANDERING_MAGE_IDLE_BREATH_SCALE_AMPLITUDE;
-    return scales;
-}
-
-export function thiefIdleBreathScaleForElapsed(elapsedMs: number): number {
-    return thiefIdleBreathScalesForElapsed(elapsedMs).y;
-}
-
-export function thiefIdleBreathScalesForElapsed(elapsedMs: number, out?: HoCMath.XY): HoCMath.XY {
-    const breath = Math.sin((elapsedMs / THIEF_IDLE_BREATH_PERIOD_MS) * Math.PI * 2);
-    const scales = out ?? { x: 1, y: 1 };
-    scales.x = 1 + Math.max(0, breath) * THIEF_IDLE_CHEST_EXPANSION_AMPLITUDE;
-    scales.y = 1 + breath * THIEF_IDLE_BREATH_SCALE_AMPLITUDE;
+    scales.x = 1 + Math.max(0, breath) * SCAVENGER_IDLE_CHEST_EXPANSION_AMPLITUDE;
+    scales.y = 1 + breath * SCAVENGER_IDLE_BREATH_SCALE_AMPLITUDE;
     return scales;
 }
 
 /** The compact two-dagger flourish plays once after every four complete inactive breathing cycles. */
 export function scavengerIdleBladeTwirlFrameForElapsed(elapsedMs: number): number | undefined {
-    const breathingWindowMs = THIEF_IDLE_BREATH_PERIOD_MS * SCAVENGER_IDLE_BREATH_CYCLES_PER_BLADE_TWIRL;
+    const breathingWindowMs = SCAVENGER_IDLE_BREATH_PERIOD_MS * SCAVENGER_IDLE_BREATH_CYCLES_PER_BLADE_TWIRL;
     const flourishWindowMs = SCAVENGER_FLOURISH_FRAME_DURATION_MS * SCAVENGER_FLOURISH_FRAME_COUNT;
     const sequenceMs = breathingWindowMs + flourishWindowMs;
     const elapsedInSequence = ((elapsedMs % sequenceMs) + sequenceMs) % sequenceMs;
@@ -1836,7 +1808,7 @@ export function scavengerIdleBladeTwirlFrameForElapsed(elapsedMs: number): numbe
 
 /** Battle cry opens the active turn, then repeats after four full Scavenger breaths. */
 export function scavengerActiveBattleCryFrameForElapsed(elapsedMs: number): number | undefined {
-    const breathingWindowMs = THIEF_IDLE_BREATH_PERIOD_MS * SCAVENGER_ACTIVE_BATTLE_CRY_BREATH_CYCLES;
+    const breathingWindowMs = SCAVENGER_IDLE_BREATH_PERIOD_MS * SCAVENGER_ACTIVE_BATTLE_CRY_BREATH_CYCLES;
     const sequenceMs = SCAVENGER_ACTIVE_BATTLE_CRY_DURATION_MS + breathingWindowMs;
     const elapsedInSequence = ((elapsedMs % sequenceMs) + sequenceMs) % sequenceMs;
     if (elapsedInSequence >= SCAVENGER_ACTIVE_BATTLE_CRY_DURATION_MS) return undefined;
@@ -1851,7 +1823,7 @@ export function scavengerActiveBattleCryFrameForElapsed(elapsedMs: number): numb
 
 /** Freeze breathing during the cry, then count exactly four cycles before its next playback. */
 export function scavengerActiveBattleCryBreathElapsed(elapsedMs: number): number {
-    const breathingWindowMs = THIEF_IDLE_BREATH_PERIOD_MS * SCAVENGER_ACTIVE_BATTLE_CRY_BREATH_CYCLES;
+    const breathingWindowMs = SCAVENGER_IDLE_BREATH_PERIOD_MS * SCAVENGER_ACTIVE_BATTLE_CRY_BREATH_CYCLES;
     const sequenceMs = SCAVENGER_ACTIVE_BATTLE_CRY_DURATION_MS + breathingWindowMs;
     const elapsedInSequence = ((elapsedMs % sequenceMs) + sequenceMs) % sequenceMs;
     return Math.max(0, elapsedInSequence - SCAVENGER_ACTIVE_BATTLE_CRY_DURATION_MS);
@@ -1922,9 +1894,8 @@ function usesTallBoardModel(props: UnitProperties, textureName?: string, hasAuth
     return (
         hasAuthoredIdle ||
         textureName === WANDERING_MAGE_BOARD_TEXTURE ||
-        textureName === THIEF_BOARD_TEXTURE ||
+        textureName === SCAVENGER_BOARD_TEXTURE ||
         props.name === WANDERING_MAGE_UNIT_NAME ||
-        props.name === THIEF_UNIT_NAME ||
         props.name === SCAVENGER_UNIT_NAME ||
         props.name === ORC_UNIT_NAME ||
         props.name === TROLL_UNIT_NAME ||
@@ -1935,7 +1906,7 @@ function usesTallBoardModel(props: UnitProperties, textureName?: string, hasAuth
 
 /**
  * The refreshed creature set is authored as an undistorted full-body silhouette on a square atlas frame.
- * Preserve its uniform X/Y scale everywhere. Orc, Scavenger/Thief and Wandering Mage retain their older,
+ * Preserve its uniform X/Y scale everywhere. Orc, Scavenger and Wandering Mage retain their older,
  * individually tuned placement behaviour and are deliberately excluded from this shared rule.
  */
 function usesRefreshedFullBodyScale(props: UnitProperties, hasAuthoredIdle: boolean): boolean {
@@ -1943,7 +1914,6 @@ function usesRefreshedFullBodyScale(props: UnitProperties, hasAuthoredIdle: bool
         (hasAuthoredIdle || props.name === ARACHNA_QUEEN_UNIT_NAME) &&
         props.name !== ORC_UNIT_NAME &&
         props.name !== SCAVENGER_UNIT_NAME &&
-        props.name !== THIEF_UNIT_NAME &&
         props.name !== WANDERING_MAGE_UNIT_NAME
     );
 }
@@ -1966,7 +1936,7 @@ const LEGACY_TALL_MODEL_FOOT_ANCHORS: Readonly<Record<string, Readonly<Record<st
         hit: 185 / 192,
         death: 185 / 192,
     },
-    [THIEF_UNIT_NAME]: {
+    [SCAVENGER_UNIT_NAME]: {
         idle: 191 / 192,
         walk: 1,
         attack: 186 / 192,
@@ -2108,10 +2078,8 @@ function normalizeUnitNameForAtlas(name?: string | null): AnimationUnitName | nu
     if (!name) return null;
     const trimmed = name.trim();
     if (!trimmed) return null;
-    // Scavenger is the level-one Chaos thief. Preserve the engine-facing name while resolving the new art.
-    if (trimmed === SCAVENGER_UNIT_NAME) return THIEF_UNIT_NAME as AnimationUnitName;
-    // Animation assets retain their stable pre-rename key; only the player-facing creature name changed.
-    if (trimmed === WANDERING_MAGE_UNIT_NAME) return "Ash Moth" as AnimationUnitName;
+    // The later idle and combat sets are resolved by scavengerLabAnimationConfig.
+    if (trimmed === SCAVENGER_UNIT_NAME) return SCAVENGER_ORIGINAL_ATLAS_NAME as AnimationUnitName;
     // The approved Ember Executioner uses the custom fire idle resolved above. Never fall back to the
     // former Efreet action atlases, otherwise the creature changes identity mid-animation.
     if (trimmed === EFREET_UNIT_NAME) return null;
@@ -3808,11 +3776,11 @@ export class RenderableUnit extends Unit {
         const shadowReferenceTexture = this.silhouetteShadowReferenceTexture ?? currentTexture;
         let shadowReferenceAnchorY = this.sprite.anchor.y;
         let shadowReferenceAnchorX = this.sprite.anchor.x;
-        const usesThiefSilhouette = props.name === THIEF_UNIT_NAME || props.name === SCAVENGER_UNIT_NAME;
-        // Key tall models by HEIGHT so they remain exactly 1.5 cells tall. Thief's authored idle/walk
+        const usesScavengerSilhouette = props.name === SCAVENGER_UNIT_NAME;
+        // Key tall models by HEIGHT so they remain exactly 1.5 cells tall. Scavenger's authored idle/walk
         // frames contain a thin transparent safety margin, so size the visible body rather than that canvas.
-        const thiefUsesNormalizedActionFrame = !!this.walkAnim || !!this.oneShotAnim || showingScavengerFlourish;
-        const thiefVisibleHeightRatio =
+        const scavengerUsesNormalizedActionFrame = !!this.walkAnim || !!this.oneShotAnim || showingScavengerFlourish;
+        const scavengerVisibleHeightRatio =
             this.scavengerLabAnimationsEnabled &&
             !this.walkAnim &&
             (this.oneShotAnim
@@ -3821,19 +3789,16 @@ export class RenderableUnit extends Unit {
                 ? SCAVENGER_LAB_VISIBLE_HEIGHT_RATIO / scavengerLabCanvasScale(this.oneShotAnim?.stateName)
                 : props.name === SCAVENGER_UNIT_NAME && this.walkAnim
                   ? SCAVENGER_ORIGINAL_WALK_VISIBLE_HEIGHT_RATIO
-                  : thiefUsesNormalizedActionFrame
-                    ? THIEF_WALK_VISIBLE_HEIGHT_RATIO
-                    : THIEF_IDLE_VISIBLE_HEIGHT_RATIO;
-        const thiefVisibleWidthRatio = thiefUsesNormalizedActionFrame
-            ? THIEF_WALK_VISIBLE_WIDTH_RATIO
-            : THIEF_IDLE_VISIBLE_WIDTH_RATIO;
+                  : scavengerUsesNormalizedActionFrame
+                    ? SCAVENGER_ACTION_VISIBLE_HEIGHT_RATIO
+                    : SCAVENGER_IDLE_VISIBLE_HEIGHT_RATIO;
         const scaleReferenceHeight = showingOrcBattleCry
             ? ORC_ACTIVE_BATTLE_CRY_RENDER_HEIGHT
             : showingScavengerFlourish
               ? SCAVENGER_FLOURISH_RENDER_HEIGHT
               : currentHeight;
         const visibleHeight =
-            (scaleReferenceHeight * (usesThiefSilhouette ? thiefVisibleHeightRatio : 1)) /
+            (scaleReferenceHeight * (usesScavengerSilhouette ? scavengerVisibleHeightRatio : 1)) /
             (props.name === BLACKSMITH_UNIT_NAME
                 ? blacksmithActionCanvasScale(this.oneShotAnim?.stateName)
                 : props.name === SQUIRE_UNIT_NAME
@@ -3847,7 +3812,6 @@ export class RenderableUnit extends Unit {
                         : props.name === MERMAID_UNIT_NAME
                           ? mermaidActionCanvasScale(this.oneShotAnim?.stateName)
                           : 1);
-        const visibleWidth = currentWidth * (usesThiefSilhouette ? thiefVisibleWidthRatio : 1);
         const refreshedVisualProfile = refreshedBoardVisualProfileForUnit(props.name);
         const boardModelHeightCells = refreshedFullBodyScale
             ? refreshedVisualProfile.heightCells
@@ -3862,13 +3826,8 @@ export class RenderableUnit extends Unit {
         const scaleY = tallBoardModel ? (gs.getCellSize() * boardModelTargetHeightCells) / visibleHeight : chipScaleY;
         // Idle/walk stay inside the requested width. Action sheets, Orc's square padded atlases and the
         // restyled Scavenger must keep a uniform scale. The Scavenger's new square cutout was previously
-        // squeezed on X by the legacy Thief width fit, which made its body look vertically stretched.
-        const tallBoardWidthCells =
-            props.name === SCAVENGER_UNIT_NAME
-                ? SCAVENGER_BOARD_MODEL_HEIGHT_CELLS / 1.5
-                : props.name === THIEF_UNIT_NAME
-                  ? 1
-                  : 1.1;
+        // squeezed on X by the legacy width fit, which made its body look vertically stretched.
+        const tallBoardWidthCells = props.name === SCAVENGER_UNIT_NAME ? SCAVENGER_BOARD_MODEL_HEIGHT_CELLS / 1.5 : 1.1;
         const scaleX = tallBoardModel
             ? refreshedFullBodyScale ||
               (this.oneShotAnim &&
@@ -3880,18 +3839,16 @@ export class RenderableUnit extends Unit {
               props.name === SCAVENGER_UNIT_NAME ||
               showingScavengerFlourish
                 ? scaleY * (refreshedFullBodyScale ? refreshedVisualProfile.widthScale : 1)
-                : usesThiefSilhouette
-                  ? (gs.getCellSize() * tallBoardWidthCells * visualFootprintSide) / visibleWidth
-                  : Math.min(
-                        scaleY,
-                        (gs.getCellSize() *
-                            tallBoardWidthCells *
-                            visualFootprintSide *
-                            (props.name === WANDERING_MAGE_UNIT_NAME
-                                ? wanderingMageActionCanvasScale(this.oneShotAnim?.stateName)
-                                : 1)) /
-                            currentWidth,
-                    )
+                : Math.min(
+                      scaleY,
+                      (gs.getCellSize() *
+                          tallBoardWidthCells *
+                          visualFootprintSide *
+                          (props.name === WANDERING_MAGE_UNIT_NAME
+                              ? wanderingMageActionCanvasScale(this.oneShotAnim?.stateName)
+                              : 1)) /
+                          currentWidth,
+                  )
             : chipScaleX;
         // The bottom anchor is the creature's foot line. Breathing stretches/compresses only the
         // vertical scale around that anchor, so the body rises while both feet stay planted. Every
@@ -3933,13 +3890,16 @@ export class RenderableUnit extends Unit {
             props.name === ORC_UNIT_NAME
                 ? orcIdleBreathScalesForElapsed(orcIdleElapsedMs, (this.idleBreathScaleScratch ??= { x: 1, y: 1 }))
                 : undefined;
-        const thiefIdleElapsedMs =
+        const scavengerIdleElapsedMs =
             props.name === SCAVENGER_UNIT_NAME && this.isActiveTurn
                 ? scavengerActiveBattleCryBreathElapsed(now - this.activeTurnAnimationStartedAtMs)
                 : now - this.selectionAnimationStartedAtMs;
-        const idleThiefBreathScales =
-            CREATURE_SPRITE_ANIMATION_SETTINGS.enabled && !this.walkAnim && !this.oneShotAnim && usesThiefSilhouette
-                ? thiefIdleBreathScalesForElapsed(thiefIdleElapsedMs, (this.idleBreathScaleScratch ??= { x: 1, y: 1 }))
+        const idleScavengerBreathScales =
+            CREATURE_SPRITE_ANIMATION_SETTINGS.enabled && !this.walkAnim && !this.oneShotAnim && usesScavengerSilhouette
+                ? scavengerIdleBreathScalesForElapsed(
+                      scavengerIdleElapsedMs,
+                      (this.idleBreathScaleScratch ??= { x: 1, y: 1 }),
+                  )
                 : undefined;
         // The Mage's authored idle already contains local breathing; keep its canvas scale fixed.
         const idleBreathScales =
@@ -3955,13 +3915,13 @@ export class RenderableUnit extends Unit {
             !(props.name === GARGANTUAN_UNIT_NAME && this.creatureAnimationLabPreviewEnabled) &&
             !(props.name === "Abomination" && this.creatureAnimationLabPreviewEnabled) &&
             props.name !== WANDERING_MAGE_UNIT_NAME
-                ? usesThiefSilhouette
-                    ? (idleThiefBreathScales ?? commonIdleBreathScales)
+                ? usesScavengerSilhouette
+                    ? (idleScavengerBreathScales ?? commonIdleBreathScales)
                     : (idleOrcBreathScales ?? commonIdleBreathScales)
                 : undefined;
-        const ashMothActionScale =
+        const wanderingMageActionScale =
             props.name === WANDERING_MAGE_UNIT_NAME && this.oneShotAnim
-                ? ashMothActionScaleMultiplier(this.oneShotAnim.stateName, this.oneShotAnim.frameIndex)
+                ? wanderingMageActionScaleMultiplier(this.oneShotAnim.stateName, this.oneShotAnim.frameIndex)
                 : 1;
         const peasantActionScale =
             props.name === PEASANT_UNIT_NAME && this.oneShotAnim
@@ -3999,7 +3959,7 @@ export class RenderableUnit extends Unit {
             nomadReactionCanvasScale(props.name, this.oneShotAnim?.stateName) *
             trentActionCanvasScale(props.name, this.oneShotAnim?.stateName) *
             satyrCastCanvasScale(props.name, this.oneShotAnim?.stateName) *
-            ashMothActionScale *
+            wanderingMageActionScale *
             peasantActionScale *
             wolfWalkScale *
             wolfIdleScale *
@@ -4710,7 +4670,6 @@ export class RenderableUnit extends Unit {
             : 1;
         const inherited = inheritedAbsoluteScale(src.parent);
         const compensation = legacyBoardChildScaleCompensation(inherited.x, inherited.y);
-        const thief = props.name === THIEF_UNIT_NAME || props.name === SCAVENGER_UNIT_NAME;
         const footprint = Math.min(width, height);
         const chipSide = footprint * BATTLEFIELD_CHIP_CELL_PIXELS * this.visualScaleMultiplier * creatureScale;
         const heightCells =
@@ -4722,28 +4681,17 @@ export class RenderableUnit extends Unit {
         const scaleY = tall
             ? (gs.getCellSize() * heightCells) /
               (Math.max(1, texture.height) *
-                  (thief
-                      ? !canonicalPose &&
-                        props.name === SCAVENGER_UNIT_NAME &&
-                        this.scavengerLabAnimationsEnabled &&
-                        !!this.selectionAnimFrames?.length
+                  (props.name === SCAVENGER_UNIT_NAME
+                      ? !canonicalPose && this.scavengerLabAnimationsEnabled && !!this.selectionAnimFrames?.length
                           ? SCAVENGER_LAB_VISIBLE_HEIGHT_RATIO
-                          : THIEF_IDLE_VISIBLE_HEIGHT_RATIO
+                          : SCAVENGER_IDLE_VISIBLE_HEIGHT_RATIO
                       : 1))
             : chipSide / Math.max(1, texture.height);
-        const widthCells =
-            props.name === SCAVENGER_UNIT_NAME
-                ? SCAVENGER_BOARD_MODEL_HEIGHT_CELLS / 1.5
-                : props.name === THIEF_UNIT_NAME
-                  ? 1
-                  : 1.1;
+        const widthCells = props.name === SCAVENGER_UNIT_NAME ? SCAVENGER_BOARD_MODEL_HEIGHT_CELLS / 1.5 : 1.1;
         const scaleX = tall
             ? refreshed || props.name === ORC_UNIT_NAME || props.name === SCAVENGER_UNIT_NAME
                 ? scaleY * (refreshed ? profile.widthScale : 1)
-                : thief
-                  ? (gs.getCellSize() * widthCells * footprint) /
-                    (Math.max(1, texture.width) * THIEF_IDLE_VISIBLE_WIDTH_RATIO)
-                  : Math.min(scaleY, (gs.getCellSize() * widthCells * footprint) / Math.max(1, texture.width))
+                : Math.min(scaleY, (gs.getCellSize() * widthCells * footprint) / Math.max(1, texture.width))
             : chipSide / Math.max(1, texture.width);
         const ground = this.getBattlefieldGroundReference(
             position,
@@ -7130,9 +7078,7 @@ export class RenderableUnit extends Unit {
         if (!config) return;
         const frames = framesForAtlasConfig(config, this.texResolver);
         if (!frames.length) return;
-        const hasThiefTransitions = props.name === THIEF_UNIT_NAME;
         const hasAuthoredTurnInAndOut =
-            hasThiefTransitions ||
             (props.name === CENTAUR_UNIT_NAME && !centaurLabWalk) ||
             (props.name === DRYAD_UNIT_NAME && !dryadLabWalk) ||
             (props.name === LEPRECHAUN_UNIT_NAME && !leprechaunLabWalk);
@@ -7151,11 +7097,7 @@ export class RenderableUnit extends Unit {
                 ? 1000 / WANDERING_MAGE_WALK_FPS
                 : 1000 /
                   (Math.max(1, config.meta.fps || 12) *
-                      (props.name === CENTAUR_UNIT_NAME && !centaurLabWalk
-                          ? CENTAUR_WALK_FPS_MULTIPLIER
-                          : hasThiefTransitions
-                            ? THIEF_WALK_FPS_MULTIPLIER
-                            : 1));
+                      (props.name === CENTAUR_UNIT_NAME && !centaurLabWalk ? CENTAUR_WALK_FPS_MULTIPLIER : 1));
         const authoredIntroDistance = hasAuthoredFlightPhases ? flightPhases.intro.distanceCells : undefined;
         const introSpeedMultiplier = hasAuthoredFlightPhases
             ? Math.max(0.001, flightPhases.intro.speedMultiplier ?? 1)
@@ -7203,7 +7145,7 @@ export class RenderableUnit extends Unit {
                       ? SCAVENGER_ORIGINAL_WALK_VISIBLE_HEIGHT_RATIO
                       : this.scavengerLabAnimationsEnabled
                         ? SCAVENGER_LAB_VISIBLE_HEIGHT_RATIO
-                        : THIEF_IDLE_VISIBLE_HEIGHT_RATIO)
+                        : SCAVENGER_IDLE_VISIBLE_HEIGHT_RATIO)
                 : undefined;
         const previousArbalesterWalkScale =
             props.name === ARBALESTER_UNIT_NAME && this.walkAnim
@@ -7233,10 +7175,9 @@ export class RenderableUnit extends Unit {
                                   ? arbalesterWalkFootAnchorY(0)
                                   : tallBoardModelFootAnchorY(props.name, "walk", config.meta),
             frameIndex: 0,
-            // Thief frame 0 turns into movement, frames 1..6 are the complete two-leg gait,
-            // and frame 7 turns back to the battlefield stance. Neither transition belongs in the loop.
             // Orc, Scavenger and Wolf Rider loop all eight walking frames without turn transitions.
-            // Dryad follows the same 1 + 7 + 1 structure. Legacy Leprechaun uses 1 + 2 + 1:
+            // Legacy Dryad is 1 + 7 + 1: frame 0 turns into movement, the last frame turns back to the
+            // battlefield stance, and neither belongs in the loop. Legacy Leprechaun uses 1 + 2 + 1:
             // one turn-in, two deliberately slow running poses, and the matching turn-back pose.
             // The HD Leprechaun and Dryad lab drafts loop all eight frames without those legacy transitions.
             // Dryad's approved gait is stored in reverse order so its legs push toward its facing.
@@ -8691,7 +8632,7 @@ export class RenderableUnit extends Unit {
                 (this.sprite.texture.height *
                     (this.scavengerLabAnimationsEnabled
                         ? SCAVENGER_LAB_VISIBLE_HEIGHT_RATIO
-                        : THIEF_IDLE_VISIBLE_HEIGHT_RATIO));
+                        : SCAVENGER_IDLE_VISIBLE_HEIGHT_RATIO));
             this.sprite.scale.set(this.sprite.scale.x * transitionScale, this.sprite.scale.y * transitionScale);
             this.sprite.anchor.set(0.5, this.selectionAnimFootAnchorY);
         }
@@ -9010,13 +8951,12 @@ export class RenderableUnit extends Unit {
             this.hasAnimationState("idle") &&
             unitName !== ORC_UNIT_NAME &&
             unitName !== SCAVENGER_UNIT_NAME &&
-            unitName !== THIEF_UNIT_NAME &&
             unitName !== WANDERING_MAGE_UNIT_NAME;
         // Preserve the exact scale already resolved by ensureVisual. Besides authored rectangular models,
         // every unit can now have different X/Y local scales to counter the rectangular board camera.
         const endScaleX = this.sprite.scale.x;
         const endScaleY = this.sprite.scale.y;
-        // The Thief/Scavenger is authored at its exact battlefield footprint. Do not apply the legacy
+        // The Scavenger is authored at its exact battlefield footprint. Do not apply the legacy
         // 30% oversize drop to refreshed full-body art either: it made every new creature visibly shrink.
         const spawnOversize = unitName === SCAVENGER_UNIT_NAME || preservesRefreshedFullBodyScale ? 1 : 1.3;
         const startScaleX = endScaleX * spawnOversize;
@@ -11071,7 +11011,7 @@ export class RenderableUnit extends Unit {
         const previousScavengerRatio =
             this.scavengerLabAnimationsEnabled || this.oneShotAnim
                 ? SCAVENGER_LAB_VISIBLE_HEIGHT_RATIO
-                : THIEF_IDLE_VISIBLE_HEIGHT_RATIO;
+                : SCAVENGER_IDLE_VISIBLE_HEIGHT_RATIO;
         const crusaderLabReaction =
             this.creatureAnimationLabPreviewEnabled &&
             props.name === "Crusader" &&

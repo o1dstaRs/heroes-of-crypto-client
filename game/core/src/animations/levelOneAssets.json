@@ -258,111 +258,111 @@
         "sha256": "0b0163d72b92ec788c8fb7d34d1bb3205781f98918253c330de0065e68afe5bf"
     },
     {
-        "key": "ash_moth_cast_atlas",
+        "key": "wandering_mage_cast_atlas",
         "kind": "animation",
-        "path": "ash_moth_cast/atlas/ash_moth_cast_atlas.webp",
+        "path": "wandering_mage_cast/atlas/wandering_mage_cast_atlas.webp",
         "sha256": "8d4f92a608a4a12d32987cce7bb27fec6bbf33cd4b21c5732fbd15c052218d05"
     },
     {
-        "key": "ash_moth_cast_atlas_quarter",
+        "key": "wandering_mage_cast_atlas_quarter",
         "kind": "animation",
-        "path": "ash_moth_cast/atlas/ash_moth_cast_atlas_quarter.webp",
+        "path": "wandering_mage_cast/atlas/wandering_mage_cast_atlas_quarter.webp",
         "sha256": "335fcce6ae6d6d7b2ed18b03349409b8794176de73bc29e442359b4c2609f1e2"
     },
     {
-        "key": "ash_moth_death_atlas",
+        "key": "wandering_mage_death_atlas",
         "kind": "animation",
-        "path": "ash_moth_death/atlas/ash_moth_death_atlas.webp",
+        "path": "wandering_mage_death/atlas/wandering_mage_death_atlas.webp",
         "sha256": "5fc90f29659aad1d443125ed4fd38c97bf4c2317e27895a44b4f305caf035ddd"
     },
     {
-        "key": "ash_moth_death_atlas_quarter",
+        "key": "wandering_mage_death_atlas_quarter",
         "kind": "animation",
-        "path": "ash_moth_death/atlas/ash_moth_death_atlas_quarter.webp",
+        "path": "wandering_mage_death/atlas/wandering_mage_death_atlas_quarter.webp",
         "sha256": "b496b639ee79b18067c9ec90dc5828966eb58acc9ddc80ca82814e8bccd6034c"
     },
     {
-        "key": "ash_moth_hit_atlas",
+        "key": "wandering_mage_hit_atlas",
         "kind": "animation",
-        "path": "ash_moth_hit/atlas/ash_moth_hit_atlas.webp",
+        "path": "wandering_mage_hit/atlas/wandering_mage_hit_atlas.webp",
         "sha256": "b2eda4db1326f7984901efab8c964394ef69570eb83648ddfc6707e245f80a1a"
     },
     {
-        "key": "ash_moth_hit_atlas_quarter",
+        "key": "wandering_mage_hit_atlas_quarter",
         "kind": "animation",
-        "path": "ash_moth_hit/atlas/ash_moth_hit_atlas_quarter.webp",
+        "path": "wandering_mage_hit/atlas/wandering_mage_hit_atlas_quarter.webp",
         "sha256": "02dc4bdf23040da52963bd4e74ea56f6acd40cae96d04e7bcae5e1de42095c66"
     },
     {
-        "key": "ash_moth_idle_atlas",
+        "key": "wandering_mage_idle_atlas",
         "kind": "animation",
-        "path": "ash_moth_idle/atlas/ash_moth_idle_atlas.webp",
+        "path": "wandering_mage_idle/atlas/wandering_mage_idle_atlas.webp",
         "sha256": "097df0fd4c762cad0f4e9945ba1b7a784957c61aefd692eccc95fc7eadcc7699"
     },
     {
-        "key": "ash_moth_idle_atlas_quarter",
+        "key": "wandering_mage_idle_atlas_quarter",
         "kind": "animation",
-        "path": "ash_moth_idle/atlas/ash_moth_idle_atlas_quarter.webp",
+        "path": "wandering_mage_idle/atlas/wandering_mage_idle_atlas_quarter.webp",
         "sha256": "378ce5f55c7ff50061f55b97eb7d3b726b6bd706efb57899c693c21a9a0b6a56"
     },
     {
-        "key": "ash_moth_melee_attack_atlas",
+        "key": "wandering_mage_melee_attack_atlas",
         "kind": "animation",
-        "path": "ash_moth_melee_attack/atlas/ash_moth_melee_attack_atlas.webp",
+        "path": "wandering_mage_melee_attack/atlas/wandering_mage_melee_attack_atlas.webp",
         "sha256": "4d1f3b719d42dd77692805921d13a6031c63f9d4e2c6d5cb38e0322386caba9d"
     },
     {
-        "key": "ash_moth_melee_attack_atlas_quarter",
+        "key": "wandering_mage_melee_attack_atlas_quarter",
         "kind": "animation",
-        "path": "ash_moth_melee_attack/atlas/ash_moth_melee_attack_atlas_quarter.webp",
+        "path": "wandering_mage_melee_attack/atlas/wandering_mage_melee_attack_atlas_quarter.webp",
         "sha256": "d4265ae820895b207e3549906412f0ddf4895ab6d2b60fe4c0fe72b8ce2cf814"
     },
     {
-        "key": "ash_moth_melee_attack_down_atlas",
+        "key": "wandering_mage_melee_attack_down_atlas",
         "kind": "animation",
-        "path": "ash_moth_melee_attack_down/atlas/ash_moth_melee_attack_down_atlas.webp",
+        "path": "wandering_mage_melee_attack_down/atlas/wandering_mage_melee_attack_down_atlas.webp",
         "sha256": "f184bc6bd2b327be91968636726c73b4ccce24b4639be3777af824c458bb2774"
     },
     {
-        "key": "ash_moth_melee_attack_down_atlas_quarter",
+        "key": "wandering_mage_melee_attack_down_atlas_quarter",
         "kind": "animation",
-        "path": "ash_moth_melee_attack_down/atlas/ash_moth_melee_attack_down_atlas_quarter.webp",
+        "path": "wandering_mage_melee_attack_down/atlas/wandering_mage_melee_attack_down_atlas_quarter.webp",
         "sha256": "aca32f6557e06357a17aacec55fae5757f144a4840a9e5ef5e9f2a5bee9f263b"
     },
     {
-        "key": "ash_moth_melee_attack_up_atlas",
+        "key": "wandering_mage_melee_attack_up_atlas",
         "kind": "animation",
-        "path": "ash_moth_melee_attack_up/atlas/ash_moth_melee_attack_up_atlas.webp",
+        "path": "wandering_mage_melee_attack_up/atlas/wandering_mage_melee_attack_up_atlas.webp",
         "sha256": "b8d95d6093a954d7e6bbfe3eee676966040e3ca58b9370bc27984fcc9868ae81"
     },
     {
-        "key": "ash_moth_melee_attack_up_atlas_quarter",
+        "key": "wandering_mage_melee_attack_up_atlas_quarter",
         "kind": "animation",
-        "path": "ash_moth_melee_attack_up/atlas/ash_moth_melee_attack_up_atlas_quarter.webp",
+        "path": "wandering_mage_melee_attack_up/atlas/wandering_mage_melee_attack_up_atlas_quarter.webp",
         "sha256": "3ae6293108dd15dc6573ec06981372a1fe86ae2b41edd378fbd51ac704a63a89"
     },
     {
-        "key": "ash_moth_walk_atlas",
+        "key": "wandering_mage_walk_atlas",
         "kind": "animation",
-        "path": "ash_moth_walk/atlas/ash_moth_walk_atlas.webp",
+        "path": "wandering_mage_walk/atlas/wandering_mage_walk_atlas.webp",
         "sha256": "907fb47dc006c1c70d37fe0b471001533e907b8b93987dabe68f78519ab20c7f"
     },
     {
-        "key": "ash_moth_walk_atlas_quarter",
+        "key": "wandering_mage_walk_atlas_quarter",
         "kind": "animation",
-        "path": "ash_moth_walk/atlas/ash_moth_walk_atlas_quarter.webp",
+        "path": "wandering_mage_walk/atlas/wandering_mage_walk_atlas_quarter.webp",
         "sha256": "25889955c25244ef714cd7404a6df4697663f8f1d4dd80b34d1018b929832554"
     },
     {
-        "key": "ash_moth_walk_left_atlas",
+        "key": "wandering_mage_walk_left_atlas",
         "kind": "animation",
-        "path": "ash_moth_walk/atlas/ash_moth_walk_left_atlas.webp",
+        "path": "wandering_mage_walk/atlas/wandering_mage_walk_left_atlas.webp",
         "sha256": "c68d60d5abbd4a8ce7203315a7b93aa0939090b00c91fd855f88a557c3ab2d2f"
     },
     {
-        "key": "ash_moth_walk_left_atlas_quarter",
+        "key": "wandering_mage_walk_left_atlas_quarter",
         "kind": "animation",
-        "path": "ash_moth_walk/atlas/ash_moth_walk_left_atlas_quarter.webp",
+        "path": "wandering_mage_walk/atlas/wandering_mage_walk_left_atlas_quarter.webp",
         "sha256": "163134b3cf817c5a6ad812cfa62e5b2831aafcc9799648cdad4beeaf6083c997"
     },
     {
@@ -1404,15 +1404,15 @@
         "sha256": "fcafc98678c26bfdf23b24555d141459b3301c5ac40e33f5229ac6ee35b4f571"
     },
     {
-        "key": "thief_walk_atlas",
+        "key": "scavenger_original_walk_atlas",
         "kind": "animation",
-        "path": "thief_walk/atlas/thief_walk_atlas.webp",
+        "path": "scavenger_original_walk/atlas/scavenger_original_walk_atlas.webp",
         "sha256": "60bc33524b2aa7425776cb2c79cc6360126a35b54b0e9bc40c57cdfff17218a9"
     },
     {
-        "key": "thief_walk_atlas_quarter",
+        "key": "scavenger_original_walk_atlas_quarter",
         "kind": "animation",
-        "path": "thief_walk/atlas/thief_walk_atlas_quarter.webp",
+        "path": "scavenger_original_walk/atlas/scavenger_original_walk_atlas_quarter.webp",
         "sha256": "7cc5d165eafbbe0a401e6bfa5a99ed35fef96d1d7abd0cdfd7663c83052d2f87"
     },
     {

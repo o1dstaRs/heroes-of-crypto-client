@@ -28,7 +28,7 @@ const productionManifest = new Set(imageKeys.filter((key) => !omissionPredicates
 // must never silently use a *_512 portrait with the crop tuned for its different full-body canvas.
 const specialFullSources = new Map<number, readonly string[]>([
     [CreatureVals.ORC, ["orc_model_full"]],
-    [CreatureVals.SCAVENGER, ["thief_model_full"]],
+    [CreatureVals.SCAVENGER, ["scavenger_model_full"]],
     [CreatureVals.WANDERING_MAGE, ["wandering_mage_portrait_full"]],
     [CreatureVals.EFREET, ["efreet_portrait_full_v7", "efreet_portrait_full_v5"]],
     [CreatureVals.MANTIS, ["mantis_portrait_full_v3", "mantis_portrait_full_v2"]],

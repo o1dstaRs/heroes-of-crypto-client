@@ -1,4 +1,4 @@
-# Animation and art release: restore and verify
+# Animation and art release
 
 The release of November 7, 2026 published the approved creature animations, combat effects, grayscale turn presentation,
 flag/morale pops, shadows and editor defaults for both sandbox and ranked playback. Game art stays
@@ -39,21 +39,17 @@ completion gates and clocks. Preserve these assertions during synchronization or
 
 ## Drive image verification — 2026-11-08
 
-All 5,504 pinned runtime files (4,907,751,704 bytes) were verified by size and SHA-256 from the mounted
-shared Drive sources and the required members of all eleven resource archives. The archive files were
-also checked against their pinned sizes and hashes. No approved artwork was changed.
+All 5,504 pinned runtime files (4,907,751,704 bytes) were verified by size and SHA-256 against the
+shared Drive. No approved artwork was changed.
 
 The restored floor image uses `images/background_stone_tiles_sinister_16x16_original_restored.webp` as
 its existing shared source. Its former `background_stone_tiles_sinister_16x16.webp` alias was retired;
-the portable restore manifest now points to the surviving filename with the exact same approved hash.
-The release-verifier regression also requires every runtime pin to have a matching reproducible source.
+the surviving filename has the exact same approved hash.
 
 ## Canonical icon pins — 2026-11-18
 
 Fourteen shared ability/spell icon pins now match the approved canonical Drive files and the fifteen
-website exports published by `0420d78e`. Their portable restore records name those exact Drive sources.
-The release check previously restored older archive copies, then correctly rejected their mismatch
-with the current website. The catalog test now checks shared icons against the versioned game-art
+website exports published by `0420d78e`. The catalog test checks shared icons against the versioned game-art
 pins even when CI has no private art directory. Website exports and shared artwork are unchanged;
 the existing animation and portrait pins remain intact.
 
@@ -83,7 +79,7 @@ bun game/core/scripts/build_half_body_atlases.ts --assets=/path/to/heroesofcrypt
 
 The command verifies every master against `animation-release.json`, reuses existing copies whose master
 and recipe are unchanged, refuses to overwrite a different file, and pins new copies in
-`animation-release.json` and `asset-release-archives.json` (restored from the shared Drive folder).
+`animation-release.json`.
 
 ## Full-size Q93 atlases — 2026-11-20
 
@@ -107,39 +103,31 @@ use main's existing artwork, mirroring, framing, faction backgrounds and shading
 portraits retain main's original master sheets, playback and 1,084 Q93 pages; the newer frontal card
 replacements, revised sidebar contours and Hydra palette are not selected.
 
-The restore manifest copies these exact portrait masters, metadata and pages from the verified shared
-Drive paths. It does not overwrite shared masters or apply later repair recipes. Keep the original
-`animations/output/sidebar_portraits_paged_v1` folder available. Every reused file is checked by size
-and SHA-256 before copying. Non-portrait combat animation and release-tooling changes remain in scope.
+These exact portrait masters, metadata and pages are pinned like all other art. Keep the original
+`animations/output/sidebar_portraits_paged_v1` folder available. Later repair recipes are not applied.
 
-## Download and restore
+## Where the art lives
 
-Download every resources ZIP from [local-parity-20261025](https://drive.google.com/drive/folders/1zSPXuiVGXuZW_GQ5KkCmDd68pA1_G7Fy).
-The release also reuses exact, unchanged files from the [shared heroesofcrypto folder](https://drive.google.com/drive/folders/1K0HdVnGuX3HJqMX7zPKKy19nrZMrcMo9).
-Keep that folder available locally through Google Drive, or download its images and animations/output
-folders with their directory structure intact. The old compact archive and source.zip are not required.
+All runtime art is in the [shared heroesofcrypto folder](https://drive.google.com/drive/folders/1K0HdVnGuX3HJqMX7zPKKy19nrZMrcMo9)
+as normal files: static images in `images/`, animation sheets and their metadata in `animations/output/`.
+Keep both folders available offline in Google Drive, or download them with their directory structure
+intact. A build needs nothing else.
 
-**Download all eleven archives. The restore tools verify every archive and shared source revision before a build.**
+Until December 26, 2026 the Drive also held this art a second time: eleven `resources-*.zip` archives, two code
+snapshots and the level-one and creature packages in `animation-releases/`, and 963 animation sheets
+in `images/`, which every build overwrote with the sheets from `animations/output/`. They were removed, with the
+restore script that unpacked the archives. Put an animation sheet into `animations/output/<name>/atlas/` only,
+never into `images/`: a second copy there goes stale without anybody noticing.
 
-| Archive                                          | SHA-256                                                            |
-| ------------------------------------------------ | ------------------------------------------------------------------ |
-| `resources-01.zip`                               | `d59b0b55f096fd1d8e83569f1d32399833e9f8d806db8aa663331a370e065f11` |
-| `resources-02.zip`                               | `e7a5d5b4427698de0693175c6566a6bcee734993b9b402c246f210dc87c892ba` |
-| `resources-03.zip`                               | `8a8e6f8d355b58e01e9288b289c875ce687943c46d1ac12b6f106ca56f022a5f` |
-| `resources-04.zip`                               | `f2a65b2293f38337cc4039ad79bdddb47c5b5903d0dd93605ea2a869f76b271b` |
-| `resources-05.zip`                               | `3c7e436c479acb706bab1ffc5e7eea9f22d65a766eb97ffb65333f34fd48e0b6` |
-| `resources-06.zip`                               | `2e1942919d034d57cc2440c05608dcd10e112eeb8e574e8fc81dac19f5a42d7f` |
-| `resources-07.zip`                               | `76b379568d29228a5288d4ed79833f25a3fafbd741a512bece998a32ca428e0e` |
-| `resources-08.zip`                               | `798e6fbde8c660133ad06968501ceb9f91f8a79b350aa9ee1c4eea8a19b548f7` |
-| `resources-09-portrait-mattes.zip`               | `4701c0ceef023d1358df560a6b575024f4cac66a85339f54ee9dff8e50ec483e` |
-| `resources-10-troll-contours.zip`                | `776e8d249f1801dc88dc10a263c65b7c405676be4ad00b90aa9e5c89ef5c1ddd` |
-| `resources-11-portrait-contours-20261107-v3.zip` | `d6469e957c8ba13f42b0761f9dfd5b175e3b1f3538ef66aa9dbfaf335915e41f` |
+## Files follow the creature's name — 2026-12-26
 
-Archive 08 retains frontal portrait background alternatives for source history; the release UI uses main's existing faction backgrounds.
+The Wandering Mage's files were called `ash_moth_*` and the Scavenger's first set `thief_*`, after the creatures'
+earlier names. They are now `wandering_mage_*` and `scavenger_original_*`. No picture changed; five metadata
+files have the new names inside. A checkout from before this change cannot build from the renamed folder and must be updated
+first. The old and new path of every file are in `image-sources/renamed-20261226/` on the Drive, next to the 18
+pictures under the old names that no build used.
 
-Use the client PR checkout and its pinned Bun lockfile (Bun 1.4.5+). The eleven archives
-and the verified shared files contain the required runtime assets, settings reference and site exports.
-No older compact archive, source ZIP or superseded patch ZIP is required. Follow the restore commands below; the pinned masters reproduce the portrait pages exactly.
+## Approved files
 
 Do not substitute differently hashed source atlases for the approved rendered copies. In particular,
 the Nightmare quarter-resolution attacks and Troglodyte walk variants intentionally retain the
@@ -148,43 +136,35 @@ approved bytes that the running local sandbox used.
 The Ember Covenant icon and ring are included in this release with their approved hashes.
 
 The 2026-10-24 cleanup removes 452 retired runtime images, including superseded UI and environment
-exports, old creature thumbnails, and five unused artifact icons. The restore manifest no longer
-requires them. Older archives and authoring packages may still contain these files; the image,
-animation-copy, and CI import generators exclude the exact filenames recorded in
-`game/core/src/build/retiredImageAssets.json`. Source artwork and versioned release packages remain available.
+exports, old creature thumbnails, and five unused artifact icons. Authoring packages may still contain
+these files; the image, animation-copy, and CI import generators exclude the exact filenames recorded in
+`game/core/src/build/retiredImageAssets.json`. Source artwork remains available.
 
 ## Build and publish
 
-After the common PR is available, initialize the client's pinned submodule and install dependencies.
-Set these paths to the restored assets, then run from the client repository:
+Initialize the client's pinned submodule, point the two variables at the shared folder or your download
+of it, and run from the client repository:
 
 ```sh
-export HOC_IMAGES_LOC="/path/to/release/heroesofcrypto-assets/images"
-export HOC_ANIMATIONS_LOC="/path/to/release/heroesofcrypto-assets/animations"
+export HOC_IMAGES_LOC="$HOME/Google Drive/My Drive/heroesofcrypto/images"
+export HOC_ANIMATIONS_LOC="$HOME/Google Drive/My Drive/heroesofcrypto/animations"
 bun install --frozen-lockfile
-python3 game/core/scripts/restore_asset_release.py /path/to/downloads /path/to/new-empty-release --drive /path/to/shared/heroesofcrypto
-bun game/core/scripts/restore_sidebar_portrait_pages.ts /path/to/new-empty-release/heroesofcrypto-assets
-export HOC_IMAGES_LOC="/path/to/new-empty-release/heroesofcrypto-assets/images"
-export HOC_ANIMATIONS_LOC="/path/to/new-empty-release/heroesofcrypto-assets/animations"
 bun --cwd game/core check:animation-release
 bun --cwd game/core build:images
 bun run check
 bun --cwd game/core build:test
 ```
 
-The restore script verifies archive sizes and SHA-256 and all reused Drive files before writing. It
-refuses a nonempty destination. Each restored file is verified again. Duplicate content is stored once.
-The 1,084 sidebar portrait pages are copied from main's pinned shared Drive files. The verification
-command checks the existing pages against main's catalog; rebuilding a missing page uses main's Q93
-recipe and must reproduce its checksum. Later contour-repair pages are not part of the active catalog.
-Authored frame sequences, previews and unused source materials remain in the owner's local backup;
-they are not needed to build or run this release.
+`game/core/animation-release.json` pins every required canonical runtime file by path, size and SHA-256. The
+check, which every image build starts with, names each missing or different file and stops before anything
+is copied.
 
-`game/core/animation-release.json` pins every required canonical runtime file.
-`game/core/asset-release-archives.json` maps each restored path to an archive blob, an exact shared Drive
-file, or its reproducible portrait page. The restored config directory is a reference copy: never copy
-it over an existing developer's canonical editor profile. Site exports are versioned with the client
-and included in the compact package. Browsers load bundled URLs; Drive is needed only for handoff.
+The 1,084 sidebar portrait pages are pinned files too. If some are missing from a copy of the art,
+`bun game/core/scripts/restore_sidebar_portrait_pages.ts /path/to/heroesofcrypto` rebuilds them from their masters
+with main's Q93 recipe and must reproduce every checksum. Authored frame sequences, previews and unused source materials
+are not needed to build or run this release.
+
+Site exports are versioned with the client. Browsers load bundled URLs; Drive is needed only for building and handoff.
 
 ## Parity and release sequence
 
@@ -205,30 +185,6 @@ AI combat, results, site pages and browser logs. Core tests run in a few long-li
 (`game/core/scripts/run_tests.ts`). Large game images are hashed
 and copied to the build output sequentially after bundling, preserving their bytes without retaining
 the complete art package in the bundler heap. The final real-art build peaked at about 1.43 GiB.
-
-## Historical alternative: portrait matte repair — 2026-10-28
-
-The following describes the superseded test portrait package, not the portrait baseline selected above.
-
-Download `resources-09-portrait-mattes.zip` in addition to archives 01–08. It contains
-approved sparse pixel corrections and refreshed page metadata. Original portrait masters,
-frame order, duration, framing and the local animation editor profile are preserved.
-The restore command above applies these corrections while exporting the 1,084 lossless
-pages; every page must match the release checksum. No correction runs in the browser.
-
-The repair removes reviewed trapped black background around Dryad’s bow, Centaur’s arms,
-Crusader’s plume and Elf’s face; repairs genuine alpha punctures and matte contamination
-along contours; and preserves dark materials and deliberate smoke or magic transparency.
-All 5,392 played frames are checked against accepted RGBA pixels before lossless export.
-
-## Historical alternative: Troll contour follow-up — 2026-10-29
-
-Archive 10 adds the corrected Troll matte and page metadata. Download archives 01–10
-with the current manifest. It clears the trapped black air pocket under the club spike
-and keyed fragments around the mane across all 100 original poses. Timing, framing,
-opaque inner hair and weapon materials are preserved. The 20 replacement pages are
-verified against accepted RGBA pixels and reproduced by the normal restore command.
-Archive 09 and the original masters retain the previous correction for selective rollback.
 
 ## Champion aura default — 2026-11-08
 

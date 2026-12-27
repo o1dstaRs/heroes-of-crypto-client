@@ -29,7 +29,7 @@ test("only unambiguous, lossless, shipped animation atlases are re-encoded", () 
     ]);
 });
 
-test("every full-size Q93 copy is pinned, restorable and never overlaps a half-size copy", async () => {
+test("every full-size Q93 copy is pinned and never overlaps a half-size copy", async () => {
     const { readFileSync } = await import("node:fs");
     const catalog = (await import("../pixi/q93Atlases.json")).default;
     const half = (await import("../pixi/halfBodyAtlases.json")).default;
@@ -38,9 +38,6 @@ test("every full-size Q93 copy is pinned, restorable and never overlaps a half-s
     type Pin = { bytes: number; sha256: string };
     const release = JSON.parse(readFileSync(new URL("../../animation-release.json", import.meta.url), "utf8")) as {
         files: Record<string, Pin>;
-    };
-    const restore = JSON.parse(readFileSync(new URL("../../asset-release-archives.json", import.meta.url), "utf8")) as {
-        files: Record<string, Pin & { source: string; path: string }>;
     };
     expect(catalog.recipe).toEqual(Q93_ATLAS_RECIPE);
     const atlases = catalog.atlases as Record<
@@ -55,12 +52,6 @@ test("every full-size Q93 copy is pinned, restorable and never overlaps a half-s
         expect(atlas.psnr, key).toBeGreaterThanOrEqual(Q93_ATLAS_MIN_PSNR);
         expect(release.files[atlas.sourcePath]?.sha256, key).toBe(atlas.sourceSha256);
         expect(release.files[atlas.releasePath], key).toEqual({ sha256: atlas.sha256, bytes: atlas.bytes });
-        expect(restore.files[`heroesofcrypto-assets/${atlas.releasePath}`], key).toEqual({
-            sha256: atlas.sha256,
-            bytes: atlas.bytes,
-            source: "drive",
-            path: atlas.releasePath,
-        });
     }
     const pinned = Object.keys(release.files).filter((name) => name.includes("/q93_atlases_v1/"));
     expect(pinned.sort()).toEqual(

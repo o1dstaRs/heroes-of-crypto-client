@@ -179,25 +179,6 @@ async function buildHalfBodyAtlases(
         // Existing entries keep their order; the derived files are appended as one block.
         if (releaseVersion) manifest.version = releaseVersion;
         await writeFile(releaseFile, JSON.stringify(manifest, null, 4) + "\n");
-        // The restore package fetches each derived file from its exact shared Drive path.
-        const restoreFile = path.join(path.dirname(releaseFile), "asset-release-archives.json");
-        const restore = JSON.parse(await readFile(restoreFile, "utf8")) as {
-            version: string;
-            files: Record<string, { sha256: string; bytes: number; source: string; path: string }>;
-        };
-        for (const name of Object.keys(restore.files)) {
-            if (name.includes(`/${HALF_BODY_ATLAS_FOLDER}/`)) delete restore.files[name];
-        }
-        for (const descriptor of Object.values(catalog.atlases)) {
-            restore.files[`heroesofcrypto-assets/${descriptor.releasePath}`] = {
-                sha256: descriptor.sha256,
-                bytes: descriptor.bytes,
-                source: "drive",
-                path: descriptor.releasePath,
-            };
-        }
-        if (releaseVersion) restore.version = releaseVersion;
-        await writeFile(restoreFile, JSON.stringify(restore, null, 4) + "\n");
     }
     console.log(
         `Built ${built}, reused ${reused}; ${(sourceBytes / 1048576).toFixed(0)} MB of masters -> ` +

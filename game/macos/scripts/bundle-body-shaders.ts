@@ -130,11 +130,11 @@ if (JSON.stringify(bundledAnimations.Berserker?.idle?.durations) !== JSON.string
     throw new Error("The Berserker's idle weight shift must follow the bundled sword idle's holds");
 }
 
-const ashMoth = animationAtlases["Ash Moth"].idle;
+const wanderingMageIdle = animationAtlases["Wandering Mage"].idle;
 if (
-    ashMoth.frameCount !== WANDERING_MAGE_IDLE_SHEET.frames ||
-    ashMoth.layout?.cols !== WANDERING_MAGE_IDLE_SHEET.columns ||
-    ashMoth.layout?.rows !== WANDERING_MAGE_IDLE_SHEET.rows
+    wanderingMageIdle.frameCount !== WANDERING_MAGE_IDLE_SHEET.frames ||
+    wanderingMageIdle.layout?.cols !== WANDERING_MAGE_IDLE_SHEET.columns ||
+    wanderingMageIdle.layout?.rows !== WANDERING_MAGE_IDLE_SHEET.rows
 ) {
     throw new Error("The Wandering Mage's fire must address the idle sheet's grid");
 }

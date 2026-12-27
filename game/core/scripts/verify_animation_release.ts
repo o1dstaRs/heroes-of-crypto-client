@@ -7,7 +7,7 @@ import { resolveAnimationsOutputLocation, resolveImagesLocation } from "../src/a
 
 type AssetManifest = Record<string, { sha256: string; bytes: number }>;
 
-/** Flattened production imports must be reproducible from the published restore package. */
+/** Every flattened production import must come from a pinned file. */
 export function verifyProductionImageSources(filenames: readonly string[], files: AssetManifest = release.files): void {
     const declared = new Set(Object.keys(files).map((filename) => path.basename(filename)));
     const missing = filenames.filter((filename) => !declared.has(filename));
@@ -77,7 +77,7 @@ export async function verifyAnimationRelease(
         throw new Error(
             `Animation release ${release.version}: ${failures.length} missing or outdated assets.\n` +
                 failures.slice(0, 20).join("\n") +
-                "\nRestore the pinned assets following ANIMATION_RELEASE.md before building.",
+                "\nUpdate this checkout and the shared art folder (see ANIMATION_RELEASE.md) before building.",
         );
     }
 }

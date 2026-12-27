@@ -123,7 +123,7 @@ for (const key of [
     "peasant_512",
     "peasant_walk_atlas_quarter",
     "scavenger_512",
-    "thief_model_full",
+    "scavenger_model_full",
     "thunderbird_512_v2",
     "thunderbird_battlefield_side_right_final_v1",
     "thunderbird_portrait_full_v2",

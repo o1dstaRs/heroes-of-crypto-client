@@ -6,15 +6,12 @@ import { images } from "../generated/image_imports";
 const extendedCreatureVals = CreatureVals as typeof CreatureVals & {
     readonly ARACHNA_QUEEN?: number;
     readonly ARACHNA_SPIDER?: number;
-    readonly ASH_MOTH?: number;
     readonly MAGIC_DRAGON?: number;
-    readonly WANDERING_MAGE?: number;
 };
 const ARACHNA_QUEEN_CREATURE_ID = extendedCreatureVals.ARACHNA_QUEEN ?? 44;
 const ARACHNA_SPIDER_CREATURE_ID = extendedCreatureVals.ARACHNA_SPIDER ?? 45;
 const MAGIC_DRAGON_CREATURE_ID = extendedCreatureVals.MAGIC_DRAGON ?? 57;
-/** Protocol id 49 kept its value while the generated enum name changed between common revisions. */
-export const WANDERING_MAGE_CREATURE_ID = extendedCreatureVals.WANDERING_MAGE ?? extendedCreatureVals.ASH_MOTH ?? 49;
+export const WANDERING_MAGE_CREATURE_ID = CreatureVals.WANDERING_MAGE;
 
 const runtimeImages = images as Readonly<Record<string, string | undefined>>;
 const missingPickSandboxPortraits: string[] = [];
@@ -53,7 +50,7 @@ const pickSandboxPortrait = (slug: string): string => {
 export const UNIT_ID_TO_IMAGE: Record<number, string> = {
     [CreatureVals.NO_CREATURE]: images.unknown_creature_512,
     [CreatureVals.ORC]: images.orc_model_full,
-    [CreatureVals.SCAVENGER]: images.thief_model_full,
+    [CreatureVals.SCAVENGER]: images.scavenger_model_full,
     [CreatureVals.TROGLODYTE]: images.troglodyte_512,
     [CreatureVals.TROLL]: images.pick_l2_legacy_troll_512,
     [CreatureVals.MEDUSA]: images.pick_l2_legacy_medusa_512,
@@ -180,7 +177,7 @@ export const UNIT_NAME_TO_ID: Readonly<Record<string, number>> = Object.freeze(
 /** Uncropped artwork used whenever an approved frame is tuned against the creature's full-body source. */
 export const fullBodyCreatureImage = (creatureId: number): string | undefined => {
     if (creatureId === CreatureVals.ORC) return images.orc_model_full;
-    if (creatureId === CreatureVals.SCAVENGER) return images.thief_model_full;
+    if (creatureId === CreatureVals.SCAVENGER) return images.scavenger_model_full;
     if (creatureId === WANDERING_MAGE_CREATURE_ID) return images.wandering_mage_portrait_full;
     if (creatureId === CreatureVals.EFREET)
         return runtimeImages.efreet_portrait_full_v7 ?? images.efreet_portrait_full_v5;

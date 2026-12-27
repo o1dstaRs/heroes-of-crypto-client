@@ -6,7 +6,7 @@ import { isNamedUnitStateSheetKey } from "./unitStateSheetKeys";
 
 // Sheets an art source carried before this build's atlas metadata knew them; each once landed in the core bundle.
 const UNLISTED_SHEETS = [
-    "ash_moth_melee_attack_atlas",
+    "wandering_mage_melee_attack_atlas",
     "berserker_sword_idle_atlas",
     "centaur_lab_walk_atlas",
     "dryad_lab_attack_up_atlas_quarter",

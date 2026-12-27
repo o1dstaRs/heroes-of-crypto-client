@@ -96,7 +96,7 @@ import {
     SCAVENGER_BOARD_MODEL_HEIGHT_CELLS,
     SQUIRE_DEATH_HORIZONTAL_SCALE_MULTIPLIER,
     SQUIRE_WALK_VISIBLE_SCALE_MULTIPLIER,
-    ashMothActionScaleMultiplier,
+    wanderingMageActionScaleMultiplier,
     battlefieldCreatureScaleMultiplier,
     battlefieldFootLineOffsetCells,
     medusaActionCanvasScale,
@@ -364,15 +364,14 @@ function actionRegistration(
         const y = medusaActionCanvasScale(name, action);
         return { x: y, y };
     }
-    const scale = name === "Wandering Mage" ? ashMothActionScaleMultiplier(action, frame) : 1;
+    const scale = name === "Wandering Mage" ? wanderingMageActionScaleMultiplier(action, frame) : 1;
     const y = scale * nomadReactionCanvasScale(name, action) * trentActionCanvasScale(name, action);
     return { x: y, y };
 }
 
 function animationFamily(creature: string, action: string): string {
-    if (creature === "Wandering Mage") return "Ash Moth";
     if (creature === "Scavenger" && action === "idle") return "Scavenger Homm";
-    if (creature === "Scavenger" && action === "walk") return "Thief";
+    if (creature === "Scavenger" && action === "walk") return "Scavenger Original";
     if (creature === "Scavenger" && /^(attack|hit|death)/.test(action)) return "Scavenger Combat";
     return creature;
 }

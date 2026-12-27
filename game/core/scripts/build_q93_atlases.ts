@@ -27,7 +27,7 @@ import halfBodyAtlases from "../src/pixi/halfBodyAtlases.json";
  *
  * Same guarantees as build_half_body_atlases.ts: masters verified against animation-release.json,
  * unchanged outputs reused, a different existing file never overwritten, new copies pinned in
- * animation-release.json and asset-release-archives.json (restored from the shared Drive).
+ * animation-release.json.
  */
 const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 const writeNew = async (filename: string, bytes: Buffer) => {
@@ -157,24 +157,6 @@ async function buildQ93Atlases(assetRoot: string, catalogFile: string, releaseFi
         }
         if (releaseVersion) manifest.version = releaseVersion;
         await writeFile(releaseFile, JSON.stringify(manifest, null, 4) + "\n");
-        const restoreFile = path.join(path.dirname(releaseFile), "asset-release-archives.json");
-        const restore = JSON.parse(await readFile(restoreFile, "utf8")) as {
-            version: string;
-            files: Record<string, { sha256: string; bytes: number; source: string; path: string }>;
-        };
-        for (const name of Object.keys(restore.files)) {
-            if (name.includes(`/${Q93_ATLAS_FOLDER}/`)) delete restore.files[name];
-        }
-        for (const atlas of Object.values(atlases)) {
-            restore.files[`heroesofcrypto-assets/${atlas.releasePath}`] = {
-                sha256: atlas.sha256,
-                bytes: atlas.bytes,
-                source: "drive",
-                path: atlas.releasePath,
-            };
-        }
-        if (releaseVersion) restore.version = releaseVersion;
-        await writeFile(restoreFile, JSON.stringify(restore, null, 4) + "\n");
     }
     console.log(
         `Built ${built}, reused ${reused} of ${keys.length}; ${(sourceBytes / 1048576).toFixed(0)} MB of masters -> ` +

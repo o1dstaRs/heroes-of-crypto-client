@@ -80,7 +80,7 @@ const specialUnitBoardImageKeys = new Set([
     "zombie_128",
     // Historical board-specific crops retained for editor and compatibility paths.
     "arachna_queen_board_256",
-    "thief_board_128",
+    "scavenger_board_128",
     "thunderbird_256_v2",
     "troll_board_128",
     "wandering_mage_board_128",
@@ -91,10 +91,10 @@ const specialUnitCardImageKeys = new Set([
     "faerie_dragon_512",
     "imp_512",
     "phoenix_512",
+    "scavenger_model_full",
     "skeleton_512",
     "unknown_creature_512",
     "wandering_mage_512",
-    "thief_model_full",
     "thunderbird_512_v2",
     "zombie_512",
 ]);
@@ -111,11 +111,11 @@ export const isUnitBoardImageKey = (key: string): boolean =>
 // list beside the generated classifier so bundle routing does not mistake them for terrain/VFX.
 const specialUnitAnimationAtlasBases = new Set([
     "peasant_idle_red_atlas",
-    "ash_moth_walk_left_atlas",
+    "wandering_mage_walk_left_atlas",
     "orc_idle_axe_twirl_atlas",
     "orc_idle_battle_cry_atlas",
-    "thief_idle_blade_twirl_atlas",
-    "thief_idle_battle_cry_atlas",
+    "scavenger_idle_blade_twirl_atlas",
+    "scavenger_idle_battle_cry_atlas",
 ]);
 
 export const isUnitAnimationAtlasKey = (key: string): boolean =>

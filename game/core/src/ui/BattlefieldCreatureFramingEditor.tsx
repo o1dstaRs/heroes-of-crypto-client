@@ -104,8 +104,7 @@ const footprintModeCandidates: FootprintModeCandidate[] = EDITOR_CREATURES.map((
 const generatedImages = images as Readonly<Record<string, string | undefined>>;
 
 const idleAtlasSlug = (unitName: string): string => {
-    if (unitName === "Scavenger") return "thief";
-    if (unitName === "Wandering Mage") return "ash_moth";
+    if (unitName === "Scavenger") return "scavenger_original";
     return unitName.toLowerCase().replaceAll(" ", "_");
 };
 

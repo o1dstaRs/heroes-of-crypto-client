@@ -566,7 +566,7 @@
             "offsetY": -3
         },
         "scavenger": {
-            "art": "thief_model_full.4cb86ec8.webp",
+            "art": "scavenger_model_full.4cb86ec8.webp",
             "background": "chaos_portrait_bg_obsidian_fissure_corner_fire_v1.423c348a.webp",
             "backgroundOpacity": 1,
             "shadeAlpha": 0.126,

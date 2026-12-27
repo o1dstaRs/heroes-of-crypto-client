@@ -66,8 +66,7 @@ function normalizeUnitNameForAtlas(name?: string | null): AnimationUnitName | nu
     if (!name) return null;
     const trimmed = name.trim();
     if (!trimmed) return null;
-    if (trimmed === "Scavenger") return "Thief" as AnimationUnitName;
-    if (trimmed === "Wandering Mage") return "Ash Moth" as AnimationUnitName;
+    if (trimmed === "Scavenger") return "Scavenger Original" as AnimationUnitName;
     if (trimmed in animationAtlases) return trimmed as AnimationUnitName;
     return null;
 }

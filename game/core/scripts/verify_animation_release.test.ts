@@ -7,7 +7,7 @@ import { verifyAnimationRelease, verifyProductionImageSources } from "./verify_a
 
 const roots: string[] = [];
 
-test("production imports cannot silently depend on artwork absent from the restore package", () => {
+test("production imports cannot silently depend on artwork that is not pinned", () => {
     const files = {
         "animations/output/creature/atlas/creature_idle_atlas.webp": { bytes: 1, sha256: "source" },
         "images/heal_256.webp": { bytes: 1, sha256: "source" },

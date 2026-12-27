@@ -37,7 +37,6 @@ export const BRUTALITY_ANATOMY: Readonly<Record<string, BrutalityAnatomy>> = {
     "Arachna Queen": { head: [0.535, 0.46, 0.72, 0.66], neck: [0.55, 0.575] },
     "Arachna Spider": { head: [0.405, 0.53, 0.65, 0.72], neck: [0.42, 0.59] },
     Scavenger: { head: [0.415, 0.015, 0.585, 0.245] },
-    Thief: { head: [0.415, 0.015, 0.585, 0.245] },
     Orc: { head: [0.49, 0.035, 0.66, 0.26] },
     Troglodyte: { head: [0.435, 0.005, 0.615, 0.225] },
     Medusa: { head: [0.3, 0.04, 0.63, 0.255], neck: [0.565, 0.245] },

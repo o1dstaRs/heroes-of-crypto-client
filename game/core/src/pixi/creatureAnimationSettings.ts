@@ -444,14 +444,14 @@ const UNIT_ATLASES_USED_WHILE_ANIMATIONS_DISABLED = new Set([
     "blacksmith_cast_atlas",
     "blacksmith_melee_attack_up_atlas",
     "blacksmith_melee_attack_down_atlas",
-    "ash_moth_walk_atlas_quarter",
-    "ash_moth_idle_atlas_quarter",
-    "ash_moth_cast_atlas_quarter",
-    "ash_moth_melee_attack_atlas_quarter",
-    "ash_moth_melee_attack_up_atlas_quarter",
-    "ash_moth_melee_attack_down_atlas_quarter",
-    "ash_moth_hit_atlas_quarter",
-    "ash_moth_death_atlas_quarter",
+    "wandering_mage_walk_atlas_quarter",
+    "wandering_mage_idle_atlas_quarter",
+    "wandering_mage_cast_atlas_quarter",
+    "wandering_mage_melee_attack_atlas_quarter",
+    "wandering_mage_melee_attack_up_atlas_quarter",
+    "wandering_mage_melee_attack_down_atlas_quarter",
+    "wandering_mage_hit_atlas_quarter",
+    "wandering_mage_death_atlas_quarter",
     "peasant_walk_atlas_quarter",
     "peasant_attack_atlas_quarter",
     "peasant_attack_up_atlas_quarter",
@@ -472,7 +472,7 @@ const UNIT_ATLASES_USED_WHILE_ANIMATIONS_DISABLED = new Set([
     "wolf_rider_attack_atlas_quarter",
     "wolf_rider_attack_up_atlas_quarter",
     "wolf_rider_attack_down_atlas_quarter",
-    "thief_walk_atlas_quarter",
+    "scavenger_original_walk_atlas_quarter",
     "scavenger_homm_idle_atlas_quarter",
     "scavenger_combat_hit_atlas_quarter",
     "scavenger_combat_dodge_atlas_quarter",
@@ -536,14 +536,10 @@ const cachedApprovedAnimationAssetKeys = (unitName: string): readonly string[] =
     if (!usesApprovedBaseAnimations(unitName)) return [];
     const cached = approvedAnimationAssetKeysCache.get(unitName);
     if (cached) return cached;
-    const prefix = unitName === "Wandering Mage" ? "ash_moth_" : unitName.toLowerCase().replaceAll(" ", "_") + "_";
+    const prefix = unitName.toLowerCase().replaceAll(" ", "_") + "_";
     const keys = [...UNIT_ATLASES_USED_WHILE_ANIMATIONS_DISABLED]
         .filter((key) => key !== "squire_default_atlas_quarter")
-        .filter(
-            (key) =>
-                (key.startsWith(prefix) && !(unitName === "Wolf" && key.startsWith("wolf_rider_"))) ||
-                (unitName === "Scavenger" && key === "thief_walk_atlas_quarter"),
-        )
+        .filter((key) => key.startsWith(prefix) && !(unitName === "Wolf" && key.startsWith("wolf_rider_")))
         .sort((a, b) => {
             const priority = (key: string) => (/_(idle|default)_/.test(key) ? 0 : /_walk_/.test(key) ? 1 : 2);
             return priority(a) - priority(b);

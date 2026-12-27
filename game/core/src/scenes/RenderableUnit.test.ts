@@ -43,7 +43,7 @@ import {
     activeTurnPointerGap,
     stableDamagePredictionBadgeScreenTop,
     attackAnimationVerticalBandForFootprints,
-    ashMothActionScaleMultiplier,
+    wanderingMageActionScaleMultiplier,
     authoredIdleFrameForElapsed,
     authoredIdleFrameDurationMs,
     battlefieldCreaturePerspectiveScale,
@@ -689,9 +689,8 @@ describe("full-body model ground line", () => {
                 expect(unit.playOneShotAnimation(state)).toBe(true);
                 unit.ensureVisual(world, gridSettings);
                 expect(internals.sprite?.y).toBeCloseTo(expectedY(name));
-                // Anchored off the authored sheet the renderer resolves: the level-one aliases keep
-                // their pre-rename atlas keys (Wandering Mage -> "Ash Moth", Scavenger -> "Thief").
-                const atlasName = name === "Wandering Mage" ? "Ash Moth" : name === "Scavenger" ? "Thief" : name;
+                // Anchored off the authored sheet the renderer resolves.
+                const atlasName = name === "Scavenger" ? "Scavenger Original" : name;
                 expect(internals.sprite?.anchor.y).toBe(
                     tallBoardModelFootAnchorY(
                         name,
@@ -763,12 +762,12 @@ test("adds the requested non-Wandering-Mage attack, hit, and death speed boosts"
 });
 
 test("keeps Wandering Mage cast and attack poses at its idle visual height", () => {
-    expect(ashMothActionScaleMultiplier("cast", 0)).toBe(1);
-    expect(ashMothActionScaleMultiplier("attack", 4) * 153).toBeCloseTo(180);
-    expect(ashMothActionScaleMultiplier("attack_up", 3) * 171).toBeCloseTo(180);
-    expect(ashMothActionScaleMultiplier("attack_down", 3) * 124).toBeCloseTo(180);
-    expect(ashMothActionScaleMultiplier("hit", 3)).toBe(1);
-    expect(ashMothActionScaleMultiplier("death", 3)).toBe(1);
+    expect(wanderingMageActionScaleMultiplier("cast", 0)).toBe(1);
+    expect(wanderingMageActionScaleMultiplier("attack", 4) * 153).toBeCloseTo(180);
+    expect(wanderingMageActionScaleMultiplier("attack_up", 3) * 171).toBeCloseTo(180);
+    expect(wanderingMageActionScaleMultiplier("attack_down", 3) * 124).toBeCloseTo(180);
+    expect(wanderingMageActionScaleMultiplier("hit", 3)).toBe(1);
+    expect(wanderingMageActionScaleMultiplier("death", 3)).toBe(1);
 });
 
 describe("battlefield row perspective scale", () => {
@@ -932,7 +931,6 @@ describe("furnace-cast battlefield shadow", () => {
                 chipTargetSide: 128,
                 tallBoardModel: true,
                 boardModelTargetHeightCells: 1.5,
-                usesThiefSilhouette: false,
                 refreshedFullBodyScale: true,
                 refreshedWidthScale: 1,
                 tallBoardWidthCells: 1.1,

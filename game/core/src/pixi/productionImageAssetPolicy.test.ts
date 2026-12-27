@@ -26,7 +26,7 @@ describe("production creature animation policy", () => {
         expect(isProductionOmittedDisabledUnitAnimationAssetKey("orc_attack_atlas_quarter")).toBe(true);
 
         expect(isProductionOmittedDisabledUnitAnimationAssetKey("peasant_walk_atlas_quarter")).toBe(false);
-        expect(isProductionOmittedDisabledUnitAnimationAssetKey("ash_moth_walk_atlas_quarter")).toBe(false);
+        expect(isProductionOmittedDisabledUnitAnimationAssetKey("wandering_mage_walk_atlas_quarter")).toBe(false);
         expect(isProductionOmittedDisabledUnitAnimationAssetKey("orc_idle_atlas_quarter")).toBe(false);
         expect(isProductionOmittedDisabledUnitAnimationAssetKey("beholder_idle_atlas")).toBe(true);
         expect(isProductionOmittedAssetKey("beholder_idle_atlas")).toBe(true);
@@ -309,7 +309,7 @@ describe("production unreferenced image policy", () => {
             "combat_range_full_arrow_icon_v1",
             "orc_512",
             "orc_battlefield_side_right_final_v1",
-            "thief_model_full",
+            "scavenger_model_full",
             "cemetery_obstacles_9x_256",
             "cemetery_obstacles_9x_256_hp",
             "fight_log_scrollbar_thumb_gothic_v1",

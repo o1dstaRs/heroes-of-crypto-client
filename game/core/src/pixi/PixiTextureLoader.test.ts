@@ -713,7 +713,7 @@ describe("pixi texture bundle split", () => {
             "phoenix_512",
             "scavenger_512",
             "skeleton_512",
-            "thief_model_full",
+            "scavenger_model_full",
             "thunderbird_512_v2",
             "unknown_creature_512",
             "zombie_512",

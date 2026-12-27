@@ -10,7 +10,7 @@ import { FINAL_STATIC_BATTLEFIELD_TEXTURES } from "./battlefieldTextureKeys";
  * Animation is never needed to play, so these always stay out of core. Effects that merely start with a creature
  * name (`peasant_footstep_dust_low_sweep_atlas`) do not end in a state and remain board art.
  */
-const CREATURE_SLUGS = [...Object.keys(FINAL_STATIC_BATTLEFIELD_TEXTURES), "ash_moth", "thief"];
+const CREATURE_SLUGS = Object.keys(FINAL_STATIC_BATTLEFIELD_TEXTURES);
 
 const UNIT_STATE_SHEET = new RegExp(
     `^(?:${CREATURE_SLUGS.join("|")})_(?:[a-z0-9]+_)*?` +

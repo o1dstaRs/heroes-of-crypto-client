@@ -207,14 +207,14 @@ test("preloads native Arbalester actions and leaves native idle pages to their b
 });
 
 test("preloads Wandering Mage idle, walk and reactions before their first use during the global freeze", () => {
-    expect(shouldPreloadUnitAnimationAtlas("ash_moth_idle_atlas_quarter", false)).toBe(true);
-    expect(shouldPreloadUnitAnimationAtlas("ash_moth_walk_atlas_quarter", false)).toBe(true);
+    expect(shouldPreloadUnitAnimationAtlas("wandering_mage_idle_atlas_quarter", false)).toBe(true);
+    expect(shouldPreloadUnitAnimationAtlas("wandering_mage_walk_atlas_quarter", false)).toBe(true);
     for (const state of ["hit", "death", "cast", "melee_attack", "melee_attack_up", "melee_attack_down"]) {
-        expect(shouldPreloadUnitAnimationAtlas(`ash_moth_${state}_atlas_quarter`, false)).toBe(true);
-        expect(shouldPreloadUnitAnimationAtlas(`ash_moth_${state}_atlas`, false)).toBe(false);
+        expect(shouldPreloadUnitAnimationAtlas(`wandering_mage_${state}_atlas_quarter`, false)).toBe(true);
+        expect(shouldPreloadUnitAnimationAtlas(`wandering_mage_${state}_atlas`, false)).toBe(false);
     }
-    expect(shouldPreloadUnitAnimationAtlas("ash_moth_idle_atlas", false)).toBe(false);
-    expect(shouldPreloadUnitAnimationAtlas("ash_moth_attack_atlas_quarter", false)).toBe(false);
+    expect(shouldPreloadUnitAnimationAtlas("wandering_mage_idle_atlas", false)).toBe(false);
+    expect(shouldPreloadUnitAnimationAtlas("wandering_mage_attack_atlas_quarter", false)).toBe(false);
 });
 
 test("preloads every approved Peasant combat atlas while other animations are frozen", () => {
@@ -241,9 +241,9 @@ test("preloads the full-resolution Blacksmith motion and reactions", () => {
 });
 
 test("preloads the approved Scavenger walk without enabling its other frozen animations", () => {
-    expect(shouldPreloadUnitAnimationAtlas("thief_walk_atlas_quarter", false)).toBe(true);
-    expect(shouldPreloadUnitAnimationAtlas("thief_idle_atlas_quarter", false)).toBe(false);
-    expect(shouldPreloadUnitAnimationAtlas("thief_attack_atlas_quarter", false)).toBe(false);
+    expect(shouldPreloadUnitAnimationAtlas("scavenger_original_walk_atlas_quarter", false)).toBe(true);
+    expect(shouldPreloadUnitAnimationAtlas("scavenger_original_idle_atlas_quarter", false)).toBe(false);
+    expect(shouldPreloadUnitAnimationAtlas("scavenger_original_attack_atlas_quarter", false)).toBe(false);
     expect(shouldPreloadUnitAnimationAtlas("orc_walk_atlas_quarter", false)).toBe(false);
     expect(CREATURE_SPRITE_ANIMATION_SETTINGS.enabled).toBe(false);
 });

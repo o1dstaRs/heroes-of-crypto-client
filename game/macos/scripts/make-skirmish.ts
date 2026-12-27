@@ -2,6 +2,7 @@ import { mkdirSync, copyFileSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { resolveAnimationsOutputLocation } from "../../core/src/assetLocations";
 import { SUPPORTED_LANGUAGES } from "../../core/src/i18n/i18n";
 import {
     BATTLEFIELD_ARTWORK,
@@ -472,7 +473,6 @@ if (images) {
         "shot_trajectory_orc_bronze_arrowhead_distant_match_v8",
         "shot_trajectory_orc_bronze_fletching_distant_match_v8",
         "shot_trajectory_hammered_bronze_casing_sprite_v4",
-        "magic_aim_dual_helix_default_atlas",
         "vfx_griffin_tornado_silver_v2",
         "vfx_pegasus_feather_atlas_v7",
         "fire_pit_grok_video_fire_under_v2_64_atlas",
@@ -482,6 +482,12 @@ if (images) {
         const file = `${texture}.webp`;
         copyFileSync(join(images, file), join(atlases, file));
     }
+    // The aiming helix is an animation sheet: the shared images folder holds no copy of those.
+    const helix = "magic_aim_dual_helix_default_atlas.webp";
+    copyFileSync(
+        join(resolveAnimationsOutputLocation(process.env), "magic_aim_dual_helix/v1/atlas", helix),
+        join(atlases, helix),
+    );
     copyFileSync(join(images, "ui_start_button_plate_trimmed.webp"), join(output, "ready-plate.webp"));
     for (const asset of [
         "fire_pit_dark_bowl_v1_512",

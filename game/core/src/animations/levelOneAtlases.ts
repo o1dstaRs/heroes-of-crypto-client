@@ -2648,7 +2648,7 @@ export const animationAtlases: Record<string, Record<string, IAtlasAnimationMeta
             pauseMs: 1091,
         },
     },
-    Thief: {
+    "Scavenger Original": {
         attack: {
             frameWidth: 768,
             frameHeight: 768,
@@ -2948,7 +2948,7 @@ export const animationAtlases: Record<string, Record<string, IAtlasAnimationMeta
             pauseMs: 252,
         },
     },
-    "Ash Moth": {
+    "Wandering Mage": {
         attack: {
             frameWidth: 768,
             frameHeight: 768,

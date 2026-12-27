@@ -677,86 +677,6 @@
             "releasePath": "animations/output/q93_atlases_v1/arbalester_walk_atlas_quarter/atlas/arbalester_walk_atlas_quarter.webp",
             "psnr": 37.52
         },
-        "ash_moth_cast_atlas_quarter": {
-            "sourcePath": "animations/output/ash_moth_cast/atlas/ash_moth_cast_atlas_quarter.webp",
-            "sourceSha256": "335fcce6ae6d6d7b2ed18b03349409b8794176de73bc29e442359b4c2609f1e2",
-            "width": 1024,
-            "height": 512,
-            "bytes": 118722,
-            "sha256": "6ef3e8d5f9bbffb2ab9873859d47548bf27b38ca91c5f10b1340c108089c5d9b",
-            "releasePath": "animations/output/q93_atlases_v1/ash_moth_cast_atlas_quarter/atlas/ash_moth_cast_atlas_quarter.webp",
-            "psnr": 32.5
-        },
-        "ash_moth_death_atlas_quarter": {
-            "sourcePath": "animations/output/ash_moth_death/atlas/ash_moth_death_atlas_quarter.webp",
-            "sourceSha256": "b496b639ee79b18067c9ec90dc5828966eb58acc9ddc80ca82814e8bccd6034c",
-            "width": 960,
-            "height": 576,
-            "bytes": 155538,
-            "sha256": "e086c7e9326ae68b69a53b7d415bacdf3196825ebfab22e9e59e049d1cd29c9c",
-            "releasePath": "animations/output/q93_atlases_v1/ash_moth_death_atlas_quarter/atlas/ash_moth_death_atlas_quarter.webp",
-            "psnr": 32.74
-        },
-        "ash_moth_hit_atlas_quarter": {
-            "sourcePath": "animations/output/ash_moth_hit/atlas/ash_moth_hit_atlas_quarter.webp",
-            "sourceSha256": "02dc4bdf23040da52963bd4e74ea56f6acd40cae96d04e7bcae5e1de42095c66",
-            "width": 960,
-            "height": 960,
-            "bytes": 406518,
-            "sha256": "c317a40e4f3d81ea633428972279c39a0dfa43729188a08cb686975885e1157c",
-            "releasePath": "animations/output/q93_atlases_v1/ash_moth_hit_atlas_quarter/atlas/ash_moth_hit_atlas_quarter.webp",
-            "psnr": 33
-        },
-        "ash_moth_idle_atlas_quarter": {
-            "sourcePath": "animations/output/ash_moth_idle/atlas/ash_moth_idle_atlas_quarter.webp",
-            "sourceSha256": "378ce5f55c7ff50061f55b97eb7d3b726b6bd706efb57899c693c21a9a0b6a56",
-            "width": 2304,
-            "height": 1920,
-            "bytes": 1916496,
-            "sha256": "a382bc485ea3e2c52662ee605a3ba3a9eef6e9ed72365782ab049606b5fe49fb",
-            "releasePath": "animations/output/q93_atlases_v1/ash_moth_idle_atlas_quarter/atlas/ash_moth_idle_atlas_quarter.webp",
-            "psnr": 32.99
-        },
-        "ash_moth_melee_attack_atlas_quarter": {
-            "sourcePath": "animations/output/ash_moth_melee_attack/atlas/ash_moth_melee_attack_atlas_quarter.webp",
-            "sourceSha256": "d4265ae820895b207e3549906412f0ddf4895ab6d2b60fe4c0fe72b8ce2cf814",
-            "width": 1024,
-            "height": 512,
-            "bytes": 158180,
-            "sha256": "fb12b54cf80ba858b534088b455be487c8ec4dd588a44e74e7906f56379d07f9",
-            "releasePath": "animations/output/q93_atlases_v1/ash_moth_melee_attack_atlas_quarter/atlas/ash_moth_melee_attack_atlas_quarter.webp",
-            "psnr": 32.22
-        },
-        "ash_moth_melee_attack_down_atlas_quarter": {
-            "sourcePath": "animations/output/ash_moth_melee_attack_down/atlas/ash_moth_melee_attack_down_atlas_quarter.webp",
-            "sourceSha256": "aca32f6557e06357a17aacec55fae5757f144a4840a9e5ef5e9f2a5bee9f263b",
-            "width": 1024,
-            "height": 512,
-            "bytes": 150522,
-            "sha256": "e4389916765454e454d1bb95543892ebacc653a844e82107adafc6d44711d6f0",
-            "releasePath": "animations/output/q93_atlases_v1/ash_moth_melee_attack_down_atlas_quarter/atlas/ash_moth_melee_attack_down_atlas_quarter.webp",
-            "psnr": 32.19
-        },
-        "ash_moth_melee_attack_up_atlas_quarter": {
-            "sourcePath": "animations/output/ash_moth_melee_attack_up/atlas/ash_moth_melee_attack_up_atlas_quarter.webp",
-            "sourceSha256": "3ae6293108dd15dc6573ec06981372a1fe86ae2b41edd378fbd51ac704a63a89",
-            "width": 1024,
-            "height": 512,
-            "bytes": 156784,
-            "sha256": "ff02009ccad4761825a57406262787fa22bef6343e90e5b76ac20b09a97546af",
-            "releasePath": "animations/output/q93_atlases_v1/ash_moth_melee_attack_up_atlas_quarter/atlas/ash_moth_melee_attack_up_atlas_quarter.webp",
-            "psnr": 32.14
-        },
-        "ash_moth_walk_atlas_quarter": {
-            "sourcePath": "animations/output/ash_moth_walk/atlas/ash_moth_walk_atlas_quarter.webp",
-            "sourceSha256": "25889955c25244ef714cd7404a6df4697663f8f1d4dd80b34d1018b929832554",
-            "width": 768,
-            "height": 384,
-            "bytes": 103560,
-            "sha256": "77540c110e81fe18cbbce6b5d2f3a2758f457ca86663dad0887719d40b998fbf",
-            "releasePath": "animations/output/q93_atlases_v1/ash_moth_walk_atlas_quarter/atlas/ash_moth_walk_atlas_quarter.webp",
-            "psnr": 32.21
-        },
         "battle_mage_lab_cast_atlas_quarter": {
             "sourcePath": "animations/output/battle_mage_lab_cast/atlas/battle_mage_lab_cast_atlas_quarter.webp",
             "sourceSha256": "a20f002edb86b07855b7a8a77a496cead4bcd123265a441d26dfa066cc078d97",
@@ -3507,6 +3427,16 @@
             "releasePath": "animations/output/q93_atlases_v1/scavenger_idle_atlas_quarter/atlas/scavenger_idle_atlas_quarter.webp",
             "psnr": 34.16
         },
+        "scavenger_original_walk_atlas_quarter": {
+            "sourcePath": "animations/output/scavenger_original_walk/atlas/scavenger_original_walk_atlas_quarter.webp",
+            "sourceSha256": "7cc5d165eafbbe0a401e6bfa5a99ed35fef96d1d7abd0cdfd7663c83052d2f87",
+            "width": 768,
+            "height": 384,
+            "bytes": 44348,
+            "sha256": "6c7485801f3855e73c01cb4f9ff97c147e7c092f5c4c88b498463a9db447bba9",
+            "releasePath": "animations/output/q93_atlases_v1/scavenger_original_walk_atlas_quarter/atlas/scavenger_original_walk_atlas_quarter.webp",
+            "psnr": 38.2
+        },
         "squire_attack_atlas_quarter": {
             "sourcePath": "animations/output/squire_attack/atlas/squire_attack_atlas_quarter.webp",
             "sourceSha256": "52531bfdcc726ec57015b637619ff2f6da99607dbc0307bda4fcea119a074a2b",
@@ -3576,16 +3506,6 @@
             "sha256": "3ae45fb63fbca51eed1044c14d66d9dde58922b894de559a28b817db22555390",
             "releasePath": "animations/output/q93_atlases_v1/squire_walk_atlas_quarter/atlas/squire_walk_atlas_quarter.webp",
             "psnr": 31.94
-        },
-        "thief_walk_atlas_quarter": {
-            "sourcePath": "animations/output/thief_walk/atlas/thief_walk_atlas_quarter.webp",
-            "sourceSha256": "7cc5d165eafbbe0a401e6bfa5a99ed35fef96d1d7abd0cdfd7663c83052d2f87",
-            "width": 768,
-            "height": 384,
-            "bytes": 44348,
-            "sha256": "6c7485801f3855e73c01cb4f9ff97c147e7c092f5c4c88b498463a9db447bba9",
-            "releasePath": "animations/output/q93_atlases_v1/thief_walk_atlas_quarter/atlas/thief_walk_atlas_quarter.webp",
-            "psnr": 38.2
         },
         "thunderbird_flight_walk_atlas_half": {
             "sourcePath": "animations/output/thunderbird_flight_walk/atlas/thunderbird_flight_walk_atlas_half.webp",
@@ -4806,6 +4726,86 @@
             "sha256": "8cc9f8d8ea5051a7fa3f8e87d3f639e5383ecb376cd96e98e82382e80371af18",
             "releasePath": "animations/output/q93_atlases_v1/vfx_wind_flow_pop_atlas_quarter/atlas/vfx_wind_flow_pop_atlas_quarter.webp",
             "psnr": 37.64
+        },
+        "wandering_mage_cast_atlas_quarter": {
+            "sourcePath": "animations/output/wandering_mage_cast/atlas/wandering_mage_cast_atlas_quarter.webp",
+            "sourceSha256": "335fcce6ae6d6d7b2ed18b03349409b8794176de73bc29e442359b4c2609f1e2",
+            "width": 1024,
+            "height": 512,
+            "bytes": 118722,
+            "sha256": "6ef3e8d5f9bbffb2ab9873859d47548bf27b38ca91c5f10b1340c108089c5d9b",
+            "releasePath": "animations/output/q93_atlases_v1/wandering_mage_cast_atlas_quarter/atlas/wandering_mage_cast_atlas_quarter.webp",
+            "psnr": 32.5
+        },
+        "wandering_mage_death_atlas_quarter": {
+            "sourcePath": "animations/output/wandering_mage_death/atlas/wandering_mage_death_atlas_quarter.webp",
+            "sourceSha256": "b496b639ee79b18067c9ec90dc5828966eb58acc9ddc80ca82814e8bccd6034c",
+            "width": 960,
+            "height": 576,
+            "bytes": 155538,
+            "sha256": "e086c7e9326ae68b69a53b7d415bacdf3196825ebfab22e9e59e049d1cd29c9c",
+            "releasePath": "animations/output/q93_atlases_v1/wandering_mage_death_atlas_quarter/atlas/wandering_mage_death_atlas_quarter.webp",
+            "psnr": 32.74
+        },
+        "wandering_mage_hit_atlas_quarter": {
+            "sourcePath": "animations/output/wandering_mage_hit/atlas/wandering_mage_hit_atlas_quarter.webp",
+            "sourceSha256": "02dc4bdf23040da52963bd4e74ea56f6acd40cae96d04e7bcae5e1de42095c66",
+            "width": 960,
+            "height": 960,
+            "bytes": 406518,
+            "sha256": "c317a40e4f3d81ea633428972279c39a0dfa43729188a08cb686975885e1157c",
+            "releasePath": "animations/output/q93_atlases_v1/wandering_mage_hit_atlas_quarter/atlas/wandering_mage_hit_atlas_quarter.webp",
+            "psnr": 33
+        },
+        "wandering_mage_idle_atlas_quarter": {
+            "sourcePath": "animations/output/wandering_mage_idle/atlas/wandering_mage_idle_atlas_quarter.webp",
+            "sourceSha256": "378ce5f55c7ff50061f55b97eb7d3b726b6bd706efb57899c693c21a9a0b6a56",
+            "width": 2304,
+            "height": 1920,
+            "bytes": 1916496,
+            "sha256": "a382bc485ea3e2c52662ee605a3ba3a9eef6e9ed72365782ab049606b5fe49fb",
+            "releasePath": "animations/output/q93_atlases_v1/wandering_mage_idle_atlas_quarter/atlas/wandering_mage_idle_atlas_quarter.webp",
+            "psnr": 32.99
+        },
+        "wandering_mage_melee_attack_atlas_quarter": {
+            "sourcePath": "animations/output/wandering_mage_melee_attack/atlas/wandering_mage_melee_attack_atlas_quarter.webp",
+            "sourceSha256": "d4265ae820895b207e3549906412f0ddf4895ab6d2b60fe4c0fe72b8ce2cf814",
+            "width": 1024,
+            "height": 512,
+            "bytes": 158180,
+            "sha256": "fb12b54cf80ba858b534088b455be487c8ec4dd588a44e74e7906f56379d07f9",
+            "releasePath": "animations/output/q93_atlases_v1/wandering_mage_melee_attack_atlas_quarter/atlas/wandering_mage_melee_attack_atlas_quarter.webp",
+            "psnr": 32.22
+        },
+        "wandering_mage_melee_attack_down_atlas_quarter": {
+            "sourcePath": "animations/output/wandering_mage_melee_attack_down/atlas/wandering_mage_melee_attack_down_atlas_quarter.webp",
+            "sourceSha256": "aca32f6557e06357a17aacec55fae5757f144a4840a9e5ef5e9f2a5bee9f263b",
+            "width": 1024,
+            "height": 512,
+            "bytes": 150522,
+            "sha256": "e4389916765454e454d1bb95543892ebacc653a844e82107adafc6d44711d6f0",
+            "releasePath": "animations/output/q93_atlases_v1/wandering_mage_melee_attack_down_atlas_quarter/atlas/wandering_mage_melee_attack_down_atlas_quarter.webp",
+            "psnr": 32.19
+        },
+        "wandering_mage_melee_attack_up_atlas_quarter": {
+            "sourcePath": "animations/output/wandering_mage_melee_attack_up/atlas/wandering_mage_melee_attack_up_atlas_quarter.webp",
+            "sourceSha256": "3ae6293108dd15dc6573ec06981372a1fe86ae2b41edd378fbd51ac704a63a89",
+            "width": 1024,
+            "height": 512,
+            "bytes": 156784,
+            "sha256": "ff02009ccad4761825a57406262787fa22bef6343e90e5b76ac20b09a97546af",
+            "releasePath": "animations/output/q93_atlases_v1/wandering_mage_melee_attack_up_atlas_quarter/atlas/wandering_mage_melee_attack_up_atlas_quarter.webp",
+            "psnr": 32.14
+        },
+        "wandering_mage_walk_atlas_quarter": {
+            "sourcePath": "animations/output/wandering_mage_walk/atlas/wandering_mage_walk_atlas_quarter.webp",
+            "sourceSha256": "25889955c25244ef714cd7404a6df4697663f8f1d4dd80b34d1018b929832554",
+            "width": 768,
+            "height": 384,
+            "bytes": 103560,
+            "sha256": "77540c110e81fe18cbbce6b5d2f3a2758f457ca86663dad0887719d40b998fbf",
+            "releasePath": "animations/output/q93_atlases_v1/wandering_mage_walk_atlas_quarter/atlas/wandering_mage_walk_atlas_quarter.webp",
+            "psnr": 32.21
         },
         "white_tiger_lab_death_atlas_quarter": {
             "sourcePath": "animations/output/white_tiger_lab_death/atlas/white_tiger_lab_death_atlas_quarter.webp",

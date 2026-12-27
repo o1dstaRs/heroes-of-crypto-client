@@ -410,10 +410,9 @@ export const pinnedDamagePredictionAnchor = (
 ): DamagePredictionAnchorState =>
     current?.targetKey === targetKey ? current : { targetKey, position: { x: position.x, y: position.y } };
 
-const THIEF_PREVIEW_VISIBLE_HEIGHT_RATIO = 186 / 192;
+const SCAVENGER_PREVIEW_VISIBLE_HEIGHT_RATIO = 186 / 192;
 
-const usesTallThiefPreview = (props: UnitProperties): boolean =>
-    props.size === 1 && (props.name === "Thief" || props.name === "Scavenger");
+const usesTallScavengerPreview = (props: UnitProperties): boolean => props.size === 1 && props.name === "Scavenger";
 
 /**
  * Footprint sides read straight off raw properties. Unit.getFootprintWidth() is not available here: the
@@ -431,8 +430,8 @@ const occupiesManyCells = (props: UnitProperties): boolean =>
     footprintWidthOf(props) > 1 || footprintHeightOf(props) > 1;
 
 const unitPreviewScale = (props: UnitProperties, texture: Texture, cellSize: number): number => {
-    if (usesTallThiefPreview(props)) {
-        return (cellSize * 1.5) / (Math.max(1, texture.height) * THIEF_PREVIEW_VISIBLE_HEIGHT_RATIO);
+    if (usesTallScavengerPreview(props)) {
+        return (cellSize * 1.5) / (Math.max(1, texture.height) * SCAVENGER_PREVIEW_VISIBLE_HEIGHT_RATIO);
     }
     // 128 authored pixels is one cell of board art, so a ghost spans as many of them as its footprint is
     // WIDE — 128 for a 1x1 and 256 for a 2x2, the two numbers this used to hard-code off `size`. Height
@@ -443,7 +442,7 @@ const unitPreviewScale = (props: UnitProperties, texture: Texture, cellSize: num
 };
 
 const unitPreviewY = (props: UnitProperties, centerY: number, cellSize: number): number =>
-    usesTallThiefPreview(props) ? centerY + cellSize * 0.5 : centerY;
+    usesTallScavengerPreview(props) ? centerY + cellSize * 0.5 : centerY;
 
 /** Cells occupied by a unit whose battlefield anchor is the top-right cell of its footprint. */
 export const combatFootprintCellsForBase = (base: HoCMath.XY, width: number, height = width): HoCMath.XY[] => {

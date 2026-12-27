@@ -86,9 +86,8 @@ export const unitToTextureName = (
     if (base === "wandering_mage" && textureType === TextureType.LARGE) {
         return "wandering_mage_512";
     }
-    // Scavenger keeps its gameplay identity/config, but now uses the authored Thief visual set.
     if (base === "scavenger" && textureType === TextureType.LARGE) {
-        return "thief_model_full";
+        return "scavenger_model_full";
     }
     if (base === "thunderbird" && textureType === TextureType.LARGE) {
         return "thunderbird_512_v2";
@@ -130,11 +129,8 @@ export const unitToTextureName = (
         if (rectangular) return rectangular;
         const twoCellTier = `${base}_256`;
         if (twoCellTier in images) return twoCellTier;
-        return base === "thief" ? `${base}_board_128` : `${base}_128`;
+        return `${base}_128`;
     }
-    // Authored full-body creatures use a deliberately tall 128x192 battlefield texture instead of a
-    // circular portrait. Their regular 512 artwork remains available for cards and sidebar UI.
-    if (base === "thief" && oneCell) return `${base}_board_128`;
     if (oneCell) return `${base}_128`;
     return `${base}_256`;
 };

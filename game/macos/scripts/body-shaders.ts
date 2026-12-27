@@ -266,9 +266,9 @@ export const ARBALESTER_CEL_WIDTHS: Record<string, number> = {
     melee_attack_up: 512,
     melee_attack_down: 512,
 };
-/** The Wandering Mage's idle sheet as the Mac bundles it: 120 frames of the browser's Ash Moth idle in a 12 × 10 grid. */
+/** The Wandering Mage's idle sheet as the Mac bundles it: 120 frames of the browser's idle in a 12 × 10 grid. */
 export const WANDERING_MAGE_IDLE_SHEET = {
-    file: "ash_moth_idle_atlas_quarter.webp",
+    file: "wandering_mage_idle_atlas_quarter.webp",
     columns: 12,
     rows: 10,
     frames: 120,

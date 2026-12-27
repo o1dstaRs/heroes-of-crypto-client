@@ -6,8 +6,7 @@ normalised onto the same grounded 768 px canvas and rendered into the seven boar
 states consumed by RenderableUnit.  The timings and frame counts intentionally
 match the Orc package.
 
-This script has hard safety rails for Orc, Scavenger/Thief and Ash Moth/Wandering
-Mage: those units are rejected even when explicitly supplied on the command line.
+This script has hard safety rails for Orc, Scavenger and Wandering Mage: those units are rejected even when explicitly supplied on the command line.
 """
 
 from __future__ import annotations
@@ -36,8 +35,6 @@ EXCLUDED_SLUGS = frozenset(
     {
         "orc",
         "scavenger",
-        "thief",
-        "ash_moth",
         "wandering_mage",
     }
 )

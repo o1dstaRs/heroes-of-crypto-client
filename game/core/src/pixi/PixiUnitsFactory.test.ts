@@ -150,7 +150,7 @@ test("keeps card and sidebar portraits unchanged", () => {
     for (const [name, slug, width, height] of FINAL_BATTLEFIELD_CREATURES) {
         const expectedPortrait =
             name === "Scavenger"
-                ? "thief_model_full"
+                ? "scavenger_model_full"
                 : name === "Wandering Mage"
                   ? "wandering_mage_512"
                   : name === "Thunderbird"

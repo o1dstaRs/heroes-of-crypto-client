@@ -12,8 +12,8 @@ test("approved loading is limited to the visible creature, including its authore
     const wolves = approvedAnimationAssetKeysForUnit("Wolf");
     expect(wolves).toContain("wolf_walk_atlas_half");
     expect(wolves.some((key) => key.startsWith("wolf_rider_"))).toBe(false);
-    expect(approvedAnimationAssetKeysForUnit("Scavenger")).toContain("thief_walk_atlas_quarter");
-    expect(approvedAnimationAssetKeysForUnit("Wandering Mage")).toContain("ash_moth_cast_atlas_quarter");
+    expect(approvedAnimationAssetKeysForUnit("Scavenger")).toContain("scavenger_original_walk_atlas_quarter");
+    expect(approvedAnimationAssetKeysForUnit("Wandering Mage")).toContain("wandering_mage_cast_atlas_quarter");
     expect(approvedAnimationAssetKeysForUnit("Black Dragon")).toEqual(
         ["idle", "walk", "hit", "death", "attack", "attack_up", "attack_down"].map(
             (state) => `black_dragon_lab_${state}_atlas`,
