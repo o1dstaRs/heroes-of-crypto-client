@@ -28,7 +28,7 @@
         "@mui/base": "5.0.0-beta.40-1",
         "@mui/joy": "^5.0.0-beta.52",
         "@mui/system": "^7.3.11",
-        "@types/react": "^19.3.3",
+        "@types/react": "^19.3.4",
         "@types/react-dom": "^19.3.0",
         "axios": "1.22.0",
         "denque": "^2.1.0",
